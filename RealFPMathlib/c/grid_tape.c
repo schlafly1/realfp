@@ -3,9 +3,8 @@
 
    TRUSTED (under native_decide): `rfg_check` must compute exactly the Lean specification
      checkC3 fe (if upper then gLe c else gGe c) (decodeGrid d l0 hex env) env
-   whenever `checkGridImpl` calls it (a straight-line tape for `fe` with ops
-   var/const/add/sub/mul/neg/pow/div/sqrt only; d = length of env, 1 <= d <= 16; c < 2^64;
-   l0 < 2^20). Every Lean definition it mirrors is named in the comments. Directed rounding uses
+   whenever `checkGridImpl` calls it (a straight-line tape for `fe`; d = length of env,
+   1 <= d <= 16; c < 2^64; l0 < 2^20). Every Lean definition it mirrors is named in the comments. Directed rounding uses
    realfp's own runtime kernels `iv64_dir_*` (AVX-512 or RN+error backend, exactly what `addDown`
    etc. run natively), so the only new trusted code is the control flow below. Any doubt (unknown
    opcode, tape too long, bad operand) returns 0 (= false), which can only make a check fail.
@@ -13,7 +12,13 @@
    Tape (`RealFP.Grid.toTape`): instruction k = three little-endian u32 (op, a, b), result in
    register k; op 0 var a | 1 const a (consts[2a], consts[2a+1]) | 2 add a b | 3 sub a b |
    4 mul a b | 5 neg a | 6 pow a b (exponent b) | 7 div a b (= a * inv b, as evalFE) |
-   8 sqrt a (sqrtI). The last register is the expression value.
+   8 sqrt a (sqrtI) | 9 fn a b: the elementary function b of `Interval64.KF.Tape.unaryFns`
+   (0 exp, 1 logI, 2 sin, 3 cos, 4 atan, 5 sinh, 6 cosh, 7 tanh, 8 log2, 9 log10, 10 tan, 11 asin,
+   12 acos) | 10 abs a | 11 inv a | 12 atan2 a b (atan2I). The last register is the value.
+   Elementary functions: exp, logI, atan and the endpoint parts of sin / cos call the same
+   `iv64_dir_*` CORE-MATH kernels as their Lean definitions do natively (`@[implemented_by]`);
+   the rest (and sin / cos whenever the fast test below cannot decide) call the compiled Lean
+   functions themselves, passed in as closures (`fns`, `atan2`), so they are exactly `evalI`.
 
    Certificate (`decodeGrid`): preorder bits (1 split, 0 leaf), hex, most significant bit of each
    digit first, missing bits = 0. At depth l the current box is split in variable l % d at
@@ -39,6 +44,16 @@ double iv64_dir_div_down(double a, double b);
 double iv64_dir_div_up(double a, double b);
 double iv64_dir_sqrt_down(double a);
 double iv64_dir_sqrt_up(double a);
+double iv64_dir_exp_down(double a);
+double iv64_dir_exp_up(double a);
+double iv64_dir_log_down(double a);
+double iv64_dir_log_up(double a);
+double iv64_dir_sin_down(double a);
+double iv64_dir_sin_up(double a);
+double iv64_dir_cos_down(double a);
+double iv64_dir_cos_up(double a);
+double iv64_dir_atan_down(double a);
+double iv64_dir_atan_up(double a);
 
 #define RFG_MAXREG 4096
 #define RFG_MAXD 16
@@ -149,6 +164,105 @@ static inline iv iv_sqrtI(iv a) {
   return iv_sqrt(a);
 }
 
+/* ---- elementary functions ---- */
+
+/* Interval64 as a Lean object (structure of two Floats) */
+static inline lean_object *iv_box(iv x) {
+  lean_object *o = lean_alloc_ctor(0, 0, 16);
+  lean_ctor_set_float(o, 0, x.lo);
+  lean_ctor_set_float(o, 8, x.hi);
+  return o;
+}
+static inline iv iv_unbox(b_lean_obj_arg o) { iv r = {lean_ctor_get_float(o, 0), lean_ctor_get_float(o, 8)}; return r; }
+/* the compiled Lean function f applied to x (f borrowed) */
+static iv call1(lean_object *f, iv x) {
+  lean_inc(f);
+  lean_object *res = lean_apply_1(f, iv_box(x));
+  iv r = iv_unbox(res);
+  lean_dec(res);
+  return r;
+}
+static iv call2(lean_object *f, iv x, iv y) {
+  lean_inc(f);
+  lean_object *res = lean_apply_2(f, iv_box(x), iv_box(y));
+  iv r = iv_unbox(res);
+  lean_dec(res);
+  return r;
+}
+
+/* Interval64.exp / Interval64.atan: invalid on a NaN endpoint, else [fDown lo, fUp hi] */
+static inline iv iv_exp(iv a) {
+  if (isnan(a.lo) || isnan(a.hi)) return IV_INVALID;
+  iv r = {iv64_dir_exp_down(a.lo), iv64_dir_exp_up(a.hi)}; return r;
+}
+static inline iv iv_atan(iv a) {
+  if (isnan(a.lo) || isnan(a.hi)) return IV_INVALID;
+  iv r = {iv64_dir_atan_down(a.lo), iv64_dir_atan_up(a.hi)}; return r;
+}
+/* KF.logI X := if decide (0 < X.lo) then Interval64.log X else whole, with
+   Interval64.log (Transc.lean): NaN endpoint -> invalid; by the class of hi:
+   finite positive -> [logLo lo, logUp hi]; ±0 -> [logLo lo, -inf]; +inf -> [logLo lo, +inf];
+   otherwise invalid. logLo x: finite positive -> logDown x, +inf -> +inf, NaN -> NaN,
+   otherwise -inf. (Here lo > 0, so logLo lo is logDown lo or +inf.) */
+static inline double log_lo(double x) {
+  if (isnan(x)) return NAN;
+  if (isinf(x)) return x > 0 ? INFINITY : -INFINITY;
+  if (x > 0) return iv64_dir_log_down(x);
+  return -INFINITY;
+}
+static inline iv iv_logI(iv a) {
+  if (!(0 < a.lo)) { iv w = {-INFINITY, INFINITY}; return w; }
+  if (isnan(a.lo) || isnan(a.hi)) return IV_INVALID;
+  double hi;
+  if (isinf(a.hi)) { if (a.hi > 0) hi = INFINITY; else return IV_INVALID; }
+  else if (a.hi > 0) hi = iv64_dir_log_up(a.hi);
+  else if (a.hi == 0) hi = -INFINITY;
+  else return IV_INVALID;
+  iv r = {log_lo(a.lo), hi}; return r;
+}
+
+/* Interval64.sin / cos (Trig.lean):
+     NaN endpoint -> invalid; an infinite endpoint -> [-1, 1] (bitsToRat? = none); else
+     sin: [if avoids x y 3 then fmin (sinDown lo) (sinDown hi) else -1,
+           if avoids x y 1 then fmax (sinUp lo) (sinUp hi) else 1]
+     cos: the same with cosDown / cosUp and avoids x y 2 / avoids x y 0,
+   where `avoids a b c` (exact rationals, π enclosed to about 2^-238) picks
+   n = floor((4a/(p1+p2) - c)/4) and tests (4n+c)π/2 <= a and b <= (4n+c+4)π/2 with the outer
+   π bounds. In binary64 with |a|, |b| <= 2^20, U = (x·(2/π) - c)/4 is within 2^-31 of the
+   exact (2x/π' - c)/4, π' = (p1+p2)/2 (|π' - π| < 2^-200), so whenever
+     frac(U(a)) in [δ, 1 - δ]   (n = floor U(a), and the lower test holds), and
+     U(b) <= n + 1 - δ  (upper test holds)  or  U(b) >= n + 1 + δ  (it fails),
+   with δ = 2^-20, the fast test gives exactly `avoids`. Otherwise (and for |a| or |b| > 2^20)
+   the compiled Lean function is called. */
+#define RFG_TWO_OVER_PI 0x1.45f306dc9c883p-1
+#define RFG_DELTA 0x1p-20
+static inline int avoids_fast(double x, double y, int c, int *res) {
+  volatile double u1 = (x * RFG_TWO_OVER_PI - (double)c) * 0.25;
+  volatile double u2 = (y * RFG_TWO_OVER_PI - (double)c) * 0.25;
+  double n = floor(u1), f = u1 - n;
+  if (!(f >= RFG_DELTA && f <= 1.0 - RFG_DELTA)) return 0;
+  if (u2 <= n + 1.0 - RFG_DELTA) { *res = 1; return 1; }
+  if (u2 >= n + 1.0 + RFG_DELTA) { *res = 0; return 1; }
+  return 0;
+}
+static iv iv_trig(int cosine, iv a, lean_object *f) {
+  if (isnan(a.lo) || isnan(a.hi)) return IV_INVALID;
+  if (isinf(a.lo) || isinf(a.hi)) { iv r = {-1.0, 1.0}; return r; }
+  int okl, oku;
+  if (!(fabs(a.lo) <= 0x1p20 && fabs(a.hi) <= 0x1p20) ||
+      !avoids_fast(a.lo, a.hi, cosine ? 2 : 3, &okl) || !avoids_fast(a.lo, a.hi, cosine ? 0 : 1, &oku))
+    return call1(f, a);
+  iv r;
+  if (cosine) {
+    r.lo = okl ? fmin_l(iv64_dir_cos_down(a.lo), iv64_dir_cos_down(a.hi)) : -1.0;
+    r.hi = oku ? fmax_l(iv64_dir_cos_up(a.lo), iv64_dir_cos_up(a.hi)) : 1.0;
+  } else {
+    r.lo = okl ? fmin_l(iv64_dir_sin_down(a.lo), iv64_dir_sin_down(a.hi)) : -1.0;
+    r.hi = oku ? fmax_l(iv64_dir_sin_up(a.lo), iv64_dir_sin_up(a.hi)) : 1.0;
+  }
+  return r;
+}
+
 /* Interval64.KF.cmp / le on bit patterns (0 lt, 1 eq, 2 gt, 3 unordered) */
 static inline uint64_t magB(uint64_t n) { return n & 0x7FFFFFFFFFFFFFFFull; }
 static inline int kf_isnan(uint64_t n) { return magB(n) > 0x7FF0000000000000ull; }
@@ -189,6 +303,7 @@ typedef struct {
   uint32_t d;
   const uint8_t *s; size_t slen;            /* hex string */
   size_t pos;                               /* next bit */
+  lean_object *fns, *atan2fn;               /* Tape.unaryFns, Tape.atan2Fn (borrowed) */
   iv env[RFG_MAXD];
   iv reg[RFG_MAXREG];
 } st_t;
@@ -208,6 +323,19 @@ static int leaf_ok(st_t *S) {
       case 6: R[k] = iv_pown(R[a], b); break;
       case 7: R[k] = iv_mul(R[a], iv_inv(R[b])); break;     /* evalFE (.div a b) = a * inv b */
       case 8: R[k] = iv_sqrtI(R[a]); break;
+      case 9:
+        switch (b) {
+          case 0: R[k] = iv_exp(R[a]); break;
+          case 1: R[k] = iv_logI(R[a]); break;
+          case 2: R[k] = iv_trig(0, R[a], lean_array_get_core(S->fns, 2)); break;
+          case 3: R[k] = iv_trig(1, R[a], lean_array_get_core(S->fns, 3)); break;
+          case 4: R[k] = iv_atan(R[a]); break;
+          default: R[k] = call1(lean_array_get_core(S->fns, b), R[a]); break;
+        }
+        break;
+      case 10: R[k] = iv_abs(R[a]); break;
+      case 11: R[k] = iv_inv(R[a]); break;
+      case 12: R[k] = call2(S->atan2fn, R[a], R[b]); break;
       default: return 0;
     }
   }
@@ -333,10 +461,11 @@ static int n_threads(void) {
 
 /* @[extern "rfg_check"] opaque checkTapeExt (code : @& ByteArray) (ks : @& FloatArray)
      (upper : UInt8) (c : UInt64) (d : UInt32) (l0 : UInt32) (hex : @& String)
-     (box : @& FloatArray) : Bool */
+     (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
+     (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool */
 LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t upper,
                               uint64_t c, uint32_t d, uint32_t l0, b_lean_obj_arg hex,
-                              b_lean_obj_arg box) {
+                              b_lean_obj_arg box, b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
   static __thread st_t S;   /* large (register file); one check at a time per thread */
   const uint32_t one = 1;
   if (*(const uint8_t *)&one != 1) return 0;               /* tape is little-endian */
@@ -351,11 +480,13 @@ LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_
   /* validate the tape once: operands refer to earlier registers / existing constants */
   for (uint32_t k = 0; k < S.n; k++) {
     uint32_t op = S.code[3 * k], a = S.code[3 * k + 1], b = S.code[3 * k + 2];
-    if (op > 8) return 0;
+    if (op > 12) return 0;
     if (op == 1 && a >= S.nk) return 0;
-    if ((op >= 2 && op <= 8) && a >= k) return 0;
-    if (((op >= 2 && op <= 4) || op == 7) && b >= k) return 0;
+    if ((op >= 2 && op <= 12) && a >= k) return 0;
+    if (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= k) return 0;
+    if (op == 9 && b >= lean_array_size(fns)) return 0;
   }
+  S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
   S.upper = upper != 0; S.c = c; S.d = d;
   S.s = (const uint8_t *)lean_string_cstr(hex);
   S.slen = lean_string_size(hex) - 1;                      /* UTF-8 bytes without the NUL */
@@ -376,6 +507,8 @@ LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_
   int ok = top(&S, l0, l0 + cut, &T);
   if (ok && T.n > 0) {
     size_t next = 0; int fail = 0;
+    /* the closures are shared by the worker threads (no-op if persistent) */
+    lean_mark_mt((lean_object *)fns); lean_mark_mt((lean_object *)atan2fn);
     pthread_t th[64]; worker_t W[64]; int started = 0;
     for (int j = 0; j < nt; j++) {
       W[j].proto = &S; W[j].T = &T; W[j].next = &next; W[j].fail = &fail;

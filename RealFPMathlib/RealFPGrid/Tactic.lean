@@ -101,7 +101,24 @@ partial def iexprSrc : IExpr → Except String String
   | .neg a => do .ok s!"(.neg {← iexprSrc a})"
   | .sqrt a => do .ok s!"(.sqrt {← iexprSrc a})"
   | .pow a n => do .ok s!"(.pow {← iexprSrc a} {n})"
-  | _ => .error "only + - * / neg sqrt and natural powers can be exported"
+  | .inv a => do .ok s!"(.inv {← iexprSrc a})"
+  | .abs a => do .ok s!"(.abs {← iexprSrc a})"
+  | .exp a => do .ok s!"(.exp {← iexprSrc a})"
+  | .log a => do .ok s!"(.log {← iexprSrc a})"
+  | .sin a => do .ok s!"(.sin {← iexprSrc a})"
+  | .cos a => do .ok s!"(.cos {← iexprSrc a})"
+  | .pi => .ok "(.pi)"
+  | .atan a => do .ok s!"(.atan {← iexprSrc a})"
+  | .atan2 a b => do .ok s!"(.atan2 {← iexprSrc a} {← iexprSrc b})"
+  | .sinh a => do .ok s!"(.sinh {← iexprSrc a})"
+  | .cosh a => do .ok s!"(.cosh {← iexprSrc a})"
+  | .tanh a => do .ok s!"(.tanh {← iexprSrc a})"
+  | .log2 a => do .ok s!"(.log2 {← iexprSrc a})"
+  | .log10 a => do .ok s!"(.log10 {← iexprSrc a})"
+  | .tan a => do .ok s!"(.tan {← iexprSrc a})"
+  | .asin a => do .ok s!"(.asin {← iexprSrc a})"
+  | .acos a => do .ok s!"(.acos {← iexprSrc a})"
+  | .ext .. => .error "registered extension functions cannot be exported"
 
 def ratSrc (q : ℚ) : String := s!"({q.num} / {q.den} : Rat)"
 
@@ -155,7 +172,7 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
   -- (export := file): the problem file (and the problem as Lean source) for the CLI workflow
   if let some p := cfg.export? then
     let some prob := prob? | throwError "interval_grid: this expression has operations the tool \
-      does not implement (only + - * / neg sqrt and natural powers)"
+      does not implement (registered extension functions)"
     let path ← relPath p
     IO.FS.writeFile path prob
     let src ← match iexprSrc e with

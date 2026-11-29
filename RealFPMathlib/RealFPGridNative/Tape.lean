@@ -7,8 +7,13 @@ import Std.Data.HashMap
 (`checkGrid_eq`, `rfl`). Natively it is `@[implemented_by checkGridImpl]`: the expression is
 compiled once to a flat tape and the whole tree walk (decode + interval evaluation of every leaf
 + goal test) runs in C (`c/grid_tape.c`, extern `rfg_check`, multithreaded with pthreads),
-calling realfp's own directed-rounding kernels `iv64_dir_*`. Expressions with other nodes
-(transcendental functions, `abs`, …) or arguments outside the C path's range fall back to the
+calling realfp's own directed-rounding kernels `iv64_dir_*`. The elementary functions of
+`IExpr` (exp, log, sin, cos, atan, sinh, cosh, tanh, log2, log10, tan, asin, acos, abs, inv, π,
+atan2) are on the tape too: exp, log and atan are evaluated directly in C with the CORE-MATH
+kernels `iv64_dir_*` (as `Interval64.exp` / `KF.logI` / `Interval64.atan`), sin and cos with a
+fast C test for the critical points (falling back to the Lean `Interval64.sin` / `cos` when it is
+undecided or `|x| > 2^20`), and the rest by calling realfp's own compiled `evalI` functions
+(`Tape.unaryFns`, `Tape.atan2Fn`) from C. Expressions with other nodes (`ext`) fall back to the
 compiled Lean specification (correct, about 100× slower).
 
 Trust: under `native_decide`, `rfg_check` is trusted to compute the specification.
@@ -22,7 +27,12 @@ open Interval64 Interval64.KF
 
 namespace RealFP.Grid
 
-/-- Tape opcodes: 0 var, 1 const, 2 add, 3 sub, 4 mul, 5 neg, 6 pow, 7 div, 8 sqrt.
+/-- Tape opcodes: 0 var, 1 const, 2 add, 3 sub, 4 mul, 5 neg, 6 pow, 7 div, 8 sqrt,
+9 elementary function `b` of `Interval64.KF.Tape.unaryFns` (0 exp, 1 log, 2 sin, 3 cos, 4 atan,
+5 sinh, 6 cosh, 7 tanh, 8 log2, 9 log10, 10 tan, 11 asin, 12 acos), 10 abs, 11 inv, 12 atan2.
+Ops 9–12 come from `.other e` nodes (`compile` leaves them to `evalI`): the argument is compiled
+and its register is `evalFE env (compile a) = evalI env a` (`evalFE_compile`), so the op computes
+exactly `evalI env e`.
 State: instructions, constants, and the register of every subexpression already emitted
 (common subexpressions are computed once; the key spells constants by their bit patterns). -/
 abbrev TapeSt := Array UInt32 × Array Float × Std.HashMap String Nat
@@ -60,8 +70,26 @@ partial def tapeAux : FExpr → StateT TapeSt Option (Nat × String)
       let (x, ka) ← tapeAux a
       let key := s!"(r{ka})"
       leaf key (emit key 8 x 0)
-  | _ => failure
+  | .other e => match e with
+    | .exp a => fn 0 a | .log a => fn 1 a | .sin a => fn 2 a | .cos a => fn 3 a
+    | .atan a => fn 4 a | .sinh a => fn 5 a | .cosh a => fn 6 a | .tanh a => fn 7 a
+    | .log2 a => fn 8 a | .log10 a => fn 9 a | .tan a => fn 10 a | .asin a => fn 11 a
+    | .acos a => fn 12 a
+    | .abs a => un "a" 10 a
+    | .inv a => un "i" 11 a
+    | .pi => tapeAux (.const Interval64.pi)
+    | .atan2 y x => bin "t" 12 (compile y) (compile x)
+    | _ => failure
 where
+  /-- `evalI` applied to an elementary function of `a` (`Tape.unaryFns[k]`). -/
+  fn (k : Nat) (a : IExpr) : StateT TapeSt Option (Nat × String) := do
+    let (x, ka) ← tapeAux (compile a)
+    let key := s!"(f{k} {ka})"
+    leaf key (emit key 9 x k)
+  un (s : String) (op : Nat) (a : IExpr) : StateT TapeSt Option (Nat × String) := do
+    let (x, ka) ← tapeAux (compile a)
+    let key := s!"({s}{ka})"
+    leaf key (emit key op x 0)
   leaf (key : String) (mk : StateT TapeSt Option Nat) : StateT TapeSt Option (Nat × String) := do
     let (_, _, memo) ← get
     match memo[key]? with
@@ -119,7 +147,9 @@ def problemText (fe : FExpr) (upper : Bool) (c : Nat) (env : List Interval64) : 
 /-- The C runtime (`c/grid_tape.c`). -/
 @[extern "rfg_check"]
 opaque checkTapeExt (code : @& ByteArray) (ks : @& FloatArray) (upper : UInt8) (c : UInt64)
-  (d : UInt32) (l0 : UInt32) (hex : @& String) (box : @& FloatArray) : Bool
+  (d : UInt32) (l0 : UInt32) (hex : @& String) (box : @& FloatArray)
+  (fns : @& Array (Interval64 → Interval64)) (atan2 : @& (Interval64 → Interval64 → Interval64)) :
+  Bool
 
 def checkGridSpec [ExtTbl] (fe : FExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
@@ -131,7 +161,7 @@ def checkGridImpl [ExtTbl] (fe : FExpr) (upper : Bool) (c d l0 : Nat) (hex : Str
   | some (code, ks) =>
       if env.length == d && 0 < d && d ≤ 16 && c < 2 ^ 64 && l0 < 2 ^ 20 then
         checkTapeExt code ks (if upper then 1 else 0) c.toUInt64 d.toUInt32 l0.toUInt32 hex
-          (boxFA env)
+          (boxFA env) Tape.unaryFns Tape.atan2Fn
       else checkGridSpec fe upper c d l0 hex env
   | none => checkGridSpec fe upper c d l0 hex env
 

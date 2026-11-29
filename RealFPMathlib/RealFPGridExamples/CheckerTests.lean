@@ -112,6 +112,103 @@ def randomTest (n : Nat) : IO Unit := do
   if bad > 0 then throw <| .userError s!"random: {bad} disagreements"
   IO.println s!"random: {n} expressions × 2 start depths agree ({trues} accepted at depth 0)"
 
+
+/-! ### Elementary functions (tape ops 9–12) -/
+
+/-- Random expressions with every elementary function of the tape. -/
+partial def randExprT (s : Nat) (depth d : Nat) : IExpr × Nat :=
+  let s := lcg s
+  let k := (s >>> 33) % (if depth == 0 then 3 else 24)
+  let un (f : IExpr → IExpr) : IExpr × Nat := let (a, s) := randExprT s (depth - 1) d; (f a, s)
+  let bin (f : IExpr → IExpr → IExpr) : IExpr × Nat :=
+    let (a, s) := randExprT s (depth - 1) d; let (b, s) := randExprT s (depth - 1) d; (f a b, s)
+  match k with
+  | 0 => (.var ((s >>> 40) % d), s)
+  | 1 => (IExpr.rat (((((s >>> 20) % 2001 : Nat) : Int) - 1000 : Rat) / (((s >>> 45) % 97 + 1 : Nat) : Rat)), s)
+  | 2 => (.pi, s)
+  | 3 => bin .add | 4 => bin .sub | 5 => bin .mul | 6 => bin .div
+  | 7 => un .exp | 8 => un .log | 9 => un .sin | 10 => un .cos | 11 => un .atan
+  | 12 => un .sinh | 13 => un .cosh | 14 => un .tanh | 15 => un .log2 | 16 => un .log10
+  | 17 => un .tan | 18 => un .asin | 19 => un .acos | 20 => un .abs | 21 => un .inv
+  | 22 => bin .atan2
+  | _ => un .sqrt
+
+def randomTestT (n : Nat) : IO Unit := do
+  let mut s := 987654321
+  let mut bad := 0
+  let mut trues := 0
+  let mut taped := 0
+  for _ in [0:n] do
+    s := lcg s
+    let d := (s >>> 40) % 3 + 1
+    let (e, s1) := randExprT s 4 d
+    s := s1
+    let mut bs : List (Rat × Rat) := []
+    for _ in [0:d] do
+      s := lcg s
+      let a : Int := ((s >>> 20) % 201 : Nat) - 100
+      let w := (s >>> 45) % 50 + 1
+      let sc : Rat := if (s >>> 10) % 4 == 0 then 1000000 else if (s >>> 10) % 4 == 1 then 1 / 128 else 1 / 7
+      bs := bs ++ [((a : Rat) * sc, ((a + w : Int) : Rat) * sc)]
+    s := lcg s
+    let upper := (s >>> 30) % 2 == 0
+    let c : Rat := ((((s >>> 35) % 2001 : Nat) : Int) - 1000 : Rat) / 100
+    let cb := if upper then (KI.ofRat c).lo else (KI.ofRat c).hi
+    let (hex, s2) := randHex s ((s >>> 50) % 12 + 1)
+    s := s2
+    let fe := compile e
+    if (toTape fe).isSome then taped := taped + 1
+    let E := env bs
+    unless agree fe upper cb d 0 hex E do bad := bad + 1
+    if checkGridSpec fe upper cb d 0 hex E then trues := trues + 1
+    unless agree fe upper cb d 3 hex E do bad := bad + 1
+  if bad > 0 then throw <| .userError s!"random (elementary functions): {bad} disagreements"
+  IO.println s!"random (elementary functions): {n} expressions ({taped} on the C tape) × 2 start depths agree ({trues} accepted at depth 0)"
+
+/-- `f (var 0)` on the one-variable box `X`, compared endpoint by endpoint: the checker's goal
+`hi ≤ c` / `c ≤ lo` at `c` = the specification's endpoint and at its neighbour must agree, so
+the C endpoints equal the specification's bit for bit. -/
+def endpointAgree (f : IExpr) (X : Interval64) : Bool :=
+  let fe := compile f
+  let r := evalFE [X] fe
+  let hi := r.hi.toBits.toNat
+  let lo := r.lo.toBits.toNat
+  -- neighbours in the order of `KF.le` on bit patterns: pattern ± 1 (sign handled by the spec)
+  [hi, hi + 1, hi - 1, lo, lo + 1, lo - 1].all fun c =>
+    c ≥ 2 ^ 64 || (agree fe true c 1 0 "0" [X] && agree fe false c 1 0 "0" [X])
+
+/-- Endpoints near multiples of π/2 (the sin / cos fast test and its fallback), and generic. -/
+def trigTest (n : Nat) : IO Unit := do
+  let mut s := 4242
+  let mut bad := 0
+  let hp : Float := 1.5707963267948966
+  for i in [0:n] do
+    s := lcg s
+    let k : Float := (((s >>> 20) % 4000001 : Nat).toFloat - 2000000.0) *
+      (if i % 3 == 0 then 1.0 else if i % 3 == 1 then 0.001 else 1.0e-6)
+    s := lcg s
+    let near : Float := ((s >>> 11) % 2000001 : Nat).toFloat * 1.0e-6 - 1.0
+    let eps : Float := near * (if (s >>> 3) % 4 == 0 then 1.0e-12 else if (s >>> 3) % 4 == 1 then 1.0e-6 else 1.0)
+    let a := (k.round) * hp + eps
+    s := lcg s
+    let w : Float := ((s >>> 13) % 1000001 : Nat).toFloat * 1.0e-6 *
+      (if (s >>> 5) % 3 == 0 then 1.0e-9 else if (s >>> 5) % 3 == 1 then 1.0 else 10.0)
+    let X : Interval64 := ⟨a, a + w⟩
+    for f in [IExpr.sin (.var 0), .cos (.var 0), .exp (.var 0), .log (.var 0), .atan (.var 0),
+              .tanh (.var 0), .abs (.var 0), .inv (.var 0)] do
+      unless endpointAgree f X do bad := bad + 1
+  -- special values
+  for X in [(⟨0, 0⟩ : Interval64), ⟨-0.0, 0⟩, ⟨0, 1⟩, ⟨-1, 0⟩, ⟨1e-320, 1e-300⟩, ⟨-Float.inf, 0⟩,
+            ⟨0, Float.inf⟩, ⟨-Float.inf, Float.inf⟩, ⟨1, Float.inf⟩, ⟨Float.inf, Float.inf⟩,
+            ⟨2, 1⟩, ⟨-2, -1⟩, ⟨1e300, 1e308⟩, ⟨-710, 710⟩, ⟨1048575, 1048577⟩, ⟨0.0/0.0, 1⟩] do
+    for f in [IExpr.sin (.var 0), .cos (.var 0), .exp (.var 0), .log (.var 0), .atan (.var 0),
+              .sinh (.var 0), .cosh (.var 0), .tanh (.var 0), .log2 (.var 0), .log10 (.var 0),
+              .tan (.var 0), .asin (.var 0), .acos (.var 0), .abs (.var 0), .inv (.var 0),
+              .atan2 (.var 0) (.rat 1), .atan2 (.rat (-1)) (.var 0)] do
+      unless endpointAgree f X do bad := bad + 1
+  if bad > 0 then throw <| .userError s!"elementary endpoints: {bad} disagreements"
+  IO.println s!"elementary endpoints: {n} intervals × 8 functions and 16 special intervals × 17 agree bit for bit"
+
 end RealFP.Grid.Tests
 
 open RealFP.Grid.Tests in
@@ -122,3 +219,10 @@ open RealFP.Grid.Tests in
   -- a larger certificate: the multithreaded path of the C checker
   mutationTest "Nesbitt 1/64 (threaded)" eNES false (3/2 - 1/64) [(-1,1),(-1,1),(-1,1)] 64
   randomTest 3000
+  randomTestT 3000
+  trigTest 20000
+  -- a threaded check with elementary functions: exp (sin (x + y)) ≤ e + 1/32 on [-3,3]^2, with
+  -- sin (x + y) written as sin x cos y + cos x sin y
+  mutationTest "exp (sin x cos y + cos x sin y) (threaded)"
+    (.exp (.add (.mul (.sin (.var 0)) (.cos (.var 1))) (.mul (.cos (.var 0)) (.sin (.var 1))))) true
+    (27495 / 10000) [(-3,3),(-3,3)] 64
