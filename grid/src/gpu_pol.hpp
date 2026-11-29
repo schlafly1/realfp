@@ -19,6 +19,23 @@ struct G64 {
   static __device__ __forceinline__ double nan() { return __longlong_as_double(0x7ff8000000000000ll); }
   static __device__ __forceinline__ double lo_of(double x) { return x; }
   static __device__ __forceinline__ double hi_of(double x) { return x; }
+  /* elementary functions: CUDA double precision, round to nearest, documented max error <= 2 ulp
+     (CUDA Math API, "Mathematical Functions" appendix), padded by 4 ulp */
+  static const int PAD = 4;
+  static constexpr double TWO_OVER_PI = 0x1.45f306dc9c883p-1, HALF_PI = 0x1.921fb54442d18p0;
+  static constexpr double TRIG_MAX = 0x1p20, TRIG_M = 0x1p-20;
+  static __device__ __forceinline__ double abs_(double x) { return fabs(x); }
+  static __device__ __forceinline__ double floor_(double x) { return floor(x); }
+  static __device__ __forceinline__ double f(int k, double x) {
+    switch (k) {
+      case 0: return exp(x); case 1: return log(x); case 2: return sin(x); case 3: return cos(x);
+      case 4: return atan(x); case 5: return sinh(x); case 6: return cosh(x); case 7: return tanh(x);
+      case 8: return log2(x); case 9: return log10(x); case 10: return tan(x); case 11: return asin(x);
+      default: return acos(x);
+    }
+  }
+  static __device__ __forceinline__ double dn(double y) { for (int i = 0; i < PAD; i++) y = nextafter(y, -inf()); return y; }
+  static __device__ __forceinline__ double up(double y) { for (int i = 0; i < PAD; i++) y = nextafter(y, inf()); return y; }
 };
 struct G32 {
   typedef float T;
@@ -36,6 +53,23 @@ struct G32 {
   static __device__ __forceinline__ float nan() { return __int_as_float(0x7fc00000); }
   static __device__ __forceinline__ float lo_of(double x) { return __double2float_rd(x); }
   static __device__ __forceinline__ float hi_of(double x) { return __double2float_ru(x); }
+  /* elementary functions: CUDA single precision, round to nearest, documented max error <= 4 ulp
+     (tanf; the others <= 3), padded by 6 ulp; sin / cos critical points decided for |x| <= 2^10 */
+  static const int PAD = 6;
+  static constexpr float TWO_OVER_PI = 0x1.45f306p-1f, HALF_PI = 0x1.921fb6p0f;
+  static constexpr float TRIG_MAX = 0x1p10f, TRIG_M = 0x1p-6f;
+  static __device__ __forceinline__ float abs_(float x) { return fabsf(x); }
+  static __device__ __forceinline__ float floor_(float x) { return floorf(x); }
+  static __device__ __forceinline__ float f(int k, float x) {
+    switch (k) {
+      case 0: return expf(x); case 1: return logf(x); case 2: return sinf(x); case 3: return cosf(x);
+      case 4: return atanf(x); case 5: return sinhf(x); case 6: return coshf(x); case 7: return tanhf(x);
+      case 8: return log2f(x); case 9: return log10f(x); case 10: return tanf(x); case 11: return asinf(x);
+      default: return acosf(x);
+    }
+  }
+  static __device__ __forceinline__ float dn(float y) { for (int i = 0; i < PAD; i++) y = nextafterf(y, -inf()); return y; }
+  static __device__ __forceinline__ float up(float y) { for (int i = 0; i < PAD; i++) y = nextafterf(y, inf()); return y; }
 };
 
 struct Par { uint32_t d, n; int upper; double c; float c32; };

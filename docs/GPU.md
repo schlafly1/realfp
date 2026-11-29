@@ -52,7 +52,7 @@ following hold:
 
 | question | `interval` / `realfp` | `interval_grid` |
 |---|---|---|
-| **Operations** | everything realfp supports, including `exp`, `log`, `sin`, `atan`, … | `+ − * /`, negation, `√`, natural powers only |
+| **Operations** | everything realfp supports, including registered extension functions | `+ − * /`, negation, `√`, powers, and realfp's built-in elementary functions (`exp`, `log`, `sin`, `cos`, `atan`, …; see [Elementary functions](#elementary-functions)) |
 | **Trust** | `kernel` (default, standard axioms only) or `native` | always `native_decide` (+ the C checker) |
 | **Boxes needed** | up to about 10⁴ to 10⁵. It ran at 20–60 boxes/s on the 6–8-variable showcases, faster in low dimension; each box also tries derivative tests, which often cut the count by orders of magnitude | 10⁵ to 10¹⁰ plain bisection boxes |
 | **Dimension** | 1–3 comfortably; more if the margin is wide | 2–16 variables; it pays off most in 4–8 dimensions |
@@ -66,8 +66,8 @@ Rules of thumb:
   dimension is 4 or more, `interval_grid` is likely the right tool.
 * **Low dimension, wide margin:** use `interval`. A few hundred boxes suffice, and `interval`
   can stay kernel-only.
-* **Transcendental functions:** use `interval`. The grid checker only has the polynomial,
-  rational and `√` operations.
+* **Elementary functions:** both handle them. Functions registered through realfp's
+  extension registry (`ext`) are `interval`-only.
 * **Kernel-only proofs:** these cannot use `interval_grid`. The kernel checks about 15
   boxes per second, so a GPU certificate with millions of leaves is out of reach. For the
   kernel, use `interval`'s derivative certificates. The GPU can still help you explore.
@@ -95,6 +95,50 @@ Rules of thumb:
   term backend).
 * **Not affected:** realfp's core, its default build, and the trust of every other realfp
   proof are unchanged. A file that does not import `RealFPGrid` cannot depend on the checker.
+
+## Elementary functions
+
+`interval_grid` and `#grid_export` accept `Real.exp`, `Real.log`, `Real.sin`, `Real.cos`,
+`Real.arctan`, and also `Real.sinh`, `Real.cosh`, `Real.tanh`, `Real.tan`, `Real.arcsin`,
+`Real.arccos`, `Real.logb 2`, `Real.logb 10`, `|·|`, `x⁻¹`, `Real.pi` and `atan2` (`Complex.arg`):
+the expressions realfp's `interval` reifies, except registered extension functions. Examples:
+`RealFPGridExamples/Elementary.lean`.
+
+```lean
+theorem sin_add_le (x y : ℝ) (hx : -3 ≤ x) (hx' : x ≤ 3) (hy : -3 ≤ y) (hy' : y ≤ 3) :
+    Real.sin x * Real.cos y + Real.cos x * Real.sin y ≤ 1 + 1 / 64 := by
+  interval_grid (cert := "certs/sin_add_le.cert")
+```
+
+**Soundness.** Nothing new is proved or assumed about the functions. The checker's
+specification `checkGridSpec` evaluates every node with realfp's own interval functions
+(`evalI`: `Interval64.exp`, `KF.logI`, `Interval64.sin`, …), whose enclosure theorems over `ℝ`
+are realfp's existing ones (CORE-MATH kernels with directed rounding, verified range
+reduction for `sin` / `cos` / `tan` with exact rational multiples of π); `RealFPGrid.Sound` lifts
+them to the certificate unchanged. Only the C implementation of the checker is new trusted code:
+
+| function | C checker (`c/grid_tape.c`) |
+|---|---|
+| `exp`, `atan` | `[down lo, up hi]` with realfp's `iv64_dir_*` kernels, as `Interval64.exp` / `atan` |
+| `log` | as `KF.logI` (the whole line unless `lo > 0`) and `Interval64.log`, same kernels |
+| `sin`, `cos` | a fast double-precision test that no critical point lies in the box, decided only with a margin (2⁻²⁰ of a period, `|x| ≤ 2²⁰`) larger than its rounding error; otherwise it calls the compiled Lean `Interval64.sin` / `cos` |
+| the others, `atan2` | calls realfp's compiled interval functions (`Tape.unaryFns`) from C |
+
+The C-versus-spec tests (`RealFPGridExamples/CheckerTests.lean`) compare the two bit for bit on
+3000 random expressions with every function, 20000 intervals near multiples of π/2 (up to
+2·10⁶, beyond the fast test's range) and special intervals (zeros, infinities, NaN, huge), and
+a threaded mutation test.
+
+**Search tool.** The CPU and GPU engines do not reproduce the checker's functions bit for bit:
+they call the libm / CUDA function (round to nearest) and widen the result by 4 ulp (binary64)
+or 6 ulp (binary32), more than CUDA's documented maximum errors (≤ 2 ulp in double, ≤ 4 ulp in
+float, CUDA Math API) and glibc's for these functions on x86-64 / aarch64. Even if a library
+were less accurate, the result would only be a rejected certificate, never a wrong theorem. Critical points of `sin` / `cos` and poles of `tan` are excluded only
+with a margin; otherwise the engines take `[−1, 1]` or the whole line. So their enclosures
+contain the checker's and their certificates pass it; `grid/tests/ToolTest.lean` checks that
+on random problems. Certificates from `cpu` and `gpu64` are therefore no longer guaranteed to
+be identical, nor minimal, for problems with these functions (they still are for polynomial
+ones).
 
 ## Install
 
@@ -294,8 +338,11 @@ take months or more.
 
 ## Limitations
 
-* **Operations:** `+ − * /`, negation, `√`, and natural powers. There are no transcendental
-  functions; use realfp's `interval`.
+* **Operations:** `+ − * /`, negation, `√`, natural powers and realfp's built-in elementary
+  functions. Registered extension functions (`ext`) are not supported; use `interval`.
+* **Elementary functions in the checker:** `sin` / `cos` outside `|x| ≤ 2²⁰`, or near a critical
+  point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2` go through
+  compiled Lean code (correct but slower than the C paths for `exp`, `log`, `atan`).
 * **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, and conjunctions
   of these. Strict `<` is not supported; prove a slightly tighter `≤`.
 * **Method:** plain bisection (round-robin over variables), with no derivatives or Taylor

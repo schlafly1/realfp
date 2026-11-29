@@ -28,9 +28,16 @@ grid/showcase.sh NAME MODULE K [K1] [ENGINE]   # big certificates → Lean theor
 
   On the GPU, the tape is compiled with NVRTC into straight-line code. `RFG_NOJIT=1` uses
   the interpreter instead.
+* **Elementary functions** (tape op 9 `fn k`, 10 `abs`, 11 `inv`, 12 `atan2`): libm (`cpu`)
+  or CUDA (`gpu64`, `gpu32`) results rounded to nearest, widened by 4 ulp (binary64) or 6 ulp
+  (binary32); critical points of `sin` / `cos` and poles of `tan` are excluded only with a
+  margin. These enclosures contain the checker's (which uses CORE-MATH with directed
+  rounding), so certificates pass it, but they can be a little larger than necessary.
+  `tests/ToolTest.lean` checks tool certificates against the checker on random problems
+  (`cd RealFPMathlib && RFG_ENGINE=gpu64 lake lean ../grid/tests/ToolTest.lean`).
 * **Identical certificates:** every engine walks the same tree as the checker (midpoint
-  `lo·0.5 + hi·0.5` in binary64, split variable `level mod d`). `cpu` and `gpu64` give
-  bit-identical certificates, and so does `gpu32` on R8.
+  `lo·0.5 + hi·0.5` in binary64, split variable `level mod d`). For polynomial / rational /
+  `√` problems, `cpu` and `gpu64` give bit-identical certificates, and so does `gpu32` on R8.
 * **Memory:** a level that does not fit in the frontier capacity (`--cap`, chosen from the
   GPU memory by default) is finished in chunks of its remaining boxes, without redoing work.
 * **Measured (DGX Spark GB10):** R8 ≥ −9 (1.07·10¹⁰ nodes) takes 112 s on gpu32, 176 s on

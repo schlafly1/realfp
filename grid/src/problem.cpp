@@ -60,8 +60,10 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   if (!ok) { err = "malformed problem file"; return false; }
   for (int k = 0; k < n; k++) {
     uint32_t op = P.code[3 * k], a = P.code[3 * k + 1], b = P.code[3 * k + 2];
-    if (op > 8 || (op == 1 && a >= (uint32_t)m) || (op >= 2 && op <= 8 && a >= (uint32_t)k) ||
-        (((op >= 2 && op <= 4) || op == 7) && b >= (uint32_t)k)) { err = "bad tape instruction"; return false; }
+    if (op > 12 || (op == 1 && a >= (uint32_t)m) || (op >= 2 && op <= 12 && a >= (uint32_t)k) ||
+        (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= (uint32_t)k) || (op == 9 && b > 12)) {
+      err = "bad tape instruction"; return false;
+    }
   }
   return true;
 }

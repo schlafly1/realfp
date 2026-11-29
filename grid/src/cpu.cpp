@@ -23,6 +23,23 @@ struct C64 {
   static inline double sqrt_u(double a) { return iv64r_sqrt(a, 1); }
   static inline double inf() { return INFINITY; }
   static inline double nan() { return NAN; }
+  /* elementary functions: libm (glibc), round to nearest, padded by 4 ulp. Untrusted: too narrow a
+     result could only make the checker reject a certificate. */
+  static const int PAD = 4;
+  static constexpr double TWO_OVER_PI = 0x1.45f306dc9c883p-1, HALF_PI = 0x1.921fb54442d18p0;
+  static constexpr double TRIG_MAX = 0x1p20, TRIG_M = 0x1p-20;
+  static inline double abs_(double x) { return fabs(x); }
+  static inline double floor_(double x) { return floor(x); }
+  static inline double f(int k, double x) {
+    switch (k) {
+      case 0: return exp(x); case 1: return log(x); case 2: return sin(x); case 3: return cos(x);
+      case 4: return atan(x); case 5: return sinh(x); case 6: return cosh(x); case 7: return tanh(x);
+      case 8: return log2(x); case 9: return log10(x); case 10: return tan(x); case 11: return asin(x);
+      default: return acos(x);
+    }
+  }
+  static inline double dn(double y) { for (int i = 0; i < PAD; i++) y = nextafter(y, -INFINITY); return y; }
+  static inline double up(double y) { for (int i = 0; i < PAD; i++) y = nextafter(y, INFINITY); return y; }
 };
 
 template <class F> static void par_for(int T, uint64_t n, F f) {

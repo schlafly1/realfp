@@ -19,6 +19,15 @@ between minor versions.
   - `grid/showcase.sh` + `grid/gen_lean.py` for certificates with 10⁸–10¹⁰ boxes: split
     certificates, parallel Lean checks, and a checked glue proof.
   - The experiment it grew from stays in `experimental/gpu/manybox/`.
+  - Elementary functions in `interval_grid` / `#grid_export`: `exp`, `log`, `sin`, `cos`,
+    `atan`, `sinh`, `cosh`, `tanh`, `tan`, `arcsin`, `arccos`, `logb 2`, `logb 10`, `|·|`,
+    `x⁻¹`, `π`, `atan2`. The checker's spec is unchanged (realfp's proved interval
+    functions), so no new axioms or proofs; the C checker evaluates `exp` / `log` / `atan`
+    with realfp's CORE-MATH kernels and `sin` / `cos` with a fast critical-point test, and
+    calls realfp's compiled interval functions for the rest. More C-versus-spec tests;
+    examples in `RealFPGridExamples/Elementary.lean`. The search tool's CPU and CUDA engines
+    use libm / CUDA functions widened by 4 ulp (binary64) or 6 ulp (binary32), and
+    `grid/tests/ToolTest.lean` checks their certificates against the checker.
 - CI: a new `build-arm64` job (`ubuntu-24.04-arm`) runs the core build, the tests and the
   RealFPMathlib core on aarch64 (RN + error-term backend). Both jobs also build the
   `RealFP.Grid` libraries and run their checker tests, build `realfp-grid` CPU-only and

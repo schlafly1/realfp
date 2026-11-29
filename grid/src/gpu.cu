@@ -51,6 +51,10 @@ __device__ __forceinline__ IVT<typename R::T> eval_box(const Par &p, const doubl
       case 6: Reg[k] = iv_pown<R>(Reg[a], b); break;
       case 7: Reg[k] = iv_mul<R>(Reg[a], iv_inv<R>(Reg[b])); break;
       case 8: Reg[k] = iv_sqrtI<R>(Reg[a]); break;
+      case 9: Reg[k] = iv_fn<R>(b, Reg[a]); break;
+      case 10: Reg[k] = iv_abs<R>(Reg[a]); break;
+      case 11: Reg[k] = iv_inv<R>(Reg[a]); break;
+      case 12: Reg[k] = iv_atan2<R>(Reg[a], Reg[b]); break;
       default: Reg[k] = iv_invalid<R>(); break;
     }
   }
@@ -123,6 +127,10 @@ static std::string jit_source(const Problem &P, bool fp32) {
       case 6: s << "iv_pown<R>(r" << a << ", " << b << "u);"; break;
       case 7: s << "iv_mul<R>(r" << a << ", iv_inv<R>(r" << b << "));"; break;
       case 8: s << "iv_sqrtI<R>(r" << a << ");"; break;
+      case 9: s << "iv_fn<R>(" << b << "u, r" << a << ");"; break;
+      case 10: s << "iv_abs<R>(r" << a << ");"; break;
+      case 11: s << "iv_inv<R>(r" << a << ");"; break;
+      case 12: s << "iv_atan2<R>(r" << a << ", r" << b << ");"; break;
       default: s << "iv_invalid<R>();"; break;
     }
     s << "\n";

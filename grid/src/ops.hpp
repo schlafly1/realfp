@@ -131,6 +131,108 @@ template <class P> HD IVT<typename P::T> iv_sqrtI(IVT<typename P::T> a) {
   return iv_sqrt<P>(a);
 }
 
+/* ---- elementary functions (tape op 9 fn k, 10 abs, 11 inv, 12 atan2) ----
+
+   Not mirrored bit for bit: the checker calls CORE-MATH with directed rounding (correctly
+   rounded) and realfp's interval logic; here P::f(k, x) is the hardware/libm function rounded to
+   nearest, whose documented error is at most 2 ulp in binary64 (CUDA Math API, glibc) and 4 ulp in
+   binary32 (CUDA), and P::dn / P::up step the result outward by P::PAD ulps (4 / 6). The interval
+   logic below is at least as wide as the checker's (critical points and poles of sin, cos, tan
+   are included with a margin), so a box accepted here is normally accepted by the checker. That
+   is only a matter of efficiency: the checker decides. */
+enum { FN_EXP, FN_LOG, FN_SIN, FN_COS, FN_ATAN, FN_SINH, FN_COSH, FN_TANH, FN_LOG2, FN_LOG10,
+       FN_TAN, FN_ASIN, FN_ACOS };
+
+/* f(x) enclosed: [dn(f x), up(f x)] */
+template <class P> HD typename P::T fd(int k, typename P::T x) { return P::dn(P::f(k, x)); }
+template <class P> HD typename P::T fu(int k, typename P::T x) { return P::up(P::f(k, x)); }
+
+/* increasing function on the whole line */
+template <class P> HD IVT<typename P::T> iv_incr(int k, IVT<typename P::T> a) {
+  if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
+  IVT<typename P::T> r = {fd<P>(k, a.lo), fu<P>(k, a.hi)}; return r;
+}
+/* log, log2, log10 (KF.logI / logBI: whole unless lo > 0) */
+template <class P> HD IVT<typename P::T> iv_logk(int k, IVT<typename P::T> a) {
+  typedef typename P::T T;
+  if (!(0 < a.lo)) return iv_whole<P>();
+  if (isn_(a.hi)) return iv_invalid<P>();
+  T hi;
+  if (isinf_(a.hi)) { if (a.hi > 0) hi = P::inf(); else return iv_invalid<P>(); }
+  else if (a.hi > 0) hi = fu<P>(k, a.hi);
+  else if (a.hi == 0) hi = -P::inf();
+  else return iv_invalid<P>();
+  T lo = isinf_(a.lo) ? P::dn(P::inf()) : fd<P>(k, a.lo);
+  IVT<T> r = {lo, hi}; return r;
+}
+/* Is [lo, hi] free of points ≡ c·π/2 (mod 2π), with a margin? Conservative: false if unsure. */
+template <class P> HD bool avoids_m(typename P::T lo, typename P::T hi, int c) {
+  typedef typename P::T T;
+  if (!(P::abs_(lo) <= P::TRIG_MAX && P::abs_(hi) <= P::TRIG_MAX)) return false;
+  T u1 = (lo * P::TWO_OVER_PI - (T)c) * (T)0.25 - P::TRIG_M;
+  T u2 = (hi * P::TWO_OVER_PI - (T)c) * (T)0.25 + P::TRIG_M;
+  return P::floor_(u1) == P::floor_(u2);
+}
+template <class P> HD IVT<typename P::T> iv_sincos(bool cosine, IVT<typename P::T> a) {
+  typedef typename P::T T;
+  if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
+  IVT<T> r = {P::dn((T)-1), P::up((T)1)};
+  if (isinf_(a.lo) || isinf_(a.hi)) return r;
+  int k = cosine ? FN_COS : FN_SIN;
+  if (avoids_m<P>(a.lo, a.hi, cosine ? 2 : 3)) r.lo = fmin_l(fd<P>(k, a.lo), fd<P>(k, a.hi));
+  if (avoids_m<P>(a.lo, a.hi, cosine ? 0 : 1)) r.hi = fmax_l(fu<P>(k, a.lo), fu<P>(k, a.hi));
+  return r;
+}
+/* tan: increasing between poles at π/2 + kπ */
+template <class P> HD IVT<typename P::T> iv_tan(IVT<typename P::T> a) {
+  if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
+  if (isinf_(a.lo) || isinf_(a.hi) || !(avoids_m<P>(a.lo, a.hi, 1) && avoids_m<P>(a.lo, a.hi, 3)))
+    return iv_whole<P>();
+  IVT<typename P::T> r = {fd<P>(FN_TAN, a.lo), fu<P>(FN_TAN, a.hi)}; return r;
+}
+/* cosh: decreasing then increasing, minimum 1 at 0 */
+template <class P> HD IVT<typename P::T> iv_cosh(IVT<typename P::T> a) {
+  typedef typename P::T T;
+  if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
+  if (0 <= a.lo) { IVT<T> r = {fd<P>(FN_COSH, a.lo), fu<P>(FN_COSH, a.hi)}; return r; }
+  if (a.hi <= 0) { IVT<T> r = {fd<P>(FN_COSH, a.hi), fu<P>(FN_COSH, a.lo)}; return r; }
+  IVT<T> r = {P::dn((T)1), fmax_l(fu<P>(FN_COSH, a.lo), fu<P>(FN_COSH, a.hi))}; return r;
+}
+/* asin (increasing), acos (decreasing), clamped to [-1, 1] as Mathlib's arcsin / arccos */
+template <class P> HD typename P::T clamp1(typename P::T x) { return x < -1 ? -1 : (x > 1 ? 1 : x); }
+template <class P> HD IVT<typename P::T> iv_asin(IVT<typename P::T> a) {
+  if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
+  IVT<typename P::T> r = {fd<P>(FN_ASIN, clamp1<P>(a.lo)), fu<P>(FN_ASIN, clamp1<P>(a.hi))}; return r;
+}
+template <class P> HD IVT<typename P::T> iv_acos(IVT<typename P::T> a) {
+  if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
+  IVT<typename P::T> r = {fd<P>(FN_ACOS, clamp1<P>(a.hi)), fu<P>(FN_ACOS, clamp1<P>(a.lo))}; return r;
+}
+template <class P> HD IVT<typename P::T> iv_fn(uint32_t k, IVT<typename P::T> a) {
+  switch (k) {
+    case FN_EXP: case FN_ATAN: case FN_SINH: case FN_TANH: return iv_incr<P>((int)k, a);
+    case FN_LOG: case FN_LOG2: case FN_LOG10: return iv_logk<P>((int)k, a);
+    case FN_SIN: return iv_sincos<P>(false, a);
+    case FN_COS: return iv_sincos<P>(true, a);
+    case FN_COSH: return iv_cosh<P>(a);
+    case FN_TAN: return iv_tan<P>(a);
+    case FN_ASIN: return iv_asin<P>(a);
+    case FN_ACOS: return iv_acos<P>(a);
+    default: return iv_whole<P>();
+  }
+}
+/* atan2 y x as KF.atan2I: x > 0: atan (y/x); y > 0: π/2 - atan (x/y); y < 0: -π/2 - atan (x/y);
+   otherwise [-π, π] */
+template <class P> HD IVT<typename P::T> iv_atan2(IVT<typename P::T> y, IVT<typename P::T> x) {
+  typedef typename P::T T;
+  if (anynan(y, x)) return iv_invalid<P>();
+  IVT<T> hp = {P::dn(P::HALF_PI), P::up(P::HALF_PI)};
+  if (0 < x.lo) return iv_incr<P>(FN_ATAN, iv_mul<P>(y, iv_inv<P>(x)));
+  if (0 < y.lo) return iv_sub<P>(hp, iv_incr<P>(FN_ATAN, iv_mul<P>(x, iv_inv<P>(y))));
+  if (y.hi < 0) return iv_sub<P>(iv_neg(hp), iv_incr<P>(FN_ATAN, iv_mul<P>(x, iv_inv<P>(y))));
+  IVT<T> r = {P::dn(-2 * P::HALF_PI), P::up(2 * P::HALF_PI)}; return r;
+}
+
 /* evalFE on the tape: X = variables (d of them), K = constants, R = registers (n). */
 template <class P>
 HD IVT<typename P::T> tape_eval(const uint32_t *code, uint32_t n, const IVT<typename P::T> *K,
@@ -148,6 +250,10 @@ HD IVT<typename P::T> tape_eval(const uint32_t *code, uint32_t n, const IVT<type
       case 6: R[k] = iv_pown<P>(R[a], b); break;
       case 7: R[k] = iv_mul<P>(R[a], iv_inv<P>(R[b])); break;
       case 8: R[k] = iv_sqrtI<P>(R[a]); break;
+      case 9: R[k] = iv_fn<P>(b, R[a]); break;
+      case 10: R[k] = iv_abs<P>(R[a]); break;
+      case 11: R[k] = iv_inv<P>(R[a]); break;
+      case 12: R[k] = iv_atan2<P>(R[a], R[b]); break;
       default: R[k] = iv_invalid<P>(); break;
     }
   }
