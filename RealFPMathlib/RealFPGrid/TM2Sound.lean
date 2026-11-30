@@ -365,4 +365,56 @@ theorem q2F_sound (e : IExpr) (upper : Bool) (g : KI → Bool) (hg : CanonOK g) 
         ∑ k ∈ range n, gk k * u k := rfl
     linarith
 
+/-- Soundness of the format-3 checker: every accepted tree proves `P` on its box. -/
+theorem checkQ_sound (e : IExpr) (upper : Bool) (g : KI → Bool) (hg : CanonOK g) (P : ℝ → Prop)
+    (hgP : ∀ F, WF F → g F = true → ∀ y ∈ (toI F).toSet, P y)
+    (hP : ∀ y z, (if upper then z ≤ y else y ≤ z) → P y → P z) :
+    ∀ (t : QCert) (env : List KI) (xs : List ℝ), (∀ X ∈ env, WF X) →
+      List.Forall₂ (fun x X => x ∈ (toI X).toSet) xs env →
+      checkQ e upper g t (env.map toIC) = true → P (e.denote xs) := by
+  intro t
+  induction t with
+  | leaf k =>
+    intro env xs hw hxs h
+    obtain ⟨h1, h2⟩ := encF_eq e k env hw
+    simp only [checkQ, h1, bitsOf_toI h2] at h
+    have m := RealFP.encK_mem e (toEC e k env) env xs hw hxs
+    exact hgP _ m.2 (hg _ _ h) _ m.1
+  | q2 =>
+    intro env xs hw hxs h
+    exact q2F_sound e upper g hg P hgP hP env xs hw hxs h
+  | split i m l r ihl ihr =>
+    intro env xs hw hxs h
+    rw [checkQ_split_map] at h
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨⟨⟨hn, hm⟩, hcl⟩, hcr⟩ := h
+    have hm' : m < 2 ^ 64 := Nat.blt_eq ▸ hm
+    have hwi := getD_wf hw i
+    have hx := RealFP.getD_mem_toI hxs i
+    generalize env.getD i zeroK = X at hx hwi hcl hcr
+    rcases RealFP.split_mem (lo := X.lo) (hi := X.hi) hm' hn hx with h1 | h1
+    · exact ihl (env.set i ⟨X.lo, m⟩) xs (set_wf hw i (Y := ⟨X.lo, m⟩) ⟨hwi.1, hm'⟩)
+        (RealFP.forall2_set hxs i (Y := ⟨X.lo, m⟩) h1) hcl
+    · exact ihr (env.set i ⟨m, X.hi⟩) xs (set_wf hw i (Y := ⟨m, X.hi⟩) ⟨hm', hwi.2⟩)
+        (RealFP.forall2_set hxs i (Y := ⟨m, X.hi⟩) h1) hcr
+
+/-- `e ≤ c` on the boxes `bs` from one format-3 (second-order) certificate. -/
+theorem proveQ_le (e : IExpr) (bs : List (ℚ × ℚ)) (c : ℚ) (d : Nat) (hex : String)
+    (h : checkGridQ e true (KI.ofRat c).lo d 0 hex ((boxes bs).map toIC) = true)
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : e.denote xs ≤ (c : ℝ) := by
+  rw [checkGridQ_eq] at h
+  simp only [↓reduceIte] at h
+  exact checkQ_sound e true _ (gLe_canon _) (fun y => y ≤ (c : ℝ)) (RealFP.gLe_sound c)
+    (fun y z h hy => by simp only [↓reduceIte] at h; linarith) _ _ _ (boxes_wf bs)
+    (RealFP.boxes_mem hxs) h
+
+theorem proveQ_ge (e : IExpr) (bs : List (ℚ × ℚ)) (c : ℚ) (d : Nat) (hex : String)
+    (h : checkGridQ e false (KI.ofRat c).hi d 0 hex ((boxes bs).map toIC) = true)
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : (c : ℝ) ≤ e.denote xs := by
+  rw [checkGridQ_eq] at h
+  simp only [Bool.false_eq_true, ↓reduceIte] at h
+  exact checkQ_sound e false _ (gGe_canon _) (fun y => (c : ℝ) ≤ y) (RealFP.gGe_sound c)
+    (fun y z h hy => by simp only [Bool.false_eq_true, ↓reduceIte] at h; linarith) _ _ _
+    (boxes_wf bs) (RealFP.boxes_mem hxs) h
+
 end RealFP.Grid

@@ -127,4 +127,14 @@ theorem checkQ_split_map [ExtTbl] (e : IExpr) (upper : Bool) (g : KI → Bool) (
   simp only [checkQ, getD_map_toIC, List.map_set]
   rfl
 
+/-- Format-3 grid check (the native C checker is attached with `implemented_by` below). -/
+def checkGridQ [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
+    (env : List Interval64) : Bool :=
+  checkGridQSpec e upper c d l0 hex env
+
+theorem checkGridQ_eq [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
+    (env : List Interval64) :
+    checkGridQ e upper c d l0 hex env =
+      checkQ e upper (if upper then gLe c else gGe c) (decodeGridQ d l0 hex env) env := rfl
+
 end RealFP.Grid
