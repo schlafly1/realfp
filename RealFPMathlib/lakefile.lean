@@ -79,3 +79,10 @@ lean_lib RealFPGridExamples where
     hours of CPU time), so this library is built only by that script. -/
 lean_lib RealFPGridShowcase where
   globs := #[.andSubmodules `RealFPGridShowcase]
+
+/-- Mathlib-free part of the SOS certificates (`docs/SOS.md`): data and the exact check over
+    `Rat`, compiled to native code for `native_decide` and the `realfp_sos` tactic. Imported by
+    `RealFPMathlib.SOS.Basic` (so it is built with the default target). -/
+lean_lib RealFPSOSNative where
+  roots := #[`RealFPSOSNative]
+  precompileModules := true

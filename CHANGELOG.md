@@ -6,6 +6,22 @@ between minor versions.
 
 ## Unreleased
 
+- **Sum-of-squares certificates** (`realfp_sos`, [docs/SOS.md](docs/SOS.md)): polynomial
+  inequalities over `ℝ`, globally or under polynomial hypotheses (boxes, orthants, `Set`
+  intervals, equations), with exact rational certificates `q · p = eps + Σ g_K σ_K`
+  (Putinar / Schmüdgen products / Artin multiplier `q`). Checked by `decide +kernel` (standard
+  axioms only) or, with `(native := true)`, `native_decide`. Bounds that are attained work
+  (Motzkin on all of `ℝ²`, Chebyshev, Cauchy–Schwarz); strict goals via `eps > 0`.
+  - `RealFPSOSNative` (new Mathlib-free, precompiled library: data and checker over `Rat`),
+    `RealFPMathlib/SOS/Basic.lean` (soundness: `RealFP.SOS.Cert.nonneg`, `Cert.pos`),
+    `RealFPMathlib/SOS/Tactic.lean` (`realfp_sos`, imported by `import RealFPMathlib`).
+  - Untrusted search tool `sos/realfp_sos.py` (Python: cvxpy + Clarabel, python-flint):
+    Newton polytope, facial reduction at rational zeros and rationalised Gram kernels, exact
+    rounding and `LDLᵀ`; `sos/test_tool.sh`. The tactic calls it when no certificate is given
+    and prints the certificate to paste; certificate files are supported.
+  - Examples `RealFPMathlib/Examples/SOS.lean` (Motzkin, AM–GM, Schur, Nesbitt exact,
+    Cauchy–Schwarz in `ℝ⁴`, Hurwitz's AM–GM for 6 variables, box and strict examples) and tests
+    `RealFPMathlib/Tests/SOSTest.lean`, both in the axiom audits.
 - **Opt-in GPU / many-box proofs**: [docs/GPU.md](docs/GPU.md). Nothing is added to the default
   build, and the trust of existing proofs is unchanged.
   - New Lean libraries `RealFPGridNative`, `RealFPGrid` and `RealFPGridExamples`, plus

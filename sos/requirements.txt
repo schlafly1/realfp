@@ -1,0 +1,6 @@
+# realfp-sos (sos/realfp_sos.py): only needed to FIND certificates; Lean checks them without it.
+numpy
+scipy
+cvxpy
+clarabel
+python-flint  # optional (fast exact rational linear algebra); falls back to fractions

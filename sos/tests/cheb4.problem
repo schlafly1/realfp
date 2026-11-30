@@ -1,0 +1,6 @@
+realfp-sos-problem 1
+vars 1
+goal nonneg
+p 8@2 -8@4
+g 1@ 1@1
+g 1@ -1@1

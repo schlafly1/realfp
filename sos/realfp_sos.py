@@ -27,7 +27,7 @@ Method: Gram-matrix SDP (cvxpy + Clarabel, SCS fallback) with Newton-polytope pr
 rationals, projected exactly onto the coefficient equations (python-flint, or Fractions), and
 factored exactly as L D L^T. Needs: numpy, scipy, cvxpy, clarabel; python-flint optional.
 """
-import argparse, itertools, math, random, sys, time
+import argparse, itertools, math, os, random, sys, time
 from fractions import Fraction as F
 
 import numpy as np
@@ -432,12 +432,24 @@ def solve(n, goal, p, gs, args):
         log("realfp-sos: no monomials left (the zeros force every square to vanish)")
         return None
 
-    eps_fixed = F(0)
-    for attempt in range(2):
-        res = sdp_round(n, goal, target, blocks, eps_fixed, args)
-        if res is not None:
+    for rnd in range(4):
+        res = sdp_round(n, goal, target, blocks, F(0), args)
+        if not (isinstance(res, tuple) and res[0] == "kernel"):
             break
-    if res is None:
+        # facial reduction from the numerical kernel of the Gram matrices (rationalised)
+        for bi, K in res[1].items():
+            K, gk, basis, N = blocks[bi]
+            r = len(N) if N is not None else len(basis)
+            Nw = nullspace_rat(res[1][bi], r)
+            old = N if N is not None else [[F(int(i == j)) for i in range(len(basis))] for j in range(r)]
+            blocks[bi][3] = [[sum(Nw[c][i] * old[i][k] for i in range(r)) for k in range(len(basis))]
+                             for c in range(len(Nw))]
+        blocks = [b for b in blocks if b[3] is None or len(b[3]) > 0]
+        log(f"realfp-sos: facial reduction (kernel), block sizes now {[len(b[3]) if b[3] is not None else len(b[2]) for b in blocks]}")
+        if not blocks:
+            res = None
+            break
+    if not isinstance(res, tuple) or res[0] == "kernel":
         return None
     eps, sqs = res
     cert = {"qc": qc, "qsq": qsq, "eps": eps, "blocks": sqs}
@@ -553,8 +565,15 @@ def sdp_round(n, goal, target, blocks, eps_fixed, args):
         epsv = float(eps.value)
         log(f"realfp-sos: max slack eps* = {epsv:.6g}")
         # fix eps to a rational below the optimum, then centre the Gram matrices
-        e_rat = F(epsv / 2).limit_denominator(1 << 20)
-        e_rat = min(e_rat, F(epsv * 0.5)) if e_rat > 0 else F(1, 1 << 20)
+        # a simple rational in (0, eps*/2]: the first nonzero floor(eps*/2 * den) / den
+        e_rat = F(0)
+        for den in [1, 2, 4, 5, 8, 10, 16, 20, 32, 50, 64, 100] + [1 << k for k in range(7, 61)]:
+            e_rat = F(math.floor(epsv / 2 * den), den)
+            if e_rat > 0:
+                break
+        if e_rat <= 0:
+            log("realfp-sos: slack too small")
+            return None
         cons2 = [c for c in cons[:-1]] + [lhs + float(e_rat) * e0 == bf]
         b = [v - (e_rat if m == (0,) * n else 0) for v, m in zip(b, mons_all)]
         prob = run(t, cons2)
@@ -603,8 +622,62 @@ def sdp_round(n, goal, target, blocks, eps_fixed, args):
         if ok:
             log(f"realfp-sos: rounded with denominator {den}")
             return eps_out, sqs
+    # rounding failed: if the Gram matrices are (numerically) singular, return their kernels,
+    # rationalised, so the caller can restrict the bases and solve again
+    kern = {}
+    for bi in range(len(blocks)):
+        Qv = np.array(Qs[bi].value)
+        w, V = np.linalg.eigh((Qv + Qv.T) / 2)
+        tol = 1e-6 * max(1.0, float(np.max(np.abs(w))))
+        Kf = V[:, w < tol]
+        if Kf.shape[1] == 0:
+            continue
+        rows = rationalise_rows(Kf.T)
+        log(f"realfp-sos: block {bi}: {Kf.shape[1]} small eigenvalues {np.sort(w)[:Kf.shape[1]+1]}, rationalised: {bool(rows)}")
+        if os.environ.get("REALFP_SOS_DEBUG"):
+            log("kernel float:", np.round(Kf.T, 6).tolist(), "basis:", blocks[bi][2], "rows:", [[str(x) for x in r] for r in rows])
+        if rows:
+            kern[bi] = rows
+    if kern:
+        return ("kernel", kern)
     log("realfp-sos: rounding failed (Gram matrix not PSD after projection; zeros not found?)")
     return None
+
+
+def rationalise_rows(Kt, maxden=100, tol=2e-3):
+    """Rational row basis close to the row space of the float matrix Kt (k x r): RREF with
+    complete pivoting, noise below `tol` set to 0, entries rounded to rationals with
+    denominator <= maxden. Returns [] if that does not look reliable. (A wrong guess only makes
+    the next SDP smaller or infeasible; the final certificate is checked exactly anyway.)"""
+    A = np.array(Kt, float)
+    k, r = A.shape
+    rows_left, cols_left, pivots = list(range(k)), list(range(r)), []
+    for _ in range(k):
+        sub = np.abs(A[np.ix_(rows_left, cols_left)])
+        i, j = np.unravel_index(int(np.argmax(sub)), sub.shape)
+        pi, pc = rows_left[i], cols_left[j]
+        if abs(A[pi, pc]) < 1e-6:
+            break
+        A[pi] /= A[pi, pc]
+        for ii in range(k):
+            if ii != pi:
+                A[ii] -= A[ii, pc] * A[pi]
+        pivots.append((pi, pc))
+        rows_left.remove(pi)
+        cols_left.remove(pc)
+    rows = []
+    for pi, pc in pivots:
+        row = []
+        for v in A[pi]:
+            if abs(v) < tol:
+                row.append(F(0))
+                continue
+            q = F(v).limit_denominator(maxden)
+            if abs(float(q) - v) > tol:
+                return []
+            row.append(q)
+        rows.append(row)
+    return rows
 
 
 def write_cert(cert, out):

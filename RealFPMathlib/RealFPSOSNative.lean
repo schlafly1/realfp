@@ -1,0 +1,144 @@
+/-
+Mathlib-free, precompiled part of the sum-of-squares certificates (`docs/SOS.md`): the data
+(`PExpr`, sparse `Poly` over `Rat`, `Cert`) and the exact check `Cert.check`. Compiled to native
+code (`precompileModules`), so `native_decide` and the `realfp_sos` tactic's own pre-check run
+fast. The soundness proofs over `ℝ` are in `RealFPMathlib/SOS/Basic.lean`.
+-/
+
+namespace RealFP.SOS
+
+/-- Reified real polynomial expression: rational constants, variables `x_i`, `+ - * ^`. -/
+inductive PExpr where
+  | const (q : Rat)
+  | var (i : Nat)
+  | add (a b : PExpr)
+  | sub (a b : PExpr)
+  | mul (a b : PExpr)
+  | neg (a : PExpr)
+  | pow (a : PExpr) (n : Nat)
+  deriving Repr, Inhabited
+
+/-! ### Monomials: exponent lists `[e₀, e₁, …]` meaning `x₀^e₀ x₁^e₁ ⋯` -/
+
+abbrev Mon := List Nat
+
+def Mon.mul : Mon → Mon → Mon
+  | [], n => n
+  | m, [] => m
+  | a :: m, b :: n => (a + b) :: Mon.mul m n
+
+/-- Lexicographic order (only used to keep polynomials sorted; soundness does not need it). -/
+def Mon.cmp : Mon → Mon → Ordering
+  | [], [] => .eq
+  | [], _ :: _ => .lt
+  | _ :: _, [] => .gt
+  | a :: m, b :: n => if a < b then .lt else if b < a then .gt else Mon.cmp m n
+
+/-- The monomial `x_i`. -/
+def Mon.var (i : Nat) : Mon := List.replicate i 0 ++ [1]
+
+/-! ### Sparse polynomials: lists of `(monomial, coefficient)` -/
+
+abbrev Poly := List (Mon × Rat)
+
+/-- Add the term `c · m`, keeping the list sorted and merging equal monomials. -/
+def Poly.ins (m : Mon) (c : Rat) : Poly → Poly
+  | [] => if c = 0 then [] else [(m, c)]
+  | t :: p =>
+    match Mon.cmp m t.1 with
+    | .lt => if c = 0 then t :: p else (m, c) :: t :: p
+    | .gt => t :: Poly.ins m c p
+    | .eq => if m = t.1 then (if c + t.2 = 0 then p else (t.1, c + t.2) :: p)
+             else t :: Poly.ins m c p
+
+/-- Merge two sorted polynomials (`fuel` bounds the recursion; when it runs out the rest is
+appended, which keeps the value, so soundness never depends on the fuel being enough). -/
+def Poly.merge : Nat → Poly → Poly → Poly
+  | 0, p, q => p ++ q
+  | _ + 1, [], q => q
+  | _ + 1, p, [] => p
+  | f + 1, a :: p, b :: q =>
+    match Mon.cmp a.1 b.1 with
+    | .lt => a :: Poly.merge f p (b :: q)
+    | .gt => b :: Poly.merge f (a :: p) q
+    | .eq => if a.1 = b.1 then (if a.2 + b.2 = 0 then Poly.merge f p q
+               else (a.1, a.2 + b.2) :: Poly.merge f p q)
+             else a :: b :: Poly.merge f p q
+
+def Poly.add (p q : Poly) : Poly := Poly.merge (p.length + q.length) p q
+
+/-- Sort and merge an arbitrary term list (insertion). -/
+def Poly.norm (p : Poly) : Poly := p.foldr (fun t acc => Poly.ins t.1 t.2 acc) []
+
+/-- `c · m · q` (multiplying by a monomial keeps the lexicographic order). -/
+def Poly.scale (m : Mon) (c : Rat) (q : Poly) : Poly :=
+  if c = 0 then [] else q.map fun t => (Mon.mul m t.1, c * t.2)
+
+def Poly.mul (p q : Poly) : Poly := p.foldr (fun t acc => Poly.add (Poly.scale t.1 t.2 q) acc) []
+
+def Poly.const (c : Rat) : Poly := Poly.ins [] c []
+
+def Poly.neg (p : Poly) : Poly := p.map fun t => (t.1, -t.2)
+
+def Poly.sub (p q : Poly) : Poly := Poly.add p (Poly.neg q)
+
+def Poly.pow (p : Poly) : Nat → Poly
+  | 0 => Poly.const 1
+  | n + 1 => Poly.mul (Poly.pow p n) p
+
+/-- Sparse polynomial of a `PExpr`. -/
+def PExpr.toPoly : PExpr → Poly
+  | .const q => Poly.const q
+  | .var i => [(Mon.var i, 1)]
+  | .add a b => Poly.add a.toPoly b.toPoly
+  | .sub a b => Poly.sub a.toPoly b.toPoly
+  | .mul a b => Poly.mul a.toPoly b.toPoly
+  | .neg a => Poly.neg a.toPoly
+  | .pow a n => Poly.pow a.toPoly n
+
+/-! ### Weighted sums of squares and certificates -/
+
+/-- `Σ dᵢ lᵢ²`. -/
+def wsos (L : List (Rat × Poly)) : Poly :=
+  L.foldr (fun t acc => Poly.add (Poly.scale [] t.1 (Poly.mul (Poly.norm t.2) (Poly.norm t.2))) acc) []
+
+/-- Product of the constraints with indices in `K` (an index past the end counts as `1`). -/
+def gprod (gs : List Poly) (K : List Nat) : Poly :=
+  K.foldr (fun k acc => Poly.mul (gs.getD k (Poly.const 1)) acc) (Poly.const 1)
+
+/-- An SOS / Positivstellensatz certificate (see the module docstring). -/
+structure Cert where
+  /-- Constant part of the multiplier `q` (must be `> 0`). -/
+  qc : Rat := 1
+  /-- Squares of the multiplier: `q = qc + Σ dᵢ lᵢ²`. -/
+  qsq : List (Rat × Poly) := []
+  /-- Constant slack: `q · p = eps + …` (`eps > 0` proves `p > 0`). -/
+  eps : Rat := 0
+  /-- Blocks `(K, σ_K)`: `q · p = eps + Σ g_K σ_K`. -/
+  blocks : List (List Nat × List (Rat × Poly))
+  deriving Repr, Inhabited
+
+def Cert.qpoly (c : Cert) : Poly := Poly.add (Poly.const c.qc) (wsos c.qsq)
+
+def Cert.rhs (c : Cert) (gs : List Poly) : Poly :=
+  c.blocks.foldr (fun b acc => Poly.add (Poly.mul (gprod gs b.1) (wsos b.2)) acc)
+    (Poly.const c.eps)
+
+/-- The residual `q · p - (eps + Σ g_K σ_K)` (it must be the zero polynomial). -/
+def Cert.residual (c : Cert) (p : Poly) (gs : List Poly) : Poly :=
+  Poly.sub (Poly.mul c.qpoly p) (c.rhs gs)
+
+/-- Signs (`qc > 0`, `eps ≥ 0`, all weights `≥ 0`). -/
+def Cert.signsOk (c : Cert) : Bool :=
+  decide (0 < c.qc) && decide (0 ≤ c.eps) && c.qsq.all (fun t => decide (0 ≤ t.1)) &&
+    c.blocks.all (fun b => b.2.all (fun t => decide (0 ≤ t.1)))
+
+/-- The exact check on sparse polynomials. -/
+def Cert.checkPoly (c : Cert) (p : Poly) (gs : List Poly) : Bool :=
+  c.signsOk && (c.residual p gs).all (fun t => t.2 == 0)
+
+/-- The exact check, for a goal `0 ≤ p` under hypotheses `0 ≤ g` for `g ∈ gs`. -/
+def Cert.check (c : Cert) (p : PExpr) (gs : List PExpr) : Bool :=
+  c.checkPoly p.toPoly (gs.map PExpr.toPoly)
+
+end RealFP.SOS

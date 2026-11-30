@@ -1,0 +1,7 @@
+realfp-sos-cert 1
+qc 1
+eps 0
+block 0,2,4
+sq 1 1@
+block 1,3,5
+sq 1 1@

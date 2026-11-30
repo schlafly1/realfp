@@ -15,7 +15,11 @@ Soundness does not depend on the polynomial arithmetic being canonical: every op
 proved to preserve the value (`eval`), and the final test only asks that all coefficients of
 the difference are `0`. No floating point is involved; the certificate is found by an untrusted
 tool (`sos/realfp_sos.py`) and checked by `decide +kernel` (or `native_decide`).
+
+The definitions are in the Mathlib-free, precompiled module `RealFPSOSNative`; this file has
+the value functions over `ℝ` and the soundness proofs.
 -/
+import RealFPSOSNative
 import Mathlib.Basic.Real.Basic
 import Mathlib.Data.Rat.Cast.Order
 import Mathlib.Tactic.Ring
@@ -24,17 +28,6 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.LinearCombination
 
 namespace RealFP.SOS
-
-/-- Reified real polynomial expression: rational constants, variables `x_i`, `+ - * ^`. -/
-inductive PExpr where
-  | const (q : ℚ)
-  | var (i : ℕ)
-  | add (a b : PExpr)
-  | sub (a b : PExpr)
-  | mul (a b : PExpr)
-  | neg (a : PExpr)
-  | pow (a : PExpr) (n : ℕ)
-  deriving Repr, Inhabited
 
 /-- Value of a `PExpr` at the point `env`. -/
 def PExpr.eval (env : ℕ → ℝ) : PExpr → ℝ
@@ -46,31 +39,12 @@ def PExpr.eval (env : ℕ → ℝ) : PExpr → ℝ
   | .neg a => -a.eval env
   | .pow a n => a.eval env ^ n
 
-/-! ### Monomials: exponent lists `[e₀, e₁, …]` meaning `x₀^e₀ x₁^e₁ ⋯` -/
-
-abbrev Mon := List ℕ
-
 /-- Value of a monomial whose first exponent belongs to variable `k`. -/
 def Mon.evalFrom (env : ℕ → ℝ) : ℕ → Mon → ℝ
   | _, [] => 1
   | k, e :: m => env k ^ e * Mon.evalFrom env (k + 1) m
 
 def Mon.eval (env : ℕ → ℝ) (m : Mon) : ℝ := Mon.evalFrom env 0 m
-
-def Mon.mul : Mon → Mon → Mon
-  | [], n => n
-  | m, [] => m
-  | a :: m, b :: n => (a + b) :: Mon.mul m n
-
-/-- Lexicographic order (only used to keep polynomials sorted; soundness does not need it). -/
-def Mon.cmp : Mon → Mon → Ordering
-  | [], [] => .eq
-  | [], _ :: _ => .lt
-  | _ :: _, [] => .gt
-  | a :: m, b :: n => if a < b then .lt else if b < a then .gt else Mon.cmp m n
-
-/-- The monomial `x_i`. -/
-def Mon.var (i : ℕ) : Mon := List.replicate i 0 ++ [1]
 
 theorem Mon.evalFrom_mul (env : ℕ → ℝ) :
     ∀ (m n : Mon) (k : ℕ), Mon.evalFrom env k (Mon.mul m n) =
@@ -93,58 +67,9 @@ theorem Mon.evalFrom_var (env : ℕ → ℝ) : ∀ (i k : ℕ),
 theorem Mon.eval_var (env : ℕ → ℝ) (i : ℕ) : (Mon.var i).eval env = env i := by
   simpa [Mon.eval, Mon.var] using Mon.evalFrom_var env i 0
 
-/-! ### Sparse polynomials: lists of `(monomial, coefficient)` -/
-
-abbrev Poly := List (Mon × ℚ)
-
 def Poly.eval (env : ℕ → ℝ) : Poly → ℝ
   | [] => 0
   | t :: p => (t.2 : ℝ) * t.1.eval env + Poly.eval env p
-
-/-- Add the term `c · m`, keeping the list sorted and merging equal monomials. -/
-def Poly.ins (m : Mon) (c : ℚ) : Poly → Poly
-  | [] => if c = 0 then [] else [(m, c)]
-  | t :: p =>
-    match Mon.cmp m t.1 with
-    | .lt => if c = 0 then t :: p else (m, c) :: t :: p
-    | .gt => t :: Poly.ins m c p
-    | .eq => if m = t.1 then (if c + t.2 = 0 then p else (t.1, c + t.2) :: p)
-             else t :: Poly.ins m c p
-
-/-- Merge two sorted polynomials (`fuel` bounds the recursion; when it runs out the rest is
-appended, which keeps the value, so soundness never depends on the fuel being enough). -/
-def Poly.merge : ℕ → Poly → Poly → Poly
-  | 0, p, q => p ++ q
-  | _ + 1, [], q => q
-  | _ + 1, p, [] => p
-  | f + 1, a :: p, b :: q =>
-    match Mon.cmp a.1 b.1 with
-    | .lt => a :: Poly.merge f p (b :: q)
-    | .gt => b :: Poly.merge f (a :: p) q
-    | .eq => if a.1 = b.1 then (if a.2 + b.2 = 0 then Poly.merge f p q
-               else (a.1, a.2 + b.2) :: Poly.merge f p q)
-             else a :: b :: Poly.merge f p q
-
-def Poly.add (p q : Poly) : Poly := Poly.merge (p.length + q.length) p q
-
-/-- Sort and merge an arbitrary term list (insertion). -/
-def Poly.norm (p : Poly) : Poly := p.foldr (fun t acc => Poly.ins t.1 t.2 acc) []
-
-/-- `c · m · q` (multiplying by a monomial keeps the lexicographic order). -/
-def Poly.scale (m : Mon) (c : ℚ) (q : Poly) : Poly :=
-  if c = 0 then [] else q.map fun t => (Mon.mul m t.1, c * t.2)
-
-def Poly.mul (p q : Poly) : Poly := p.foldr (fun t acc => Poly.add (Poly.scale t.1 t.2 q) acc) []
-
-def Poly.const (c : ℚ) : Poly := Poly.ins [] c []
-
-def Poly.neg (p : Poly) : Poly := p.map fun t => (t.1, -t.2)
-
-def Poly.sub (p q : Poly) : Poly := Poly.add p (Poly.neg q)
-
-def Poly.pow (p : Poly) : ℕ → Poly
-  | 0 => Poly.const 1
-  | n + 1 => Poly.mul (Poly.pow p n) p
 
 theorem Poly.eval_ins (env : ℕ → ℝ) (m : Mon) (c : ℚ) :
     ∀ p : Poly, (Poly.ins m c p).eval env = (c : ℝ) * m.eval env + p.eval env
@@ -242,16 +167,6 @@ theorem Poly.eval_pow (env : ℕ → ℝ) (p : Poly) (n : ℕ) :
   | zero => simp [Poly.pow, Poly.eval_const]
   | succ n ih => rw [Poly.pow, Poly.eval_mul, ih, pow_succ]
 
-/-- Sparse polynomial of a `PExpr`. -/
-def PExpr.toPoly : PExpr → Poly
-  | .const q => Poly.const q
-  | .var i => [(Mon.var i, 1)]
-  | .add a b => Poly.add a.toPoly b.toPoly
-  | .sub a b => Poly.sub a.toPoly b.toPoly
-  | .mul a b => Poly.mul a.toPoly b.toPoly
-  | .neg a => Poly.neg a.toPoly
-  | .pow a n => Poly.pow a.toPoly n
-
 theorem PExpr.eval_toPoly (env : ℕ → ℝ) : ∀ e : PExpr, e.toPoly.eval env = e.eval env
   | .const q => Poly.eval_const env q
   | .var i => by simp [PExpr.toPoly, Poly.eval, Mon.eval_var, PExpr.eval]
@@ -268,12 +183,6 @@ theorem Poly.eval_eq_zero (env : ℕ → ℝ) :
     intro h
     simp only [List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
     simp [Poly.eval, h.1, Poly.eval_eq_zero env p h.2]
-
-/-! ### Weighted sums of squares and certificates -/
-
-/-- `Σ dᵢ lᵢ²`. -/
-def wsos (L : List (ℚ × Poly)) : Poly :=
-  L.foldr (fun t acc => Poly.add (Poly.scale [] t.1 (Poly.mul (Poly.norm t.2) (Poly.norm t.2))) acc) []
 
 def wsosEval (env : ℕ → ℝ) (L : List (ℚ × Poly)) : ℝ :=
   (L.map fun t => (t.1 : ℝ) * t.2.eval env ^ 2).sum
@@ -298,10 +207,6 @@ theorem wsosEval_nonneg (env : ℕ → ℝ) (L : List (ℚ × Poly))
     simp only [wsosEval, List.map_cons, List.sum_cons] at this ⊢
     positivity
 
-/-- Product of the constraints with indices in `K` (an index past the end counts as `1`). -/
-def gprod (gs : List Poly) (K : List ℕ) : Poly :=
-  K.foldr (fun k acc => Poly.mul (gs.getD k (Poly.const 1)) acc) (Poly.const 1)
-
 theorem gprod_nonneg (env : ℕ → ℝ) (gs : List Poly) (hg : ∀ g ∈ gs, 0 ≤ g.eval env)
     (K : List ℕ) : 0 ≤ (gprod gs K).eval env := by
   induction K with
@@ -314,41 +219,6 @@ theorem gprod_nonneg (env : ℕ → ℝ) (gs : List Poly) (hg : ∀ g ∈ gs, 0 
     cases hk : gs[k]? with
     | none => simp [Poly.eval_const]
     | some g => exact hg g (List.mem_of_getElem? hk)
-
-/-- An SOS / Positivstellensatz certificate (see the module docstring). -/
-structure Cert where
-  /-- Constant part of the multiplier `q` (must be `> 0`). -/
-  qc : ℚ := 1
-  /-- Squares of the multiplier: `q = qc + Σ dᵢ lᵢ²`. -/
-  qsq : List (ℚ × Poly) := []
-  /-- Constant slack: `q · p = eps + …` (`eps > 0` proves `p > 0`). -/
-  eps : ℚ := 0
-  /-- Blocks `(K, σ_K)`: `q · p = eps + Σ g_K σ_K`. -/
-  blocks : List (List ℕ × List (ℚ × Poly))
-  deriving Repr, Inhabited
-
-def Cert.qpoly (c : Cert) : Poly := Poly.add (Poly.const c.qc) (wsos c.qsq)
-
-def Cert.rhs (c : Cert) (gs : List Poly) : Poly :=
-  c.blocks.foldr (fun b acc => Poly.add (Poly.mul (gprod gs b.1) (wsos b.2)) acc)
-    (Poly.const c.eps)
-
-/-- The residual `q · p - (eps + Σ g_K σ_K)` (it must be the zero polynomial). -/
-def Cert.residual (c : Cert) (p : Poly) (gs : List Poly) : Poly :=
-  Poly.sub (Poly.mul c.qpoly p) (c.rhs gs)
-
-/-- Signs (`qc > 0`, `eps ≥ 0`, all weights `≥ 0`). -/
-def Cert.signsOk (c : Cert) : Bool :=
-  decide (0 < c.qc) && decide (0 ≤ c.eps) && c.qsq.all (fun t => decide (0 ≤ t.1)) &&
-    c.blocks.all (fun b => b.2.all (fun t => decide (0 ≤ t.1)))
-
-/-- The exact check on sparse polynomials. -/
-def Cert.checkPoly (c : Cert) (p : Poly) (gs : List Poly) : Bool :=
-  c.signsOk && (c.residual p gs).all (fun t => t.2 == 0)
-
-/-- The exact check, for a goal `0 ≤ p` under hypotheses `0 ≤ g` for `g ∈ gs`. -/
-def Cert.check (c : Cert) (p : PExpr) (gs : List PExpr) : Bool :=
-  c.checkPoly p.toPoly (gs.map PExpr.toPoly)
 
 theorem rhs_ge_aux (eps : ℚ) (env : ℕ → ℝ) (gs : List Poly)
     (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : ∀ B : List (List ℕ × List (ℚ × Poly)),

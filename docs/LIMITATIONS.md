@@ -79,6 +79,13 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 - **`pos_def`.** It is exact (`ℚ`), so its cost is the size of the rationals. Matching the
   matrix entries (`ext; fin_cases; simp`) dominates beyond about 10×10.
 
+## Sum-of-squares certificates (`realfp_sos`)
+- **Polynomials only**, and finding a certificate needs the Python tool `sos/` (checking does
+  not). The tool's default search is small (degree + 2, multipliers up to `(1 + |x|²)²`);
+  homogeneous non-SOS forms need dehomogenising; only rational certificates. Kernel checking
+  is fine up to ~20 basis monomials per block; beyond, use `(native := true)`. No hybrid with
+  `interval_grid` yet. Details: [SOS.md](SOS.md#limitations).
+
 ## Optimization tactics
 - First-order bounds only, over boxes only; localisation (argmin) is 1D only.
 

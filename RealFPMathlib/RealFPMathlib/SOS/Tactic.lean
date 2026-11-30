@@ -229,6 +229,7 @@ structure SCfg where
   args : Array String := #[]
   native : Bool := false
   export? : Option String := none
+  timing : Bool := false
 
 def parseOpts (opts : Array (TSyntax `sosOpt)) : TacticM SCfg := do
   let mut c : SCfg := {}
@@ -240,6 +241,7 @@ def parseOpts (opts : Array (TSyntax `sosOpt)) : TacticM SCfg := do
     | `(sosOpt| (problem := $s:str)) => c := { c with export? := some s.getString }
     | `(sosOpt| (native := true)) => c := { c with native := true }
     | `(sosOpt| (native := false)) => c := { c with native := false }
+    | `(sosOpt| (timing := true)) => c := { c with timing := true }
     | _ => throwErrorAt o "realfp_sos: unknown option"
   return c
 
@@ -353,8 +355,10 @@ def sosCore (cfg : SCfg) (hyps : Option (Array Term)) : TacticM Unit := do
   let cE := certE cert
   let checkTy ← mkEq (mkApp3 (mkConst ``Cert.check) cE pE gsE) (mkConst ``Bool.true)
   let hc ← mkFreshExprMVar checkTy
+  let t0 ← IO.monoMsNow
   if cfg.native then proveBy hc.mvarId! (← `(tactic| native_decide))
   else proveBy hc.mvarId! (← `(tactic| decide +kernel))
+  let t1 ← IO.monoMsNow
   let evalTac ← `(tactic| (simp only [PExpr.eval, envOf, List.getD_cons_zero,
       List.getD_cons_succ]; try push_cast; try ring))
   -- hypotheses
@@ -367,6 +371,10 @@ def sosCore (cfg : SCfg) (hyps : Option (Array Term)) : TacticM Unit := do
   let ba ← mkAppM ``HSub.hSub #[b, a]
   let he ← mkFreshExprMVar (← mkEq (mkApp2 (mkConst ``PExpr.eval) env pE) ba)
   proveBy he.mvarId! evalTac
+  let t2 ← IO.monoMsNow
+  if cfg.timing then
+    logInfo m!"realfp_sos: {(← Term.getDeclName?).getD .anonymous}: check {t1 - t0} ms, \
+      polynomial identities {t2 - t1} ms"
   let pf ← if strict then do
       let hepsTy ← mkEq (← mkDecide (← mkAppM ``LT.lt #[toExpr (0 : ℚ), toExpr cert.eps]))
         (mkConst ``Bool.true)
@@ -380,12 +388,13 @@ def sosCore (cfg : SCfg) (hyps : Option (Array Term)) : TacticM Unit := do
 
 /-- Prove a polynomial inequality over `ℝ` with an exact sum-of-squares certificate
 (see the module docstring and `docs/SOS.md`). -/
-syntax (name := realfpSos) "realfp_sos" (ppSpace sosOpt)* (" [" term,* "]")? : tactic
+syntax (name := realfpSos) "realfp_sos" (ppSpace sosOpt)* (" [" term,* "]")? (ppSpace sosOpt)* :
+  tactic
 
 @[tactic realfpSos] def evalRealfpSos : Tactic := fun stx => do
   match stx with
-  | `(tactic| realfp_sos $opts:sosOpt* $[[$hs,*]]?) =>
-    let cfg ← parseOpts opts
+  | `(tactic| realfp_sos $opts:sosOpt* $[[$hs,*]]? $opts':sosOpt*) =>
+    let cfg ← parseOpts (opts ++ opts')
     sosCore cfg (hs.map (·.getElems))
   | _ => throwUnsupportedSyntax
 
