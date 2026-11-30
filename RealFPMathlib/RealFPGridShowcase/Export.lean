@@ -33,3 +33,21 @@ import RealFPGrid
 #grid_export "problems/nesbitt.problem" :
   ∀ a ∈ Set.Icc (1 : ℝ) 3, ∀ b ∈ Set.Icc (1 : ℝ) 3, ∀ c ∈ Set.Icc (1 : ℝ) 3,
     3 / 2 - 1 / 64 ≤ a / (b + c) + b / (c + a) + c / (a + b)
+
+/- LSE6: log-sum-exp is at least the mean plus `log 6` (Jensen), here
+`log (Σ exp xᵢ) − (Σ xᵢ)/6 ≥ log 6 − 1/32` on `[−2, 2]⁶` (equality on the whole diagonal);
+`log 6 > 1.79` so the bound `1.79 − 1/32` is used. -/
+#grid_export "problems/lse6.problem" :
+  ∀ x1 ∈ Set.Icc (-2 : ℝ) 2, ∀ x2 ∈ Set.Icc (-2 : ℝ) 2, ∀ x3 ∈ Set.Icc (-2 : ℝ) 2,
+  ∀ x4 ∈ Set.Icc (-2 : ℝ) 2, ∀ x5 ∈ Set.Icc (-2 : ℝ) 2, ∀ x6 ∈ Set.Icc (-2 : ℝ) 2,
+    (179 / 100 - 1 / 32 : ℝ) ≤
+      Real.log (Real.exp x1 + Real.exp x2 + Real.exp x3 + Real.exp x4 + Real.exp x5 + Real.exp x6)
+        - (x1 + x2 + x3 + x4 + x5 + x6) / 6
+
+/- SIN5: Jensen for the concave `sin` on `[0, 3]`:
+`Σ sin xᵢ ≤ 5 sin ((Σ xᵢ) / 5) + 1/16` on `[0, 3]⁵` (equality on the diagonal). -/
+#grid_export "problems/sin5.problem" :
+  ∀ x1 ∈ Set.Icc (0 : ℝ) 3, ∀ x2 ∈ Set.Icc (0 : ℝ) 3, ∀ x3 ∈ Set.Icc (0 : ℝ) 3,
+  ∀ x4 ∈ Set.Icc (0 : ℝ) 3, ∀ x5 ∈ Set.Icc (0 : ℝ) 3,
+    Real.sin x1 + Real.sin x2 + Real.sin x3 + Real.sin x4 + Real.sin x5
+      - 5 * Real.sin ((x1 + x2 + x3 + x4 + x5) / 5) ≤ 1 / 16

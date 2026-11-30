@@ -319,6 +319,49 @@ So with the GPU, R8 ≥ −9 and M6 ≥ −1/4 become Lean theorems in about 10 
 easier constants take seconds to search. With realfp's `interval`, the same bounds would
 take months or more.
 
+### Elementary functions (measured 2026-11-29, same machine)
+
+* **LSE6:** `log (Σ exp xᵢ) − (Σ xᵢ)/6 ≥ 1.79 − δ` on `[−2, 2]⁶` (log-sum-exp versus the
+  mean; the minimum `log 6 ≈ 1.7918` is attained on the whole diagonal).
+* **SIN5:** `Σ sin xᵢ − 5 sin ((Σ xᵢ)/5) ≤ δ` on `[0, 3]⁵` (Jensen for the concave `sin`;
+  the maximum 0 is attained on the whole diagonal).
+
+Search, `realfp-grid prove` (tool time, process wall time in parentheses):
+
+| problem | nodes | GPU fp32 | GPU fp64 | CPU 20 threads |
+|---|---|---|---|---|
+| LSE6, δ = 1/16 | 1.07·10⁸ | 2.2 s (3.1) | 2.5 s (3.7) | 5.4 s |
+| LSE6, δ = 1/32 | 1.16·10⁹ | 6.4 s (7.5) | 9.1 s (10.1) | 61.8 s |
+| LSE6, δ = 1/64 | 1.13·10¹⁰ | 113 s (117) | 143 s (147) | 599 s |
+| SIN5, δ = 1/8 | 5.5·10⁷ | 1.5 s (2.3) | 1.8 s (3.1) | 4.3 s |
+| SIN5, δ = 1/16 | 7.2·10⁸ | 3.9 s (4.8) | 7.4 s (8.2) | 58.0 s |
+| SIN5, δ = 1/32 | 8.7·10⁹ | 89.5 s (93.1) | 136 s (139) | 709 s |
+
+* **Speedups:** against 20 CPU threads, GPU fp32 is 5–15× faster and GPU fp64 4–8× (on the
+  10⁹–10¹⁰ rows), the same range as for the polynomial showcases.
+* **Certificates:** although the engines' elementary functions are not the checker's
+  (padded libm / CUDA results), `gpu64` and `cpu` gave bit-identical certificates in every
+  row. `gpu32` certificates were up to 0.04% larger (identical for LSE6, δ = 1/16).
+
+Proofs, `grid/showcase.sh NAME MOD 16 8 gpu64` (theorems `lse6_ge` in
+`RealFPGridShowcase/LSE6.lean`, δ = 1/32, and `sin5_le` in `RealFPGridShowcase/SIN5.lean`,
+δ = 1/16):
+
+| step | LSE6 (5.8·10⁸ leaves) | SIN5 (3.6·10⁸ leaves) |
+|---|---|---|
+| problem files (`#grid_export`) | 20.4 s | 2.7 s |
+| search, GPU fp64, with the split | 13.7 s | 10.4 s |
+| generate the Lean files | 1.4 s | 0.6 s |
+| check 256 group modules in parallel | 80.5 s | 161.2 s |
+| glue and final theorem | 9.4 s | 8.8 s |
+| **total** | **125.4 s** | **183.7 s** |
+
+Each theorem depends on `propext`, `Classical.choice`, `Quot.sound` and 256 `native_decide`
+axioms (`scripts/check_axioms.sh`); no `sorry`. The generated files (524 MB and 258 MB) are
+not committed. The C checker handles about 7·10⁶ LSE6 leaves/s and 2·10⁶ SIN5 leaves/s on the
+Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10⁶ leaves of a
+5-variable LSE problem in 0.18 s and 5.1·10⁶ leaves of a 4-variable SIN problem in 0.32 s.
+
 ### Exploration: `realfp-grid minmax` (time-limited)
 
 | problem | engine, limit | result |

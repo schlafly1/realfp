@@ -28,6 +28,9 @@ between minor versions.
     examples in `RealFPGridExamples/Elementary.lean`. The search tool's CPU and CUDA engines
     use libm / CUDA functions widened by 4 ulp (binary64) or 6 ulp (binary32), and
     `grid/tests/ToolTest.lean` checks their certificates against the checker.
+    Showcases `RealFPGridShowcase/LSE6.lean` (log-sum-exp, 6 variables, 5.8·10⁸ leaves) and
+    `SIN5.lean` (Jensen for `sin`, 5 variables, 3.6·10⁸ leaves): about 2–3 minutes each on a
+    DGX Spark, timings in docs/GPU.md.
 - CI: a new `build-arm64` job (`ubuntu-24.04-arm`) runs the core build, the tests and the
   RealFPMathlib core on aarch64 (RN + error-term backend). Both jobs also build the
   `RealFP.Grid` libraries and run their checker tests, build `realfp-grid` CPU-only and

@@ -1,0 +1,5 @@
+-- problem written by interval_grid (export := ...); fnv 8c16a94f2ab7938f
+e : (.sub (.log (.add (.add (.add (.add (.add (.exp (.var 0)) (.exp (.var 1))) (.exp (.var 2))) (.exp (.var 3))) (.exp (.var 4))) (.exp (.var 5)))) (.div (.add (.add (.add (.add (.add (.var 0) (.var 1)) (.var 2)) (.var 3)) (.var 4)) (.var 5)) (.rat (6 / 1))))
+bs : [((-2 / 1 : Rat), (2 / 1 : Rat)), ((-2 / 1 : Rat), (2 / 1 : Rat)), ((-2 / 1 : Rat), (2 / 1 : Rat)), ((-2 / 1 : Rat), (2 / 1 : Rat)), ((-2 / 1 : Rat), (2 / 1 : Rat)), ((-2 / 1 : Rat), (2 / 1 : Rat))]
+c : (1407 / 800 : Rat)
+upper : false
