@@ -3,7 +3,9 @@ import RealFPGridNative
 /-! Search tool vs checker on random elementary-function problems (not part of any build):
 every certificate the tool (`grid/build/realfp-grid`, engine `$RFG_ENGINE`, default cpu) finds must
 pass the C checker and its Lean specification. Run from `RealFPMathlib/`:
-`RFG_ENGINE=gpu64 lake lean ../grid/tests/ToolTest.lean`. -/
+`RFG_ENGINE=gpu64 lake lean ../grid/tests/ToolTest.lean`. With `RFG_TAYLOR=1` the problems are
+format 2 (`problemTextT`, centred-form leaves) and the certificates are checked by `checkGridT`
+(C) and `checkGridTSpec`. -/
 
 open Interval64 Interval64.KF RealFP.Grid
 
@@ -34,6 +36,7 @@ partial def randExprT (s : Nat) (depth d : Nat) : IExpr × Nat :=
 def run (n : Nat) : IO Unit := do
   let tool := (← IO.getEnv "REALFP_GRID").getD "../grid/build/realfp-grid"
   let eng := (← IO.getEnv "RFG_ENGINE").getD "cpu"
+  let tay := (← IO.getEnv "RFG_TAYLOR").isSome
   let mut s := 123456789
   let mut found := 0
   let mut tried := 0
@@ -72,7 +75,7 @@ def run (n : Nat) : IO Unit := do
     let t := 0.02 + 0.18 * ((s >>> 35) % 1000).toFloat / 1000
     let cf := if upper then hi + t * (hi - lo) else lo - t * (hi - lo)
     let cb := cf.toBits.toNat
-    let some prob := problemText fe upper cb E | continue
+    let some prob := if tay then problemTextT e upper cb E else problemText fe upper cb E | continue
     tried := tried + 1
     let pp := s!"/tmp/rfg-tooltest.problem"
     let cp := s!"/tmp/rfg-tooltest.cert"
@@ -83,10 +86,12 @@ def run (n : Nat) : IO Unit := do
     let txt ← IO.FS.readFile cp
     let some hex := (txt.splitOn "\n").find? (fun l => !l.isEmpty && !l.startsWith "#") | continue
     found := found + 1
-    unless checkGrid fe upper cb d 0 hex E && checkGridSpec fe upper cb d 0 hex E do
+    let ok := if tay then checkGridT e upper cb d 0 hex E && checkGridTSpec e upper cb d 0 hex E
+      else checkGrid fe upper cb d 0 hex E && checkGridSpec fe upper cb d 0 hex E
+    unless ok do
       bad := bad + 1
       IO.println s!"REJECTED: {repr e} on {bs}, upper {upper}, c {cf}"
-  IO.println s!"tool ({eng}) vs checker: {tried} problems, {found} certificates found, {bad} rejected"
+  IO.println s!"tool ({eng}{if tay then ", taylor" else ""}) vs checker: {tried} problems, {found} certificates found, {bad} rejected"
   if bad > 0 then throw <| .userError "tool certificates rejected by the checker"
 
 end RealFP.Grid.ToolTest
