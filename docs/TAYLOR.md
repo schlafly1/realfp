@@ -1,4 +1,4 @@
-# Centred-form (first-order Taylor model) leaves for `interval_grid`
+# Taylor-model leaves (order 1 and 2) for `interval_grid`
 
 `interval_grid (taylor := true)` proves the same goals as plain `interval_grid`
 ([GPU.md](GPU.md)), but a leaf of the bisection certificate may enclose `f` by the
@@ -53,6 +53,50 @@ problem file). Without the tool the built-in Lean search (`searchGridT`) is used
   for every `IExpr` node). If a side condition fails, the leaf falls back to the natural
   enclosure, so the spec is total.
 
+## Second-order leaves: `(taylor := 2)`
+
+`interval_grid (taylor := 2)` (certificate format 3, `#grid_export_taylor2`) additionally
+allows a **second-order leaf**. With `p` the centre of the box (binary64 midpoint of every
+non-degenerate side) and `u = x − p`,
+
+```
+f(x) = f(p) + Σₖ gₖ uₖ + ½ uᵀ S u,      gₖ = ∂ₖf(p),  Sₖⱼ ∈ ∂ₖ∂ⱼf(X)  (interval Hessian on the box)
+s·uᵀSu ≥ Σₖ aₖ uₖ²,                    aₖ = s·Sₖₖ − Σ_{j≠k} |Sₖⱼ|       (Gershgorin; s = ±1)
+s·(f(x) − f(p)) ≥ Σₖ tₖ,  tₖ = −gₖ²/(2aₖ) if aₖ > 0 (completed square), else s·gₖuₖ + ½aₖuₖ²
+```
+
+The leaf checks the goal on the enclosure of `f(p) + s·Σₖ tₖ`. Cost: one tape evaluation on
+the box (`f`, gradient, the `d(d+1)/2` distinct Hessian entries and all side conditions, compiled
+into one tape with shared subexpressions) and one at the centre, plus `O(d²)` interval
+operations; no matrix factorisation. Where the Hessian is diagonally dominant and positive
+(isolated, well-conditioned minima) the error is `O(width³)` instead of `O(width²)`.
+
+* **Certificate (format 3):** `1` split, leaves `000` natural, `001` centred (format 2),
+  `010` second order (`011` is invalid and rejected). The tool tries natural, centred, then
+  second order.
+* **Spec** `RealFPGridNative/TM2.lean` (`q2F`, `checkQ`, `checkGridQSpec`); every interval is
+  computed with `evalFE` on compiled `IExpr`s (`rowA`, `termE`, `bE`), so the C checker
+  (`rfg_check_q2`, `leaf_q2_ok` in `c/grid_tape.c`) mirrors it operation for operation.
+* **Proof** `RealFPGrid/TM2Sound.lean`, standard axioms only:
+  * `gersh`: `Σₖ (Sₖₖ − Σ_{j≠k}|Sₖⱼ|) uₖ² ≤ uᵀSu` for symmetric `S`;
+  * `term_le`: completing the square;
+  * `q2F_sound`: an accepted leaf proves the goal on its box. The expansion
+    `2(f(x) − f(p)) = 2∇f(p)·u + uᵀSu` with symmetric `S` inside the Hessian enclosures is
+    `RealFP.touch_expand_gen` (Taylor with remainder coordinate by coordinate, from Mathlib's
+    mean value theorems), needing the side conditions of `f` and every `∂ₖf` on the box;
+  * `checkQ_sound`, `proveQ_le` / `proveQ_ge` (entry points of the tactic).
+* **Tool:** problem version 3 (`outs` = `f`, gradient, row-major Hessian; `econds`;
+  `q2consts`), CPU and CUDA/NVRTC engines (`q2_enc` in `grid/src/ops.hpp`); `cpu` and `gpu64`
+  give identical certificates.
+* **Tests:** `RealFPGridExamples/Q2CheckerTests.lean` (C vs spec: mutations of five
+  certificates, 2000 random expressions × 5 certificates incl. all-second-order trees, every
+  build), `RealFPGridExamples/Taylor2.lean`, `grid/tests/ToolTest.lean` with `RFG_TAYLOR=2`
+  (328 problems, 200 certificates, 0 rejected), `grid/tests/TaylorToolTest.lean` (format 3
+  threaded checker vs spec, 21.7 k hex digits, 40 mutants, 0 disagreements).
+* **Showcase** `RealFPGridShowcase/Taylor2.lean`: LSE6 with margin 0.0018, SIN5 1/128,
+  Nesbitt 2⁻²⁰; `lake build RealFPGridShowcase.Taylor2` takes 7.6 s on the box (CPU search
+  included).
+
 ## Lean API
 
 * `RealFP.Grid.encF e k env` (`RealFPGridNative/TM.lean`): the nested centred-form enclosure
@@ -73,23 +117,29 @@ tool-reported search time (the GPU times include about 0.9 s of CUDA start-up an
 than 56 GB of host memory were stopped (each run was in a 56 GB memory cgroup; without it
 SIN5 at 1/64 was killed by the kernel's OOM killer at 78 GB).
 
-| problem | plain leaves | plain GPU fp64 | Taylor leaves (centred) | Taylor GPU fp64 | Taylor CPU 20 thr |
-|---|---|---|---|---|---|
-| Nesbitt `[1,3]³`, margin 1/64 | 1.4·10⁵ | 0.92 s | 739 (739) | 0.92 s | 0.004 s |
-| Nesbitt, 1/1024 | 4.3·10⁷ | 1.30 s | 5077 (5075) | 0.92 s | 0.024 s |
-| Nesbitt, 2⁻¹⁶ | — (> 600 s) | — | 49960 (49958) | 0.84 s | 0.058 s |
-| SIN5 `[0,3]⁵`, ≤ 1/16 | 3.6·10⁸ | 7.6 s | 32838 (27396) | 1.37 s | 0.12 s |
-| SIN5, ≤ 1/32 | 4.3·10⁹ | 140 s | 61952 (54158) | 1.39 s | 0.18 s |
-| SIN5, ≤ 1/64 | — (> 78 GB) | — | 105984 (96026) | 1.51 s | 0.24 s |
-| SIN5, ≤ 1/128 | — (> 56 GB) | — | 176691 (164077) | 1.39 s | 0.35 s |
-| LSE6 `[−2,2]⁶`, ≥ 1.79 − 1/32 | 5.8·10⁸ | 9.5 s | 290265 (272408) | 1.65 s | 0.21 s |
-| LSE6, ≥ 1.79 − 1/64 | — (> 56 GB) | — | 481097 (462922) | 1.81 s | 0.35 s |
-| LSE6, ≥ 1.79 − 1/128 | — (> 56 GB) | — | 763869 (746037) | 1.88 s | 0.53 s |
-| LSE6, ≥ 1.79 (margin 0.0018) | — (> 56 GB) | — | 2.26·10⁶ (2.25·10⁶) | 1.82 s | 1.45 s |
-| M6 `[−1,1]⁶`, ≥ −1/4 | 6.5·10⁹ | 132 s | 2.88·10⁶ (2.58·10⁶) | 2.14 s | 2.7 s |
-| M6, ≥ −1/8 | — (> 56 GB) | — | 1.44·10⁷ (1.37·10⁷) | 4.4 s | 12.9 s |
-| M6, ≥ −1/16 | — (> 56 GB) | — | 6.2·10⁷ (6.0·10⁷) | 13.0 s | 58.6 s |
-| R8 `[−1,1]⁸`, ≥ −9 | 5.3·10⁹ | 161 s | 9.4·10⁸ (3.9·10⁸) | 308 s | > 600 s |
+Leaves of the certificate; times are tool-reported search times, GPU fp64 / CPU 20 threads.
+Order 2 measured the same day with the same setup (one GPU process at a time, 56 GB cgroup).
+
+| problem | plain leaves (GPU) | order 1 leaves (GPU / CPU) | order 2 leaves (GPU / CPU) |
+|---|---|---|---|
+| Nesbitt `[1,3]³`, margin 1/64 | 1.4·10⁵ (0.92 s) | 739 (0.92 s / 0.004 s) | 236 (0.84 s / 0.003 s) |
+| Nesbitt, 1/1024 | 4.3·10⁷ (1.30 s) | 5077 (0.92 / 0.024 s) | 1063 (0.96 / 0.012 s) |
+| Nesbitt, 2⁻¹⁶ | — (> 600 s) | 49960 (0.84 / 0.058 s) | 6969 (0.94 / 0.060 s) |
+| SIN5 `[0,3]⁵`, ≤ 1/16 | 3.6·10⁸ (7.6 s) | 32838 (1.37 / 0.12 s) | 9925 (1.49 / 0.20 s) |
+| SIN5, ≤ 1/32 | 4.3·10⁹ (140 s) | 61952 (1.39 / 0.18 s) | 19759 (1.54 / 0.22 s) |
+| SIN5, ≤ 1/64 | — (> 78 GB) | 105984 (1.51 / 0.24 s) | 44040 (1.51 / 0.23 s) |
+| SIN5, ≤ 1/128 | — (> 56 GB) | 176691 (1.39 / 0.35 s) | 73617 (1.51 / 0.31 s) |
+| LSE6 `[−2,2]⁶`, ≥ 1.79 − 1/32 | 5.8·10⁸ (9.5 s) | 290265 (1.65 / 0.21 s) | 135261 (1.79 / 0.21 s) |
+| LSE6, ≥ 1.79 − 1/64 | — (> 56 GB) | 481097 (1.81 / 0.35 s) | 186314 (1.80 / 0.26 s) |
+| LSE6, ≥ 1.79 − 1/128 | — (> 56 GB) | 763869 (1.88 / 0.53 s) | 230335 (1.82 / 0.33 s) |
+| LSE6, ≥ 1.79 (margin 0.0018) | — (> 56 GB) | 2.26·10⁶ (1.82 / 1.45 s) | 4.11·10⁵ (1.68 / 0.52 s) |
+| M6 `[−1,1]⁶`, ≥ −1/4 | 6.5·10⁹ (132 s) | 2.88·10⁶ (2.14 / 2.7 s) | 1.64·10⁶ (2.30 / 2.37 s) |
+| M6, ≥ −1/8 | — (> 56 GB) | 1.44·10⁷ (4.4 / 12.9 s) | 6.92·10⁶ (3.79 / 9.27 s) |
+| M6, ≥ −1/16 | — (> 56 GB) | 6.2·10⁷ (13.0 / 58.6 s) | 2.55·10⁷ (9.71 / 33.6 s) |
+| M6, ≥ −1/32 | — | not run | 7.99·10⁷ (26.6 / 112 s) |
+| M6, ≥ −1/64 | — | not run | 2.18·10⁸ (69.6 s / —) |
+| R8 `[−1,1]⁸`, ≥ −9 | 5.3·10⁹ (161 s) | 9.4·10⁸ (308 s / > 600 s) | (run pending) |
+| R8, ≥ −8.5 | — (> 56 GB) | 1.41·10⁹ (450 s) | (run pending) |
 
 * **Same certificates:** `cpu` and `gpu64` give identical format-2 certificates; `gpu32`
   differs slightly (e.g. LSE6 1/32: 290288 instead of 290265 leaves), as for format 1.
@@ -119,12 +169,21 @@ the spec on a 37 kB certificate and 39 mutants).
 
 ## Limitations
 
-* **First order only.** No second-order (Hessian) or degree-k multivariate Taylor models;
-  for very flat minima with tiny margins the leaf count still grows like `(1/δ)^(d/2)`.
+* **Order 2 is Gershgorin-limited.** The Hessian bound is cheap but weak when the Hessian is
+  not diagonally dominant (expanded Rosenbrock, built-in search, margin 10⁻⁶: 13943 → 10167
+  boxes only) or singular at the minimum (LSE on the diagonal, M6 on its zero set): there the
+  gain is 2–5× rather than the 5–7× of Nesbitt/LSE6 at margin 0.0018, and the leaf count
+  still grows polynomially in `1/δ`. No scaled Gershgorin, LDLᵀ/eigenvalue bounds or
+  degree > 2 multivariate models.
+* **No split workflow for format 3.** `grid/gen_lean.py` / `showcase.sh` handle formats 1
+  and 2 only; format-3 certificates are single `native_decide` checks.
 * **Cost per box.** A centred leaf evaluates `d + 1` tapes (`f` and the gradient); for
   high-degree polynomials on wide boxes the gradient enclosure is poor and centring rarely
   helps (R8: see the table), so `(taylor := true)` can be slower than plain.
 * **Fixed centring.** Midpoints, all variables, fixed order; no per-leaf choice of centre.
+* **Cost per second-order leaf.** The tape includes the symbolic Hessian (`d²` outputs; R8:
+  212 instead of 131 instructions), so a second-order attempt costs about two order-1
+  attempts; it is only tried after the natural and centred forms fail.
 * **Domain conditions.** Functions without a derivative rule in realfp's kernel (`abs`,
   `atan2`, `ext`) make every centred leaf fall back to natural.
 * Everything else (16 variables, tape sizes, `native_decide`) as in [GPU.md](GPU.md#limitations).

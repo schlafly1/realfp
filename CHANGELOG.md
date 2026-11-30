@@ -6,6 +6,19 @@ between minor versions.
 
 ## Unreleased
 
+- **Second-order Taylor-model leaves for `interval_grid`** ([docs/TAYLOR.md](docs/TAYLOR.md)):
+  `interval_grid (taylor := 2)`, `#grid_export_taylor2`. Certificate format 3 (leaves `000`
+  natural, `001` centred, `010` second order): `f(p) + ∇f(p)·u + ½uᵀSu`, the interval
+  Hessian bounded by Gershgorin's theorem and completed squares. LSE6 at margin 0.0018:
+  2.26·10⁶ → 4.1·10⁵ leaves; Nesbitt 2⁻¹⁶: 49960 → 6969; SIN5 1/128: 176691 → 73617.
+  - Spec `RealFPGridNative/TM2.lean`, C checker `rfg_check_q2`, built-in search
+    `TM2Search.lean`; soundness `RealFPGrid/TM2Sound.lean` (`gersh`, `q2F_sound`,
+    `checkQ_sound`, `proveQ_le/ge`; Taylor with remainder via `RealFP.touch_expand_gen`),
+    standard axioms only.
+  - Tool: problem version 3 in the CPU and CUDA engines.
+  - Tests `RealFPGridExamples/Q2CheckerTests.lean`, examples `Taylor2.lean`, showcase
+    `RealFPGridShowcase/Taylor2.lean`, `ToolTest` with `RFG_TAYLOR=2`.
+
 - **Centred-form (first-order Taylor model) leaves for `interval_grid`**
   ([docs/TAYLOR.md](docs/TAYLOR.md)): `interval_grid (taylor := true)` and
   `#grid_export_taylor`. Certificate format 2: a leaf is natural (`00`) or the nested

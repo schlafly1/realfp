@@ -394,7 +394,7 @@ Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10
   of these. Strict `<` is not supported; prove a slightly tighter `≤`.
 * **Method:** bisection (round-robin over variables). Leaves use the natural interval
   extension, or, with `(taylor := true)`, also the first-order centred form
-  ([TAYLOR.md](TAYLOR.md)); no higher-order Taylor models.
+  ([TAYLOR.md](TAYLOR.md)); second-order leaves with `(taylor := 2)`.
 * **Size limits:** at most 16 variables. The tape may have at most 4096 instructions in
   Lean, and at most 1024 in the tool. For certificates of about 10⁸ bits and more, use
   `grid/showcase.sh`: it keeps every Lean term small and checks in parallel.
