@@ -145,16 +145,27 @@ static std::string jit_source(const Problem &P, bool fp32) {
   if (P.fmt2) {
     /* format 2: every register the centred form needs, on an explicit box X */
     uint32_t top = 0;
-    for (uint32_t r : P.outs) top = r > top ? r : top;
+    for (uint32_t j = 0; j <= P.d; j++) top = P.outs[j] > top ? P.outs[j] : top;
     for (uint32_t k = 0; k < P.ncond(); k++) top = P.conds[2 * k + 1] > top ? P.conds[2 * k + 1] : top;
     s << "struct JEv { __device__ __forceinline__ void operator()(const IVT<T> *X, IVT<T> *O) const {\n";
     for (uint32_t k = 0; k <= top; k++) jit_op(s, P, k, true);
     for (uint32_t j = 0; j <= P.d; j++) s << "  O[" << j << "] = r" << P.outs[j] << ";\n";
     for (uint32_t k = 0; k < P.ncond(); k++) s << "  O[" << 1 + P.d + k << "] = r" << P.conds[2 * k + 1] << ";\n";
     s << "} };\n";
-    s << "__device__ const uint32_t jit_kinds[" << (P.ncond() ? P.ncond() : 1) << "] = {";
-    for (uint32_t k = 0; k < P.ncond(); k++) s << (k ? ", " : "") << P.conds[2 * k] << "u";
-    if (!P.ncond()) s << "0u";
+    if (P.fmt3) {
+      /* format 3: also the Hessian and the side conditions of the partial derivatives */
+      uint32_t topQ = top;
+      for (uint32_t r : P.outs) topQ = r > topQ ? r : topQ;
+      for (uint32_t k = 0; k < P.ncondAll(); k++) topQ = P.conds[2 * k + 1] > topQ ? P.conds[2 * k + 1] : topQ;
+      s << "struct JEvQ { __device__ __forceinline__ void operator()(const IVT<T> *X, IVT<T> *O) const {\n";
+      for (uint32_t k = 0; k <= topQ; k++) jit_op(s, P, k, true);
+      for (uint32_t j = 0; j < P.outs.size(); j++) s << "  O[" << j << "] = r" << P.outs[j] << ";\n";
+      for (uint32_t k = 0; k < P.ncondAll(); k++) s << "  O[" << P.outs.size() + k << "] = r" << P.conds[2 * k + 1] << ";\n";
+      s << "} };\n";
+    }
+    s << "__device__ const uint32_t jit_kinds[" << (P.ncondAll() ? P.ncondAll() : 1) << "] = {";
+    for (uint32_t k = 0; k < P.ncondAll(); k++) s << (k ? ", " : "") << P.conds[2 * k] << "u";
+    if (!P.ncondAll()) s << "0u";
     s << "};\n";
   }
   s << "extern \"C\" __global__ void __launch_bounds__(" << TPB << ") k_eval_jit(Par p, uint64_t n, const double *box, int L, int maxLevel,\n"
@@ -168,7 +179,13 @@ static std::string jit_source(const Problem &P, bool fp32) {
          "      X[j].lo = R::lo_of(blo[j]); X[j].hi = R::hi_of(bhi[j]); }\n"
          "    IVT<T> O[" << 1 + P.d + P.ncond() << "]; JEv ev;\n"
          "    IVT<T> G = cen_enc<R>(ev, X, blo, bhi, " << P.d << "u, jit_kinds, " << P.ncond() << "u, O);\n"
-         "    if (leaf_ok<R>(p, G)) { fl[i] = 0; flb[i] = 3; return; }\n  }\n";
+         "    if (leaf_ok<R>(p, G)) { fl[i] = 0; flb[i] = 3; return; }\n";
+    if (P.fmt3)
+      s << "    IVT<T> OQ[" << P.outs.size() + P.ncondAll() << "]; JEvQ evq;\n"
+           "    IVT<T> H = q2_enc<R>(evq, X, blo, bhi, " << P.d << "u, jit_kinds, " << P.ncondAll() << "u, "
+        << (P.upper ? "true" : "false") << ", OQ);\n"
+           "    if (leaf_ok<R>(p, H)) { fl[i] = 0; flb[i] = 4; return; }\n";
+    s << "  }\n";
   }
   s << "  uint32_t vi = L % p.d;\n  double m = midF(box[(2 * vi) * n + i], box[(2 * vi + 1) * n + i]);\n"
        "  if (L >= maxLevel || isn_(m)) atomicMin(failAt, (unsigned long long)i);\n  fl[i] = 1; flb[i] = 1;\n}\n";
@@ -232,7 +249,7 @@ struct GpuEngine : Engine {
     CK(cudaMalloc(&dfail, sizeof(unsigned long long)));
     J = jit_build(P, fp32, o.verbose);
     if (!J.ok && !interp) { fprintf(stderr, "realfp-grid: the tape is too long for the GPU interpreter and NVRTC failed\n"); exit(3); }
-    if (!J.ok && P.fmt2) fprintf(stderr, "realfp-grid: GPU interpreter: no centred-form leaves (NVRTC failed)\n");
+    if (!J.ok && P.fmt2) fprintf(stderr, "realfp-grid: GPU interpreter: no centred-form or second-order leaves (NVRTC failed)\n");
   }
   ~GpuEngine() { cudaFree(dcur); cudaFree(dnxt); cudaFree(dfl); cudaFree(doff); cudaFree(dflb); cudaFree(dfail); cudaFree(dtmp); }
   const char *name() const override { return fp32 ? (J.ok ? "gpu-fp32" : "gpu-fp32 (interpreted)") : (J.ok ? "gpu-fp64" : "gpu-fp64 (interpreted)"); }
@@ -290,7 +307,7 @@ struct GpuEngine : Engine {
       unsigned long long fa; CK(cudaMemcpy(&fa, dfail, 8, cudaMemcpyDeviceToHost));
       uint32_t lastOff; CK(cudaMemcpy(&lastOff, doff + n - 1, 4, cudaMemcpyDeviceToHost));
       uint64_t splits = lastOff + (fl[n - 1] == 1);
-      if (P.fmt2) for (uint64_t i = 0; i < n; i++) st.cen += fl[i] == 3;
+      if (P.fmt2) for (uint64_t i = 0; i < n; i++) { st.cen += fl[i] == 3; st.q2 += fl[i] == 4; }
       st.boxes += n;
       if (L > st.maxLevel) st.maxLevel = L;
       if (fa != ~0ull) {
