@@ -111,6 +111,21 @@ jobs:
       - name: Check tutorial snippets
         run: python3 scripts/check_tutorial_snippets.py
 
+      - name: SOS search tool (sos/) smoke test, and realfp_sos calling it
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sosenv"
+          "$RUNNER_TEMP/sosenv/bin/pip" install -q -r sos/requirements.txt
+          export REALFP_SOS_PYTHON="$RUNNER_TEMP/sosenv/bin/python"
+          sos/test_tool.sh
+          # realfp_sos with no certificate: runs the tool, then the kernel check
+          cat > "$RUNNER_TEMP/SosTool.lean" <<'EOF'
+          import RealFPMathlib
+          theorem sos_tool (x y : Real) : 0 <= x ^ 4 * y ^ 2 + x ^ 2 * y ^ 4 - 3 * x ^ 2 * y ^ 2 + 1 := by
+            realfp_sos
+          #print axioms sos_tool
+          EOF
+          LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh RealFPMathlib "$RUNNER_TEMP/SosTool.lean"
+
   build-arm64:
     runs-on: ubuntu-24.04-arm
     env:
