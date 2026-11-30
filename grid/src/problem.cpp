@@ -28,7 +28,7 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   if (!f) { err = std::string("cannot open ") + path; return false; }
   std::stringstream ss; ss << f.rdbuf();
   std::string text = ss.str();
-  uint64_t h = 1469598103934665603ull;
+  uint64_t h = 14695981039346656037ull;   /* FNV-1a offset basis (as `RealFP.Grid.Tac.fnv`) */
   for (unsigned char ch : text) { h ^= ch; h *= 1099511628211ull; }
   P.fnv = h;
   std::istringstream in(text);

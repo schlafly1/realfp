@@ -51,3 +51,44 @@ import RealFPGrid
   ∀ x4 ∈ Set.Icc (0 : ℝ) 3, ∀ x5 ∈ Set.Icc (0 : ℝ) 3,
     Real.sin x1 + Real.sin x2 + Real.sin x3 + Real.sin x4 + Real.sin x5
       - 5 * Real.sin ((x1 + x2 + x3 + x4 + x5) / 5) ≤ 1 / 16
+
+/-! Format-2 versions (`#grid_export_taylor`, `interval_grid (taylor := true)`: centred-form
+leaves, `docs/TAYLOR.md`), same statements. -/
+
+#grid_export_taylor "problems/lse6_tm.problem" :
+  ∀ x1 ∈ Set.Icc (-2 : ℝ) 2, ∀ x2 ∈ Set.Icc (-2 : ℝ) 2, ∀ x3 ∈ Set.Icc (-2 : ℝ) 2,
+  ∀ x4 ∈ Set.Icc (-2 : ℝ) 2, ∀ x5 ∈ Set.Icc (-2 : ℝ) 2, ∀ x6 ∈ Set.Icc (-2 : ℝ) 2,
+    (179 / 100 - 1 / 32 : ℝ) ≤
+      Real.log (Real.exp x1 + Real.exp x2 + Real.exp x3 + Real.exp x4 + Real.exp x5 + Real.exp x6)
+        - (x1 + x2 + x3 + x4 + x5 + x6) / 6
+
+#grid_export_taylor "problems/sin5_tm.problem" :
+  ∀ x1 ∈ Set.Icc (0 : ℝ) 3, ∀ x2 ∈ Set.Icc (0 : ℝ) 3, ∀ x3 ∈ Set.Icc (0 : ℝ) 3,
+  ∀ x4 ∈ Set.Icc (0 : ℝ) 3, ∀ x5 ∈ Set.Icc (0 : ℝ) 3,
+    Real.sin x1 + Real.sin x2 + Real.sin x3 + Real.sin x4 + Real.sin x5
+      - 5 * Real.sin ((x1 + x2 + x3 + x4 + x5) / 5) ≤ 1 / 16
+
+#grid_export_taylor "problems/nesbitt_tm.problem" :
+  ∀ a ∈ Set.Icc (1 : ℝ) 3, ∀ b ∈ Set.Icc (1 : ℝ) 3, ∀ c ∈ Set.Icc (1 : ℝ) 3,
+    3 / 2 - 1 / 64 ≤ a / (b + c) + b / (c + a) + c / (a + b)
+
+#grid_export_taylor "problems/m6_tm.problem" :
+  ∀ x1 ∈ Set.Icc (-1 : ℝ) 1, ∀ x2 ∈ Set.Icc (-1 : ℝ) 1, ∀ x3 ∈ Set.Icc (-1 : ℝ) 1,
+  ∀ x4 ∈ Set.Icc (-1 : ℝ) 1, ∀ x5 ∈ Set.Icc (-1 : ℝ) 1, ∀ x6 ∈ Set.Icc (-1 : ℝ) 1,
+    (-1 / 4 : ℝ) ≤
+      x6 ^ 12 + x1 ^ 2 * x2 ^ 2 * x3 ^ 2 * x4 ^ 2 * x5 ^ 2 * (x1 ^ 2 + x2 ^ 2 + x3 ^ 2 + x4 ^ 2 + x5 ^ 2)
+        - 6 * x6 ^ 2 * (x1 ^ 2 * x2 ^ 2 * x3 ^ 2 * x4 ^ 2 * x5 ^ 2)
+
+#grid_export_taylor "problems/r8_tm.problem" :
+  ∀ x0 ∈ Set.Icc (-1 : ℝ) 1, ∀ x1 ∈ Set.Icc (-1 : ℝ) 1, ∀ x2 ∈ Set.Icc (-1 : ℝ) 1,
+  ∀ x3 ∈ Set.Icc (-1 : ℝ) 1, ∀ x4 ∈ Set.Icc (-1 : ℝ) 1, ∀ x5 ∈ Set.Icc (-1 : ℝ) 1,
+  ∀ x6 ∈ Set.Icc (-1 : ℝ) 1, ∀ x7 ∈ Set.Icc (-1 : ℝ) 1,
+    (-9 : ℝ) ≤
+      ((8 * x0 ^ 2 - 8) * x0 ^ 2 + 1) * ((8 * x1 ^ 2 - 8) * x1 ^ 2 + 1) +
+      ((8 * x1 ^ 2 - 8) * x1 ^ 2 + 1) * ((8 * x2 ^ 2 - 8) * x2 ^ 2 + 1) +
+      ((8 * x2 ^ 2 - 8) * x2 ^ 2 + 1) * ((8 * x3 ^ 2 - 8) * x3 ^ 2 + 1) +
+      ((8 * x3 ^ 2 - 8) * x3 ^ 2 + 1) * ((8 * x4 ^ 2 - 8) * x4 ^ 2 + 1) +
+      ((8 * x4 ^ 2 - 8) * x4 ^ 2 + 1) * ((8 * x5 ^ 2 - 8) * x5 ^ 2 + 1) +
+      ((8 * x5 ^ 2 - 8) * x5 ^ 2 + 1) * ((8 * x6 ^ 2 - 8) * x6 ^ 2 + 1) +
+      ((8 * x6 ^ 2 - 8) * x6 ^ 2 + 1) * ((8 * x7 ^ 2 - 8) * x7 ^ 2 + 1) +
+      ((8 * x7 ^ 2 - 8) * x7 ^ 2 + 1) * ((8 * x0 ^ 2 - 8) * x0 ^ 2 + 1)
