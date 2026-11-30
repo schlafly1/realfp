@@ -38,6 +38,8 @@ struct Ctx {
 
 /* Preorder emission of a run's tree(s) with "holes": split nodes at the last level D whose subtrees
    are solved later; their bits (including their own 1) are written by the sub-solve, in order. */
+static bool g_fmt2 = false;   /* format 2: leaves are 00 (natural) / 01 (centred) */
+
 struct TopIter {
   const std::vector<std::vector<uint8_t>> &fl; int D; uint64_t R, r = 0; BitW &w;
   const std::function<void(uint64_t)> &before;
@@ -50,7 +52,7 @@ struct TopIter {
       if (stk.empty()) { if (r == R) return false; before(r); r++; stk.push_back(0); }
       int l = stk.back(); stk.pop_back();
       uint8_t f = fl[l][idx[l]++];
-      if (f == 0) { w.put(0); continue; }
+      if (f == 0 || f == 3) { w.put(0); if (g_fmt2) w.put(f == 3); continue; }
       if (l == D) return true;
       w.put(1); stk.push_back(l + 1); stk.push_back(l + 1);
     }
@@ -94,7 +96,7 @@ struct BitR {
 };
 static uint64_t skip_tree(const BitR &r, uint64_t pos) {
   uint64_t pending = 1;
-  while (pending) { pending--; if (r.at(pos++)) pending += 2; }
+  while (pending) { pending--; if (r.at(pos++)) pending += 2; else if (g_fmt2) pos++; }
   return pos;
 }
 /* Split a certificate at depth K: the top tree (1 = split, 0 = sub-check) and the sub-checks
@@ -107,7 +109,7 @@ static void split_cert(const std::string &hex, int K, BitW &top, std::vector<Job
   while (!stk.empty()) {
     int l = stk.back(); stk.pop_back();
     if (l == K || !r.at(pos)) {
-      uint64_t q = (l == K) ? skip_tree(r, pos) : pos + 1;
+      uint64_t q = (l == K) ? skip_tree(r, pos) : pos + (g_fmt2 ? 2 : 1);
       BitW w; for (uint64_t i = pos; i < q; i++) w.put(r.at(i));
       jobs.push_back({l, w.done()}); top.put(0); pos = q;
     } else { top.put(1); pos++; stk.push_back(l + 1); stk.push_back(l + 1); }
@@ -130,7 +132,8 @@ static bool write_split(const char *out, const Problem &P, const std::string &in
                         std::vector<Job> &jobs) {
   FILE *f = fopen(out, "wb");
   if (!f) return false;
-  fprintf(f, "# realfp-grid split certificate v1\n# problem fnv %016llx\n# %s\n", (unsigned long long)P.fnv, info.c_str());
+  fprintf(f, "# realfp-grid split certificate v%d\n", P.fmt2 ? 2 : 1);
+  fprintf(f, "# problem fnv %016llx\n# %s\n", (unsigned long long)P.fnv, info.c_str());
   fprintf(f, "top %s\n", top.done().c_str());
   for (auto &j : jobs) fprintf(f, "job %d %s\n", j.l0, j.hex.c_str());
   fclose(f);
@@ -172,6 +175,7 @@ int main(int argc, char **argv) {
     if (argc != 7 || strcmp(argv[5], "-o") != 0) usage();
     Problem P; std::string err;
     if (!read_problem(argv[2], P, err)) { fprintf(stderr, "realfp-grid: %s\n", err.c_str()); return 2; }
+    g_fmt2 = P.fmt2;
     std::string hex;
     if (!read_cert_line(argv[3], hex)) { fprintf(stderr, "realfp-grid: cannot read %s\n", argv[3]); return 2; }
     int K = atoi(argv[4]);
@@ -203,6 +207,7 @@ int main(int argc, char **argv) {
   }
   Problem P; std::string err;
   if (!read_problem(pf, P, err)) { fprintf(stderr, "realfp-grid: %s\n", err.c_str()); return 2; }
+  g_fmt2 = P.fmt2;
   if (o.maxDepth <= 0) o.maxDepth = std::min(1000, 30 * (int)P.d);
   Engine *E = pick(eng, P, o);
   double box[2 * RFG_MAXD];
@@ -239,9 +244,11 @@ int main(int argc, char **argv) {
       return 1;
     }
     char info[512];
-    snprintf(info, sizeof info, "engine %s, %llu boxes evaluated, certificate %llu nodes / %llu leaves, depth %d, %d runs, %.3f s",
+    char cen[64] = "";
+    if (P.fmt2) snprintf(cen, sizeof cen, " (%llu centred)", (unsigned long long)C.st.cen);
+    snprintf(info, sizeof info, "engine %s, %llu boxes evaluated, certificate %llu bits / %llu leaves%s, depth %d, %d runs, %.3f s",
              E->name(), (unsigned long long)C.st.boxes, (unsigned long long)w.bits,
-             (unsigned long long)((w.bits + 1) / 2), C.st.maxLevel, C.runs, t1 - t0);
+             (unsigned long long)C.st.leaves, cen, C.st.maxLevel, C.runs, t1 - t0);
     std::string hex = w.done();
     if (K >= 0) {
       BitW top; std::vector<Job> jobs;
@@ -252,7 +259,8 @@ int main(int argc, char **argv) {
     }
     FILE *f = fopen(out, "wb");
     if (!f) { fprintf(stderr, "realfp-grid: cannot write %s\n", out); return 2; }
-    fprintf(f, "# realfp-grid certificate v1\n# problem fnv %016llx\n# %s\n%s\n", (unsigned long long)P.fnv, info, hex.c_str());
+    fprintf(f, "# realfp-grid certificate v%d\n# problem fnv", P.fmt2 ? 2 : 1);
+    fprintf(f, " %016llx\n# %s\n%s\n", (unsigned long long)P.fnv, info, hex.c_str());
     fclose(f);
     printf("OK: %s -> %s\n", info, out);
     return 0;

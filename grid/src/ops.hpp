@@ -21,6 +21,7 @@ typedef unsigned char uint8_t;
 #endif
 
 template <class T> struct IVT { T lo, hi; };
+#define RFG_MAXD_OPS 16
 
 template <class T> HD bool isn_(T x) { return x != x; }
 template <class T> HD bool isinf_(T x) { return x - x != x - x && x == x; }
@@ -272,3 +273,39 @@ __host__ __device__ __forceinline__ double midF(double lo, double hi) {
 #else
 inline double midF(double lo, double hi) { volatile double a = lo * 0.5, b = hi * 0.5; return a + b; }
 #endif
+
+/* ---- format 2: nested centred form (RealFPGridNative/TM.lean, encF e (cenOf env) env) ----
+   EV: ev(X, O) evaluates the tape on the box X and fills O[0] = f, O[1 + j] = d/dx_j f
+   (j < d), O[1 + d + k] = the k-th side condition's subexpression. */
+template <class P> HD bool cond_ok(uint32_t kind, IVT<typename P::T> X) {
+  if (isn_(X.lo) || isn_(X.hi)) return false;
+  if (kind == 0) return 0 < X.lo;
+  if (kind == 1) return 0 < X.lo || X.hi < 0;
+  return false;
+}
+template <class P, class EV>
+HD IVT<typename P::T> cen_enc(EV &ev, IVT<typename P::T> *X, const double *blo, const double *bhi,
+                              uint32_t d, const uint32_t *kinds, uint32_t ncond, IVT<typename P::T> *O) {
+  typedef typename P::T T;
+  IVT<T> Ds[RFG_MAXD_OPS], Xs[RFG_MAXD_OPS], Ms[RFG_MAXD_OPS], save[RFG_MAXD_OPS];
+  for (uint32_t j = 0; j < d; j++) save[j] = X[j];
+  int nlev = 0;
+  IVT<T> base;
+  for (uint32_t i = 0;; i++) {
+    while (i < d && !(blo[i] < bhi[i])) i++;
+    ev(X, O);
+    if (i == d) { base = O[0]; break; }
+    double m = midF(blo[i], bhi[i]);
+    bool c = !isn_(m) && !isinf_(m) && blo[i] <= m && m <= bhi[i];
+    for (uint32_t k = 0; k < ncond && c; k++) c = cond_ok<P>(kinds[k], O[1 + d + k]);
+    if (!c) { base = O[0]; break; }
+    Ds[nlev] = O[1 + i]; Xs[nlev] = X[i];
+    Ms[nlev].lo = P::lo_of(m); Ms[nlev].hi = P::hi_of(m);
+    X[i] = Ms[nlev];
+    nlev++;
+  }
+  for (uint32_t j = 0; j < d; j++) X[j] = save[j];
+  for (int k = nlev - 1; k >= 0; k--) base = iv_add<P>(base, iv_mul<P>(Ds[k], iv_sub<P>(Xs[k], Ms[k])));
+  return base;
+}
+

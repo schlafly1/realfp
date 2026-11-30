@@ -13,12 +13,15 @@ static double from_hex(const std::string &s, bool &ok) {
 }
 
 /* Format (written by the `interval_grid` tactic; whitespace separated):
-     realfp-grid-problem 1
+     realfp-grid-problem 1      (or 2: `interval_grid (taylor := true)`, see below)
      d <d>
      box <lo bits> <hi bits>        (d lines; binary64 bit patterns in hex)
      goal le|ge <c bits>
      consts <m>   then m lines <lo bits> <hi bits>
      tape <n>     then n lines <op> <a> <b>
+   Version 2 adds (RealFPGridNative/TM.lean, problemTextT):
+     outs <d+1>   the registers of f, d/dx_0 f, ..., d/dx_{d-1} f
+     conds <k>    then k lines <kind> <register> (0: positive, 1: nonzero, 2: never)
    Lines starting with # are comments. */
 bool read_problem(const char *path, Problem &P, std::string &err) {
   std::ifstream f(path, std::ios::binary);
@@ -38,7 +41,10 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   }
   size_t i = 0; bool ok = true;
   auto next = [&]() -> std::string { if (i < t.size()) return t[i++]; ok = false; return ""; };
-  if (next() != "realfp-grid-problem" || next() != "1") { err = "not a realfp-grid problem file (v1)"; return false; }
+  if (next() != "realfp-grid-problem") { err = "not a realfp-grid problem file"; return false; }
+  std::string ver = next();
+  if (ver != "1" && ver != "2") { err = "unknown problem file version " + ver + " (this tool reads 1 and 2)"; return false; }
+  P.fmt2 = ver == "2";
   if (next() != "d") { err = "expected d"; return false; }
   P.d = (uint32_t)atoi(next().c_str());
   if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1..16"; return false; }
@@ -57,6 +63,20 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   int n = atoi(next().c_str());
   if (n <= 0 || n > RFG_MAXT) { err = "tape length must be 1.." + std::to_string(RFG_MAXT); return false; }
   for (int j = 0; j < 3 * n; j++) P.code.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+  if (P.fmt2) {
+    /* outs d+1 <registers>   conds k <kind register>... */
+    if (next() != "outs") { err = "expected outs"; return false; }
+    int no = atoi(next().c_str());
+    if (no != (int)P.d + 1) { err = "outs must list d + 1 registers"; return false; }
+    for (int j = 0; j < no; j++) P.outs.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+    if (next() != "conds") { err = "expected conds"; return false; }
+    int nc = atoi(next().c_str());
+    if (nc < 0 || nc > 4096) { err = "bad conds"; return false; }
+    for (int j = 0; j < 2 * nc; j++) P.conds.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+    for (uint32_t r : P.outs) if (r >= (uint32_t)n) { err = "bad output register"; return false; }
+    for (int j = 0; j < nc; j++)
+      if (P.conds[2 * j] > 2 || P.conds[2 * j + 1] >= (uint32_t)n) { err = "bad condition"; return false; }
+  } else P.outs.push_back((uint32_t)n - 1);
   if (!ok) { err = "malformed problem file"; return false; }
   for (int k = 0; k < n; k++) {
     uint32_t op = P.code[3 * k], a = P.code[3 * k + 1], b = P.code[3 * k + 2];

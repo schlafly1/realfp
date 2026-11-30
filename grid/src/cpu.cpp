@@ -22,6 +22,8 @@ struct C64 {
   static inline double sqrt_d(double a) { return iv64r_sqrt(a, 0); }
   static inline double sqrt_u(double a) { return iv64r_sqrt(a, 1); }
   static inline double inf() { return INFINITY; }
+  static inline double lo_of(double x) { return x; }
+  static inline double hi_of(double x) { return x; }
   static inline double nan() { return NAN; }
   /* elementary functions: libm (glibc), round to nearest, padded by 4 ulp. Untrusted: too narrow a
      result could only make the checker reject a certificate. */
@@ -60,13 +62,37 @@ struct CpuEngine : Engine {
   CpuEngine(const Problem &p, const Opts &op) : P(p), o(op) {
     T = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
     for (size_t j = 0; j + 1 < P.k.size(); j += 2) K.push_back({P.k[j], P.k[j + 1]});
+    for (uint32_t r : P.outs) top = std::max(top, r);
+    for (uint32_t k = 0; k < P.ncond(); k++) { top = std::max(top, P.conds[2 * k + 1]); kinds.push_back(P.conds[2 * k]); }
   }
   const char *name() const override { return "cpu-fp64"; }
 
   inline IVT<double> eval1(const double *box, uint64_t stride, uint64_t i, IVT<double> *R) const {
     IVT<double> X[RFG_MAXD];
     for (uint32_t j = 0; j < P.d; j++) { X[j].lo = box[(2 * j) * stride + i]; X[j].hi = box[(2 * j + 1) * stride + i]; }
-    return tape_eval<C64>(P.code.data(), P.n(), K.data(), X, P.d, R);
+    return tape_eval<C64>(P.code.data(), P.nf(), K.data(), X, P.d, R);
+  }
+  /* format 2: the nested centred-form enclosure of box i (encF e (cenOf env) env) */
+  struct Ev {
+    const CpuEngine *E; IVT<double> *R;
+    void operator()(const IVT<double> *X, IVT<double> *O) const {
+      const Problem &P = E->P;
+      tape_eval<C64>(P.code.data(), E->top + 1, E->K.data(), X, P.d, R);
+      for (uint32_t j = 0; j <= P.d; j++) O[j] = R[P.outs[j]];
+      for (uint32_t k = 0; k < P.ncond(); k++) O[1 + P.d + k] = R[P.conds[2 * k + 1]];
+    }
+  };
+  uint32_t top = 0;                 /* highest register needed by the centred form */
+  std::vector<uint32_t> kinds;
+  inline IVT<double> cen1(const double *box, uint64_t stride, uint64_t i, IVT<double> *R) const {
+    IVT<double> X[RFG_MAXD]; double blo[RFG_MAXD], bhi[RFG_MAXD];
+    for (uint32_t j = 0; j < P.d; j++) {
+      blo[j] = box[(2 * j) * stride + i]; bhi[j] = box[(2 * j + 1) * stride + i];
+      X[j].lo = blo[j]; X[j].hi = bhi[j];
+    }
+    std::vector<IVT<double>> O(1 + P.d + P.ncond());
+    Ev ev{this, R};
+    return cen_enc<C64>(ev, X, blo, bhi, P.d, kinds.data(), P.ncond(), O.data());
   }
   inline bool ok(IVT<double> F) const {
     if (isn_(F.lo) || isn_(F.hi)) return false;
@@ -95,6 +121,7 @@ struct CpuEngine : Engine {
         for (uint64_t i = a; i < b; i++) {
           IVT<double> F = eval1(cur.data(), n, i, R.data());
           if (ok(F)) { fl[i] = 0; continue; }
+          if (P.fmt2 && ok(cen1(cur.data(), n, i, R.data()))) { fl[i] = 3; continue; }   /* centred leaf */
           double m = midF(cur[(2 * vi) * n + i], cur[(2 * vi + 1) * n + i]);
           if (L >= maxLevel || isn_(m)) {
             fl[i] = 2;
@@ -120,6 +147,7 @@ struct CpuEngine : Engine {
       for (int t = 0; t < T; t++) { cnt[t + 1] += cnt[t]; }
       splits = cnt[T];
       st.leaves += n - splits;
+      if (P.fmt2) for (uint64_t i = 0; i < n; i++) st.cen += fl[i] == 3;
       flags.push_back(std::move(fl));
       if (splits == 0) return RUN_OK;
       if (o.maxBoxes && st.boxes + 2 * splits > o.maxBoxes) { fi.level = -1; return RUN_FAIL; }
@@ -162,7 +190,7 @@ struct CpuEngine : Engine {
           double m = midF(box[(2 * j) * n + i], box[(2 * j + 1) * n + i]);
           X[j].lo = m; X[j].hi = m;
         }
-        IVT<double> G = tape_eval<C64>(P.code.data(), P.n(), K.data(), X, P.d, R.data());
+        IVT<double> G = tape_eval<C64>(P.code.data(), P.nf(), K.data(), X, P.d, R.data());
         plo[i] = G.lo; phi[i] = G.hi;
       }
     });
