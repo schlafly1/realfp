@@ -1,5 +1,6 @@
 import RealFPGrid.Sound
 import RealFPGrid.TMSound
+import RealFPGrid.TM2Sound
 
 /-! # `interval_grid`: many-box proofs with an optional GPU search
 
@@ -29,7 +30,10 @@ Options: `(cert := "file")` (path relative to the current file; written after a 
 assembled from split certificates by `grid/gen_lean.py`), `(taylor := true)` (format-2
 certificates: a box may also be proved by the nested mean-value form, a first-order Taylor model
 with the gradient enclosed by interval arithmetic; usually 10–100× fewer boxes on smooth
-functions; proof `RealFP.Grid.proveT_le` / `proveT_ge`, see `docs/TAYLOR.md`).
+functions; proof `RealFP.Grid.proveT_le` / `proveT_ge`, see `docs/TAYLOR.md`), `(taylor := 2)`
+(format-3 certificates: additionally second-order leaves `f(p) + ∇f(p)·u + ½uᵀHu` with the
+interval Hessian bounded by Gershgorin's theorem; fewer boxes near flat, well-conditioned minima;
+proof `RealFP.Grid.proveQ_le` / `proveQ_ge`).
 
 Strict inequalities are not supported (tighten the bound by a little instead). -/
 
@@ -46,7 +50,8 @@ structure GCfg where
   explore : Bool := false
   export? : Option String := none
   use? : Option Name := none
-  taylor : Bool := false
+  /-- Taylor order of the leaves: 0 (format 1), 1 (format 2), 2 (format 3). -/
+  taylor : Nat := 0
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -148,7 +153,8 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
   let env := envK.map toIC
   let cK := KI.ofRat c
   let cb := if upper then cK.lo else cK.hi
-  let prob? := if cfg.taylor then problemTextT e upper cb env else problemText fe upper cb env
+  let prob? := if cfg.taylor ≥ 2 then problemTextQ e upper cb env
+    else if cfg.taylor == 1 then problemTextT e upper cb env else problemText fe upper cb env
   let depth := if cfg.depth == 0 then min 1000 (30 * d) else cfg.depth
   let eE := iexprToExpr e
   let bsE := toExpr bs.toList
@@ -240,7 +246,15 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
           REALFP_GRID, put it on PATH, or build grid/ with grid/build.sh)"
   if hex?.isNone then
     let mb := if cfg.maxBoxes == 0 then 10000000 else cfg.maxBoxes
-    if cfg.taylor then
+    if cfg.taylor ≥ 2 then
+      match searchGridQ e upper cb d env depth mb with
+      | .ok (h, n, nc, nq) =>
+        hex? := some h
+        how := s!"built-in search: {n} boxes, {nc} centred, {nq} second-order leaves"
+      | .error n =>
+        throwError "interval_grid: no certificate within depth {depth} / {mb} boxes ({n} evaluated, \
+          built-in search, taylor 2). Try (explore := true) to see how close the bound is."
+    else if cfg.taylor == 1 then
       match searchGridT e upper cb d env depth mb with
       | .ok (h, n, nc) => hex? := some h; how := s!"built-in search: {n} boxes, {nc} centred leaves"
       | .error n =>
@@ -256,11 +270,12 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
   let t1 ← IO.monoMsNow
   if let some cp := certPath? then
     if !how.startsWith "cache" then
-      IO.FS.writeFile cp s!"# realfp-grid certificate v{if cfg.taylor then 2 else 1}\n# problem fnv {key}\n# {how}\n{hex}\n"
+      IO.FS.writeFile cp s!"# realfp-grid certificate v{min cfg.taylor 2 + 1}\n# problem fnv {key}\n# {how}\n{hex}\n"
   -- the proof: one native_decide (the C checker)
   RealFP.requireNative
   withCurrHeartbeats do
-  let lemN := if cfg.taylor then (if upper then ``RealFP.Grid.proveT_le else ``RealFP.Grid.proveT_ge)
+  let lemN := if cfg.taylor ≥ 2 then (if upper then ``RealFP.Grid.proveQ_le else ``RealFP.Grid.proveQ_ge)
+    else if cfg.taylor == 1 then (if upper then ``RealFP.Grid.proveT_le else ``RealFP.Grid.proveT_ge)
     else (if upper then ``RealFP.Grid.prove_le else ``RealFP.Grid.prove_ge)
   let lem := mkAppN (mkConst lemN) #[eE, bsE, cE, toExpr d, mkStrLit hex]
   let .forallE _ hT _ _ ← whnfR (← inferType lem) | throwError "interval_grid: internal (lemma)"
@@ -303,7 +318,7 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
-`(taylor := true)`.
+`(taylor := true | 1 | 2)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
 
@@ -326,7 +341,10 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
       let some s := v.isStrLit? | throwErrorAt o "interval_grid: (export := \"file\")"
       cfg := { cfg with export? := some s }
     else if k == `explore then cfg := { cfg with explore := v.getId != `false }
-    else if k == `taylor then cfg := { cfg with taylor := v.getId != `false }
+    else if k == `taylor then
+      cfg := { cfg with taylor := match v.isNatLit? with
+        | some n => n
+        | none => if v.getId == `false then 0 else 1 }
     else if k == `use then cfg := { cfg with use? := some (← realizeGlobalConstNoOverloadWithInfo v) }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
       explore, export, use, taylor)"
@@ -364,7 +382,24 @@ open Command in
   let ty ← instantiateMVars ty
   let g ← mkFreshExprMVar ty
   try
-    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, taylor := true })
+    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, taylor := 1 })
+  catch ex =>
+    let msg ← ex.toMessageData.toString
+    if msg.startsWith "interval_grid: wrote" then logInfo m!"{msg}" else throw ex
+
+/-- `#grid_export_taylor2 "file.problem" : statement`: as `#grid_export`, for a format-3
+(`taylor := 2`, second-order leaves) problem file. -/
+syntax (name := gridExportQCmd) "#grid_export_taylor2 " str " : " term : command
+
+open Command in
+@[command_elab gridExportQCmd] def elabGridExportQ : CommandElab := fun stx => liftTermElabM do
+  let some p := stx[1].isStrLit? | throwError "#grid_export_taylor2: expected a file name"
+  let ty ← Term.elabType stx[3]
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let ty ← instantiateMVars ty
+  let g ← mkFreshExprMVar ty
+  try
+    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, taylor := 2 })
   catch ex =>
     let msg ← ex.toMessageData.toString
     if msg.startsWith "interval_grid: wrote" then logInfo m!"{msg}" else throw ex

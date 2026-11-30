@@ -168,7 +168,7 @@ theorem q2F_sound (e : IExpr) (upper : Bool) (g : KI → Bool) (hg : CanonOK g) 
     intro i hi; simp [ps, List.getD_eq_getElem?_getD, hi]
   have hPK_get : ∀ i < n, PK.getD i zeroK = ⟨ms.getD i 0, ms.getD i 0⟩ := by
     intro i hi
-    simp [PK, List.getD_eq_getElem?_getD, hi, hmsl, List.getElem?_map]
+    simp [PK, List.getD_eq_getElem?_getD, hi, hmsl]
   have hps : List.Forall₂ (fun x X => x ∈ (toI X).toSet) ps env :=
     forall2_of_getD (by rw [hpsl]) fun i hi => by rw [hps_get i hi]; exact (hr i hi).2.1
   have hpP : List.Forall₂ (fun x X => x ∈ (toI X).toSet) ps PK :=
@@ -316,13 +316,13 @@ theorem q2F_sound (e : IExpr) (upper : Bool) (g : KI → Bool) (hg : CanonOK g) 
     cases hf : fl.getD k false
     · simp only [termE, Bool.false_eq_true, ↓reduceIte]
       apply le_of_eq
-      cases upper <;> simp only [IExpr.denote, h1, h2, h3, h4, Bool.false_eq_true, ↓reduceIte] <;>
-        simp [u, gk, List.getD_eq_getElem?_getD, h1, h2, h3, h4] <;> ring_nf
+      cases upper <;> simp only [IExpr.denote, Bool.false_eq_true, ↓reduceIte] <;>
+        simp [u, gk, List.getD_eq_getElem?_getD, h1, h2, h3, h4]
     · have ha := hfl_pos k hk hf
       simp only [termE, ↓reduceIte]
       have := term_le (g := gk k) (γ := if upper then -gk k else gk k) (u := u k)
         (by cases upper <;> simp) ha
-      simp only [IExpr.denote, h1, h4]
+      simp only [IExpr.denote]
       have e2 : (((2 : ℚ) : ℝ)) = 2 := by norm_num
       rw [e2]
       calc _ = -(gk k ^ 2 / (2 * a k)) := by simp [gk, h1, h4]

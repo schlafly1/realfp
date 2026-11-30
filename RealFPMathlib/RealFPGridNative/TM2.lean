@@ -165,6 +165,32 @@ def q2Consts : FloatArray :=
     | _ => [0, 0]
   ⟨(f 0 ++ f 2 ++ f (1 / 2)).toArray⟩
 
+/-- The format-3 problem file read by `realfp-grid` (`grid/src/problem.cpp`, version 3): as
+`problemTextT`, with the Hessian registers after the gradient in `outs` (`1 + d + d²` entries),
+`econds` (the number of side conditions of `f` itself; the rest are those of `∂ₖf`, `k < d`) and
+the leaf constants `q2consts` (`ofRat 0`, `ofRat 2`, `ofRat (1/2)`). -/
+def problemTextQ (e : IExpr) (upper : Bool) (c : Nat) (env : List Interval64) : Option String :=
+  (tapeQOf e env.length).map fun (code, ks, outs, cs, ne) => Id.run do
+    let mut s := "realfp-grid-problem 3\n"
+    s := s ++ s!"d {env.length}\n"
+    for X in env do
+      s := s ++ s!"box {hex16 X.lo.toBits.toNat} {hex16 X.hi.toBits.toNat}\n"
+    s := s ++ s!"goal {if upper then "le" else "ge"} {hex16 c}\n"
+    s := s ++ s!"consts {ks.size / 2}\n"
+    for i in [0:ks.size / 2] do
+      s := s ++ s!"{hex16 ks[2 * i]!.toBits.toNat} {hex16 ks[2 * i + 1]!.toBits.toNat}\n"
+    s := s ++ s!"tape {code.size / 3}\n"
+    for i in [0:code.size / 3] do
+      s := s ++ s!"{code[3 * i]!} {code[3 * i + 1]!} {code[3 * i + 2]!}\n"
+    s := s ++ s!"outs {outs.size}\n"
+    s := s ++ " ".intercalate (outs.toList.map toString) ++ "\n"
+    s := s ++ s!"econds {ne}\n"
+    s := s ++ s!"conds {cs.size / 2}\n"
+    for i in [0:cs.size / 2] do
+      s := s ++ s!"{cs[2 * i]!} {cs[2 * i + 1]!}\n"
+    s := s ++ "q2consts " ++ " ".intercalate (q2Consts.data.toList.map fun x => hex16 x.toBits.toNat) ++ "\n"
+    return s
+
 /-- The C runtime for format 3 (`c/grid_tape.c`). -/
 @[extern "rfg_check_q2"]
 opaque checkTapeQExt (code : @& ByteArray) (ks : @& FloatArray) (outs : @& ByteArray)
