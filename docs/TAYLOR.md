@@ -136,13 +136,18 @@ Order 2 measured the same day with the same setup (one GPU process at a time, 56
 | M6 `[−1,1]⁶`, ≥ −1/4 | 6.5·10⁹ (132 s) | 2.88·10⁶ (2.14 / 2.7 s) | 1.64·10⁶ (2.30 / 2.37 s) |
 | M6, ≥ −1/8 | — (> 56 GB) | 1.44·10⁷ (4.4 / 12.9 s) | 6.92·10⁶ (3.79 / 9.27 s) |
 | M6, ≥ −1/16 | — (> 56 GB) | 6.2·10⁷ (13.0 / 58.6 s) | 2.55·10⁷ (9.71 / 33.6 s) |
-| M6, ≥ −1/32 | — | not run | 7.99·10⁷ (26.6 / 112 s) |
-| M6, ≥ −1/64 | — | not run | 2.18·10⁸ (69.6 s / —) |
-| R8 `[−1,1]⁸`, ≥ −9 | 5.3·10⁹ (161 s) | 9.4·10⁸ (308 s / > 600 s) | (run pending) |
-| R8, ≥ −8.5 | — (> 56 GB) | 1.41·10⁹ (450 s) | (run pending) |
+| M6, ≥ −1/32 | — | 2.35·10⁸ (43.7 s / —) | 7.99·10⁷ (26.6 / 112 s) |
+| M6, ≥ −1/64 | — | 7.43·10⁸ (136 s / —) | 2.18·10⁸ (69.6 / 318 s) |
+| R8 `[−1,1]⁸`, ≥ −9 | 5.3·10⁹ (161 s) | 9.4·10⁸ (308 s / > 600 s) | 6.40·10⁸ (293 s / > 600 s) |
+| R8, ≥ −8.5 | — (> 56 GB) | 1.41·10⁹ (450 s) | 8.81·10⁸ (387 s) |
+| R8, ≥ −8.25 | — | not run | 1.12·10⁹ (486 s) |
+| R8, ≥ −8.1 | — | not run | — (> 600 s) |
 
 * **Same certificates:** `cpu` and `gpu64` give identical format-2 certificates; `gpu32`
   differs slightly (e.g. LSE6 1/32: 290288 instead of 290265 leaves), as for format 1.
+* **R8 (order 2):** only 1.5× fewer leaves than order 1 (−9: 6.4·10⁸ vs 9.4·10⁸, 293 s vs
+  308 s on the GPU); the interval Hessian of the degree-16 products is too wide on the boxes
+  where the bound is tight, so only 22–25% of the leaves are second order.
 * **R8 is the exception.** The gradient of a product of degree-4 Chebyshev polynomials is
   badly over-estimated on wide boxes, so only 42% of the leaves are centred, and each box
   costs `d + 1 = 9` tape evaluations: 5.7× fewer leaves but 1.9× slower. Use plain
