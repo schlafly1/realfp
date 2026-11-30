@@ -1,0 +1,190 @@
+import RealFPGridNative.Tape
+
+/-! # RealFP.Grid: centred-form (first-order Taylor model) leaves
+
+A *format 2* certificate is the preorder bit string of a bisection tree in which a leaf says how
+its box is enclosed: bits `1` = split (as in format 1), `00` = natural interval enclosure,
+`01` = nested mean-value (centred) form
+
+  `f(X) ⊆ f(X[x₀ := m₀][x₁ := m₁]…) + Σⱼ ∂ⱼf(X[x₀ := m₀]…[xⱼ₋₁ := mⱼ₋₁]) · (Xⱼ − mⱼ)`
+
+over the variables with `lo < hi`, centred at `mⱼ = midF loⱼ hiⱼ` (`cenOf`). This is realfp's
+`KF.encK` (`RealFPMathlib/Opt.lean`) on `Float` boxes: `encF` here, with every interval evaluated
+by `evalFE` on compiled expressions (`compile e`, `compile (e.deriv j)`). The side conditions of
+`KF.domOK` are the list `domConds e`.
+
+Soundness (`RealFPGrid/TMSound.lean`): `checkT3` on `env.map toIC` implies realfp's `checkM` on
+`env`, so `RealFP.proveM_le` / `proveM_ge` (proved with Mathlib's mean value theorem) give the
+real-number theorem. The C runtime `rfg_check_tm` (`c/grid_tape.c`) is trusted, under
+`native_decide`, to compute `checkGridTSpec`. -/
+
+open Interval64 Interval64.KF
+
+namespace RealFP.Grid
+
+/-- A side condition of `KF.domOK`: `posK` / `nzK` of the enclosure of a subexpression, or a
+node with no derivative rule here (`abs`, `atan2`, `ext`). -/
+inductive DCond where
+  | pos (a : IExpr)
+  | nz (a : IExpr)
+  | never
+  deriving Inhabited
+
+/-- The side conditions of `KF.domOK e` as a list (`domOK env e` holds when all of them do). -/
+def domConds : IExpr → List DCond
+  | .var _ => []
+  | .rat _ => []
+  | .pi => []
+  | .add a b => domConds a ++ domConds b
+  | .sub a b => domConds a ++ domConds b
+  | .mul a b => domConds a ++ domConds b
+  | .div a b => domConds a ++ domConds b ++ [.nz b]
+  | .neg a => domConds a
+  | .inv a => domConds a ++ [.nz a]
+  | .sqrt a => domConds a ++ [.pos a]
+  | .abs _ => [.never]
+  | .pow a _ => domConds a
+  | .exp a => domConds a
+  | .log a => domConds a ++ [.pos a]
+  | .sin a => domConds a
+  | .cos a => domConds a
+  | .atan a => domConds a
+  | .atan2 _ _ => [.never]
+  | .sinh a => domConds a
+  | .cosh a => domConds a
+  | .tanh a => domConds a
+  | .log2 a => domConds a ++ [.pos a]
+  | .log10 a => domConds a ++ [.pos a]
+  | .tan a => domConds a ++ [.nz (.cos a)]
+  | .asin a => domConds a ++ [.pos (.sub (.rat 1) (.pow a 2))]
+  | .acos a => domConds a ++ [.pos (.sub (.rat 1) (.pow a 2))]
+  | .ext _ _ _ => [.never]
+
+def condF [ExtTbl] (env : List Interval64) : DCond → Bool
+  | .pos a => posK (bitsOf (evalFE env (compile a)))
+  | .nz a => nzK (bitsOf (evalFE env (compile a)))
+  | .never => false
+
+/-- Nested centring (the `Float`-box mirror of `KF.ECert`): `cen i m k` centres variable `i` at
+the float with bits `m`, then encloses the rest by `k`. -/
+inductive CenF where
+  | nat
+  | cen (i m : Nat) (k : CenF)
+  deriving Inhabited, Repr
+
+/-- `KF.cenOK` on a `Float` box. -/
+def cenOKF [ExtTbl] (env : List Interval64) (e : IExpr) (i m : Nat) : Bool :=
+  Nat.blt i env.length && (domConds e).all (condF env) && finK m &&
+    !isNaN (env.getD i (toIC zeroK)).lo.toBits.toNat &&
+    !isNaN (env.getD i (toIC zeroK)).hi.toBits.toNat &&
+    le (env.getD i (toIC zeroK)).lo.toBits.toNat m && le m (env.getD i (toIC zeroK)).hi.toBits.toNat
+
+/-- `KF.encK` on a `Float` box (nested centred form; a failed side condition falls back to the
+natural enclosure). -/
+def encF [ExtTbl] (e : IExpr) : CenF → List Interval64 → Interval64
+  | .nat, env => evalFE env (compile e)
+  | .cen i m k, env =>
+    if cenOKF env e i m then
+      encF e k (env.set i ⟨toFlC m, toFlC m⟩) +
+        evalFE env (compile (e.deriv i)) * (env.getD i (toIC zeroK) - ⟨toFlC m, toFlC m⟩)
+    else evalFE env (compile e)
+
+/-- The centring of a format-2 centred leaf: variables `0, 1, …` with `lo < hi`, in that order
+(outermost first), each at `midF lo hi`. -/
+def cenOf (env : List Interval64) : CenF :=
+  (List.range env.length).foldr (fun i k =>
+    let X := env.getD i zeroI
+    if X.lo < X.hi then .cen i (midF X.lo X.hi).toBits.toNat k else k) .nat
+
+/-- Bisection tree with natural / centred leaves. -/
+inductive TCert where
+  | leaf (k : CenF)
+  | split (i m : Nat) (l r : TCert)
+  deriving Inhabited
+
+/-- `checkC3` with format-2 leaves. -/
+def checkT3 [ExtTbl] (e : IExpr) (g : KI → Bool) : TCert → List Interval64 → Bool
+  | .leaf k, env => g (bitsOf (encF e k env))
+  | .split i m l r, env =>
+    !isNaN m && Nat.blt m (2 ^ 64) &&
+      checkT3 e g l (env.set i ⟨(env.getD i (toIC zeroK)).lo, toFlC m⟩) &&
+      checkT3 e g r (env.set i ⟨toFlC m, (env.getD i (toIC zeroK)).hi⟩)
+
+/-- Format-2 preorder decoding (`1` split, `00` natural leaf, `01` centred leaf). -/
+partial def decT (d : Nat) (s : ByteArray) (l : Nat) (env : Array Interval64) (pos : Nat) :
+    TCert × Nat :=
+  if !bitAtC s pos then
+    (.leaf (if bitAtC s (pos + 1) then cenOf env.toList else .nat), pos + 2)
+  else
+    let i := l % d
+    let X := env.getD i zeroI
+    let m := midF X.lo X.hi
+    let (L, p1) := decT d s (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1)
+    let (R, p2) := decT d s (l + 1) (env.set! i ⟨m, X.hi⟩) p1
+    (.split i m.toBits.toNat L R, p2)
+
+def decodeGridT (d l0 : Nat) (hex : String) (env : List Interval64) : TCert :=
+  (decT d hex.toUTF8 l0 env.toArray 0).1
+
+def checkGridTSpec [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
+    (env : List Interval64) : Bool :=
+  checkT3 e (if upper then gLe c else gGe c) (decodeGridT d l0 hex env) env
+
+def checkGridTImpl [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
+    (env : List Interval64) : Bool :=
+  checkGridTSpec e upper c d l0 hex env
+
+/-- Format-2 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`. -/
+@[implemented_by checkGridTImpl]
+def checkGridT [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
+    (env : List Interval64) : Bool :=
+  checkGridTSpec e upper c d l0 hex env
+
+theorem checkGridT_eq [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
+    (env : List Interval64) :
+    checkGridT e upper c d l0 hex env =
+      checkT3 e (if upper then gLe c else gGe c) (decodeGridT d l0 hex env) env := rfl
+
+/-! ### Split format-2 certificates (same `Top` trees as format 1) -/
+
+def Top.toCertT (d : Nat) : Top → List KI → TCert
+  | .sub l0 hex, env => decodeGridT d l0 hex (env.map toIC)
+  | .split i m l r, env =>
+    .split i m (l.toCertT d (env.set i ⟨(env.getD i zeroK).lo, m⟩))
+      (r.toCertT d (env.set i ⟨m, (env.getD i zeroK).hi⟩))
+
+def Job.checkT [ExtTbl] (e : IExpr) (upper : Bool) (c d : Nat) (j : Job) : Bool :=
+  checkGridT e upper c d j.l0 j.hex (j.env.map toIC)
+
+theorem checkT3_split_map [ExtTbl] (e : IExpr) (g : KI → Bool) (i m : Nat) (l r : TCert)
+    (env : List KI) :
+    checkT3 e g (.split i m l r) (env.map toIC) =
+      (!isNaN m && Nat.blt m (2 ^ 64) &&
+        checkT3 e g l ((env.set i ⟨(env.getD i zeroK).lo, m⟩).map toIC) &&
+        checkT3 e g r ((env.set i ⟨m, (env.getD i zeroK).hi⟩).map toIC)) := by
+  simp only [checkT3, getD_map_toIC, List.map_set]
+  rfl
+
+theorem Top.soundTP [ExtTbl] (e : IExpr) (upper : Bool) (c d : Nat) :
+    ∀ (t : Top) (env : List KI), t.midsOK = true →
+      AllP (fun j => Job.checkT e upper c d j = true) (t.jobs env) →
+      checkT3 e (if upper then gLe c else gGe c) (t.toCertT d env) (env.map toIC) = true := by
+  intro t
+  induction t with
+  | sub l0 hex =>
+    intro env _ h
+    exact h.1
+  | split i m l r ihl ihr =>
+    intro env hm h
+    simp only [Top.midsOK, Bool.and_eq_true] at hm
+    simp only [Top.jobs] at h
+    rw [AllP_append] at h
+    simp only [Top.toCertT, checkT3_split_map, hm.1.1.1, hm.1.1.2, ihl _ hm.1.2 h.1, ihr _ hm.2 h.2,
+      Bool.and_self]
+
+theorem Top.soundT [ExtTbl] (e : IExpr) (upper : Bool) (c d : Nat) (t : Top) (env : List KI)
+    (hm : t.midsOK = true) (hj : (t.jobs env).all (Job.checkT e upper c d) = true) :
+    checkT3 e (if upper then gLe c else gGe c) (t.toCertT d env) (env.map toIC) = true :=
+  Top.soundTP e upper c d t env hm (AllP_of_all _ _ hj)
+
+end RealFP.Grid
