@@ -21,9 +21,15 @@ struct Problem {
   bool fmt2 = false;
   std::vector<uint32_t> outs;
   std::vector<uint32_t> conds;
+  /* format 3 (`interval_grid (taylor := 2)`, implies fmt2): second-order leaves. outs also lists
+     the d*d Hessian registers (row-major); conds lists the side conditions of f (`necond` of
+     them, used by the centred form) and then those of every d/dx_j f. */
+  bool fmt3 = false;
+  uint32_t necond = 0;
   uint32_t n() const { return (uint32_t)(code.size() / 3); }
   uint32_t nf() const { return outs[0] + 1; }          /* registers needed for f */
-  uint32_t ncond() const { return (uint32_t)(conds.size() / 2); }
+  uint32_t ncond() const { return fmt3 ? necond : (uint32_t)(conds.size() / 2); }   /* of f */
+  uint32_t ncondAll() const { return (uint32_t)(conds.size() / 2); }
 };
 
 bool read_problem(const char *path, Problem &P, std::string &err);
@@ -36,11 +42,12 @@ struct Opts {
   bool verbose = false;
 };
 
-struct Stats { uint64_t boxes = 0, leaves = 0, cen = 0; int maxLevel = 0; };
+struct Stats { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0; int maxLevel = 0; };
 
 /* One breadth-first run from a forest of R root boxes (AoS: root r, variable j at roots[2d r + 2j],
    [.. + 1]) at depth l0. flags[j] (j = level - l0) holds one byte per node of that level in BFS
-   order: 0 leaf (goal proved on the box), 1 split, 3 centred-form leaf (format 2). RUN_OVERFLOW: the next level would exceed
+   order: 0 leaf (goal proved on the box), 1 split, 3 centred-form leaf (format 2), 4
+   second-order leaf (format 3). RUN_OVERFLOW: the next level would exceed
    `cap` boxes; flags are complete down to the last level evaluated, and `holes` gets the boxes
    (AoS, BFS order) of that level's split nodes, to be continued by the caller. */
 enum RunStatus { RUN_OK = 0, RUN_OVERFLOW = 1, RUN_FAIL = 2 };

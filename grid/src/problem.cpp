@@ -22,6 +22,9 @@ static double from_hex(const std::string &s, bool &ok) {
    Version 2 adds (RealFPGridNative/TM.lean, problemTextT):
      outs <d+1>   the registers of f, d/dx_0 f, ..., d/dx_{d-1} f
      conds <k>    then k lines <kind> <register> (0: positive, 1: nonzero, 2: never)
+   Version 3 (RealFPGridNative/TM2.lean, problemTextQ) has outs <1+d+d*d> (then the Hessian
+   registers, row-major), econds <e> before conds (the first e conditions are those of f, the rest
+   those of the partial derivatives), and after the conditions q2consts <6 bits> (unused here).
    Lines starting with # are comments. */
 bool read_problem(const char *path, Problem &P, std::string &err) {
   std::ifstream f(path, std::ios::binary);
@@ -43,8 +46,9 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   auto next = [&]() -> std::string { if (i < t.size()) return t[i++]; ok = false; return ""; };
   if (next() != "realfp-grid-problem") { err = "not a realfp-grid problem file"; return false; }
   std::string ver = next();
-  if (ver != "1" && ver != "2") { err = "unknown problem file version " + ver + " (this tool reads 1 and 2)"; return false; }
-  P.fmt2 = ver == "2";
+  if (ver != "1" && ver != "2" && ver != "3") { err = "unknown problem file version " + ver + " (this tool reads 1, 2 and 3)"; return false; }
+  P.fmt3 = ver == "3";
+  P.fmt2 = ver == "2" || P.fmt3;
   if (next() != "d") { err = "expected d"; return false; }
   P.d = (uint32_t)atoi(next().c_str());
   if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1..16"; return false; }
@@ -67,12 +71,24 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
     /* outs d+1 <registers>   conds k <kind register>... */
     if (next() != "outs") { err = "expected outs"; return false; }
     int no = atoi(next().c_str());
-    if (no != (int)P.d + 1) { err = "outs must list d + 1 registers"; return false; }
+    int want = P.fmt3 ? 1 + (int)P.d + (int)(P.d * P.d) : (int)P.d + 1;
+    if (no != want) { err = "outs must list d + 1 (version 3: 1 + d + d^2) registers"; return false; }
     for (int j = 0; j < no; j++) P.outs.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+    int ne = 0;
+    if (P.fmt3) {
+      if (next() != "econds") { err = "expected econds"; return false; }
+      ne = atoi(next().c_str());
+    }
     if (next() != "conds") { err = "expected conds"; return false; }
     int nc = atoi(next().c_str());
     if (nc < 0 || nc > 4096) { err = "bad conds"; return false; }
+    if (P.fmt3 && (ne < 0 || ne > nc)) { err = "bad econds"; return false; }
+    P.necond = (uint32_t)ne;
     for (int j = 0; j < 2 * nc; j++) P.conds.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+    if (P.fmt3) {
+      if (next() != "q2consts") { err = "expected q2consts"; return false; }
+      for (int j = 0; j < 6; j++) next();
+    }
     for (uint32_t r : P.outs) if (r >= (uint32_t)n) { err = "bad output register"; return false; }
     for (int j = 0; j < nc; j++)
       if (P.conds[2 * j] > 2 || P.conds[2 * j + 1] >= (uint32_t)n) { err = "bad condition"; return false; }

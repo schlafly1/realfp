@@ -309,3 +309,52 @@ HD IVT<typename P::T> cen_enc(EV &ev, IVT<typename P::T> *X, const double *blo, 
   return base;
 }
 
+
+/* ---- format 3: second-order leaf (RealFPGridNative/TM2.lean, q2F) ----
+   EV: ev(X, O) evaluates the tape on the box X and fills O[0] = f, O[1 + j] = d/dx_j f,
+   O[1 + d + k d + j] = the Hessian entry (k, j), O[1 + d + d d + c] = the c-th side condition's
+   subexpression (all `ncond` conditions: those of f, then those of every d/dx_j f).
+   Returns the enclosure f(p) + s Σ t_k (invalid if a side condition fails); same operations in the
+   same order as the checker, so in fp64 it is exactly the checker's value. */
+template <class P, class EV>
+HD IVT<typename P::T> q2_enc(EV &ev, IVT<typename P::T> *X, const double *blo, const double *bhi,
+                             uint32_t d, const uint32_t *kinds, uint32_t ncond, bool upper,
+                             IVT<typename P::T> *O) {
+  typedef typename P::T T;
+  ev(X, O);
+  for (uint32_t c = 0; c < ncond; c++)
+    if (!cond_ok<P>(kinds[c], O[1 + d + d * d + c])) return iv_invalid<P>();
+  IVT<T> Pc[RFG_MAXD_OPS], save[RFG_MAXD_OPS], Rk[RFG_MAXD_OPS];
+  bool fl[RFG_MAXD_OPS];
+  for (uint32_t k = 0; k < d; k++) {
+    double m = (blo[k] < bhi[k]) ? midF(blo[k], bhi[k]) : blo[k];
+    if (!(!isn_(m) && !isinf_(m) && blo[k] <= m && m <= bhi[k])) return iv_invalid<P>();
+    Pc[k].lo = P::lo_of(m); Pc[k].hi = P::hi_of(m);
+    save[k] = X[k];
+  }
+  IVT<T> q0 = {P::lo_of(0.0), P::hi_of(0.0)}, q2 = {P::lo_of(2.0), P::hi_of(2.0)},
+         qh = {P::lo_of(0.5), P::hi_of(0.5)};
+  for (uint32_t k = 0; k < d; k++) {
+    IVT<T> sum = q0;
+    for (uint32_t jj = d; jj-- > 0;) {
+      IVT<T> a = (jj == k) ? q0 : iv_abs<P>(O[1 + d + k * d + jj]);
+      sum = iv_add<P>(a, sum);
+    }
+    IVT<T> hkk = O[1 + d + k * d + k];
+    Rk[k] = iv_sub<P>(upper ? iv_neg(hkk) : hkk, sum);
+    fl[k] = !isn_(Rk[k].lo) && !isn_(Rk[k].hi) && 0 < Rk[k].lo;
+  }
+  ev(Pc, O);
+  IVT<T> F0 = O[0], T_ = q0;
+  for (uint32_t k = d; k-- > 0;) {
+    IVT<T> G = O[1 + k], t;
+    if (fl[k]) {
+      t = iv_neg(iv_mul<P>(iv_pown<P>(G, 2), iv_inv<P>(iv_mul<P>(q2, Rk[k]))));
+    } else {
+      IVT<T> U = iv_sub<P>(save[k], Pc[k]);
+      t = iv_add<P>(iv_mul<P>(upper ? iv_neg(G) : G, U), iv_mul<P>(iv_mul<P>(qh, Rk[k]), iv_pown<P>(U, 2)));
+    }
+    T_ = iv_add<P>(t, T_);
+  }
+  return upper ? iv_sub<P>(F0, T_) : iv_add<P>(F0, T_);
+}
