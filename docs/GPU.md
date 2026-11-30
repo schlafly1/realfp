@@ -403,7 +403,7 @@ Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10
   The tool does not limit its host memory by itself (`--max-boxes` counts evaluations): a
   search that outgrows RAM is killed by the operating system without a message. This
   happened for `Σ sin xᵢ − 4 sin(mean) ≤ 1/64` on `[0, 3]⁴` after 69 s at 86 GB on the
-  Spark; a wider margin or the split workflow keeps such runs bounded.
+  Spark (use a wider margin, or watch the memory).
 * **CI:** CI (`.github/workflows/ci.yml`) runs on x86-64 (`build`) and on aarch64
   (`build-arm64`, `ubuntu-24.04-arm`), both with the portable RN + error-term backend. Each
   job:
