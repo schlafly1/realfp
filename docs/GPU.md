@@ -47,6 +47,10 @@ builds it, because its proofs are generated (see [Showcases](#showcases-and-timi
 
 ## When to use it
 
+For small-margin bounds (extremum inside the box, equality on a manifold) try
+`(taylor := true)` first: [TAYLOR.md](TAYLOR.md).
+
+
 Start with realfp's `interval` / `realfp`. Switch to `interval_grid` when all of the
 following hold:
 
@@ -388,9 +392,9 @@ Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10
   compiled Lean code (correct but slower than the C paths for `exp`, `log`, `atan`).
 * **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, and conjunctions
   of these. Strict `<` is not supported; prove a slightly tighter `≤`.
-* **Method:** plain bisection (round-robin over variables), with no derivatives or Taylor
-  models. Problems where `interval`'s derivative certificates shrink the count enormously
-  are better done there.
+* **Method:** bisection (round-robin over variables). Leaves use the natural interval
+  extension, or, with `(taylor := true)`, also the first-order centred form
+  ([TAYLOR.md](TAYLOR.md)); no higher-order Taylor models.
 * **Size limits:** at most 16 variables. The tape may have at most 4096 instructions in
   Lean, and at most 1024 in the tool. For certificates of about 10⁸ bits and more, use
   `grid/showcase.sh`: it keeps every Lean term small and checks in parallel.

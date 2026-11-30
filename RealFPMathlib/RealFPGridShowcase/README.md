@@ -10,6 +10,7 @@ any default build. The timings and the background are in
 | `M6.lean` | `m6_ge`: Reznick's AM–GM form `≥ −1/4` on `[−1, 1]⁶`, 6.5·10⁹ leaves | `grid/showcase.sh m6 M6 16 8 gpu64` | 464 s total |
 | `LSE6.lean` | `lse6_ge`: `log Σ exp xᵢ − mean ≥ 1.79 − 1/32` on `[−2, 2]⁶`, 5.8·10⁸ leaves | `grid/showcase.sh lse6 LSE6 16 8 gpu64` | 125 s total |
 | `SIN5.lean` | `sin5_le`: `Σ sin xᵢ − 5 sin(mean) ≤ 1/16` on `[0, 3]⁵`, 3.6·10⁸ leaves | `grid/showcase.sh sin5 SIN5 16 8 gpu64` | 184 s total |
+| `Taylor.lean` | `lse6_ge_tm`, `sin5_le_tm`, `m6_ge_tm`, `nesbitt_tm` (margin 2⁻¹⁶) with centred-form leaves ([docs/TAYLOR.md](../../docs/TAYLOR.md)) | `lake build RealFPGridShowcase.Taylor` (needs `realfp-grid`) | see docs/TAYLOR.md |
 | `Nesbitt.lean` | `nesbitt_split`: the split workflow on a small problem | `grid/showcase.sh nesbitt Nesbitt 9 3` | 13.6 s (x86 box, CPU) |
 
 * **Problem files:** `Export.lean` writes them (`#grid_export`) into `problems/`.

@@ -6,6 +6,24 @@ between minor versions.
 
 ## Unreleased
 
+- **Centred-form (first-order Taylor model) leaves for `interval_grid`**
+  ([docs/TAYLOR.md](docs/TAYLOR.md)): `interval_grid (taylor := true)` and
+  `#grid_export_taylor`. Certificate format 2: a leaf is natural (`00`) or the nested
+  mean-value form `f(m) + Σ ∂ᵢf(X)(Xᵢ − mᵢ)` (`01`). 10²–10⁵× fewer leaves on small-margin
+  problems (LSE6 1/32: 5.8·10⁸ → 2.9·10⁵ leaves; SIN5 1/16: 3.6·10⁸ → 3.3·10⁴), so the
+  showcases become single certificates checked in seconds (`RealFPGridShowcase/Taylor.lean`).
+  - Spec `RealFPGridNative/TM.lean` (`encF`, `checkGridTSpec`), C checker `rfg_check_tm` in
+    `c/grid_tape.c`, built-in search `TMSearch.lean`; soundness `RealFPGrid/TMSound.lean`
+    reuses the proved kernel centred form (`RealFP.encK_mem`, `checkM_sound`): no new axioms.
+    Enclosure theorem `RealFP.Grid.encF_mem`.
+  - Tool: problem/certificate version 2 in the CPU and CUDA engines; `grid/gen_lean.py`
+    handles format-2 split certificates.
+  - Tests: `RealFPGridExamples/TMCheckerTests.lean` (C vs spec), examples
+    `RealFPGridExamples/Taylor.lean`; `grid/tests/ToolTest.lean` (`RFG_TAYLOR=1`),
+    `grid/tests/TaylorToolTest.lean`.
+  - Fix: `realfp-grid` wrote a wrong FNV key (offset basis missing a digit) in certificate
+    headers, so tool-written certificates were never reused as `(cert := …)` cache files.
+
 - **Sum-of-squares certificates** (`realfp_sos`, [docs/SOS.md](docs/SOS.md)): polynomial
   inequalities over `ℝ`, globally or under polynomial hypotheses (boxes, orthants, `Set`
   intervals, equations), with exact rational certificates `q · p = eps + Σ g_K σ_K`
