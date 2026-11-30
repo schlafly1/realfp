@@ -109,39 +109,68 @@ __global__ void k_mm(Par p, uint64_t n, const double *box, double *out) {
    Disable with RFG_NOJIT=1. */
 static std::string hex64(double x) { uint64_t u; memcpy(&u, &x, 8); char b[32]; snprintf(b, sizeof b, "0x%016llxull", (unsigned long long)u); return b; }
 
+static void jit_op(std::ostringstream &s, const Problem &P, uint32_t k, bool fromX) {
+  uint32_t op = P.code[3 * k], a = P.code[3 * k + 1], b = P.code[3 * k + 2];
+  s << "  IVT<T> r" << k << " = ";
+  switch (op) {
+    case 0:
+      if (a >= P.d) s << "{(T)0, (T)0};";
+      else if (fromX) s << "X[" << a << "];";
+      else s << "load_var<R>(box, n, i, " << a << ", point);";
+      break;
+    case 1: s << "{R::lo_of(__longlong_as_double(" << hex64(P.k[2 * a]) << ")), R::hi_of(__longlong_as_double(" << hex64(P.k[2 * a + 1]) << "))};"; break;
+    case 2: s << "iv_add<R>(r" << a << ", r" << b << ");"; break;
+    case 3: s << "iv_sub<R>(r" << a << ", r" << b << ");"; break;
+    case 4: s << "iv_mul<R>(r" << a << ", r" << b << ");"; break;
+    case 5: s << "iv_neg(r" << a << ");"; break;
+    case 6: s << "iv_pown<R>(r" << a << ", " << b << "u);"; break;
+    case 7: s << "iv_mul<R>(r" << a << ", iv_inv<R>(r" << b << "));"; break;
+    case 8: s << "iv_sqrtI<R>(r" << a << ");"; break;
+    case 9: s << "iv_fn<R>(" << b << "u, r" << a << ");"; break;
+    case 10: s << "iv_abs<R>(r" << a << ");"; break;
+    case 11: s << "iv_inv<R>(r" << a << ");"; break;
+    case 12: s << "iv_atan2<R>(r" << a << ", r" << b << ");"; break;
+    default: s << "iv_invalid<R>();"; break;
+  }
+  s << "\n";
+}
+
 static std::string jit_source(const Problem &P, bool fp32) {
   std::ostringstream s;
   s << "#include \"gpu_pol.hpp\"\n";
   s << "typedef " << (fp32 ? "G32" : "G64") << " R;\ntypedef R::T T;\n";
   s << "__device__ __forceinline__ IVT<T> jit_f(const double *box, uint64_t n, uint64_t i, bool point) {\n";
-  for (uint32_t k = 0; k < P.n(); k++) {
-    uint32_t op = P.code[3 * k], a = P.code[3 * k + 1], b = P.code[3 * k + 2];
-    s << "  IVT<T> r" << k << " = ";
-    switch (op) {
-      case 0: if (a < P.d) s << "load_var<R>(box, n, i, " << a << ", point);"; else s << "{(T)0, (T)0};"; break;
-      case 1: s << "{R::lo_of(__longlong_as_double(" << hex64(P.k[2 * a]) << ")), R::hi_of(__longlong_as_double(" << hex64(P.k[2 * a + 1]) << "))};"; break;
-      case 2: s << "iv_add<R>(r" << a << ", r" << b << ");"; break;
-      case 3: s << "iv_sub<R>(r" << a << ", r" << b << ");"; break;
-      case 4: s << "iv_mul<R>(r" << a << ", r" << b << ");"; break;
-      case 5: s << "iv_neg(r" << a << ");"; break;
-      case 6: s << "iv_pown<R>(r" << a << ", " << b << "u);"; break;
-      case 7: s << "iv_mul<R>(r" << a << ", iv_inv<R>(r" << b << "));"; break;
-      case 8: s << "iv_sqrtI<R>(r" << a << ");"; break;
-      case 9: s << "iv_fn<R>(" << b << "u, r" << a << ");"; break;
-      case 10: s << "iv_abs<R>(r" << a << ");"; break;
-      case 11: s << "iv_inv<R>(r" << a << ");"; break;
-      case 12: s << "iv_atan2<R>(r" << a << ", r" << b << ");"; break;
-      default: s << "iv_invalid<R>();"; break;
-    }
-    s << "\n";
+  for (uint32_t k = 0; k < P.nf(); k++) jit_op(s, P, k, false);
+  s << "  return r" << P.outs[0] << ";\n}\n";
+  if (P.fmt2) {
+    /* format 2: every register the centred form needs, on an explicit box X */
+    uint32_t top = 0;
+    for (uint32_t r : P.outs) top = r > top ? r : top;
+    for (uint32_t k = 0; k < P.ncond(); k++) top = P.conds[2 * k + 1] > top ? P.conds[2 * k + 1] : top;
+    s << "struct JEv { __device__ __forceinline__ void operator()(const IVT<T> *X, IVT<T> *O) const {\n";
+    for (uint32_t k = 0; k <= top; k++) jit_op(s, P, k, true);
+    for (uint32_t j = 0; j <= P.d; j++) s << "  O[" << j << "] = r" << P.outs[j] << ";\n";
+    for (uint32_t k = 0; k < P.ncond(); k++) s << "  O[" << 1 + P.d + k << "] = r" << P.conds[2 * k + 1] << ";\n";
+    s << "} };\n";
+    s << "__device__ const uint32_t jit_kinds[" << (P.ncond() ? P.ncond() : 1) << "] = {";
+    for (uint32_t k = 0; k < P.ncond(); k++) s << (k ? ", " : "") << P.conds[2 * k] << "u";
+    if (!P.ncond()) s << "0u";
+    s << "};\n";
   }
-  s << "  return r" << P.n() - 1 << ";\n}\n";
   s << "extern \"C\" __global__ void __launch_bounds__(" << TPB << ") k_eval_jit(Par p, uint64_t n, const double *box, int L, int maxLevel,\n"
        "    uint32_t *fl, uint8_t *flb, unsigned long long *failAt) {\n"
        "  uint64_t i = blockIdx.x * (uint64_t)blockDim.x + threadIdx.x;\n  if (i >= n) return;\n"
        "  IVT<T> F = jit_f(box, n, i, false);\n"
-       "  if (leaf_ok<R>(p, F)) { fl[i] = 0; flb[i] = 0; return; }\n"
-       "  uint32_t vi = L % p.d;\n  double m = midF(box[(2 * vi) * n + i], box[(2 * vi + 1) * n + i]);\n"
+       "  if (leaf_ok<R>(p, F)) { fl[i] = 0; flb[i] = 0; return; }\n";
+  if (P.fmt2) {
+    s << "  {\n    IVT<T> X[" << P.d << "]; double blo[" << P.d << "], bhi[" << P.d << "];\n"
+         "    for (uint32_t j = 0; j < " << P.d << "; j++) { blo[j] = box[(2 * j) * n + i]; bhi[j] = box[(2 * j + 1) * n + i];\n"
+         "      X[j].lo = R::lo_of(blo[j]); X[j].hi = R::hi_of(bhi[j]); }\n"
+         "    IVT<T> O[" << 1 + P.d + P.ncond() << "]; JEv ev;\n"
+         "    IVT<T> G = cen_enc<R>(ev, X, blo, bhi, " << P.d << "u, jit_kinds, " << P.ncond() << "u, O);\n"
+         "    if (leaf_ok<R>(p, G)) { fl[i] = 0; flb[i] = 3; return; }\n  }\n";
+  }
+  s << "  uint32_t vi = L % p.d;\n  double m = midF(box[(2 * vi) * n + i], box[(2 * vi + 1) * n + i]);\n"
        "  if (L >= maxLevel || isn_(m)) atomicMin(failAt, (unsigned long long)i);\n  fl[i] = 1; flb[i] = 1;\n}\n";
   s << "extern \"C\" __global__ void k_mm_jit(Par p, uint64_t n, const double *box, double *out) {\n"
        "  uint64_t i = blockIdx.x * (uint64_t)blockDim.x + threadIdx.x;\n  if (i >= n) return;\n"
@@ -187,17 +216,23 @@ static float f32_down(double c) { float f = (float)c; if ((double)f > c) f = nex
 static float f32_up(double c) { float f = (float)c; if ((double)f < c) f = nextafterf(f, INFINITY); return f; }
 
 struct GpuEngine : Engine {
-  Problem P; Opts o; bool fp32; Par par; Jit J;
+  Problem P; Opts o; bool fp32; Par par; Jit J; bool interp = false;
   double *dcur = nullptr, *dnxt = nullptr; uint32_t *dfl = nullptr; uint32_t *doff = nullptr;
   uint8_t *dflb = nullptr; unsigned long long *dfail = nullptr; void *dtmp = nullptr; size_t tmpBytes = 0;
   uint64_t capBuf = 0;
   GpuEngine(const Problem &p, const Opts &op, bool f32) : P(p), o(op), fp32(f32) {
-    CK(cudaMemcpyToSymbol(c_code, P.code.data(), P.code.size() * 4));
-    if (!P.k.empty()) CK(cudaMemcpyToSymbol(c_k, P.k.data(), P.k.size() * 8));
-    par.d = P.d; par.n = P.n(); par.upper = P.upper; par.c = P.c;
+    /* the interpreter (no centred leaves) needs the registers of f in constant memory */
+    interp = P.nf() <= RFG_GPU_MAXT && P.k.size() / 2 <= RFG_GPU_MAXT;
+    if (interp) {
+      CK(cudaMemcpyToSymbol(c_code, P.code.data(), P.nf() * 3 * 4));
+      if (!P.k.empty()) CK(cudaMemcpyToSymbol(c_k, P.k.data(), P.k.size() * 8));
+    }
+    par.d = P.d; par.n = P.nf(); par.upper = P.upper; par.c = P.c;
     par.c32 = P.upper ? f32_down(P.c) : f32_up(P.c);
     CK(cudaMalloc(&dfail, sizeof(unsigned long long)));
     J = jit_build(P, fp32, o.verbose);
+    if (!J.ok && !interp) { fprintf(stderr, "realfp-grid: the tape is too long for the GPU interpreter and NVRTC failed\n"); exit(3); }
+    if (!J.ok && P.fmt2) fprintf(stderr, "realfp-grid: GPU interpreter: no centred-form leaves (NVRTC failed)\n");
   }
   ~GpuEngine() { cudaFree(dcur); cudaFree(dnxt); cudaFree(dfl); cudaFree(doff); cudaFree(dflb); cudaFree(dfail); cudaFree(dtmp); }
   const char *name() const override { return fp32 ? (J.ok ? "gpu-fp32" : "gpu-fp32 (interpreted)") : (J.ok ? "gpu-fp64" : "gpu-fp64 (interpreted)"); }
@@ -254,7 +289,8 @@ struct GpuEngine : Engine {
       CK(cudaMemcpy(fl.data(), dflb, n, cudaMemcpyDeviceToHost));
       unsigned long long fa; CK(cudaMemcpy(&fa, dfail, 8, cudaMemcpyDeviceToHost));
       uint32_t lastOff; CK(cudaMemcpy(&lastOff, doff + n - 1, 4, cudaMemcpyDeviceToHost));
-      uint64_t splits = lastOff + fl[n - 1];
+      uint64_t splits = lastOff + (fl[n - 1] == 1);
+      if (P.fmt2) for (uint64_t i = 0; i < n; i++) st.cen += fl[i] == 3;
       st.boxes += n;
       if (L > st.maxLevel) st.maxLevel = L;
       if (fa != ~0ull) {
@@ -321,6 +357,6 @@ bool gpu_available(std::string &desc) {
 Engine *make_gpu(const Problem &P, const Opts &o, bool fp32) {
   std::string d;
   if (!gpu_available(d)) return nullptr;
-  if (P.n() > RFG_GPU_MAXT || P.k.size() / 2 > RFG_GPU_MAXT) return nullptr;
+  if (P.n() > RFG_MAXT) return nullptr;
   return new GpuEngine(P, o, fp32);
 }
