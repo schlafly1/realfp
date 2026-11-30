@@ -133,3 +133,20 @@ leaves, `docs/TAYLOR.md`), same statements. -/
       ((8 * x5 ^ 2 - 8) * x5 ^ 2 + 1) * ((8 * x6 ^ 2 - 8) * x6 ^ 2 + 1) +
       ((8 * x6 ^ 2 - 8) * x6 ^ 2 + 1) * ((8 * x7 ^ 2 - 8) * x7 ^ 2 + 1) +
       ((8 * x7 ^ 2 - 8) * x7 ^ 2 + 1) * ((8 * x0 ^ 2 - 8) * x0 ^ 2 + 1)
+
+/-! Format-3 problems for the split workflow (`grid/showcase.sh … K K1`, `gen_lean.py` with
+`TopQ` / `proveTopQ2_le/ge`): LSE6 with margin `log 6 − 1.79 ≈ 0.0018`, M6 with −1/32. -/
+
+#grid_export_taylor2 "problems/lse6_d0_q2.problem" :
+  ∀ x1 ∈ Set.Icc (-2 : ℝ) 2, ∀ x2 ∈ Set.Icc (-2 : ℝ) 2, ∀ x3 ∈ Set.Icc (-2 : ℝ) 2,
+  ∀ x4 ∈ Set.Icc (-2 : ℝ) 2, ∀ x5 ∈ Set.Icc (-2 : ℝ) 2, ∀ x6 ∈ Set.Icc (-2 : ℝ) 2,
+    (179 / 100 : ℝ) ≤
+      Real.log (Real.exp x1 + Real.exp x2 + Real.exp x3 + Real.exp x4 + Real.exp x5 + Real.exp x6)
+        - (x1 + x2 + x3 + x4 + x5 + x6) / 6
+
+#grid_export_taylor2 "problems/m6_d32_q2.problem" :
+  ∀ x1 ∈ Set.Icc (-1 : ℝ) 1, ∀ x2 ∈ Set.Icc (-1 : ℝ) 1, ∀ x3 ∈ Set.Icc (-1 : ℝ) 1,
+  ∀ x4 ∈ Set.Icc (-1 : ℝ) 1, ∀ x5 ∈ Set.Icc (-1 : ℝ) 1, ∀ x6 ∈ Set.Icc (-1 : ℝ) 1,
+    (-1 / 32 : ℝ) ≤
+      x6 ^ 12 + x1 ^ 2 * x2 ^ 2 * x3 ^ 2 * x4 ^ 2 * x5 ^ 2 * (x1 ^ 2 + x2 ^ 2 + x3 ^ 2 + x4 ^ 2 + x5 ^ 2)
+        - 6 * x6 ^ 2 * (x1 ^ 2 * x2 ^ 2 * x3 ^ 2 * x4 ^ 2 * x5 ^ 2)
