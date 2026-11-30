@@ -39,6 +39,10 @@ def main():
     for l in open(prob):
         if not l.startswith('#'): toks += l.split()
     assert toks[0] == 'realfp-grid-problem'
+    if toks[1] not in ('1', '2'):
+        sys.exit(f"gen_lean.py: {prob} is a version-{toks[1]} problem file; only versions 1 and 2 "
+                 "are supported (format-3 / (taylor := 2) certificates have no split workflow: "
+                 "use a single certificate with interval_grid (taylor := 2) (cert := ...))")
     fmt2 = toks[1] == '2'        # format 2 (interval_grid (taylor := true)): centred-form leaves
     d = int(toks[3]); box = []
     for j in range(d):
@@ -53,6 +57,9 @@ def main():
     # split certificate
     top = None; jobs = []
     for l in open(splitc):
+        if re.match(r'# realfp-grid (split )?certificate v[3-9]', l):
+            sys.exit(f"gen_lean.py: {splitc} is a format-{l.split('v')[-1].strip()} certificate; only "
+                     "formats 1 and 2 are supported (no split workflow for (taylor := 2))")
         if l.startswith('#') or not l.strip(): continue
         t = l.split()
         if t[0] == 'top': top = t[1]
