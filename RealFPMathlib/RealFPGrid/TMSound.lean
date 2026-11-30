@@ -144,6 +144,16 @@ theorem encF_eq (e : IExpr) : ∀ (k : CenF) (env : List KI), (∀ X ∈ env, WF
       hset, ih1, evalFE_map hw, getD_map_toIC]
     rfl
 
+/-- **Enclosure theorem for the first-order (centred-form) Taylor model.** For any centring `k`
+(e.g. `cenOf`: every non-degenerate variable at its midpoint) and any point `xs` of the box `env`,
+`encF e k` encloses `e` — whether or not the side conditions hold (then it is the natural
+enclosure). Real-number semantics (`IExpr.denote`, including `exp`, `log`, `sin`, ...). -/
+theorem encF_mem (e : IExpr) (k : CenF) (env : List KI) (hw : ∀ X ∈ env, WF X) (xs : List ℝ)
+    (hxs : List.Forall₂ (fun x X => x ∈ (toI X).toSet) xs env) :
+    e.denote xs ∈ (encF e k (env.map toIC)).toSet := by
+  rw [(encF_eq e k env hw).1]
+  exact (RealFP.encK_mem e _ env xs hw hxs).1
+
 /-- The kernel certificate checked by `checkT3` on `env.map toIC`. -/
 def TCert.toM (e : IExpr) : TCert → List KI → MCert
   | .leaf k, env => .enc (toEC e k env)
