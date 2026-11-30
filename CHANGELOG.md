@@ -6,6 +6,12 @@ between minor versions.
 
 ## Unreleased
 
+- **Split format-3 certificates** ([docs/TAYLOR.md](docs/TAYLOR.md#split-format-3-certificates)):
+  `grid/gen_lean.py` / `showcase.sh` accept version-3 problems (`Top.toCertQ`, `Job.checkQ`,
+  `Top.soundQ`, `TopQ`, `proveTopQ_le/ge`, `proveTopQ2_le/ge`). Showcases `LSE6Q2`
+  (4.1·10⁵ leaves, 40 s total) and `M6Q2` (M6 ≥ −1/32, 8.0·10⁷ leaves, 114 s on the Spark);
+  test `splitTestQ` / `quadTop_sound` in `Q2CheckerTests.lean`.
+
 - **Second-order Taylor-model leaves for `interval_grid`** ([docs/TAYLOR.md](docs/TAYLOR.md)):
   `interval_grid (taylor := 2)`, `#grid_export_taylor2`. Certificate format 3 (leaves `000`
   natural, `001` centred, `010` second order): `f(p) + ∇f(p)·u + ½uᵀSu`, the interval

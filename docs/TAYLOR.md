@@ -26,7 +26,7 @@ theorem lse3_ge : ∀ x ∈ Set.Icc (-2 : ℝ) 2, ∀ y ∈ Set.Icc (-2 : ℝ) 2
 
 Everything else is as in [GPU.md](GPU.md): `(tool := …)`, `(cert := "file")`,
 `#grid_export_taylor "p.problem" : stmt` (format-2 problem file for `realfp-grid`),
-`grid/showcase.sh` / `grid/gen_lean.py` for split certificates (format 2 is detected from the
+`grid/showcase.sh` / `grid/gen_lean.py` for split certificates (formats 2 and 3 are detected from the
 problem file). Without the tool the built-in Lean search (`searchGridT`) is used.
 
 ## Design: untrusted search, checked leaves
@@ -105,6 +105,10 @@ operations; no matrix factorisation. Where the Hessian is diagonally dominant an
   `xs` in the box, `e.denote xs ∈ (encF e k (env.map toIC)).toSet`.
 * `checkGridTSpec`, `checkT3`, `decodeGridT`, `TCert`; `proveT_le/ge` (one certificate),
   `proveTopT_le/ge` and `proveTopT2_le/ge` (split certificates).
+* Format 3 (`RealFPGridNative/TM2.lean`, `RealFPGrid/TM2Sound.lean`): `checkGridQSpec`,
+  `checkQ`, `decodeGridQ`, `QCert`; `proveQ_le/ge` (one certificate); split certificates:
+  `Top.toCertQ`, `Job.checkQ`, `Top.soundQ` (sub-checks), `TopQ` / `TopQ.sound` (glue),
+  `proveTopQ_le/ge` and `proveTopQ2_le/ge`.
 * Higher-degree, univariate Taylor models with explicit remainders (polynomial part, `exp`,
   `sin`, `log` compositions, used for `integral_bound (precision := 128)`) already exist in
   `RealFPMathlib/I128TM.lean` (`TM`, `TMok`, `ok_add`, `ok_mul`, …).
@@ -161,6 +165,26 @@ Order 2 measured the same day with the same setup (one GPU process at a time, 56
 * **Built-in Lean search** (no tool, `RealFPGridExamples/Taylor.lean`): Nesbitt 1/64
   13099 → 1477 boxes, power means 54761 → 219, LSE3 1/64 326905 → 3243.
 
+## Split format-3 certificates
+
+`grid/showcase.sh` / `grid/gen_lean.py` accept version-3 problems (`#grid_export_taylor2`)
+exactly as formats 1 and 2: the tool cuts the certificate at depth `K` into sub-checks
+(`Job.checkQ`, one `native_decide` per group module, glued in the module by `Top.soundQ`),
+and `Main.lean` glues the groups with `TopQ` and `proveTopQ2_le/ge`. The version of the
+split certificate must match the problem file.
+
+| problem | leaves | search | sub-checks ([4]) | glue ([5]) | theorem ([6]) | single certificate |
+|---|---|---|---|---|---|---|
+| LSE6 ≥ 1.79 on `[−2, 2]⁶` (`LSE6Q2`, `K=12`, 64 groups, box CPU) | 4.1·10⁵ | 1.7 s | 16.2 s | 4.3 s | 4.3 s | check 0.27 s, file 5.2 s |
+| M6 ≥ −1/32 (`M6Q2`, `K=16`, 256 groups, Spark GPU) | 8.0·10⁷ | 34.9 s | 63.7 s | 4.7 s | 4.6 s | check 32.6 s, file 37.3 s, 3.9 GB |
+
+Splitting does not make these faster: the single-certificate C check is already threaded,
+and the split flow adds one Lean process per group. Its use is memory and size: each group
+module holds 1/256 of the certificate, and the theorem file only glues. A single check's
+memory grows with the certificate (3.9 GB peak at 8·10⁷ leaves), so the split flow is the
+route for certificates too large for one process. `RealFPGridShowcase/LSE6Q2.lean`, `M6Q2.lean`; test
+`splitTestQ` / `quadTop_sound` in `RealFPGridExamples/Q2CheckerTests.lean`.
+
 ## Trust and axioms
 
 `#print axioms` of a `(taylor := true)` theorem: `propext`, `Classical.choice`, `Quot.sound`
@@ -180,8 +204,8 @@ the spec on a 37 kB certificate and 39 mutants).
   gain is 2–5× rather than the 5–7× of Nesbitt/LSE6 at margin 0.0018, and the leaf count
   still grows polynomially in `1/δ`. No scaled Gershgorin, LDLᵀ/eigenvalue bounds or
   degree > 2 multivariate models.
-* **No split workflow for format 3.** `grid/gen_lean.py` / `showcase.sh` handle formats 1
-  and 2 only; format-3 certificates are single `native_decide` checks.
+* **Split format 3 is for memory, not speed** (see the table above); on the Spark a
+  single check of an 8·10⁷-leaf certificate is twice as fast as the split flow.
 * **Cost per box.** A centred leaf evaluates `d + 1` tapes (`f` and the gradient); for
   high-degree polynomials on wide boxes the gradient enclosure is poor and centring rarely
   helps (R8: see the table), so `(taylor := true)` can be slower than plain.
