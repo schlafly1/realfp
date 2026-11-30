@@ -15,9 +15,7 @@ open Interval64 Interval64.KF RealFP.IntervalTactic
 namespace RealFP.Grid
 
 set_option linter.concreteInstances false
-variable [ExtTbl]
 
-omit [ExtTbl] in
 theorem bitsOf_toI {X : KI} (h : WF X) : bitsOf (toI X) = ⟨canon X.lo, canon X.hi⟩ := by
   show KI.mk (toF X.lo).toBits.toNat (toF X.hi).toBits.toNat = _
   rw [toNat_toBits_toF h.1, toNat_toBits_toF h.2]
@@ -27,21 +25,17 @@ theorem evalFE_map {env : List KI} (hw : ∀ X ∈ env, WF X) (e : IExpr) :
   rw [evalFE_compile]
   exact (evalK_toI hw e).1.symm
 
-omit [ExtTbl] in
 theorem isNaN_canon (n : Nat) : isNaN (canon n) = isNaN n := by
   unfold KF.canon
   cases h : isNaN n <;> simp [h, isNaN_qNaN]
 
-omit [ExtTbl] in
 theorem canon_of_not_isNaN {n : Nat} (h : isNaN n = false) : canon n = n := by
   simp [KF.canon, h]
 
-omit [ExtTbl] in
 theorem posK_canon {a b : Nat} (h : posK ⟨canon a, canon b⟩ = true) : posK ⟨a, b⟩ = true := by
   unfold posK at *
   cases ha : isNaN a <;> cases hb : isNaN b <;> simp_all [KF.canon, isNaN_qNaN]
 
-omit [ExtTbl] in
 theorem nzK_canon {a b : Nat} (h : nzK ⟨canon a, canon b⟩ = true) : nzK ⟨a, b⟩ = true := by
   unfold nzK at *
   cases ha : isNaN a <;> cases hb : isNaN b <;> simp_all [KF.canon, isNaN_qNaN]
@@ -182,7 +176,6 @@ theorem checkT3_sound (e : IExpr) (g : KI → Bool) (hg : CanonOK g) (upper : Bo
     simp only [TCert.toM, checkM, hn, hm,
       ihl _ hwl hl, ihr _ hwr hr, Bool.and_self]
 
-variable [ExtSem]
 
 /-- `e ≤ c` on the boxes `bs` from one format-2 certificate (`native_decide` on `checkGridT`). -/
 theorem proveT_le (e : IExpr) (bs : List (ℚ × ℚ)) (c : ℚ) (d : Nat) (hex : String)
@@ -215,5 +208,20 @@ theorem proveTopT_ge (e : IExpr) (bs : List (ℚ × ℚ)) (c : ℚ) (d : Nat) (t
   have h := Top.soundTP e false (KI.ofRat c).hi d t (boxes bs) hm hj
   simp only [Bool.false_eq_true, ↓reduceIte] at h
   exact RealFP.proveM_ge e bs c _ (checkT3_sound e _ (gGe_canon _) false _ _ (boxes_wf bs) h) xs hxs
+
+/-- Two-level split format-2 certificate (`grid/gen_lean.py` on a format-2 split certificate). -/
+theorem proveTopT2_le (e : IExpr) (bs : List (ℚ × ℚ)) (c : ℚ) (t : TopT) (hm : t.midsOK = true)
+    (hl : AllP (fun p => checkT3 e (gLe (KI.ofRat c).lo) p.1 (p.2.map toIC) = true)
+      (t.leaves (boxes bs)))
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : e.denote xs ≤ (c : ℝ) :=
+  RealFP.proveM_le e bs c _ (checkT3_sound e _ (gLe_canon _) true _ _ (boxes_wf bs)
+    (TopT.sound e _ t _ hm hl)) xs hxs
+
+theorem proveTopT2_ge (e : IExpr) (bs : List (ℚ × ℚ)) (c : ℚ) (t : TopT) (hm : t.midsOK = true)
+    (hl : AllP (fun p => checkT3 e (gGe (KI.ofRat c).hi) p.1 (p.2.map toIC) = true)
+      (t.leaves (boxes bs)))
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : (c : ℝ) ≤ e.denote xs :=
+  RealFP.proveM_ge e bs c _ (checkT3_sound e _ (gGe_canon _) false _ _ (boxes_wf bs)
+    (TopT.sound e _ t _ hm hl)) xs hxs
 
 end RealFP.Grid

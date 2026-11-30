@@ -157,6 +157,28 @@ def tapeTOf (e : IExpr) (d : Nat) :
     if 0 < code.size && code.size ≤ 3 * 4096 then some (code, ks, outs, cs) else none
   | none => none
 
+/-- The format-2 problem file read by `realfp-grid` (`grid/src/problem.cpp`, version 2): as
+`problemText`, plus the output registers (`f`, `∂₀f`, …) and the side conditions. -/
+def problemTextT (e : IExpr) (upper : Bool) (c : Nat) (env : List Interval64) : Option String :=
+  (tapeTOf e env.length).map fun (code, ks, outs, cs) => Id.run do
+    let mut s := "realfp-grid-problem 2\n"
+    s := s ++ s!"d {env.length}\n"
+    for X in env do
+      s := s ++ s!"box {hex16 X.lo.toBits.toNat} {hex16 X.hi.toBits.toNat}\n"
+    s := s ++ s!"goal {if upper then "le" else "ge"} {hex16 c}\n"
+    s := s ++ s!"consts {ks.size / 2}\n"
+    for i in [0:ks.size / 2] do
+      s := s ++ s!"{hex16 ks[2 * i]!.toBits.toNat} {hex16 ks[2 * i + 1]!.toBits.toNat}\n"
+    s := s ++ s!"tape {code.size / 3}\n"
+    for i in [0:code.size / 3] do
+      s := s ++ s!"{code[3 * i]!} {code[3 * i + 1]!} {code[3 * i + 2]!}\n"
+    s := s ++ s!"outs {outs.size}\n"
+    s := s ++ " ".intercalate (outs.toList.map toString) ++ "\n"
+    s := s ++ s!"conds {cs.size / 2}\n"
+    for i in [0:cs.size / 2] do
+      s := s ++ s!"{cs[2 * i]!} {cs[2 * i + 1]!}\n"
+    return s
+
 def u32Bytes (a : Array UInt32) : ByteArray := a.foldl u32le ByteArray.empty
 
 /-- The C runtime for format 2 (`c/grid_tape.c`). -/
@@ -228,5 +250,39 @@ theorem Top.soundT [ExtTbl] (e : IExpr) (upper : Bool) (c d : Nat) (t : Top) (en
     (hm : t.midsOK = true) (hj : (t.jobs env).all (Job.checkT e upper c d) = true) :
     checkT3 e (if upper then gLe c else gGe c) (t.toCertT d env) (env.map toIC) = true :=
   Top.soundTP e upper c d t env hm (AllP_of_all _ _ hj)
+
+/-- Two-level split for format 2: a top tree whose leaves are format-2 certificates (e.g. from
+`Top.soundT` in other files). -/
+inductive TopT where
+  | leaf (c : TCert)
+  | split (i m : Nat) (l r : TopT)
+
+def TopT.toCert : TopT → TCert
+  | .leaf c => c
+  | .split i m l r => .split i m l.toCert r.toCert
+
+def TopT.midsOK : TopT → Bool
+  | .leaf _ => true
+  | .split _ m l r => !isNaN m && Nat.blt m (2 ^ 64) && l.midsOK && r.midsOK
+
+def TopT.leaves : TopT → List KI → List (TCert × List KI)
+  | .leaf c, env => [(c, env)]
+  | .split i m l r, env =>
+    l.leaves (env.set i ⟨(env.getD i zeroK).lo, m⟩) ++ r.leaves (env.set i ⟨m, (env.getD i zeroK).hi⟩)
+
+theorem TopT.sound [ExtTbl] (e : IExpr) (g : KI → Bool) :
+    ∀ (t : TopT) (env : List KI), t.midsOK = true →
+      AllP (fun p => checkT3 e g p.1 (p.2.map toIC) = true) (t.leaves env) →
+      checkT3 e g t.toCert (env.map toIC) = true := by
+  intro t
+  induction t with
+  | leaf c => intro env _ h; exact h.1
+  | split i m l r ihl ihr =>
+    intro env hm h
+    simp only [TopT.midsOK, Bool.and_eq_true] at hm
+    simp only [TopT.leaves] at h
+    rw [AllP_append] at h
+    simp only [TopT.toCert, checkT3_split_map, hm.1.1.1, hm.1.1.2, ihl _ hm.1.2 h.1, ihr _ hm.2 h.2,
+      Bool.and_self]
 
 end RealFP.Grid
