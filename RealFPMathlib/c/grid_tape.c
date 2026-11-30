@@ -307,6 +307,9 @@ typedef struct {
   int fmt2;                                 /* format 2 (`checkGridT`): 2-bit leaves */
   const uint32_t *outs;                     /* fmt2: registers of f, d/dx_0 f, ..., d/dx_{d-1} f */
   const uint32_t *conds; uint32_t ncond;    /* fmt2: (kind, register) of `domConds e` */
+  int fmt3;                                 /* format 3 (`checkGridQ`): 3-bit leaves */
+  uint32_t ncondAll;                        /* fmt3: conds of e, then of every d/dx_k e */
+  const double *qk;                         /* fmt3: ofRat 0, ofRat 2, ofRat (1/2) (lo, hi) */
   iv env[RFG_MAXD];
   iv reg[RFG_MAXREG];
 } st_t;
@@ -433,6 +436,67 @@ static int leaf_cen_ok(st_t *S) {
   return goal_ok(S, base);
 }
 
+/* format 3 second-order leaf: q2F e upper g env (RealFPGridNative/TM2.lean), same operations in
+   the same order. outs = f, d_0 f, ..., d_{d-1} f, then the d*d Hessian entries hessQ e k j
+   (row-major); conds = domConds e (ncond entries), then domConds (e.deriv k) for every k. */
+static int leaf_q2_ok(st_t *S) {
+  const uint32_t d = S->d;
+  iv save[RFG_MAXD];
+  memcpy(save, S->env, sizeof(iv) * d);
+  /* everything on the box */
+  if (!eval_tape(S, S->n - 1)) return 0;
+  /* (domConds e).all (condF env) */
+  for (uint32_t j = 0; j < S->ncondAll; j++) {
+    uint32_t kind = S->conds[2 * j];
+    iv X = S->reg[S->conds[2 * j + 1]];
+    if (!(kind == 0 ? posK_iv(X) : kind == 1 ? nzK_iv(X) : 0)) return 0;
+  }
+  /* cenOKF env e k (centreBits env_k) for every k (the domConds e part is checked above) */
+  iv P[RFG_MAXD];
+  for (uint32_t k = 0; k < d; k++) {
+    iv X = save[k];
+    double m = (X.lo < X.hi) ? midF(X.lo, X.hi) : X.lo;
+    uint64_t mb = bits(m), xl = bits(X.lo), xh = bits(X.hi);
+    if (!(!kf_isnan(mb) && !kf_isinf(mb) && !kf_isnan(xl) && !kf_isnan(xh) &&
+          kf_le(xl, mb) && kf_le(mb, xh))) return 0;
+    P[k].lo = m; P[k].hi = m;
+  }
+  /* rowA n k upper on H, and the flags posK */
+  iv Rk[RFG_MAXD]; int fl[RFG_MAXD];
+  iv q0 = {S->qk[0], S->qk[1]}, q2 = {S->qk[2], S->qk[3]}, qh = {S->qk[4], S->qk[5]};
+  for (uint32_t k = 0; k < d; k++) {
+    iv sum = q0;                                   /* sumQ: a_0 + (a_1 + (... + (a_{n-1} + 0))) */
+    for (uint32_t jj = d; jj-- > 0;) {
+      iv a = (jj == k) ? q0 : iv_abs(S->reg[S->outs[1 + d + k * d + jj]]);
+      sum = iv_add(a, sum);
+    }
+    iv hkk = S->reg[S->outs[1 + d + k * d + k]];
+    Rk[k] = iv_sub(S->upper ? iv_neg(hkk) : hkk, sum);
+    fl[k] = posK_iv(Rk[k]);
+  }
+  /* f(p) and the gradient at the centre */
+  memcpy(S->env, P, sizeof(iv) * d);
+  uint32_t top = S->outs[0];
+  for (uint32_t j = 1; j <= d; j++) if (S->outs[j] > top) top = S->outs[j];
+  int ok = eval_tape(S, top);
+  memcpy(S->env, save, sizeof(iv) * d);
+  if (!ok) return 0;
+  iv F0 = S->reg[S->outs[0]];
+  iv T = q0;
+  for (uint32_t k = d; k-- > 0;) {
+    iv G = S->reg[S->outs[1 + k]];
+    iv t;
+    if (fl[k]) {
+      t = iv_neg(iv_mul(iv_pown(G, 2), iv_inv(iv_mul(q2, Rk[k]))));
+    } else {
+      iv U = iv_sub(save[k], P[k]);
+      t = iv_add(iv_mul(S->upper ? iv_neg(G) : G, U), iv_mul(iv_mul(qh, Rk[k]), iv_pown(U, 2)));
+    }
+    T = iv_add(t, T);
+  }
+  return goal_ok(S, S->upper ? iv_sub(F0, T) : iv_add(F0, T));
+}
+
 /* bitAtC */
 static inline int bit_at(const st_t *S, size_t i) {
   size_t j = i / 4;
@@ -446,6 +510,12 @@ static inline int bit_at(const st_t *S, size_t i) {
 /* decG and checkC3 fused: returns checkC3 on the subtree starting at bit S->pos, and advances
    S->pos exactly as decG does whenever the result is 1. */
 static inline int leaf_any(st_t *S) {
+  if (S->fmt3) {                                           /* decQ: 000 nat, 001 cen, 010 q2 */
+    int b1 = bit_at(S, S->pos + 1), b2 = bit_at(S, S->pos + 2);
+    S->pos += 3;
+    if (b1) return b2 ? 0 : leaf_q2_ok(S);                 /* 011: split at NaN, fails */
+    return b2 ? leaf_cen_ok(S) : leaf_nat_ok(S);
+  }
   if (!S->fmt2) { S->pos++; return leaf_ok(S); }
   int cen = bit_at(S, S->pos + 1);                         /* decT: 00 natural, 01 centred */
   S->pos += 2;
@@ -472,7 +542,7 @@ static int walk(st_t *S, uint32_t l) {
 /* Skip the subtree starting at bit `pos` (the bit-only part of decG): returns the bit after it. */
 static size_t skip_tree(const st_t *S, size_t pos) {
   size_t pending = 1;                       /* subtrees still to read */
-  size_t leafw = S->fmt2 ? 2 : 1;           /* bits per leaf */
+  size_t leafw = S->fmt3 ? 3 : S->fmt2 ? 2 : 1;            /* bits per leaf */
   while (pending) {
     pending--;
     if (pos / 4 >= S->slen) { pos += leafw * (pending + 1); return pos; }  /* rest: 0 bits = leaves */
@@ -557,7 +627,8 @@ static int n_threads(void) {
 static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t upper,
                             uint64_t c, uint32_t d, uint32_t l0, b_lean_obj_arg hex,
                             b_lean_obj_arg box, b_lean_obj_arg fns, b_lean_obj_arg atan2fn,
-                            int fmt2, b_lean_obj_arg outs, b_lean_obj_arg conds) {
+                            int fmt2, b_lean_obj_arg outs, b_lean_obj_arg conds,
+                            uint32_t necond, b_lean_obj_arg qk) {
   static __thread st_t S;   /* large (register file); one check at a time per thread */
   const uint32_t one = 1;
   if (*(const uint8_t *)&one != 1) return 0;               /* tape is little-endian */
@@ -578,17 +649,26 @@ static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t 
     if (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= k) return 0;
     if (op == 9 && b >= lean_array_size(fns)) return 0;
   }
-  S.fmt2 = fmt2; S.outs = NULL; S.conds = NULL; S.ncond = 0;
+  S.fmt2 = fmt2 != 0; S.fmt3 = fmt2 == 3; S.outs = NULL; S.conds = NULL; S.ncond = 0;
+  S.ncondAll = 0; S.qk = NULL;
   if (fmt2) {
-    /* outs: d + 1 registers (f, then the d partial derivatives); conds: (kind <= 2, register) */
-    if (lean_sarray_size(outs) != 4 * ((size_t)d + 1)) return 0;
+    /* outs: d + 1 registers (f, then the d partial derivatives; fmt3: then the d*d Hessian
+       entries); conds: (kind <= 2, register) */
+    size_t no = S.fmt3 ? 1 + (size_t)d + (size_t)d * d : (size_t)d + 1;
+    if (lean_sarray_size(outs) != 4 * no) return 0;
     S.outs = (const uint32_t *)lean_sarray_cptr(outs);
-    for (uint32_t j = 0; j <= d; j++) if (S.outs[j] >= S.n) return 0;
+    for (size_t j = 0; j < no; j++) if (S.outs[j] >= S.n) return 0;
     size_t cb = lean_sarray_size(conds);
     if (cb % 8 != 0) return 0;
-    S.ncond = (uint32_t)(cb / 8);
+    S.ncondAll = (uint32_t)(cb / 8);
+    S.ncond = S.fmt3 ? necond : S.ncondAll;
+    if (S.ncond > S.ncondAll) return 0;
     S.conds = (const uint32_t *)lean_sarray_cptr(conds);
-    for (uint32_t j = 0; j < S.ncond; j++) if (S.conds[2 * j] > 2 || S.conds[2 * j + 1] >= S.n) return 0;
+    for (uint32_t j = 0; j < S.ncondAll; j++) if (S.conds[2 * j] > 2 || S.conds[2 * j + 1] >= S.n) return 0;
+    if (S.fmt3) {
+      if (lean_sarray_size(qk) != 6) return 0;
+      S.qk = lean_float_array_cptr(qk);
+    }
   }
   S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
   S.upper = upper != 0; S.c = c; S.d = d;
@@ -630,7 +710,7 @@ static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t 
 LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t upper,
                               uint64_t c, uint32_t d, uint32_t l0, b_lean_obj_arg hex,
                               b_lean_obj_arg box, b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
-  return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 0, NULL, NULL);
+  return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 0, NULL, NULL, 0, NULL);
 }
 
 /* @[extern "rfg_check_tm"] opaque checkTapeTExt (code : @& ByteArray) (ks : @& FloatArray)
@@ -645,5 +725,24 @@ LEAN_EXPORT uint8_t rfg_check_tm(b_lean_obj_arg code, b_lean_obj_arg consts, b_l
                                  b_lean_obj_arg conds, uint8_t upper, uint64_t c, uint32_t d,
                                  uint32_t l0, b_lean_obj_arg hex, b_lean_obj_arg box,
                                  b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
-  return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 1, outs, conds);
+  return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 1, outs, conds, 0, NULL);
+}
+
+/* @[extern "rfg_check_q2"] opaque checkTapeQExt (code : @& ByteArray) (ks : @& FloatArray)
+     (outs : @& ByteArray) (conds : @& ByteArray) (necond : UInt32) (qk : @& FloatArray)
+     (upper : UInt8) (c : UInt64) (d : UInt32) (l0 : UInt32) (hex : @& String)
+     (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
+     (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
+   TRUSTED (under native_decide): computes checkGridQSpec e upper c d l0 hex env
+   (RealFPGridNative/TM2.lean) when checkGridQImpl calls it, with the combined tape `tapeQOf e d`:
+   outs = registers of compile e, compile (e.deriv k) (k < d), compile (hessQ e k j) (row-major);
+   conds = domConds e (necond entries), then domConds (e.deriv k) for k < d; qk = ofRat 0,
+   ofRat 2, ofRat (1/2). */
+LEAN_EXPORT uint8_t rfg_check_q2(b_lean_obj_arg code, b_lean_obj_arg consts, b_lean_obj_arg outs,
+                                 b_lean_obj_arg conds, uint32_t necond, b_lean_obj_arg qk,
+                                 uint8_t upper, uint64_t c, uint32_t d,
+                                 uint32_t l0, b_lean_obj_arg hex, b_lean_obj_arg box,
+                                 b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
+  return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 3, outs, conds,
+                      necond, qk);
 }

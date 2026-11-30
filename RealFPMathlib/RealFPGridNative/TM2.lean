@@ -127,7 +127,65 @@ theorem checkQ_split_map [ExtTbl] (e : IExpr) (upper : Bool) (g : KI → Bool) (
   simp only [checkQ, getD_map_toIC, List.map_set]
   rfl
 
-/-- Format-3 grid check (the native C checker is attached with `implemented_by` below). -/
+/-! ### Native checker -/
+
+/-- Combined tape for format 3: as `tapeTOf`, with output registers `compile e`,
+`compile (e.deriv k)` (`k < d`), `compile (hessQ e k j)` (row-major `d × d`), and the side
+conditions `domConds e` (their number is returned) followed by `domConds (e.deriv k)`, `k < d`. -/
+def tapeQOf (e : IExpr) (d : Nat) :
+    Option (Array UInt32 × Array Float × Array UInt32 × Array UInt32 × Nat) :=
+  let act : StateT TapeSt Option (Array UInt32 × Array UInt32 × Nat) := do
+    let (r0, _) ← tapeAux (compile e)
+    let mut outs : Array UInt32 := #[r0.toUInt32]
+    for i in [0:d] do
+      let (r, _) ← tapeAux (compile (e.deriv i))
+      outs := outs.push r.toUInt32
+    for t in [0:d * d] do
+      let (r, _) ← tapeAux (compile (hessQ e (t / d) (t % d)))
+      outs := outs.push r.toUInt32
+    let mut cs : Array UInt32 := #[]
+    for c in domConds e do
+      let (k, r) ← condTape c
+      cs := cs.push k.toUInt32 |>.push r.toUInt32
+    let ne := cs.size / 2
+    for i in [0:d] do
+      for c in domConds (e.deriv i) do
+        let (k, r) ← condTape c
+        cs := cs.push k.toUInt32 |>.push r.toUInt32
+    return (outs, cs, ne)
+  match act.run (#[], #[], {}) with
+  | some ((outs, cs, ne), (code, ks, _)) =>
+    if 0 < code.size && code.size ≤ 3 * 4096 then some (code, ks, outs, cs, ne) else none
+  | none => none
+
+/-- The constants `ofRat 0`, `ofRat 2`, `ofRat (1/2)` of the second-order leaf. -/
+def q2Consts : FloatArray :=
+  let f (q : Rat) : List Float := match compile (.rat q) with
+    | .const I => [I.lo, I.hi]
+    | _ => [0, 0]
+  ⟨(f 0 ++ f 2 ++ f (1 / 2)).toArray⟩
+
+/-- The C runtime for format 3 (`c/grid_tape.c`). -/
+@[extern "rfg_check_q2"]
+opaque checkTapeQExt (code : @& ByteArray) (ks : @& FloatArray) (outs : @& ByteArray)
+  (conds : @& ByteArray) (necond : UInt32) (qk : @& FloatArray) (upper : UInt8) (c : UInt64)
+  (d : UInt32) (l0 : UInt32) (hex : @& String) (box : @& FloatArray)
+  (fns : @& Array (Interval64 → Interval64))
+  (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
+
+def checkGridQImpl [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
+    (env : List Interval64) : Bool :=
+  match tapeQOf e d with
+  | some (code, ks, outs, cs, ne) =>
+      if env.length == d && 0 < d && d ≤ 16 && c < 2 ^ 64 && l0 < 2 ^ 20 && ne < 2 ^ 32 then
+        checkTapeQExt (u32Bytes code) ⟨ks⟩ (u32Bytes outs) (u32Bytes cs) ne.toUInt32 q2Consts
+          (if upper then 1 else 0) c.toUInt64 d.toUInt32 l0.toUInt32 hex (boxFA env)
+          Tape.unaryFns Tape.atan2Fn
+      else checkGridQSpec e upper c d l0 hex env
+  | none => checkGridQSpec e upper c d l0 hex env
+
+/-- Format-3 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`. -/
+@[implemented_by checkGridQImpl]
 def checkGridQ [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
   checkGridQSpec e upper c d l0 hex env
