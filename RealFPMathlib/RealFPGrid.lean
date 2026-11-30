@@ -1,6 +1,7 @@
 import RealFPGridNative
 import RealFPGrid.Sound
 import RealFPGrid.TMSound
+import RealFPGrid.TM2Sound
 import RealFPGrid.Tactic
 
 /-! `import RealFPGrid`: many-box certificates for realfp (`docs/GPU.md`). -/

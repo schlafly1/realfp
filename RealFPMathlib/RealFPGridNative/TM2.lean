@@ -68,6 +68,7 @@ def hessF [ExtTbl] (e : IExpr) (n : Nat) (env : List Interval64) : List Interval
 def q2F [ExtTbl] (e : IExpr) (upper : Bool) (g : KI → Bool) (env : List Interval64) : Bool :=
   let n := env.length
   let ms := env.map centreBits
+  (domConds e).all (condF env) &&
   (List.range n).all (fun k => cenOKF env e k (ms.getD k 0)) &&
   (List.range n).all (fun k => (domConds (e.deriv k)).all (condF env)) &&
   let P : List Interval64 := ms.map fun m => ⟨toFlC m, toFlC m⟩
