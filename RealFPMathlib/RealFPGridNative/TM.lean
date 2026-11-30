@@ -130,9 +130,51 @@ def checkGridTSpec [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : Str
     (env : List Interval64) : Bool :=
   checkT3 e (if upper then gLe c else gGe c) (decodeGridT d l0 hex env) env
 
+/-- A side condition on the tape: kind (0 `pos`, 1 `nz`, 2 `never`) and register. -/
+def condTape : DCond → StateT TapeSt Option (Nat × Nat)
+  | .pos a => do let (r, _) ← tapeAux (compile a); return (0, r)
+  | .nz a => do let (r, _) ← tapeAux (compile a); return (1, r)
+  | .never => return (2, 0)
+
+/-- Combined tape for format 2: instructions, constants, the output registers of `compile e`,
+`compile (e.deriv 0)`, …, `compile (e.deriv (d - 1))` (in that order; `f` is emitted first, so
+every register of its value is `≤ outs[0]`), and the side conditions `domConds e`. -/
+def tapeTOf (e : IExpr) (d : Nat) :
+    Option (Array UInt32 × Array Float × Array UInt32 × Array UInt32) :=
+  let act : StateT TapeSt Option (Array UInt32 × Array UInt32) := do
+    let (r0, _) ← tapeAux (compile e)
+    let mut outs : Array UInt32 := #[r0.toUInt32]
+    for i in [0:d] do
+      let (r, _) ← tapeAux (compile (e.deriv i))
+      outs := outs.push r.toUInt32
+    let mut cs : Array UInt32 := #[]
+    for c in domConds e do
+      let (k, r) ← condTape c
+      cs := cs.push k.toUInt32 |>.push r.toUInt32
+    return (outs, cs)
+  match act.run (#[], #[], {}) with
+  | some ((outs, cs), (code, ks, _)) =>
+    if 0 < code.size && code.size ≤ 3 * 4096 then some (code, ks, outs, cs) else none
+  | none => none
+
+def u32Bytes (a : Array UInt32) : ByteArray := a.foldl u32le ByteArray.empty
+
+/-- The C runtime for format 2 (`c/grid_tape.c`). -/
+@[extern "rfg_check_tm"]
+opaque checkTapeTExt (code : @& ByteArray) (ks : @& FloatArray) (outs : @& ByteArray)
+  (conds : @& ByteArray) (upper : UInt8) (c : UInt64) (d : UInt32) (l0 : UInt32) (hex : @& String)
+  (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
+  (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
+
 def checkGridTImpl [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
-  checkGridTSpec e upper c d l0 hex env
+  match tapeTOf e d with
+  | some (code, ks, outs, cs) =>
+      if env.length == d && 0 < d && d ≤ 16 && c < 2 ^ 64 && l0 < 2 ^ 20 then
+        checkTapeTExt (u32Bytes code) ⟨ks⟩ (u32Bytes outs) (u32Bytes cs) (if upper then 1 else 0)
+          c.toUInt64 d.toUInt32 l0.toUInt32 hex (boxFA env) Tape.unaryFns Tape.atan2Fn
+      else checkGridTSpec e upper c d l0 hex env
+  | none => checkGridTSpec e upper c d l0 hex env
 
 /-- Format-2 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`. -/
 @[implemented_by checkGridTImpl]

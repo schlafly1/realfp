@@ -12,3 +12,11 @@ def lse3 : IExpr := .sub (.log (.add (.add (.exp (.var 0)) (.exp (.var 1))) (.ex
 theorem t1 (xs : List ℝ) (h : RealFP.InBoxes xs [(0,1)]) : e1.denote xs ≤ ((2501/10000 : ℚ) : ℝ) :=
   proveT_le e1 [(0,1)] (2501/10000) 1 "cb6dafeaaa0" (by native_decide) xs h
 #print axioms t1
+
+-- C checker vs spec on the LSE3 certificate
+def lse3hex : String := match searchGridT lse3 false (KI.ofRat (109/100 - 1/64)).hi 3 ((boxes [(-2,2),(-2,2),(-2,2)]).map toIC) 90 100000000 with
+  | .ok (h, _, _) => h | .error _ => ""
+#eval (checkGridTImpl lse3 false (KI.ofRat (109/100 - 1/64)).hi 3 0 lse3hex ((boxes [(-2,2),(-2,2),(-2,2)]).map toIC),
+       checkGridTSpec lse3 false (KI.ofRat (109/100 - 1/64)).hi 3 0 lse3hex ((boxes [(-2,2),(-2,2),(-2,2)]).map toIC))
+-- a wrong bound must fail
+#eval (checkGridTImpl lse3 false (KI.ofRat (109/100)).hi 3 0 lse3hex ((boxes [(-2,2),(-2,2),(-2,2)]).map toIC))

@@ -304,14 +304,17 @@ typedef struct {
   const uint8_t *s; size_t slen;            /* hex string */
   size_t pos;                               /* next bit */
   lean_object *fns, *atan2fn;               /* Tape.unaryFns, Tape.atan2Fn (borrowed) */
+  int fmt2;                                 /* format 2 (`checkGridT`): 2-bit leaves */
+  const uint32_t *outs;                     /* fmt2: registers of f, d/dx_0 f, ..., d/dx_{d-1} f */
+  const uint32_t *conds; uint32_t ncond;    /* fmt2: (kind, register) of `domConds e` */
   iv env[RFG_MAXD];
   iv reg[RFG_MAXREG];
 } st_t;
 
-/* evalFE env fe on the tape; then g (bitsOf r) */
-static int leaf_ok(st_t *S) {
+/* evalFE env fe for every register 0..upto on the tape (0 on an unknown opcode) */
+static int eval_tape(st_t *S, uint32_t upto) {
   iv *R = S->reg;
-  for (uint32_t k = 0; k < S->n; k++) {
+  for (uint32_t k = 0; k <= upto; k++) {
     uint32_t op = S->code[3 * k], a = S->code[3 * k + 1], b = S->code[3 * k + 2];
     switch (op) {
       case 0: { iv z = {0.0, 0.0}; R[k] = a < S->d ? S->env[a] : z; break; }  /* env.getD a zeroI */
@@ -339,10 +342,95 @@ static int leaf_ok(st_t *S) {
       default: return 0;
     }
   }
-  iv F = R[S->n - 1];
+  return 1;
+}
+
+/* g (bitsOf F): gLe c F (upper) or gGe c F */
+static inline int goal_ok(const st_t *S, iv F) {
   uint64_t lo = bits(F.lo), hi = bits(F.hi);
   if (kf_isnan(lo) || kf_isnan(hi) || kf_isnan(S->c)) return 0;
-  return S->upper ? kf_le(hi, S->c) : kf_le(S->c, lo);    /* gLe c F / gGe c F */
+  return S->upper ? kf_le(hi, S->c) : kf_le(S->c, lo);
+}
+
+/* format 1 leaf: evalFE env fe (the last register); then g (bitsOf r) */
+static int leaf_ok(st_t *S) {
+  if (!eval_tape(S, S->n - 1)) return 0;
+  return goal_ok(S, S->reg[S->n - 1]);
+}
+
+/* posK / nzK (Kernel/Deriv.lean) of bitsOf X; lt a b := cmp a b == 0 */
+static inline int kf_lt(uint64_t a, uint64_t b) { return kf_cmp(a, b) == 0; }
+static inline int posK_iv(iv X) {
+  uint64_t lo = bits(X.lo), hi = bits(X.hi);
+  return !kf_isnan(lo) && !kf_isnan(hi) && kf_lt(0, lo);
+}
+static inline int nzK_iv(iv X) {
+  uint64_t lo = bits(X.lo), hi = bits(X.hi);
+  return !kf_isnan(lo) && !kf_isnan(hi) && (kf_lt(0, lo) || kf_lt(hi, 0));
+}
+
+/* format 2 natural leaf (`encF e .nat` = evalFE env (compile e) = register outs[0]) */
+static int leaf_nat_ok(st_t *S) {
+  if (!eval_tape(S, S->outs[0])) return 0;
+  return goal_ok(S, S->reg[S->outs[0]]);
+}
+
+/* midF (RealFPGrid/Native/Basic.lean): lo * 0.5 + hi * 0.5, two roundings to nearest. */
+static inline double midF(double lo, double hi) {
+  volatile double a = lo * 0.5, b = hi * 0.5;
+  return a + b;
+}
+
+/* format 2 centred leaf: g (bitsOf (encF e (cenOf env) env)) (RealFPGridNative/TM.lean).
+   cenOf env = cen i0 m0 (cen i1 m1 (... nat)) over i = 0..d-1 with lo < hi, m = midF lo hi.
+   encF (cen i m k) env = if cenOKF env e i m then encF k (env[i := [m,m]]) + D * (X_i - [m,m])
+   (D = evalFE env (compile (e.deriv i)) = register outs[1+i]) else evalFE env (compile e).
+   Unrolled: walk down while cenOKF holds, then add the terms back from the innermost out. */
+static int leaf_cen_ok(st_t *S) {
+  iv save[RFG_MAXD];
+  memcpy(save, S->env, sizeof(iv) * S->d);
+  iv Ds[RFG_MAXD], Xs[RFG_MAXD], Ms[RFG_MAXD];
+  int nlev = 0, ok = 1;
+  iv base;
+  uint32_t i = 0;
+  for (;;) {
+    /* next centred variable: i with env_i.lo < env_i.hi (cenOf looks at the box itself, before
+       any centring; centring variable j only changes env_j, so this is the same test) */
+    while (i < S->d && !(save[i].lo < save[i].hi)) i++;
+    if (i == S->d) {                                           /* encF nat */
+      if (!eval_tape(S, S->outs[0])) { ok = 0; break; }
+      base = S->reg[S->outs[0]];
+      break;
+    }
+    double m = midF(save[i].lo, save[i].hi);
+    uint64_t mb = bits(m);
+    uint32_t top = S->outs[0];
+    for (uint32_t j = 0; j <= S->d; j++) if (S->outs[j] > top) top = S->outs[j];
+    for (uint32_t j = 0; j < S->ncond; j++) if (S->conds[2 * j + 1] > top) top = S->conds[2 * j + 1];
+    if (!eval_tape(S, top)) { ok = 0; break; }
+    /* cenOKF env e i m (i < env.length holds) */
+    int c = 1;
+    for (uint32_t j = 0; j < S->ncond && c; j++) {
+      uint32_t kind = S->conds[2 * j];
+      iv X = S->reg[S->conds[2 * j + 1]];
+      c = kind == 0 ? posK_iv(X) : kind == 1 ? nzK_iv(X) : 0;
+    }
+    iv X = S->env[i];
+    uint64_t xl = bits(X.lo), xh = bits(X.hi);
+    c = c && !kf_isnan(mb) && !kf_isinf(mb) && !kf_isnan(xl) && !kf_isnan(xh) &&
+        kf_le(xl, mb) && kf_le(mb, xh);
+    if (!c) { base = S->reg[S->outs[0]]; break; }
+    Ds[nlev] = S->reg[S->outs[1 + i]];
+    Xs[nlev] = X;
+    Ms[nlev].lo = m; Ms[nlev].hi = m;
+    nlev++;
+    S->env[i] = Ms[nlev - 1];
+    i++;
+  }
+  memcpy(S->env, save, sizeof(iv) * S->d);
+  if (!ok) return 0;
+  for (int k = nlev - 1; k >= 0; k--) base = iv_add(base, iv_mul(Ds[k], iv_sub(Xs[k], Ms[k])));
+  return goal_ok(S, base);
 }
 
 /* bitAtC */
@@ -354,16 +442,18 @@ static inline int bit_at(const st_t *S, size_t i) {
   return (v >> (3 - i % 4)) & 1;
 }
 
-/* midF (RealFPGrid/Native/Basic.lean): lo * 0.5 + hi * 0.5, two roundings to nearest. */
-static inline double midF(double lo, double hi) {
-  volatile double a = lo * 0.5, b = hi * 0.5;
-  return a + b;
-}
 
 /* decG and checkC3 fused: returns checkC3 on the subtree starting at bit S->pos, and advances
    S->pos exactly as decG does whenever the result is 1. */
+static inline int leaf_any(st_t *S) {
+  if (!S->fmt2) { S->pos++; return leaf_ok(S); }
+  int cen = bit_at(S, S->pos + 1);                         /* decT: 00 natural, 01 centred */
+  S->pos += 2;
+  return cen ? leaf_cen_ok(S) : leaf_nat_ok(S);
+}
+
 static int walk(st_t *S, uint32_t l) {
-  if (!bit_at(S, S->pos)) { S->pos++; return leaf_ok(S); }
+  if (!bit_at(S, S->pos)) return leaf_any(S);
   S->pos++;
   uint32_t i = l % S->d;
   iv save = S->env[i];
@@ -382,10 +472,11 @@ static int walk(st_t *S, uint32_t l) {
 /* Skip the subtree starting at bit `pos` (the bit-only part of decG): returns the bit after it. */
 static size_t skip_tree(const st_t *S, size_t pos) {
   size_t pending = 1;                       /* subtrees still to read */
+  size_t leafw = S->fmt2 ? 2 : 1;           /* bits per leaf */
   while (pending) {
     pending--;
-    if (pos / 4 >= S->slen) { pos += pending + 1; return pos; }  /* rest are 0 bits = leaves */
-    if (bit_at(S, pos++)) pending += 2;
+    if (pos / 4 >= S->slen) { pos += leafw * (pending + 1); return pos; }  /* rest: 0 bits = leaves */
+    if (bit_at(S, pos)) { pos++; pending += 2; } else pos += leafw;
   }
   return pos;
 }
@@ -411,7 +502,7 @@ static int top(st_t *S, uint32_t l, uint32_t cut, tasks_t *T) {
     S->pos = skip_tree(S, S->pos);
     return 1;
   }
-  if (!bit_at(S, S->pos)) { S->pos++; return leaf_ok(S); }
+  if (!bit_at(S, S->pos)) return leaf_any(S);
   S->pos++;
   uint32_t i = l % S->d;
   iv save = S->env[i];
@@ -463,9 +554,10 @@ static int n_threads(void) {
      (upper : UInt8) (c : UInt64) (d : UInt32) (l0 : UInt32) (hex : @& String)
      (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
      (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool */
-LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t upper,
-                              uint64_t c, uint32_t d, uint32_t l0, b_lean_obj_arg hex,
-                              b_lean_obj_arg box, b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
+static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t upper,
+                            uint64_t c, uint32_t d, uint32_t l0, b_lean_obj_arg hex,
+                            b_lean_obj_arg box, b_lean_obj_arg fns, b_lean_obj_arg atan2fn,
+                            int fmt2, b_lean_obj_arg outs, b_lean_obj_arg conds) {
   static __thread st_t S;   /* large (register file); one check at a time per thread */
   const uint32_t one = 1;
   if (*(const uint8_t *)&one != 1) return 0;               /* tape is little-endian */
@@ -485,6 +577,18 @@ LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_
     if ((op >= 2 && op <= 12) && a >= k) return 0;
     if (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= k) return 0;
     if (op == 9 && b >= lean_array_size(fns)) return 0;
+  }
+  S.fmt2 = fmt2; S.outs = NULL; S.conds = NULL; S.ncond = 0;
+  if (fmt2) {
+    /* outs: d + 1 registers (f, then the d partial derivatives); conds: (kind <= 2, register) */
+    if (lean_sarray_size(outs) != 4 * ((size_t)d + 1)) return 0;
+    S.outs = (const uint32_t *)lean_sarray_cptr(outs);
+    for (uint32_t j = 0; j <= d; j++) if (S.outs[j] >= S.n) return 0;
+    size_t cb = lean_sarray_size(conds);
+    if (cb % 8 != 0) return 0;
+    S.ncond = (uint32_t)(cb / 8);
+    S.conds = (const uint32_t *)lean_sarray_cptr(conds);
+    for (uint32_t j = 0; j < S.ncond; j++) if (S.conds[2 * j] > 2 || S.conds[2 * j + 1] >= S.n) return 0;
   }
   S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
   S.upper = upper != 0; S.c = c; S.d = d;
@@ -521,4 +625,25 @@ LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_
   }
   free(T.t);
   return (uint8_t)ok;
+}
+
+LEAN_EXPORT uint8_t rfg_check(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t upper,
+                              uint64_t c, uint32_t d, uint32_t l0, b_lean_obj_arg hex,
+                              b_lean_obj_arg box, b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
+  return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 0, NULL, NULL);
+}
+
+/* @[extern "rfg_check_tm"] opaque checkTapeTExt (code : @& ByteArray) (ks : @& FloatArray)
+     (outs : @& ByteArray) (conds : @& ByteArray) (upper : UInt8) (c : UInt64) (d : UInt32)
+     (l0 : UInt32) (hex : @& String) (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
+     (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
+   TRUSTED (under native_decide): computes checkGridTSpec e upper c d l0 hex env
+   (RealFPGridNative/TM.lean) when checkGridTImpl calls it, with the combined tape `tapeTOf e d`:
+   outs = registers of compile e, compile (e.deriv 0), ..., compile (e.deriv (d-1)); conds =
+   (0 pos | 1 nz | 2 never, register of compile a) for `domConds e`. */
+LEAN_EXPORT uint8_t rfg_check_tm(b_lean_obj_arg code, b_lean_obj_arg consts, b_lean_obj_arg outs,
+                                 b_lean_obj_arg conds, uint8_t upper, uint64_t c, uint32_t d,
+                                 uint32_t l0, b_lean_obj_arg hex, b_lean_obj_arg box,
+                                 b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
+  return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 1, outs, conds);
 }
