@@ -193,10 +193,17 @@ lean_lib Interval64
 @[default_target]
 lean_lib Interval128
 
+
 -- C code comes from `extern_lib libleaninterval64`, so executables must not
 -- also list `moreLinkObjs` (that would duplicate symbols).
 lean_exe interval64_tests where
   root := `Interval64Test
+  moreLeancArgs := #["-O3"]
+
+/-- Smoke + benchmark for the double-double residual solver (scripts/DDResSmoke.lean). -/
+lean_exe ddres_smoke where
+  srcDir := "scripts"
+  root := `DDResSmoke
   moreLeancArgs := #["-O3"]
 
 lean_lib Interval128Tests
