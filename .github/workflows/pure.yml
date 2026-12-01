@@ -1,0 +1,61 @@
+# Pure-Lean backend (docs/PURE_LEAN.md): no C kernels, no loadable library.
+# `pure-linux` forces the backend on a Linux runner (a C compiler exists there, but is not used);
+# `pure-windows` uses the default on Windows, which is the pure backend (no C compiler, no DLLs).
+name: Pure-Lean backend
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: pure-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pure-linux:
+    runs-on: ubuntu-latest
+    env:
+      IV64_BACKEND: pure
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build core library, proofs and the differential test
+        run: lake -R build Interval64 Interval128 Interval64Proofs interval64_puretest
+
+      - name: Pure kernels against the specification
+        run: lake exe interval64_puretest 200000
+
+      - name: Check core axioms (same audit as the C build)
+        run: LAKE="lake -R" scripts/check_axioms.sh
+
+  pure-windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan
+        shell: pwsh
+        run: |
+          curl.exe -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.ps1 -o elan-init.ps1
+          ./elan-init.ps1 -NoPrompt 1 -DefaultToolchain none
+          "$env:USERPROFILE\.elan\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Build core library (pure backend is the default on Windows)
+        shell: pwsh
+        run: |
+          lake -R build Interval64 interval64_puretest
+          lake env lean --version
+
+      - name: Pure kernels against the specification
+        shell: pwsh
+        run: lake exe interval64_puretest 100000
