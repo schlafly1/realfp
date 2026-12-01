@@ -484,6 +484,24 @@ Times are in seconds; "–" means not run (at O(n³), roughly 8× the previous r
 ¹ The harness prints millisecond resolution (0.001, 0.006, 0.003 s); these values are the
 aarch64 time divided by the speedup that the harness printed.
 
+End to end from Lean (`lake exe gpulin_lean_bench 100 200 500 1000` on the Spark, compiled
+code as under `native_decide`, one aarch64 core vs GB10, ms). The test matrix is a random
+symmetric matrix with radius 1e-12 plus √n on the diagonal. It is invertible but not
+positive definite, so `eigIsPD` returns `false` on both paths after running the full
+eigenvalue enclosure. "cert" builds the certificate; "check" runs `linCheck` / `linCheckGpu`.
+The double-double CPU column is the Lean specification (`solveCheck128`, `eigIsPD128`).
+
+| n | b64 inverse cert+check, CPU | same, GPU | b64 `eigIsPD`, CPU | same, GPU | dd `solveCheck128`, CPU | same, GPU | dd `eigIsPD128`, CPU | same, GPU |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 66 + 23 | 3.2 + 1.2 | 170 | 17 | 2231 | 50 | 6564 | 139 |
+| 200 | 544 + 186 | 13 + 6.4 | 1362 | 115 | 17926 | 331 | 52462 | 953 |
+| 500 | 8622 + 2886 | 221 + 77 | 21634 | 1868 | – | – | – | – |
+| 1000 | 67535 + 23160 | 1474 + 803 | 178557 | 21094 | – | – | – | – |
+
+All results agreed. `eigIsPDGpu` gains less (8–10×) because the Jacobi eigensolver stays on one
+CPU core. The binary64 certificate gains more than you might expect because its
+round-to-nearest products and residual refinement also move to the GPU.
+
 What this means, honestly:
 
 - **The baseline is one core.** The C kernels are single-threaded. A multithreaded CPU
