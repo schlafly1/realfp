@@ -2,6 +2,7 @@ import Interval64
 import Interval64CSpec
 import Interval64.LinSolve128
 import Interval64.LinEig128
+import Interval64.LinEigNs128
 import Interval64.LinGpu128
 
 open Interval64 Interval64.Directed
@@ -1239,6 +1240,34 @@ def eigNsTests : IO Nat := do
   let cj := Lin.mkNsCert jb
   if Lin.nsCheck jb cj then
     if (Lin.nsDisks jb cj).any fun d => d.r < 1e-4 then f := f + 1
+  -- 6. Double-double residual variant: C kernel vs Lean spec on the embedded problem; known spectra.
+  let mut bad128 := 0
+  let mut n128 := 0
+  for n in [1, 2, 4, 7] do
+    for rep in [0:2] do
+      let r : Float := if rep == 0 then 0 else 1e-9
+      let mut lo2 : Array Float := #[]
+      let mut hi2 : Array Float := #[]
+      for _ in [0:n * n] do
+        st := nsNext st
+        let a := nsUnif st
+        lo2 := lo2.push (a - r)
+        hi2 := hi2.push (a + r)
+      let A : IMat := ⟨n, FloatArray.mk lo2, FloatArray.mk hi2⟩
+      let A2 := IMat128.ofIMat A
+      let c := Lin.mkNsCert128 A2
+      let M := IMat128.ofDD (2 * n) (Lin.embDD n c.Xr c.Xi)
+      let B := Lin.nsB128 A2 c.Xr c.Xi
+      n128 := n128 + 1
+      if !bitsEq (Lin.linOut128C M B c.R c.Xt c.D) (Lin.nsOut128 A2 c) then bad128 := bad128 + 1
+      if !Lin.nsCheck128 A2 c then bad128 := bad128 + 1
+  if bad128 != 0 then f := f + 1
+  IO.println s!"  nsCheck128 C vs spec, {n128} cases: {bad128} mismatches"
+  let rot9' := IMat128.ofIMat rot9
+  if !Lin.schurCheck128 rot9' || Lin.hurwitzCheck128 rot9' || !Lin.rhoLe128 rot9' (91/100) ||
+      Lin.rhoLe128 rot9' (89/100) then f := f + 1
+  let comp' := IMat128.ofIMat comp
+  if !Lin.hurwitzCheck128 comp' || Lin.schurCheck128 comp' || !Lin.reLe128 comp' (-9/10) then f := f + 1
   IO.println s!"nonsymmetric / complex eigenvalue enclosures: {f} failures"
   return f
 

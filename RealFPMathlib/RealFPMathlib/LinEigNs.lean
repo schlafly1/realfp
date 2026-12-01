@@ -165,6 +165,68 @@ theorem nsRadI_mem {n : ℕ} {out : FloatArray} {P Q : Matrix (Fin n) (Fin n) �
   simp only [extV, hk, ↓reduceDIte]
   exact Iv.add_mem (mem_abs (hP i ⟨k, hk⟩)) (mem_abs (hQ i ⟨k, hk⟩))
 
+/-- **Core of both soundness theorems.** Suppose `X̂` (the real embedding of `Xr + i Xi`) is
+    invertible and every entry of `W = X̂⁻¹ [A' Xr; A' Xi]` lies in the interval read at the same
+    position of `out`, and every disk read from `out` is finite. Then every complex eigenvalue of
+    `A'` lies in a finite disk. -/
+theorem ns_core {n : ℕ} {out : FloatArray} {Xh : Matrix (Fin (2 * n)) (Fin (2 * n)) ℝ}
+    {Xr' Xi' A' : Matrix (Fin n) (Fin n) ℝ} (hE : IsEmb Xh Xr' Xi') (hdet : Xh.det ≠ 0)
+    (henc : ∀ (J : Fin (2 * n)) (l : Fin n),
+      (Xh⁻¹ * bmat A' Xr' Xi') J l ∈ enclOf n out J l)
+    (hfin : nsFinite n out = true) {μ : ℂ}
+    (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
+    ∃ i : Fin n, dFinite (nsDisk n out i) = true ∧ NsDisk.Mem (nsDisk n out i) μ := by
+  rcases Nat.eq_zero_or_pos n with hn | hn
+  · subst hn
+    obtain ⟨v, -, hv0⟩ := hμ.exists_hasEigenvector
+    exact absurd (funext fun i => (Nat.not_lt_zero i.val i.isLt).elim) hv0
+  set B' := bmat A' Xr' Xi'
+  set W : Matrix (Fin (2 * n)) (Fin n) ℝ := Xh⁻¹ * B' with hW
+  have hinv : Xh * Xh⁻¹ = 1 := Matrix.mul_nonsing_inv _ (isUnit_iff_ne_zero.2 hdet)
+  have hXW : Xh * W = B' := by
+    rw [hW, ← Matrix.mul_assoc, hinv, Matrix.one_mul]
+  obtain ⟨hdetC, hsim⟩ := nsEmb_similar (A := A') hE hdet (W := W) (fun l k => by
+    refine ⟨?_, ?_⟩
+    · rw [hXW]; exact bmat_top A' Xr' Xi' k l
+    · rw [hXW]; exact bmat_bot A' Xr' Xi' k l)
+  set M := cmat (topM W) (botM W)
+  have hμM : Module.End.HasEigenvalue (Matrix.toLin' M) μ :=
+    hasEigenvalue_conj_field hdetC hsim hμ
+  obtain ⟨k, hk⟩ := eigenvalue_mem_ball hμM
+  refine ⟨k, ?_⟩
+  have hfk := dFinite_of hfin k.isLt
+  refine ⟨hfk, ?_⟩
+  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, hr0⟩ := dFinite_fields hfk
+  -- entries of `P` and `Q` lie in the enclosure
+  have hP : ∀ i j : Fin n, topM W i j ∈ enclOf n out i j := fun i j => by
+    have := henc (eIdx n 0 i) j
+    rw [eIdx_val0] at this
+    exact this
+  have hQ : ∀ i j : Fin n, botM W i j ∈ enclOf n out (n + i) j := fun i j => by
+    have := henc (eIdx n 1 i) j
+    rw [eIdx_val1] at this
+    exact this
+  have hsum := nsRadI_mem hP hQ k
+  have hle : (∑ j ∈ univ.erase k, (|topM W k j| + |botM W k j|)) ≤
+      (nsRadI n out k).hi.toReal :=
+    le_of_mem_hi hsum (by
+      have := (dFinite_fields hfk).2.2.2.2.2.2.2.2.1
+      simpa [nsDisk] using this) (by
+      have := (dFinite_fields hfk).2.2.2.2.2.2.2.2.2.1
+      simpa [nsDisk] using this)
+  refine ⟨topM W k k, botM W k k, hP k k, hQ k k, ?_⟩
+  have hball : ‖μ - M k k‖ ≤ ∑ j ∈ univ.erase k, ‖M k j‖ := by
+    have := Metric.mem_closedBall.1 hk
+    simpa [dist_eq_norm] using this
+  have hMkk : M k k = ⟨topM W k k, botM W k k⟩ := rfl
+  have hnorm : ∀ j, ‖M k j‖ ≤ |topM W k j| + |botM W k j| := fun j => by
+    have := Complex.norm_le_abs_re_add_abs_im (M k j)
+    simpa [M, cmat] using this
+  calc ‖μ - ⟨topM W k k, botM W k k⟩‖ = ‖μ - M k k‖ := by rw [hMkk]
+    _ ≤ ∑ j ∈ univ.erase k, ‖M k j‖ := hball
+    _ ≤ ∑ j ∈ univ.erase k, (|topM W k j| + |botM W k j|) := Finset.sum_le_sum fun j _ => hnorm j
+    _ ≤ _ := hle
+
 /-- **Soundness of the nonsymmetric eigenvalue check.** If `nsCheck A c` passes, every complex
     eigenvalue of every real `A' ∈ A` lies in one of the (finite) Gershgorin disks. -/
 theorem nsCheck_sound {A : IMat} {c : NsCert} (h : nsCheck A c = true)
@@ -190,60 +252,16 @@ theorem nsCheck_sound {A : IMat} {c : NsCert} (h : nsCheck A c = true)
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
     exact ⟨h1, h2, h3, h4, h5⟩
-  set Xr' := rmat A.n A.n c.Xr
-  set Xi' := rmat A.n A.n c.Xi
-  set Xh' := rmat (2 * A.n) (2 * A.n) (embX A.n c.Xr c.Xi)
-  set B' := bmat A' Xr' Xi'
-  have hXm : (IMat.ofFloats (2 * A.n) (embX A.n c.Xr c.Xi)).Mem Xh' := mem_ofFloats hXe
-  have hB : (nsB A c.Xr c.Xi).Mem B' := mem_nsB hA hXr hXi
+  have hXm : (IMat.ofFloats (2 * A.n) (embX A.n c.Xr c.Xi)).Mem
+      (rmat (2 * A.n) (2 * A.n) (embX A.n c.Xr c.Xi)) := mem_ofFloats hXe
+  have hB := mem_nsB hA hXr hXi
   have hs := linCheck_sound hlin hXm hB
-  set W : Matrix (Fin (2 * A.n)) (Fin A.n) ℝ := Xh'⁻¹ * B' with hW
-  have hinv : Xh' * Xh'⁻¹ = 1 := Matrix.mul_nonsing_inv _ (isUnit_iff_ne_zero.2 hs.1)
-  have hXW : Xh' * W = B' := by
-    rw [hW, ← Matrix.mul_assoc, hinv, Matrix.one_mul]
-  have hE := isEmb_rmat hXi hXe
-  obtain ⟨hdetC, hsim⟩ := nsEmb_similar (A := A') hE hs.1 (W := W) (fun l k => by
-    refine ⟨?_, ?_⟩
-    · rw [hXW]; exact bmat_top A' Xr' Xi' k l
-    · rw [hXW]; exact bmat_bot A' Xr' Xi' k l)
-  set M := cmat (topM W) (botM W)
-  have hμM : Module.End.HasEigenvalue (Matrix.toLin' M) μ :=
-    hasEigenvalue_conj_field hdetC hsim hμ
-  obtain ⟨k, hk⟩ := eigenvalue_mem_ball hμM
-  refine ⟨k, ?_⟩
-  rw [nsDisks_get k.isLt]
-  have hfk := dFinite_of hfin k.isLt
-  refine ⟨hfk, ?_⟩
-  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, hr0⟩ := dFinite_fields hfk
-  -- entries of `P` and `Q` lie in the enclosure
-  have hP : ∀ i j : Fin A.n, topM W i j ∈ enclOf A.n (nsOut A c) i j := fun i j => by
-    have := (hs.2 (eIdx A.n 0 i) j).1
-    rw [eIdx_val0] at this
-    exact this
-  have hQ : ∀ i j : Fin A.n, botM W i j ∈ enclOf A.n (nsOut A c) (A.n + i) j := fun i j => by
-    have := (hs.2 (eIdx A.n 1 i) j).1
-    rw [eIdx_val1] at this
-    exact this
-  have hsum := nsRadI_mem hP hQ k
-  have hle : (∑ j ∈ univ.erase k, (|topM W k j| + |botM W k j|)) ≤ (nsRadI A.n (nsOut A c) k).hi.toReal :=
-    le_of_mem_hi hsum (by
-      have := (dFinite_fields hfk).2.2.2.2.2.2.2.2.1
-      simpa [nsDisk] using this) (by
-      have := (dFinite_fields hfk).2.2.2.2.2.2.2.2.2.1
-      simpa [nsDisk] using this)
-  refine ⟨topM W k k, botM W k k, hP k k, hQ k k, ?_⟩
-  have hball : ‖μ - M k k‖ ≤ ∑ j ∈ univ.erase k, ‖M k j‖ := by
-    have := Metric.mem_closedBall.1 hk
-    simpa [dist_eq_norm] using this
-  have hMkk : M k k = ⟨topM W k k, botM W k k⟩ := rfl
-  have hnorm : ∀ j, ‖M k j‖ ≤ |topM W k j| + |botM W k j| := fun j => by
-    have := Complex.norm_le_abs_re_add_abs_im (M k j)
-    simpa [M, cmat] using this
-  calc ‖μ - ⟨topM W k k, botM W k k⟩‖ = ‖μ - M k k‖ := by rw [hMkk]
-    _ ≤ ∑ j ∈ univ.erase k, ‖M k j‖ := hball
-    _ ≤ ∑ j ∈ univ.erase k, (|topM W k j| + |botM W k j|) := Finset.sum_le_sum fun j _ => hnorm j
-    _ ≤ _ := hle
+  obtain ⟨i, hf, hz⟩ := ns_core (isEmb_rmat hXi hXe) hs.1 (fun J l => (hs.2 J l).1) hfin hμ
+  refine ⟨i, ?_⟩
+  rw [nsDisks_get i.isLt]
+  exact ⟨hf, hz⟩
 
+theorem nsDisks_size (A : IMat) (c : NsCert) : (nsDisks A c).size = A.n := by simp [nsDisks]
 
 /-! ### Applications -/
 
@@ -300,32 +318,72 @@ theorem disk_mod_mem {d : NsDisk} (hf : dFinite d = true) {z : ℂ} (hz : d.Mem 
   rw [dMod, this]
   exact Iv.add_mem hc (mem_dI hrn hri h1)
 
+/-- Some disk of `ds` contains `μ` (and is finite). -/
+def InDisks (ds : Array NsDisk) (μ : ℂ) : Prop :=
+  ∃ i : ℕ, i < ds.size ∧ dFinite (ds.getD i default) = true ∧ NsDisk.Mem (ds.getD i default) μ
+
+theorem inDisks_of_sound {ds : Array NsDisk} {n : ℕ} (hsz : ds.size = n) {μ : ℂ}
+    (h : ∃ i : Fin n, dFinite (ds.getD i.val default) = true ∧
+      NsDisk.Mem (ds.getD i.val default) μ) : InDisks ds μ := by
+  obtain ⟨i, hf, hz⟩ := h
+  exact ⟨i.val, by rw [hsz]; exact i.isLt, hf, hz⟩
+
+theorem modLeD_sound {ds : Array NsDisk} {s : ℚ} (h : modLeD ds s = true) {μ : ℂ}
+    (hμ : InDisks ds μ) : ‖μ‖ ≤ (s : ℝ) := by
+  obtain ⟨i, hi, hf, hz⟩ := hμ
+  simp only [modLeD, Array.all_eq_true] at h
+  have := h i hi
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  exact le_of_mem_hiLe (disk_mod_mem hf hz) this
+
+theorem reLeD_sound {ds : Array NsDisk} {s : ℚ} (h : reLeD ds s = true) {μ : ℂ}
+    (hμ : InDisks ds μ) : μ.re ≤ (s : ℝ) := by
+  obtain ⟨i, hi, hf, hz⟩ := hμ
+  simp only [reLeD, Array.all_eq_true] at h
+  have := h i hi
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  exact le_of_mem_hiLe (disk_re_mem hf hz) this
+
+theorem reNegD_sound {ds : Array NsDisk} (h : reNegD ds = true) {μ : ℂ}
+    (hμ : InDisks ds μ) : μ.re < 0 := by
+  obtain ⟨i, hi, hf, hz⟩ := hμ
+  simp only [reNegD, Array.all_eq_true, decide_eq_true_eq] at h
+  have := h i hi
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  have h0 := lt_of_mem_hi_lt (disk_re_mem hf hz) this isNaN_zero (by decide)
+  rwa [toReal_zero'] at h0
+
+theorem modLtOneD_sound {ds : Array NsDisk} (h : modLtOneD ds = true) {μ : ℂ}
+    (hμ : InDisks ds μ) : ‖μ‖ < 1 := by
+  obtain ⟨i, hi, hf, hz⟩ := hμ
+  simp only [modLtOneD, Array.all_eq_true, decide_eq_true_eq] at h
+  have := h i hi
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  have h0 := lt_of_mem_hi_lt (disk_mod_mem hf hz) this isNaN_one isInf_one'
+  rwa [toReal_one'] at h0
+
+theorem inDisks_of_nsCheck {A : IMat} {c : NsCert} (h : nsCheck A c = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A') {μ : ℂ}
+    (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
+    InDisks (nsDisks A c) μ :=
+  inDisks_of_sound (nsDisks_size A c) (nsCheck_sound h hA hμ)
+
 /-- `rhoLe A s` implies every complex eigenvalue of every real `A' ∈ A` has `|λ| ≤ s`
     (a bound on the spectral radius). -/
 theorem rhoLe_sound {A : IMat} {s : ℚ} (h : rhoLe A s = true)
     {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
     {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
     ‖μ‖ ≤ (s : ℝ) := by
-  simp only [rhoLe, Bool.and_eq_true, Array.all_eq_true] at h
-  obtain ⟨hc, hb⟩ := h
-  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
-  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
-  have := hb i.val (by rw [hsz]; exact i.isLt)
-  rw [Array.getElem_eq_getD (default : NsDisk)] at this
-  exact le_of_mem_hiLe (disk_mod_mem hf hz) this
+  simp only [rhoLe, Bool.and_eq_true] at h
+  exact modLeD_sound h.2 (inDisks_of_nsCheck h.1 hA hμ)
 
 /-- `reLe A s` implies every complex eigenvalue of every real `A' ∈ A` has `Re λ ≤ s`. -/
 theorem reLe_sound {A : IMat} {s : ℚ} (h : reLe A s = true)
     {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
     {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
     μ.re ≤ (s : ℝ) := by
-  simp only [reLe, Bool.and_eq_true, Array.all_eq_true] at h
-  obtain ⟨hc, hb⟩ := h
-  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
-  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
-  have := hb i.val (by rw [hsz]; exact i.isLt)
-  rw [Array.getElem_eq_getD (default : NsDisk)] at this
-  exact le_of_mem_hiLe (disk_re_mem hf hz) this
+  simp only [reLe, Bool.and_eq_true] at h
+  exact reLeD_sound h.2 (inDisks_of_nsCheck h.1 hA hμ)
 
 /-- **Hurwitz stability.** `hurwitzCheck A = true` implies every complex eigenvalue of every
     real `A' ∈ A` has `Re λ < 0`. -/
@@ -333,15 +391,8 @@ theorem hurwitz_sound {A : IMat} (h : hurwitzCheck A = true)
     {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
     {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
     μ.re < 0 := by
-  simp only [hurwitzCheck, Bool.and_eq_true, Array.all_eq_true, decide_eq_true_eq] at h
-  obtain ⟨hc, hb⟩ := h
-  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
-  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
-  have := hb i.val (by rw [hsz]; exact i.isLt)
-  rw [Array.getElem_eq_getD (default : NsDisk)] at this
-  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, -⟩ := dFinite_fields hf
-  have h0 := lt_of_mem_hi_lt (disk_re_mem hf hz) this isNaN_zero (by decide)
-  rwa [toReal_zero'] at h0
+  simp only [hurwitzCheck, Bool.and_eq_true] at h
+  exact reNegD_sound h.2 (inDisks_of_nsCheck h.1 hA hμ)
 
 /-- **Schur stability.** `schurCheck A = true` implies every complex eigenvalue of every real
     `A' ∈ A` has `|λ| < 1`. -/
@@ -349,14 +400,8 @@ theorem schur_sound {A : IMat} (h : schurCheck A = true)
     {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
     {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
     ‖μ‖ < 1 := by
-  simp only [schurCheck, Bool.and_eq_true, Array.all_eq_true, decide_eq_true_eq] at h
-  obtain ⟨hc, hb⟩ := h
-  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
-  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
-  have := hb i.val (by rw [hsz]; exact i.isLt)
-  rw [Array.getElem_eq_getD (default : NsDisk)] at this
-  have h0 := lt_of_mem_hi_lt (disk_mod_mem hf hz) this isNaN_one isInf_one'
-  rwa [toReal_one'] at h0
+  simp only [schurCheck, Bool.and_eq_true] at h
+  exact modLtOneD_sound h.2 (inDisks_of_nsCheck h.1 hA hμ)
 
 end apps
 

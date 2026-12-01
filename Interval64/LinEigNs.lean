@@ -151,27 +151,39 @@ def nsI (A : IMat) : Array NsDisk := nsDisks A (mkNsCert A)
 
 /-! ### Applications -/
 
+/-- Every disk has `|λ| ≤ s` over its extent. -/
+def modLeD (ds : Array NsDisk) (s : Rat) : Bool := ds.all fun d => (dMod d).hiLe s
+
+/-- Every disk has `Re λ ≤ s`. -/
+def reLeD (ds : Array NsDisk) (s : Rat) : Bool := ds.all fun d => (dRe d).hiLe s
+
+/-- Every disk lies in the open left half-plane. -/
+def reNegD (ds : Array NsDisk) : Bool := ds.all fun d => decide ((dRe d).hi < 0)
+
+/-- Every disk lies in the open unit disk. -/
+def modLtOneD (ds : Array NsDisk) : Bool := ds.all fun d => decide ((dMod d).hi < 1)
+
 /-- Spectral radius bound: every eigenvalue of every real `A' ∈ A` has `|λ| ≤ s`. -/
 def rhoLe (A : IMat) (s : Rat) : Bool :=
   let c := mkNsCert A
-  nsCheck A c && (nsDisks A c).all fun d => (dMod d).hiLe s
+  nsCheck A c && modLeD (nsDisks A c) s
 
 /-- Every eigenvalue of every real `A' ∈ A` has `Re λ ≤ s`. -/
 def reLe (A : IMat) (s : Rat) : Bool :=
   let c := mkNsCert A
-  nsCheck A c && (nsDisks A c).all fun d => (dRe d).hiLe s
+  nsCheck A c && reLeD (nsDisks A c) s
 
 /-- **Hurwitz check**: every eigenvalue of every real `A' ∈ A` has `Re λ < 0`
     (continuous-time asymptotic stability of `x' = A' x`). -/
 def hurwitzCheck (A : IMat) : Bool :=
   let c := mkNsCert A
-  nsCheck A c && (nsDisks A c).all fun d => decide ((dRe d).hi < 0)
+  nsCheck A c && reNegD (nsDisks A c)
 
 /-- **Schur check**: every eigenvalue of every real `A' ∈ A` has `|λ| < 1`
     (discrete-time asymptotic stability of `x_{k+1} = A' x_k`). -/
 def schurCheck (A : IMat) : Bool :=
   let c := mkNsCert A
-  nsCheck A c && (nsDisks A c).all fun d => decide ((dMod d).hi < 1)
+  nsCheck A c && modLtOneD (nsDisks A c)
 
 end Lin
 end Interval64

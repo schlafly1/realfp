@@ -36,6 +36,7 @@ import RealFPMathlib.LinSVAlg
 import RealFPMathlib.LinSV
 import RealFPMathlib.LinSolve128
 import RealFPMathlib.LinEig128
+import RealFPMathlib.LinEigNs128
 import RealFPMathlib.LinGpu
 import RealFPMathlib.Poly
 import RealFPMathlib.Quad
