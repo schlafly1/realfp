@@ -916,6 +916,156 @@ def cTests : IO Nat := do
   return fails
 
 
+
+/-! ## Verified linear algebra (`Interval64.Lin`) -/
+
+/-- Exact rational Gauss–Jordan: solves `A X = B` (`n × n`, `n × m`); `none` if singular. -/
+def ratSolve (n m : Nat) (A : Array (Array Rat)) (B : Array (Array Rat)) :
+    Option (Array (Array Rat)) := Id.run do
+  let mut W : Array (Array Rat) := (Array.range n).map fun i => A[i]! ++ B[i]!
+  for c in [0:n] do
+    let mut p := n
+    for i in [c:n] do
+      if p == n && W[i]![c]! != 0 then p := i
+    if p == n then return none
+    let rp := W[p]!
+    W := W.set! p W[c]!
+    W := W.set! c rp
+    let piv := W[c]![c]!
+    W := W.set! c (W[c]!.map (· / piv))
+    for i in [0:n] do
+      if i != c then
+        let f := W[i]![c]!
+        if f != 0 then
+          W := W.set! i ((Array.range (n + m)).map fun j => W[i]![j]! - f * W[c]![j]!)
+  return some ((Array.range n).map fun i => (W[i]!.extract n (n + m)))
+
+/-- Exact rational determinant (fraction-free elimination over `Rat`). -/
+def ratDet (n : Nat) (A : Array (Array Rat)) : Rat := Id.run do
+  let mut W := A
+  let mut d : Rat := 1
+  for c in [0:n] do
+    let mut p := n
+    for i in [c:n] do
+      if p == n && W[i]![c]! != 0 then p := i
+    if p == n then return 0
+    if p != c then
+      let rp := W[p]!
+      W := W.set! p W[c]!
+      W := W.set! c rp
+      d := -d
+    let piv := W[c]![c]!
+    d := d * piv
+    for i in [c+1:n] do
+      let f := W[i]![c]! / piv
+      if f != 0 then
+        W := W.set! i ((Array.range n).map fun j => W[i]![j]! - f * W[c]![j]!)
+  return d
+
+def linTests : IO Nat := do
+  let mut fails := 0
+  -- 1. linOut / detRho: C vs Lean spec, bit-exact (random data, specials, real certificates).
+  let mut s : UInt64 := 0x1234ABCD
+  let mut nCases := 0
+  let mut bad := 0
+  for n in [0, 1, 2, 3, 5, 8, 13] do
+    for m in [1, 2, 3] do
+      for rep in [0:4] do
+        let special := rep % 2 == 1
+        let mut lo : Array Float := #[]
+        let mut hi : Array Float := #[]
+        for _ in [0:n*n] do
+          s := xorshift s; let a := randFloat s special
+          s := xorshift s; let b := randFloat s special
+          lo := lo.push (min a b); hi := hi.push (max a b)
+        let A : IMat := ⟨n, ⟨lo⟩, ⟨hi⟩⟩
+        let mut blo : Array Float := #[]
+        let mut bhi : Array Float := #[]
+        for _ in [0:n*m] do
+          s := xorshift s; let a := randFloat s special
+          s := xorshift s; let b := randFloat s special
+          blo := blo.push (min a b); bhi := bhi.push (max a b)
+        let B : IRect := ⟨n, m, ⟨blo⟩, ⟨bhi⟩⟩
+        let rnd := fun (s0 : UInt64) (len : Nat) => Id.run do
+          let mut s1 := s0
+          let mut v : Array Float := #[]
+          for _ in [0:len] do
+            s1 := xorshift s1; v := v.push (randFloat s1 special)
+          return (s1, FloatArray.mk v)
+        let (s1, R) := rnd s (n*n); let (s2, Xt) := rnd s1 (n*m); let (s3, D) := rnd s2 m
+        let (s4, XL) := rnd s3 (n*n); let (s5, XU) := rnd s4 (n*n)
+        s := s5
+        let c := Lin.mkLinCert A B
+        for (R', Xt', D') in [(R, Xt, D), (c.R, c.Xt, c.D)] do
+          let x := Lin.linOut A B R' Xt' D'
+          let y := Lin.linSpec A B R' Xt' D'
+          nCases := nCases + 1
+          if x.size != y.size then bad := bad + 1
+          else for k in [0:x.size] do
+            if !sameBitsOrNaN x[k]! y[k]! then bad := bad + 1
+        let dc := Lin.mkDetCert A
+        let sw := (List.range n).map fun k => (k, (k * 7 + n) % (n + 1))
+        for (p, XL', XU') in [(Lin.permArr n sw, XL, XU), (Lin.permArr n dc.sw, dc.XL, dc.XU)] do
+          let x := Lin.detRho A p XL' XU'
+          let y := Lin.detRhoSpec A p XL' XU'
+          nCases := nCases + 1
+          if x.size != y.size then bad := bad + 1
+          else for k in [0:x.size] do
+            if !sameBitsOrNaN x[k]! y[k]! then bad := bad + 1
+  IO.println s!"linOut / detRho C vs spec: {nCases} cases, {bad} mismatches"
+  fails := fails + bad
+  -- 2. Exact rational systems: the exact solution, inverse and determinant lie in the enclosures.
+  let mut r : UInt64 := 0x5EED
+  let mut exFails := 0
+  let mut nSys := 0
+  let mut nPass := 0
+  for n in [1, 2, 3, 4, 6, 9, 12, 20] do
+    for _ in [0:8] do
+      let mut A : Array (Array Rat) := #[]
+      for _ in [0:n] do
+        let mut row : Array Rat := #[]
+        for _ in [0:n] do
+          r := xorshift r; row := row.push ((((r % 2001).toNat : Int) - 1000 : Rat) / 7)
+        A := A.push row
+      let mut B : Array (Array Rat) := #[]
+      for _ in [0:n] do
+        r := xorshift r; B := B.push #[(((r % 201).toNat : Int) - 100 : Rat) / 3]
+      let AI := IMat.ofFn n fun i j => ofRat A[i]![j]!
+      let BI := IRect.ofFn n 1 fun i _ => ofRat B[i]![0]!
+      nSys := nSys + 1
+      match ratSolve n 1 A B with
+      | none => if Lin.solveCheck AI BI then exFails := exFails + 1
+      | some X =>
+        if Lin.solveCheck AI BI then
+          nPass := nPass + 1
+          let E := Lin.solveEncl AI BI
+          for i in [0:n] do
+            if !ivContains E[i]! X[i]![0]! then exFails := exFails + 1
+          -- inverse
+          let Id : Array (Array Rat) := (Array.range n).map fun i => (Array.range n).map fun j => if i == j then 1 else 0
+          match ratSolve n n A Id with
+          | none => exFails := exFails + 1
+          | some Y =>
+            if !Lin.solveCheck AI (IRect.eye n) then exFails := exFails + 1
+            let EI := Lin.solveEncl AI (IRect.eye n)
+            for i in [0:n] do
+              for j in [0:n] do
+                if !ivContains EI[i * n + j]! Y[i]![j]! then exFails := exFails + 1
+          -- determinant
+          if !Lin.detOK AI then exFails := exFails + 1
+          else if !ivContains (Lin.detI AI) (ratDet n A) then exFails := exFails + 1
+        else exFails := exFails + 1
+  -- singular and nearly singular matrices must be rejected
+  let sing := IMat.ofFn 3 fun i j => ofRat ((i + 1) * (j + 1) : Rat)
+  if Lin.solveCheck sing (IRect.ofFn 3 1 fun _ _ => ofRat 1) then exFails := exFails + 1
+  if Lin.detOK sing then exFails := exFails + 1
+  let hilb := fun n => IMat.ofFn n fun i j => ofRat (1 / (i + j + 1 : Rat))
+  for n in [1:12] do
+    if !Lin.solveCheck (hilb n) (IRect.eye n) then exFails := exFails + 1
+  IO.println s!"linear systems vs exact rationals ({nSys} random systems, {nPass} certified; inverses, dets, singular, Hilbert 1..11): {exFails} failures"
+  fails := fails + exFails
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
   IO.println s!"C backend: {backendName}"
@@ -1110,13 +1260,15 @@ def main : IO UInt32 := do
   let opsFails ← opsTests
   IO.println "----- PD / polynomials / quadrature -----"
   let nsFails ← nsTests
+  IO.println "----- verified linear algebra -----"
+  let linFails ← linTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} ckern={cFails2}"
     return 1
