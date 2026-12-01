@@ -299,3 +299,74 @@ def eigCountIn (A : IMat) (lo hi : Rat) (m : Nat) : Bool :=
 
 end Lin
 end Interval64
+
+namespace Interval64
+namespace Lin
+
+open Mat
+
+/-! ### Singular values via the Jordan–Wielandt matrix `[[0, A], [Aᵀ, 0]]` -/
+
+/-- `J = [[0, A], [Aᵀ, 0]]` (`2n × 2n`). Its eigenvalues are `±σ_i(A)`. -/
+def jwI (A : IMat) : IMat :=
+  IMat.ofFn (A.n + A.n) fun i j =>
+    if i < A.n then (if j < A.n then zeroI else A.get i (j - A.n))
+    else (if j < A.n then A.get j (i - A.n) else zeroI)
+
+/-- `σ_max(A') < s` (so `‖A' v‖₂ ≤ s ‖v‖₂`) for every real `A' ∈ A`. -/
+def svMaxLt (A : IMat) (s : Rat) : Bool :=
+  decide (0 < s) && eigMaxLt (jwI A) s
+
+/-- `σ_min(A') > s > 0` (so `‖A' v‖₂ ≥ s ‖v‖₂`, `A'` invertible) for every real `A' ∈ A`:
+    exactly `n` eigenvalues of `J` below `-s` and `n` below `s`. -/
+def svMinGt (A : IMat) (s : Rat) : Bool :=
+  decide (0 < s) &&
+    let J := jwI A
+    countsOK J (eigX J) [(-s, onesF J.n, A.n), (s, onesF J.n, A.n)]
+
+/-- `cond₂(A') ≤ c` via `σ_min > lo` and `σ_max < hi` with `hi ≤ c lo`. -/
+def cond2Le (A : IMat) (lo hi c : Rat) : Bool :=
+  svMinGt A lo && svMaxLt A hi && decide (hi ≤ c * lo)
+
+/-- Untrusted: approximate singular values of `mid(A)` (ascending, from `J`). -/
+def svApprox (A : IMat) : FloatArray :=
+  let mu := eigMu (jwI A)
+  FloatArray.ofFn A.n fun k => fget mu (A.n + k)
+
+/-- Search `s = σ (1 ± 2^-k)` until `ok s` holds (`up`: increase). -/
+def svSearch (ok : Rat → Bool) (sig : Rat) (up : Bool) : Nat → Nat → Option Rat
+  | _, 0 => none
+  | k, it + 1 =>
+    let s := if up then sig * (1 + 1 / 2 ^ k) else sig * (1 - 1 / 2 ^ k)
+    if ok s then some s else svSearch ok sig up (k - 1) it
+
+/-- Certified bounds `(lo, hi)` with `lo < σ_min(A') ≤ σ_max(A') < hi` for every `A' ∈ A`
+    (`lo = 0` when `σ_min` cannot be certified positive). Untrusted search on one
+    certificate, then the result is re-checked by `svMinGt` / `svMaxLt`. -/
+def svFind (A : IMat) : Option (Rat × Rat) :=
+  let n := A.n
+  let J := jwI A
+  let X := eigX J
+  let cd := congrData J X
+  let mu := eigMu J
+  let one := onesF J.n
+  let smin := fToQ (fget mu n)
+  let smax := fToQ (fget mu (2 * n - 1))
+  let okHi := fun s : Rat => decide (0 < s) && countAt cd s one == some (2 * n)
+  let okLo := fun s : Rat => decide (0 < s) && countAt cd (-s) one == some n &&
+    countAt cd s one == some n
+  let hi := svSearch okHi (if smax > 0 then smax else 1) true 52 53
+  let lo := if smin > 0 then (svSearch okLo smin false 52 53).getD 0 else 0
+  hi.map fun h => (lo, h)
+
+/-- The check behind `svBounds`. -/
+def svBoundsCheck (A : IMat) (lo hi : Rat) : Bool := svMaxLt A hi && (lo == 0 || svMinGt A lo)
+
+/-- `svFind` re-checked by `svBoundsCheck`. -/
+def svBounds (A : IMat) : Option (Rat × Rat) :=
+  match svFind A with
+  | some (lo, hi) => if svBoundsCheck A lo hi then some (lo, hi) else none
+  | none => none
+
+end Lin
+end Interval64

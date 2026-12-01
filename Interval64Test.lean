@@ -1098,7 +1098,25 @@ def countTests : IO Nat := do
   if !Lin.eigVecCertOK A2 (Lin.eigX A2) c || c.e > 1/10^12 then f := f + 1
   if !Lin.eigMinGt A2 (99/100) || Lin.eigMinGt A2 (101/100) || !Lin.eigMaxLt A2 (301/100) then
     f := f + 1
-  IO.println s!"eigenvalue counting / tight bounds / eigenvectors: {f} failures"
+  -- Singular values (Jordan–Wielandt): σ(!![2,1;0,2]) = (√17 ± 1)/2 ≈ 1.5616, 2.5616.
+  let B2 := IMat.ofFn 2 fun i j => ofRat (if i == j then 2 else if i == 0 && j == 1 then 1 else 0 : Rat)
+  if !Lin.svMaxLt B2 (257/100) || Lin.svMaxLt B2 (256/100) then f := f + 1
+  if !Lin.svMinGt B2 (156/100) || Lin.svMinGt B2 (157/100) then f := f + 1
+  if !Lin.cond2Le B2 (156/100) (257/100) (165/100) || Lin.cond2Le B2 (156/100) (257/100) (164/100) then
+    f := f + 1
+  let S := IMat.ofFn 2 fun _ _ => ofRat (1 : Rat)                           -- singular
+  if Lin.svMinGt S (1/1000) || !Lin.svMaxLt S (201/100) then f := f + 1
+  let J := Lin.jwI B2
+  if !(J.n == 4 && (J.get 0 3).lo == 1 && (J.get 3 0).lo == 1 && (J.get 2 1).lo == 0 &&
+      (J.get 1 2).lo == 0 && (J.get 0 0).lo == 0) then f := f + 1
+  let R := IMat.ofFn 12 fun i j => ofRat (((i * i * 3 + j * 5 + i * j * j + 1) % 19 : Nat) - 9 : Rat)
+  let sv := Lin.svApprox R
+  match Lin.svBounds R with
+  | some (lo, hi) =>
+    if !(0 < lo && Float.ofInt lo.num / Float.ofNat lo.den < sv.get! 0 &&
+        sv.get! 11 < Float.ofInt hi.num / Float.ofNat hi.den) then f := f + 1
+  | none => f := f + 1
+  IO.println s!"eigenvalue counting / tight bounds / eigenvectors / singular values: {f} failures"
   return f
 
 def eigTests : IO Nat := do
