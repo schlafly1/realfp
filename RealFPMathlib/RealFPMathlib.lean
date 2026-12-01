@@ -28,6 +28,8 @@ import RealFPMathlib.LinDetAlg
 import RealFPMathlib.LinDet
 import RealFPMathlib.LinEigAlg
 import RealFPMathlib.LinEig
+import RealFPMathlib.LinSolve128
+import RealFPMathlib.LinEig128
 import RealFPMathlib.Poly
 import RealFPMathlib.Quad
 import RealFPMathlib.KMatrix
