@@ -98,8 +98,10 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   solver and no GPU path. Details: [LINALG.md](LINALG.md#limitations).
 - Eigenvalue enclosures are for *real* eigenvalues, and the positive-definiteness and
   “all `n` eigenvalues” results assume a real symmetric matrix (or every symmetric
-  member of a box). There is no eigenvector enclosure, no complex-eigenvalue enclosure,
-  and no counting theorem when the Gershgorin disks overlap. Residual error in the
+  member of a box). Complex eigenvalues of nonsymmetric matrices are enclosed by
+  Gershgorin disks of a similar matrix (`nsCheck`, `rhoLe`, `hurwitzCheck`, `schurCheck`), with no
+  per-disk eigenvalue count; wide for very sensitive (non-normal) spectra. There is no
+  nonsymmetric eigenvector enclosure and no counting theorem when the Gershgorin disks overlap. Residual error in the
   binary64 eigenvectors limits the smallest Hilbert eigenvalues: `H₁₁` is certified
   positive definite, `H₁₂` and larger get a slightly negative lower bound on `λ_min`.
 

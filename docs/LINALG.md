@@ -5,7 +5,8 @@ and eigenvalues over ℝ: invertibility, an enclosure of every solution entry, b
 inverse entries, bounds on the determinant, and enclosures of the eigenvalues of a real
 symmetric matrix (or of every symmetric member of an interval box), eigenvalue counts
 in intervals, eigenvector enclosures, and bounds on singular values, the 2-norm and the
-2-norm condition number. `A` and `b` may be
+2-norm condition number, and, for general real matrices, an enclosure of all complex
+eigenvalues with spectral-radius / Hurwitz / Schur checks. `A` and `b` may be
 point matrices (for example rationals) or interval boxes. Box results hold for **every**
 real matrix in the box (every real eigenvalue of every matrix in the box, and, when
 symmetry is assumed, every eigenvalue).
@@ -20,21 +21,25 @@ closed with `native_decide`.
 - Lean (computation): `Interval64/LinSolve.lean`, `Interval64/LinDet.lean`,
   `Interval64/LinEig.lean` (namespace `Interval64.Lin`). No Mathlib needed.
   Double-double residual variants: `Interval64/LinSolve128.lean`,
-  `Interval64/LinEig128.lean` (`linCheck128`, `eigCheck128`). Eigenvalue counting,
+  `Interval64/LinEig128.lean` (`linCheck128`, `eigCheck128`). Nonsymmetric / complex
+  eigenvalues: `Interval64/LinEigNs.lean`, `Interval64/LinEigNs128.lean`. Eigenvalue counting,
   tight bounds, eigenvectors and singular values: `Interval64/LinCount.lean` (no new C
   kernels; it reuses `iv64_mul_xp`).
 - C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c` (`iv64_lin_check`, `iv64_lin_check128`,
   `iv64_det_rho`, `iv64_mul_xp`, `iv64_mul_xp128`, and the untrusted `iv64_approx_inv`,
-  `iv64_approx_inv_dd`, `iv64_lu_inv`, `iv64_approx_eig`, `iv64_approx_eig_dd`).
+  `iv64_approx_inv_dd`, `iv64_lu_inv`, `iv64_approx_eig`, `iv64_approx_eig_dd`, `iv64_approx_eig_ns`).
 - Proofs: `RealFPMathlib/RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet,LinEigAlg,LinEig,LinSolve128,LinEig128}.lean`
-  and `{LinCountAlg,LinCount,LinSVAlg,LinSV}.lean` (namespace `RealFP.Lin`).
+  and `{LinCountAlg,LinCount,LinSVAlg,LinSV,LinEigNsAlg,LinEigNs,LinEigNs128}.lean`
+  (namespace `RealFP.Lin`).
 - Examples: `RealFPMathlib/RealFPMathlib/Examples/LinSolve.lean` and `Examples/LinEig.lean`,
   plus `Examples/LinSolve128.lean` (`hilbert12_invertible`) and
   `Examples/LinEig128.lean` (`hilbert12_posDef`), `Examples/LinCount.lean` (counting,
-  eigenvectors) and `Examples/LinSV.lean` (singular values, condition numbers).
-- Tests: `linTests`, `eigTests`, `countTests`, `linTests128` and `eigTests128` in
+  eigenvectors), `Examples/LinSV.lean` (singular values, condition numbers) and
+  `Examples/LinEigNs.lean`, `Examples/LinEigNs128.lean` (complex eigenvalues).
+- Tests: `linTests`, `eigTests`, `countTests`, `linTests128`, `eigTests128` and `eigNsTests` in
   `Interval64Test.lean`. Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`,
-  `scripts/CountBench.lean`, `scripts/SVBench.lean`, `scripts/DDResSmoke.lean`.
+  `scripts/CountBench.lean`, `scripts/SVBench.lean`, `scripts/EigNsBench.lean`,
+  `scripts/DDResSmoke.lean`.
 - Opt-in GPU path: `Interval64/LinGpu.lean`, `Interval64/LinGpu128.lean`, `c/iv64_gpu.c`,
   `c/iv64_gpu_kernels.cuh`; proofs `RealFPMathlib/RealFPMathlib/LinGpu.lean`; examples
   `Examples/LinGpu.lean`; tests `gpuTests` and `tests/gpulin/`. See [GPU](#gpu-opt-in).
@@ -537,6 +542,105 @@ fails once `σ_min` is below that (Hilbert `n ≥ 11`). For a symmetric positive
 matrix, `σᵢ = λᵢ`, so `eigBnds` / `eigMinGt` give the same information on a matrix of half
 the size.
 
+## Nonsymmetric matrices and complex eigenvalues
+
+For a general real matrix `A` (or every real `A'` in a box `A`), `nsCheck` encloses **all**
+complex eigenvalues in a union of `n` complex Gershgorin disks of a similar matrix.
+
+**Method.** The untrusted C solver `iv64_approx_eig_ns` (complex Hessenberg reduction, shifted
+QR, back-substitution; `c/iv64_eigns.h`) returns approximate eigenvalues and an approximate
+complex eigenvector matrix `X = Xr + i·Xi`. The trusted check then does the following.
+
+1. It writes `X` as the real `2n × 2n` matrix `X̂ = [[Xr, −Xi], [Xi, Xr]]`.
+2. It certifies `X̂` invertible and encloses `W = X̂⁻¹ [A·Xr; A·Xi]`, through the same
+   `linCheck` as for linear systems (no new trusted kernel; `mulXP` for the products). `W = [P; Q]`
+   gives `C = X⁻¹ A X = P + i·Q` as an enclosure, because `X̂` represents multiplication by `X`.
+3. Disk `i` has centre box `(Cᵢᵢ.re, Cᵢᵢ.im)` and radius `Σ_{j≠i} (|Pᵢⱼ| + |Qᵢⱼ|)` (rounded up),
+   which bounds `Σ_{j≠i} |Cᵢⱼ|`.
+4. Every eigenvalue of every real `A' ∈ A` is an eigenvalue of `X⁻¹ A' X` for some `X⁻¹ A' X ∈ C`
+   (similarity), hence lies in the union of the disks (Gershgorin, Mathlib `eigenvalue_mem_ball`).
+
+Soundness over ℂ: `RealFP.Lin.nsCheck_sound` (`RealFPMathlib/LinEigNsAlg.lean`,
+`LinEigNs.lean`), standard axioms only. Spec: `Interval64/LinEigNs.lean`.
+
+| Lean (`Interval64.Lin`) | meaning |
+|---|---|
+| `mkNsCert A : NsCert` | untrusted certificate (`Xr`, `Xi`, `R`, `Xt`, `D`) |
+| `nsCheck A c : Bool` | **the check**: `X̂` invertible and `W` enclosed, all finite |
+| `nsDisks A c : Array NsDisk` | the `n` disks `(re, im, r)` (meaningful when the check passed) |
+| `nsOK A`, `nsI A` | check / disks with a fresh certificate |
+| `rhoLe A s` | every eigenvalue has `‖λ‖ ≤ s` (`rhoLe_sound`) |
+| `reLe A s` | every eigenvalue has `Re λ ≤ s` (`reLe_sound`) |
+| `hurwitzCheck A` | every eigenvalue has `Re λ < 0` (`hurwitz_sound`) |
+| `schurCheck A` | every eigenvalue has `‖λ‖ < 1` (`schur_sound`) |
+
+The `128` variants (`mkNsCert128`, `nsCheck128`, `rhoLe128`, `reLe128`, `hurwitzCheck128`,
+`schurCheck128`, `Interval64/LinEigNs128.lean`, `RealFPMathlib/LinEigNs128.lean`) take an `IMat128`
+and compute the trusted residual in `Interval128` (the `X` still comes from the binary64 solver).
+They are not imported by `Interval64.lean`, like the other 128-bit modules. A soundness statement
+reads, for example (`μ` any complex eigenvalue of any real `A' ∈ A`):
+
+```lean
+theorem schur_sound {A : IMat} (h : schurCheck A = true) {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
+    (hA : A.Mem A') {μ : ℂ}
+    (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) : ‖μ‖ < 1
+```
+
+**Examples** (`Examples/LinEigNs.lean`, `Examples/LinEigNs128.lean`, `native_decide`):
+the 0.9-rotation is Schur stable (`‖λ‖ < 1`) with `ρ ≤ 0.9 + 10⁻⁹` and is not Hurwitz; the
+companion matrix of `(x+1)(x+2)(x+3)` is Hurwitz, and so is every matrix within `10⁻⁶` of it;
+`[[1,−2],[2,1]]` has `Re λ ≤ 1 + 10⁻⁹` (and the Hurwitz and tight-`ρ` checks correctly fail); a
+5 × 5 matrix is Schur stable; a 14 × 14 Frank-type matrix has all eigenvalues with `Re λ > 0.02`,
+which the binary64 check cannot prove and `hurwitzCheck128` can.
+
+**Benchmarks** (`scripts/EigNsBench.lean`; 1 core, Xeon box; "naive" is the Gershgorin disks of `A`
+itself, no similarity). `max disk radius` is the largest verified radius.
+
+| matrix | n | verified | cert ms | check ms | max disk radius | max `|λ|` bound | naive ms | naive max radius |
+|---|---|---|---|---|---|---|---|---|
+| random nonsymmetric | 10 | true | 0.5 | 0.3 | 1.3e-13 | 1.9e0 | 0.0 | 5.9e0 |
+| random nonsymmetric | 50 | true | 42 | 21 | 1.0e-11 | 4.3e0 | 0.1 | 2.8e1 |
+| random nonsymmetric | 100 | true | 316 | 161 | 1.7e-10 | 6.0e0 | 0.6 | 5.8e1 |
+| random nonsymmetric | 200 | true | 2510 | 1169 | 1.1e-9 | 8.2e0 | 2.1 | 1.1e2 |
+| random, box radius 1e-9 | 50 | true | 41 | 20 | 2.1e-5 | 4.3e0 | 0.1 | 2.8e1 |
+| random, box radius 1e-9 | 100 | true | 313 | 153 | 2.5e-4 | 6.0e0 | 0.6 | 5.8e1 |
+| rotation blocks (ρ = 0.9) | 100 | true | 283 | 141 | 1.4e-15 | 9.0e-1 | 0.4 | 9.0e-1 |
+| companion Π(x + k/2) | 10 | true | 0.4 | 0.2 | 3.1e-4 | 5.0e0 | 0.0 | 2.3e5 |
+| companion Π(x + k/2) | 12 | true | 0.7 | 0.4 | 8.5e-1 | 6.1e0 | 0.0 | 1.1e7 |
+| companion Π(x + k) (Wilkinson-like) | 10 | true | 0.4 | 0.2 | 4.8e0 | 1.3e1 | 0.0 | 4.0e7 |
+| companion Π(x + k) (Wilkinson-like) | 15 | true | 1.3 | 0.7 | 3.2e9 | 3.2e9 | 0.0 | 2.1e13 |
+| Jordan block (λ = 0.5, defective) | 8 | true | 0.2 | 0.2 | 3.5e-15 | 5.0e-1 | 0.0 | 1.0e0 |
+
+Reading the table:
+- On random and rotation matrices the verified disks are 10⁹–10¹³ times narrower than the naive
+  ones. Hurwitz / Schur checks at `n = 100` take about 0.5 s.
+- **Wide results are honest, not failures.** `verified = true` means the enclosure is *valid*; the
+  radius can be huge. A Wilkinson-like companion matrix has eigenvalues that are extremely
+  sensitive, so `n = 15` gives radius `3·10⁹` (a true statement, useless), and a `rhoLe` /
+  `hurwitzCheck` on it correctly returns `false`. Check the radii (or the application booleans),
+  not only `nsCheck`.
+- **Defective matrices.** A *point* Jordan block passes with a tiny radius. That is correct: the
+  solver returns a valid but ill-conditioned `X` that the check certifies as invertible, so
+  `X⁻¹ A X` is the block itself up to rounding and Gershgorin on it is exact for the diagonal.
+  Boxes around defective matrices (or `X` too ill-conditioned to certify) give wide disks or a
+  failing check.
+- **128-bit variant.** Same disks, residual in `Interval128`: about 20–30× smaller radii on
+  matrices with very sensitive eigenvalues (Frank-type, `n = 14–20`: 2·10⁻² → 5·10⁻⁴ at `n = 14`,
+  125 → 10 at `n = 20`), the same on well-conditioned ones, and it cannot repair an `X` that is
+  itself inaccurate (companion matrices are unchanged). Cost at `n = 100`: certificate 4.2 s and
+  check 8.3 s against 0.3 s and 0.15 s for binary64.
+
+**Tests** (`eigNsTests` in `Interval64Test.lean`): C kernels vs the Lean spec on the embedded
+problem, bit for bit (point and box matrices, `n = 1…11`; 128-bit variant too); known spectra
+(rotation, companion, unstable `x² − x + 1`); rejection of bad certificates (`X = 0`, singular `X`,
+NaN); Monte-Carlo containment of eigenvalues of random matrices in a box (n = 6).
+
+**What it does not do.** It does not count eigenvalues per connected component of the disks (the
+proof would need continuity of the roots in the matrix entries); the disks are a union
+enclosure with no one-to-one matching of disks and eigenvalues, so, for example, "exactly one
+eigenvalue in this disk" is not available. There is no eigenvector enclosure for nonsymmetric
+matrices and no GPU path for this check. The solver is the untrusted single-threaded C code.
+
 ## GPU (opt-in)
 
 The trusted checks spend almost all their time in a few `O(n³)` interval matrix products:
@@ -688,12 +792,14 @@ What this means, honestly:
   row of `Xᵀ(A − qI)X` to be diagonally dominant, so a threshold closer to an eigenvalue
   than about `n·u·‖A‖` (or the box radius) cannot be certified, and eigenvalues closer than
   that cannot be separated (the cluster count still works).
-- **Real eigenvalues; intended use is symmetric.** `eigCheck_sound` encloses every *real*
-  eigenvalue of every real `A' ∈ A`. Positive definiteness, counting and eigenvectors use
-  symmetry so that every eigenvalue is real. There is no enclosure of complex eigenvalues
-  or of a spectral radius for a nonsymmetric matrix (singular values and the 2-norm do work
-  for nonsymmetric matrices). Eigenvector bounds are for simple (isolated) eigenvalues
-  only; for a cluster there is no invariant-subspace enclosure.
+- **Real eigenvalues; symmetric for positive definiteness.** `eigCheck_sound` encloses every
+  *real* eigenvalue of every real `A' ∈ A`. Positive definiteness, counting and eigenvectors use
+  symmetry so that every eigenvalue is real. For nonsymmetric matrices the complex eigenvalues
+  are enclosed by `nsCheck` (see [Nonsymmetric matrices](#nonsymmetric-matrices-and-complex-eigenvalues)):
+  a Gershgorin union only, with no per-disk eigenvalue count, and wide (or failing) for
+  eigenvalues that are very sensitive (Wilkinson-like companions, boxes around defective
+  matrices). Eigenvector bounds are for simple (isolated) symmetric eigenvalues only; for a
+  cluster there is no invariant-subspace enclosure.
 - **Counting cost and precision.** `eigBnds` / `eigSeparated` / eigenvector checks are
   binary64 only (no `Interval128` or GPU variant yet) and cost `O(n)` `O(n²)` checks after
   two `O(n³)` products; `svBounds` works on a `2n × 2n` matrix.

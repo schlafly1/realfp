@@ -6,6 +6,21 @@ between minor versions.
 
 ## Unreleased
 
+- **Nonsymmetric matrices: complex eigenvalue enclosures** ([docs/LINALG.md](docs/LINALG.md#nonsymmetric-matrices-and-complex-eigenvalues)).
+  An untrusted C eigensolver (`iv64_approx_eig_ns`: complex Hessenberg + shifted QR) gives an
+  approximate eigenvector matrix `X`; the trusted check certifies the real `2n × 2n` embedding of
+  `X` invertible with the existing `linCheck`, encloses `X⁻¹ A X` and takes complex Gershgorin
+  disks. Every complex eigenvalue of every real matrix in the box lies in their union
+  (Lean proof over ℂ, standard axioms only).
+  - `nsCheck`, `mkNsCert`, `nsDisks`, and the applications `rhoLe` (`‖λ‖ ≤ s`), `reLe`,
+    `hurwitzCheck` (`Re λ < 0`), `schurCheck` (`‖λ‖ < 1`), each with a soundness theorem.
+  - Double-double variants `nsCheck128`, `rhoLe128`, `hurwitzCheck128`, `schurCheck128`
+    (residual in `Interval128`; 20–30× tighter on Frank-type matrices).
+  - Specs `Interval64/LinEigNs{,128}.lean`; proofs `RealFPMathlib/{LinEigNsAlg,LinEigNs,LinEigNs128}.lean`;
+    examples `Examples/LinEigNs{,128}.lean`; tests `eigNsTests`; benchmark `scripts/EigNsBench.lean`.
+  - Limits: Gershgorin union only (no count per disk), wide results for very sensitive
+    spectra, no GPU path. Existing APIs are unchanged.
+
 - **Eigenvalue counting, tight eigenvalue bounds, eigenvectors, singular values**
   ([docs/LINALG.md](docs/LINALG.md)). Verified Sylvester-inertia counting of the eigenvalues
   of every symmetric member of an interval matrix below a rational threshold, from an
