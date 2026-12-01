@@ -45,25 +45,25 @@ structure CongrData where
 def congrData (A : IMat) (X : FloatArray) : CongrData :=
   ⟨A.n, mulXP (rectT A.n (mulXP A X)) X, mulXP (IMat.ofFloats A.n (transF A.n X)) X⟩
 
-/-- `N i j = M i j - q G i j`, with `q` enclosed by `ofRat q`. -/
-def nEnt (cd : CongrData) (q : Rat) (i j : Nat) : Interval64 :=
-  cd.M.get i j - ofRat q * cd.G.get i j
+/-- `N i j = M i j - q G i j`, with `q` enclosed by `qI` (`ofRat q` in `countAt`). -/
+def nEnt (cd : CongrData) (qI : Interval64) (i j : Nat) : Interval64 :=
+  cd.M.get i j - qI * cd.G.get i j
 
 /-- `d_i N_ii`. -/
-def diagW (cd : CongrData) (q : Rat) (d : FloatArray) (i : Nat) : Interval64 :=
-  point (fget d i) * nEnt cd q i i
+def diagW (cd : CongrData) (qI : Interval64) (d : FloatArray) (i : Nat) : Interval64 :=
+  point (fget d i) * nEnt cd qI i i
 
 /-- `Σ_{j≠i} |N_ij| d_j`. -/
-def radW (cd : CongrData) (q : Rat) (d : FloatArray) (i : Nat) : Interval64 :=
-  isumSkip (fun j => Interval64.abs (nEnt cd q i j) * point (fget d j)) i cd.n
+def radW (cd : CongrData) (qI : Interval64) (d : FloatArray) (i : Nat) : Interval64 :=
+  isumSkip (fun j => Interval64.abs (nEnt cd qI i j) * point (fget d j)) i cd.n
 
 /-- A float is finite. -/
 def fin (x : Float) : Bool := !x.isNaN && !x.isInf
 
 /-- Row sign: `some true` (positive), `some false` (negative), `none` (not dominant). -/
-def rowSign (cd : CongrData) (q : Rat) (d : FloatArray) (i : Nat) : Option Bool :=
-  let a := diagW cd q d i
-  let r := (radW cd q d i).hi
+def rowSign (cd : CongrData) (qI : Interval64) (d : FloatArray) (i : Nat) : Option Bool :=
+  let a := diagW cd qI d i
+  let r := (radW cd qI d i).hi
   if fin a.lo && decide (r < a.lo) then some true
   else if fin (zeroI - a).lo && decide (r < (zeroI - a).lo) then some false
   else none
@@ -73,10 +73,14 @@ def dPos (n : Nat) (d : FloatArray) : Bool :=
   (List.range n).all fun i => fin (fget d i) && decide (0 < fget d i)
 
 /-- Number of eigenvalues below `q`, if every row has a sign. -/
-def countAt (cd : CongrData) (q : Rat) (d : FloatArray) : Option Nat :=
-  if dPos cd.n d && (List.range cd.n).all (fun i => (rowSign cd q d i).isSome) then
-    some ((List.range cd.n).countP fun i => rowSign cd q d i == some false)
+def countAtI (cd : CongrData) (qI : Interval64) (d : FloatArray) : Option Nat :=
+  if dPos cd.n d && (List.range cd.n).all (fun i => (rowSign cd qI d i).isSome) then
+    some ((List.range cd.n).countP fun i => rowSign cd qI d i == some false)
   else none
+
+/-- `countAtI` at the enclosure `ofRat q` of a rational threshold. -/
+def countAt (cd : CongrData) (q : Rat) (d : FloatArray) : Option Nat :=
+  countAtI cd (ofRat q) d
 
 /-- `X` and `Xᵀ` are finite. -/
 def xOK (n : Nat) (X : FloatArray) : Bool :=
@@ -135,6 +139,91 @@ def eigSeparated (A : IMat) : Bool := eigSepCheck A (eigX A) (sepPoints A.n (eig
 
 /-- The separation thresholds used by `eigSeparated`. -/
 def eigSepPoints (A : IMat) : List Rat := sepPoints A.n (eigMu A)
+
+end Lin
+end Interval64
+
+namespace Interval64
+namespace Lin
+
+open Mat
+
+/-! ### Two-sided bounds per eigenvalue (count `k` below `lo`, `k + 1` below `hi`) -/
+
+/-- A two-sided bound for the `k`-th smallest eigenvalue (`k` = position in the list):
+    `(lo, hi, d)`, scaling `d` used at both thresholds. -/
+abbrev EigBnd := Rat × Rat × FloatArray
+
+/-- Queries for a list of bounds. -/
+def bndQueries (bs : List EigBnd) : List CountQ :=
+  (bs.zipIdx.map fun ((lo, hi, d), k) => [(lo, d, k), (hi, d, k + 1)]).flatten
+
+/-- **Tight-bounds check**: `n` bounds, and for each `k`, exactly `k` eigenvalues lie below
+    `lo_k` and `k + 1` below `hi_k`. Then `(lo_k, hi_k)` contains exactly one eigenvalue, the
+    `(k+1)`-th smallest (with multiplicity). -/
+def eigBndCheck (A : IMat) (X : FloatArray) (bs : List EigBnd) : Bool :=
+  bs.length == A.n && countsOK A X (bndQueries bs)
+
+/-! #### Untrusted search for tight bounds -/
+
+/-- Midpoint of an interval (round to nearest). -/
+def midI (a : Interval64) : Float := 0.5 * a.lo + 0.5 * a.hi
+
+/-- Scaling that favours row `k`: `d_k = 1`, `d_j = s` with `s` balancing the other rows
+    (a second-order choice: the radius of row `k` becomes `s Σ_j |N_kj|`). -/
+def tightScale (cd : CongrData) (q : Rat) (k : Nat) : FloatArray :=
+  let n := cd.n
+  let q := ofRat q
+  let s := (List.range n).foldl (fun s j =>
+    if j == k then s else
+      let c := (Interval64.abs (nEnt cd q j k)).hi
+      let w := (Interval64.abs (nEnt cd q j j)).lo -
+        (isumSkip (fun l => if l == k then zeroI else Interval64.abs (nEnt cd q j l)) j n).hi
+      if w > 0 then max s (4 * c / w) else 1) 1e-300
+  let s := min 1 s
+  FloatArray.ofFn n fun j => if j == k then 1 else s
+
+/-- Try `(ρ - δ, ρ + δ)` with doubling `δ` (at most `iters` times). -/
+def tightSearch (cd : CongrData) (k : Nat) (rho : Rat) (δ : Rat) : Nat → Option EigBnd
+  | 0 => none
+  | it + 1 =>
+    let lo := rho - δ
+    let hi := rho + δ
+    let d := tightScale cd rho k
+    if countAt cd lo d == some k && countAt cd hi d == some (k + 1) then some (lo, hi, d)
+    else tightSearch cd k rho (2 * δ) it
+
+/-- Tight bound for the `k`-th eigenvalue, centred at the Rayleigh quotient `M_kk / G_kk`. -/
+def tightFor (cd : CongrData) (k : Nat) : Option EigBnd :=
+  let m := cd.M.get k k
+  let g := cd.G.get k k
+  let rho := midI m / midI g
+  let rad := (m.hi - m.lo) + Float.abs rho * (g.hi - g.lo)
+  let d0 := tightScale cd (fToQ rho) k
+  let r0 := (radW cd (ofRat (fToQ rho)) d0 k).hi
+  let δ0 := max (rad + r0) (Float.abs rho * 1e-17 + 1e-300)
+  tightSearch cd k (fToQ rho) (fToQ δ0) 80
+
+/-- Tight bounds for all eigenvalues (`none` if any search fails). -/
+def tightBnds (A : IMat) (X : FloatArray) : Option (List EigBnd) :=
+  let cd := congrData A X
+  (List.range A.n).mapM fun k => tightFor cd k
+
+/-- Tight bounds with `X` from `approxEig`, checked (`none` if the search or check fails). -/
+def eigBnds (A : IMat) : Option (List (Rat × Rat)) :=
+  let X := eigX A
+  match tightBnds A X with
+  | some bs => if eigBndCheck A X bs then some (bs.map fun (lo, hi, _) => (lo, hi)) else none
+  | none => none
+
+/-- `λ_min > q` for every symmetric `A' ∈ A` (count `0` below `q`). -/
+def eigMinGt (A : IMat) (q : Rat) : Bool := countsOK A (eigX A) [(q, onesF A.n, 0)]
+
+/-- `λ_max < q` for every symmetric `A' ∈ A` (count `n` below `q`). -/
+def eigMaxLt (A : IMat) (q : Rat) : Bool := countsOK A (eigX A) [(q, onesF A.n, A.n)]
+
+/-- Every symmetric `A' ∈ A` is positive definite (count `0` below `0`). -/
+def eigCountPD (A : IMat) : Bool := eigMinGt A 0
 
 end Lin
 end Interval64

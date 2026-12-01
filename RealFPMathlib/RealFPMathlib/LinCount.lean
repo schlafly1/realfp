@@ -1,7 +1,7 @@
 /-
 Soundness of verified eigenvalue counting (`Interval64.Lin`, core file `Interval64/LinCount.lean`).
 
-* `countAt_sound` : `countAt (congrData A X) q d = some k` → for every real symmetric `A' ∈ A`,
+* `countAt_sound` : `countAt (congrData A X) qI d = some k` → for every real symmetric `A' ∈ A`,
   exactly `k` eigenvalues are `< q`, exactly `n - k` are `> q`, none equals `q`.
 * `countsOK_sound` : the same for every query of a passing `countsOK`.
 * `card_between` : counts at two thresholds give the number of eigenvalues strictly between.
@@ -64,16 +64,17 @@ theorem mem_G {A : IMat} {X : FloatArray} (hT : allFinite (transF A.n X) (A.n * 
   exact h
 
 theorem mem_nEnt {A : IMat} {X : FloatArray} {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
-    (hsym : A'ᵀ = A') (hA : A.Mem A') (hx : xOK A.n X = true) (q : ℚ) (i j : Fin A.n) :
-    nMat A' X q i j ∈ nEnt (congrData A X) q i j := by
+    (hsym : A'ᵀ = A') (hA : A.Mem A') (hx : xOK A.n X = true) {qI : Interval64} {q : ℝ}
+    (hq : q ∈ qI) (i j : Fin A.n) :
+    nMat A' X q i j ∈ nEnt (congrData A X) qI i j := by
   simp only [xOK, Bool.and_eq_true] at hx
   have e : nMat A' X q i j = ((rmat A.n A.n X)ᵀ * A' * rmat A.n A.n X) i j -
-      (q : ℝ) * ((rmat A.n A.n X)ᵀ * rmat A.n A.n X) i j := by
+      q * ((rmat A.n A.n X)ᵀ * rmat A.n A.n X) i j := by
     simp only [nMat, Matrix.mul_sub, Matrix.sub_mul, Matrix.mul_smul, Matrix.smul_mul,
       Matrix.mul_one]
     rw [Matrix.sub_apply, Matrix.smul_apply, smul_eq_mul]
   rw [e, nEnt]
-  exact Iv.sub_mem (mem_M hsym hA hx.1 i j) (Iv.mem_mul (mem_toSet_ofRat q) (mem_G hx.2 hx.1 i j))
+  exact Iv.sub_mem (mem_M hsym hA hx.1 i j) (Iv.mem_mul hq (mem_G hx.2 hx.1 i j))
 
 /-! ### Row signs -/
 
@@ -95,38 +96,38 @@ theorem sum_skip_fin {n : ℕ} (f : Fin n → ℝ) (i : Fin n) :
 
 section Rows
 variable {A : IMat} {X : FloatArray} {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
-  (hsym : A'ᵀ = A') (hA : A.Mem A') (hx : xOK A.n X = true) {q : ℚ} {d : FloatArray}
-  (hd : dPos A.n d = true)
-include hsym hA hx hd
+  (hsym : A'ᵀ = A') (hA : A.Mem A') (hx : xOK A.n X = true) {qI : Interval64} {q : ℝ}
+  (hq : q ∈ qI) {d : FloatArray} (hd : dPos A.n d = true)
+include hsym hA hx hq hd
 
 /-- The real scaling vector. -/
 abbrev dR (d : FloatArray) {n : ℕ} : Fin n → ℝ := fun i => (fget d i).toReal
 
 theorem mem_radW (i : Fin A.n) :
-    (∑ l, if l = i then 0 else |nMat A' X q i l| * dR d l) ∈ radW (congrData A X) q d i := by
+    (∑ l, if l = i then 0 else |nMat A' X q i l| * dR d l) ∈ radW (congrData A X) qI d i := by
   rw [sum_skip_fin, radW]
   refine mem_isumSkip (i : ℕ) A.n fun k hk _ => ?_
   simp only [extV, hk, ↓reduceDIte]
   obtain ⟨h1, h2, -⟩ := dPos_of hd hk
-  exact Iv.mem_mul (mem_abs (mem_nEnt hsym hA hx q i ⟨k, hk⟩)) (toReal_mem_point h1 h2)
+  exact Iv.mem_mul (mem_abs (mem_nEnt hsym hA hx hq i ⟨k, hk⟩)) (toReal_mem_point h1 h2)
 
 theorem mem_diagW (i : Fin A.n) :
-    dR d i * nMat A' X q i i ∈ diagW (congrData A X) q d i := by
+    dR d i * nMat A' X q i i ∈ diagW (congrData A X) qI d i := by
   obtain ⟨h1, h2, -⟩ := dPos_of hd i.isLt
-  exact Iv.mem_mul (toReal_mem_point h1 h2) (mem_nEnt hsym hA hx q i i)
+  exact Iv.mem_mul (toReal_mem_point h1 h2) (mem_nEnt hsym hA hx hq i i)
 
-theorem pos_row (i : Fin A.n) (h : rowSign (congrData A X) q d i = some true) :
+theorem pos_row (i : Fin A.n) (h : rowSign (congrData A X) qI d i = some true) :
     (∑ l, if l = i then 0 else |nMat A' X q i l| * dR d l) < dR d i * nMat A' X q i i := by
   simp only [rowSign] at h
   split_ifs at h with h1 h2
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
     obtain ⟨hf, hlt⟩ := h1
     obtain ⟨hn, hi⟩ := fin_iff.1 hf
-    exact lt_of_lt_of_le (lt_of_mem_hi_lt (mem_radW hsym hA hx hd i) hlt hn hi)
-      (ge_of_mem_lo (mem_diagW hsym hA hx hd i) hn hi)
+    exact lt_of_lt_of_le (lt_of_mem_hi_lt (mem_radW hsym hA hx hq hd i) hlt hn hi)
+      (ge_of_mem_lo (mem_diagW hsym hA hx hq hd i) hn hi)
   · exact absurd h (by simp)
 
-theorem neg_row (i : Fin A.n) (h : rowSign (congrData A X) q d i = some false) :
+theorem neg_row (i : Fin A.n) (h : rowSign (congrData A X) qI d i = some false) :
     (∑ l, if l = i then 0 else |nMat A' X q i l| * dR d l) < -(dR d i * nMat A' X q i i) := by
   simp only [rowSign] at h
   split_ifs at h with h1 h2
@@ -134,9 +135,9 @@ theorem neg_row (i : Fin A.n) (h : rowSign (congrData A X) q d i = some false) :
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
   obtain ⟨hf, hlt⟩ := h2
   obtain ⟨hn, hi⟩ := fin_iff.1 hf
-  have hm : 0 - dR d i * nMat A' X q i i ∈ zeroI - diagW (congrData A X) q d i :=
-    Iv.sub_mem zeroI_mem (mem_diagW hsym hA hx hd i)
-  have := lt_of_lt_of_le (lt_of_mem_hi_lt (mem_radW hsym hA hx hd i) hlt hn hi)
+  have hm : 0 - dR d i * nMat A' X q i i ∈ zeroI - diagW (congrData A X) qI d i :=
+    Iv.sub_mem zeroI_mem (mem_diagW hsym hA hx hq hd i)
+  have := lt_of_lt_of_le (lt_of_mem_hi_lt (mem_radW hsym hA hx hq hd i) hlt hn hi)
     (ge_of_mem_lo hm hn hi)
   linarith
 
@@ -153,25 +154,26 @@ theorem card_filter_countP (n : ℕ) (p : ℕ → Bool) :
     rw [Finset.sum_range_succ, ih, List.range_succ, List.countP_append]
     simp [List.countP_cons]
 
-/-- **Soundness of a counting query.** -/
-theorem countAt_sound {A : IMat} {X : FloatArray} {q : ℚ} {d : FloatArray} {k : ℕ}
-    (hx : xOK A.n X = true) (h : countAt (congrData A X) q d = some k)
+/-- **Soundness of a counting query** (threshold `q` enclosed by `qI`). -/
+theorem countAtI_sound {A : IMat} {X : FloatArray} {qI : Interval64} {q : ℝ} (hq : q ∈ qI)
+    {d : FloatArray} {k : ℕ}
+    (hx : xOK A.n X = true) (h : countAtI (congrData A X) qI d = some k)
     {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A') :
     (univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < q).card = k ∧
-    (univ.filter fun i => (q : ℝ) < (isHermitian_of_symm hsym).eigenvalues i).card = A.n - k ∧
+    (univ.filter fun i => q < (isHermitian_of_symm hsym).eigenvalues i).card = A.n - k ∧
     ∀ i, (isHermitian_of_symm hsym).eigenvalues i ≠ q := by
-  simp only [countAt] at h
+  simp only [countAtI] at h
   split_ifs at h with hc
   simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at hc
   obtain ⟨hd, hs⟩ := hc
   have hk : (List.range (congrData A X).n).countP
-      (fun i => rowSign (congrData A X) q d i == some false) = k := Option.some.inj h
-  set s : Fin A.n → Bool := fun i => rowSign (congrData A X) q d i == some true
-  have hs' : ∀ i : Fin A.n, s i = false → rowSign (congrData A X) q d i = some false := by
+      (fun i => rowSign (congrData A X) qI d i == some false) = k := Option.some.inj h
+  set s : Fin A.n → Bool := fun i => rowSign (congrData A X) qI d i == some true
+  have hs' : ∀ i : Fin A.n, s i = false → rowSign (congrData A X) qI d i = some false := by
     intro i hi
     have := hs i i.isLt
     simp only [s, beq_eq_false_iff_ne, ne_eq] at hi
-    rcases e : rowSign (congrData A X) q d i with _ | b
+    rcases e : rowSign (congrData A X) qI d i with _ | b
     · rw [e] at this; simp at this
     · cases b
       · rfl
@@ -179,20 +181,20 @@ theorem countAt_sound {A : IMat} {X : FloatArray} {q : ℚ} {d : FloatArray} {k 
   have hd' : ∀ i : Fin A.n, 0 < dR d i := fun i => (dPos_of hd i.isLt).2.2
   obtain ⟨hlt, hgt, hne⟩ := count_of_signs_scaled (isHermitian_of_symm hsym) (rmat A.n A.n X)
     (dR d) hd' q s
-    (fun i hi => pos_row hsym hA hx hd i (by simpa [s] using hi))
-    (fun i hi => neg_row hsym hA hx hd i (hs' i hi))
+    (fun i hi => pos_row hsym hA hx hq hd i (by simpa [s] using hi))
+    (fun i hi => neg_row hsym hA hx hq hd i (hs' i hi))
   have hcnt : (univ.filter fun i => s i = false).card = k := by
     rw [← hk]
     have e : (univ.filter fun i : Fin A.n => s i = false) =
         univ.filter fun i : Fin A.n =>
-          (fun j => rowSign (congrData A X) q d j == some false) i = true := by
+          (fun j => rowSign (congrData A X) qI d j == some false) i = true := by
       ext i
       simp only [Finset.mem_filter, Finset.mem_univ, true_and]
       constructor
       · intro hi; rw [hs' i hi]; rfl
       · intro hi; simp only [s]; simp only [beq_iff_eq] at hi; rw [hi]; rfl
     rw [e]
-    have := card_filter_countP A.n (fun j => rowSign (congrData A X) q d j == some false)
+    have := card_filter_countP A.n (fun j => rowSign (congrData A X) qI d j == some false)
     exact this
   have htot : (univ.filter fun i => s i = true).card + (univ.filter fun i => s i = false).card =
       A.n := by
@@ -201,6 +203,15 @@ theorem countAt_sound {A : IMat} {X : FloatArray} {q : ℚ} {d : FloatArray} {k 
     simpa using this
   refine ⟨hlt.trans hcnt, ?_, hne⟩
   rw [hgt]; omega
+
+/-- **Soundness of a counting query** at a rational threshold. -/
+theorem countAt_sound {A : IMat} {X : FloatArray} {q : ℚ} {d : FloatArray} {k : ℕ}
+    (hx : xOK A.n X = true) (h : countAt (congrData A X) q d = some k)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A') :
+    (univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < q).card = k ∧
+    (univ.filter fun i => (q : ℝ) < (isHermitian_of_symm hsym).eigenvalues i).card = A.n - k ∧
+    ∀ i, (isHermitian_of_symm hsym).eigenvalues i ≠ q :=
+  countAtI_sound (mem_toSet_ofRat q) hx h hsym hA
 
 /-- Every query of a passing `countsOK` is sound. -/
 theorem countsOK_sound {A : IMat} {X : FloatArray} {qs : List CountQ} (h : countsOK A X qs = true)
@@ -281,5 +292,79 @@ theorem eigSeparated_sound {A : IMat} (h : eigSeparated A = true)
       (univ.filter fun i => ((eigSepPoints A)[k] : ℝ) < (isHermitian_of_symm hsym).eigenvalues i ∧
         (isHermitian_of_symm hsym).eigenvalues i < ((eigSepPoints A)[k+1] : ℝ)).card = 1 :=
   eigSepCheck_sound h hsym hA k hk
+
+/-! ### Two-sided bounds, `λ_min`, `λ_max`, positive definiteness -/
+
+/-- **Tight bounds.** If `eigBndCheck A X bs` passes, then for every real symmetric `A' ∈ A` and
+    every `k < n`, with `bs[k] = (lo, hi, d)`: exactly `k` eigenvalues are `< lo`, and exactly one
+    lies in `(lo, hi)` (so it is the `(k+1)`-th smallest, counted with multiplicity). -/
+theorem eigBndCheck_sound {A : IMat} {X : FloatArray} {bs : List EigBnd}
+    (h : eigBndCheck A X bs = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A')
+    (k : ℕ) (hk : k < bs.length) :
+    (univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < (bs[k].1 : ℝ)).card = k ∧
+    (univ.filter fun i => (bs[k].1 : ℝ) < (isHermitian_of_symm hsym).eigenvalues i ∧
+        (isHermitian_of_symm hsym).eigenvalues i < (bs[k].2.1 : ℝ)).card = 1 := by
+  simp only [eigBndCheck, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨-, hc⟩ := h
+  have hmem : [(bs[k].1, bs[k].2.2, k), (bs[k].2.1, bs[k].2.2, k + 1)] ∈
+      bs.zipIdx.map (fun x : EigBnd × ℕ => [(x.1.1, x.1.2.2, x.2), (x.1.2.1, x.1.2.2, x.2 + 1)]) := by
+    refine List.mem_map.2 ⟨(bs[k], k), ?_, rfl⟩
+    refine List.mem_iff_getElem.2 ⟨k, by simpa using hk, ?_⟩
+    simp [List.getElem_zipIdx]
+  have m1 : (bs[k].1, bs[k].2.2, k) ∈ bndQueries bs :=
+    List.mem_flatten.2 ⟨_, hmem, by simp⟩
+  have m2 : (bs[k].2.1, bs[k].2.2, k + 1) ∈ bndQueries bs :=
+    List.mem_flatten.2 ⟨_, hmem, by simp⟩
+  obtain ⟨c1, n1⟩ := countsOK_sound hc hsym hA m1
+  obtain ⟨c2, -⟩ := countsOK_sound hc hsym hA m2
+  refine ⟨c1, ?_⟩
+  rw [card_between _ c1 c2 n1]; omega
+
+/-- `eigMinGt A q` : every eigenvalue of every symmetric `A' ∈ A` is `> q`. -/
+theorem eigMinGt_sound {A : IMat} {q : ℚ} (h : eigMinGt A q = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A') (i : Fin A.n) :
+    (q : ℝ) < (isHermitian_of_symm hsym).eigenvalues i := by
+  obtain ⟨c, hne⟩ := countsOK_sound h hsym hA (List.mem_singleton.2 rfl)
+  have hi : i ∉ univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < q := by
+    rw [Finset.card_eq_zero.1 c]; simp
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and, not_lt] at hi
+  exact lt_of_le_of_ne hi (Ne.symm (hne i))
+
+/-- `eigMaxLt A q` : every eigenvalue of every symmetric `A' ∈ A` is `< q`. -/
+theorem eigMaxLt_sound {A : IMat} {q : ℚ} (h : eigMaxLt A q = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A') (i : Fin A.n) :
+    (isHermitian_of_symm hsym).eigenvalues i < q := by
+  obtain ⟨c, -⟩ := countsOK_sound h hsym hA (List.mem_singleton.2 rfl)
+  have : (univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < q) = univ :=
+    Finset.eq_univ_of_card _ (by rw [c, Fintype.card_fin])
+  have hi : i ∈ univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < q := by
+    rw [this]; exact mem_univ i
+  simpa using hi
+
+/-- `eigCountPD A` : every symmetric `A' ∈ A` is positive definite. -/
+theorem posDef_of_eigCountPD {A : IMat} (h : eigCountPD A = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A') : A'.PosDef := by
+  refine (isHermitian_of_symm hsym).posDef_iff_eigenvalues_pos.2 fun i => ?_
+  have := eigMinGt_sound h hsym hA i
+  simpa using this
+
+/-- `eigBnds A = some bs` : for every symmetric `A' ∈ A` and `k < n`, exactly `k` eigenvalues lie
+    below `bs[k].1` and exactly one in `(bs[k].1, bs[k].2)`. -/
+theorem eigBnds_sound {A : IMat} {bs : List (ℚ × ℚ)} (h : eigBnds A = some bs)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A')
+    (k : ℕ) (hk : k < bs.length) :
+    (univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < (bs[k].1 : ℝ)).card = k ∧
+    (univ.filter fun i => (bs[k].1 : ℝ) < (isHermitian_of_symm hsym).eigenvalues i ∧
+        (isHermitian_of_symm hsym).eigenvalues i < (bs[k].2 : ℝ)).card = 1 := by
+  simp only [eigBnds] at h
+  split at h
+  · rename_i bs' _
+    split_ifs at h with hc
+    cases h
+    have hk' : k < bs'.length := by simpa using hk
+    have := eigBndCheck_sound hc hsym hA k hk'
+    simpa using this
+  · cases h
 
 end RealFP.Lin
