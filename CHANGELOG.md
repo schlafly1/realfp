@@ -6,6 +6,26 @@ between minor versions.
 
 ## Unreleased
 
+- **Verified least squares, minimum-norm solutions, rank and pseudo-inverse bounds**
+  ([docs/LINALG.md](docs/LINALG.md#least-squares-minimum-norm-rank-and-σ_min)). For an `m × n`
+  point or interval matrix `A` and right-hand side `b`: enclosures of the least-squares solution
+  `x` and residual `r` (`m ≥ n`) and of the minimum-norm solution (`m < n`) of every real
+  `A' ∈ A`, `b' ∈ b`, with a proof that every `A'` has full column (row) rank. Rump's augmented
+  system `[[αI, A], [Aᵀ, 0]]` is fed to the existing `linCheck` / `linCheck128`, so no new C
+  kernel or trusted check is added (Lean proofs over ℝ, standard axioms only).
+  - `lsqSolve`, `mnSolve`, `lsqCheck`, `mnCheck`, `lsqWithin`, `mnWithin`, `fullColRankCheck`,
+    `fullRowRankCheck`, `sigMinGt` / `sigMinGtT` (`σ_min` lower bound via the Gram matrix),
+    double-double variants `lsqSolve128`, `mnSolve128`, `lsqWithin128`, `mnWithin128`.
+  - Theorems `lsqCheck_sound`, `mnCheck_sound` (+128), `lsq_ratFit`, `mn_ratFit`,
+    `fullColRank_of_check`, `fullRowRank_of_check`, `sigMinGt_sound`, `lsq_norm_bound`
+    (`‖A⁺‖₂ ≤ 1/σ_min`), `mn_norm_bound`.
+  - Specs `Interval64/LinLsq{,128}.lean`; proofs `RealFPMathlib/{LinLsqAlg,LinLsq,LinLsq128}.lean`;
+    examples `Examples/LinLsq{,128}.lean` (line, Vandermonde, Hilbert-like, random, box, minimum norm);
+    tests `lsqTests`; benchmark `scripts/LsqBench.lean` (the naive interval normal equations fail
+    from `cond ≈ 10⁸`; the verified solver works to `cond ≈ 10¹⁵` in binary64).
+  - Limits: full rank required; `sigMinGt` squares the condition number; no GPU wrapper (use
+    `linCheckGpu` on `augMat α A`). Existing APIs are unchanged.
+
 - **Nonsymmetric matrices: complex eigenvalue enclosures** ([docs/LINALG.md](docs/LINALG.md#nonsymmetric-matrices-and-complex-eigenvalues)).
   An untrusted C eigensolver (`iv64_approx_eig_ns`: complex Hessenberg + shifted QR) gives an
   approximate eigenvector matrix `X`; the trusted check certifies the real `2n × 2n` embedding of

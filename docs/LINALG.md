@@ -5,7 +5,8 @@ and eigenvalues over ℝ: invertibility, an enclosure of every solution entry, b
 inverse entries, bounds on the determinant, and enclosures of the eigenvalues of a real
 symmetric matrix (or of every symmetric member of an interval box), eigenvalue counts
 in intervals, eigenvector enclosures, and bounds on singular values, the 2-norm and the
-2-norm condition number, and, for general real matrices, an enclosure of all complex
+2-norm condition number, least-squares and minimum-norm solutions of rectangular
+systems with rank and pseudo-inverse bounds, and, for general real matrices, an enclosure of all complex
 eigenvalues with spectral-radius / Hurwitz / Schur checks. `A` and `b` may be
 point matrices (for example rationals) or interval boxes. Box results hold for **every**
 real matrix in the box (every real eigenvalue of every matrix in the box, and, when
@@ -39,7 +40,11 @@ closed with `native_decide`.
 - Tests: `linTests`, `eigTests`, `countTests`, `linTests128`, `eigTests128` and `eigNsTests` in
   `Interval64Test.lean`. Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`,
   `scripts/CountBench.lean`, `scripts/SVBench.lean`, `scripts/EigNsBench.lean`,
-  `scripts/DDResSmoke.lean`.
+  `scripts/DDResSmoke.lean`, `scripts/LsqBench.lean`.
+- Least squares, minimum norm, rank, `σ_min`: `Interval64/LinLsq.lean`, `Interval64/LinLsq128.lean`
+  (no new C kernels), proofs `RealFPMathlib/{LinLsqAlg,LinLsq,LinLsq128}.lean`, examples
+  `Examples/LinLsq{,128}.lean`, tests `lsqTests`. See
+  [Least squares](#least-squares-minimum-norm-rank-and-σ_min).
 - Opt-in GPU path: `Interval64/LinGpu.lean`, `Interval64/LinGpu128.lean`, `c/iv64_gpu.c`,
   `c/iv64_gpu_kernels.cuh`; proofs `RealFPMathlib/RealFPMathlib/LinGpu.lean`; examples
   `Examples/LinGpu.lean`; tests `gpuTests` and `tests/gpulin/`. See [GPU](#gpu-opt-in).
@@ -767,6 +772,111 @@ What this means, honestly:
   smaller than in the table. `lake exe gpulin_lean_bench [n …]` measures them.
 - **Worth it** for double-double, for n in the hundreds and above, and for repeated checks.
   **Not worth it** for small n (below about 100), where setup costs as much as the check.
+
+## Least squares, minimum norm, rank and `σ_min`
+
+For an `m × n` matrix `A` (a point matrix or an interval box) and a right-hand side `b`,
+realfp certifies the least-squares solution (`m ≥ n`, full column rank) and the minimum-norm
+solution (`m < n`, full row rank) of every real `A' ∈ A`, `b' ∈ b`, and it certifies the rank
+and a lower bound for the smallest singular value. There is **no new C kernel** and no new
+trusted check: everything reduces to the square `linCheck` / `linCheck128` of
+[Linear systems](#how-it-works).
+
+**Method (Rump's augmented system).** For a scale `α > 0` (a power of two near `σ_min/√2`),
+
+```
+K_α(A) = [ α·I   A ]       K_α [s; x] = [b; 0]   ⇔   α s + A x = b,  Aᵀ s = 0.
+         [ Aᵀ    0 ]
+```
+
+If `K_α(A')` is invertible then `x` is the least-squares solution (`‖b − A'x‖₂` minimal) and
+`r = b − A'x = α s`; invertibility of `K_α` is equivalent to `A'` having full column rank.
+Binary64 (or double-double) code computes an approximate `R ≈ K_α⁻¹` and solution; the trusted
+`linCheck` on `K_α` then yields enclosures of `x` and `r` and the invertibility of `K_α(A')`
+for every `A' ∈ A`. Using `K_α(A')` with `[0; b]` as right-hand side and `α s + A'ᵀ y = 0`,
+`A' s = b` gives the minimum-norm solution `s` (it lies in the row space) for `m < n`. The `α`
+scaling matters: with `α = 1` the check is accurate only for `σ_min ≳ 1`, with `α ≈ σ_min`
+the condition number of `K_α` is about `cond(A)` rather than `cond(A)²`, so the check works up
+to `cond(A) ≈ 10¹⁵` in binary64, far beyond the normal-equations route.
+
+| Lean (`Interval64.Lin`) | meaning |
+|---|---|
+| `lsqSolve A b`, `mnSolve A b : LsqResult` | `ok`, enclosures `x` (and residual `r` for least squares) |
+| `lsqCheck α A b R Xt D`, `mnCheck …` | the trusted check (`= linCheck` on `augMat α A`) |
+| `lsqWithin A b bnds`, `mnWithin A b bnds` | check plus rational bounds `(j, 0, lo, hi)`, for `native_decide` |
+| `lsqSuggestBounds`, `mnSuggestBounds` | suggested outward-rounded rational bounds |
+| `fullColRankCheck A`, `fullRowRankCheck A` | rank certificate (`lsqWithin` / `mnWithin` with `b = 0`, no bounds) |
+| `sigMinGt A s`, `sigMinGtT A s` | `σ_min(A') > s` for `m ≥ n` / `m ≤ n` (Gram matrix + `lamMinGt`) |
+| `lsqSolve128`, `mnSolve128`, `lsqWithin128`, `mnWithin128` | double-double residual variants (`Interval64/LinLsq128.lean`) |
+
+Soundness theorems (namespace `RealFP.Lin`, over ℝ, standard axioms only):
+
+- `lsqCheck_sound`: if `lsqCheck α A b R Xt D = true` then every `A' ∈ A` has full column rank
+  and, for every `b' ∈ b`, its (unique) least-squares solution `x` and residual `r` lie in the
+  enclosures. `mnCheck_sound` is the minimum-norm analogue (`s` lies in the row space).
+- `lsq_bounds_of_lsqWithin`, `mn_bounds_of_mnWithin`, and for rational data `lsq_ratFit`,
+  `mn_ratFit` (`lsq_ratFit128`, `mn_ratFit128`): "the least-squares solution is within `ε` of
+  `sol`" as a real-number statement.
+- `fullColRank_of_check` (`A' x = 0 → x = 0`), `fullRowRank_of_check` (`A'ᵀ y = 0 → y = 0`).
+- `sigMinGt_sound` (`s²‖v‖² < ‖A'v‖²`), `lsq_norm_bound` and `mn_norm_bound`: the
+  pseudo-inverse bound `‖A'⁺‖₂ ≤ 1/s`, i.e. `s²‖x‖² ≤ ‖b'‖²` for every least-squares solution `x`
+  of `A' x ≈ b'`. `sigMinGt` goes through the Gram matrix (`gramI`, `lamMinGt`), so it only
+  certifies `σ_min` only down to roughly `10⁻⁸·σ_max`; use `fullColRankCheck` for rank beyond that.
+- Algebra in `RealFPMathlib/LinLsqAlg.lean`: `IsLSQ`, `IsMinNorm`, uniqueness by Pythagoras
+  (`‖b − A y‖² = ‖r‖² + ‖A(x − y)‖²`), `normal_of_isLSQ`, `pinv_bound`, `mn_bound`.
+
+Files: `Interval64/LinLsq.lean`, `Interval64/LinLsq128.lean` (no Mathlib);
+`RealFPMathlib/{LinLsqAlg,LinLsq,LinLsq128}.lean`; examples `Examples/LinLsq.lean`
+(line fit, degree-5 Vandermonde fit, `12 × 8` Hilbert-like, random `60 × 20`, box fit,
+minimum norm, rank, `σ_min ≥ 10⁻³` and `‖x‖² ≤ 10⁶‖b'‖²` for the Vandermonde matrix) and
+`Examples/LinLsq128.lean` (`30 × 12` and `40 × 16` Hilbert-like, minimum norm `8 × 12`);
+tests `lsqTests`; benchmark `scripts/LsqBench.lean`.
+
+**Tests (`lsqTests`).** Random `m × n` integer systems (`3×2` to `40×12`) and their wide
+transposes, against exact rational normal equations: all 56 least-squares and 56 minimum-norm
+solutions, residuals and 128-bit results are enclosed. 24 interval boxes with 120 sampled member
+matrices: all enclosed. Rejected: scale `α ∈ {0, NaN, ∞, −1}`, zero / scaled / NaN `R`,
+duplicate-column and duplicate-row matrices, a box containing a rank-1 matrix. `sigMinGt`
+holds on a known diagonal case and is consistent with sampled Rayleigh quotients.
+
+**Benchmark** (`scripts/LsqBench.lean`, one core of the box VM, interpreted driver, C kernels).
+The baseline is the naive interval normal equations: `gramI [A | b]` followed by interval
+Gaussian elimination. "Width" is the largest relative enclosure width. The 128 columns use
+exact rational input (`ratRect128`) for the Vandermonde and Hilbert-like rows; the width is
+then limited by the binary64 hull of the output. The 128-bit path is run only for `m + n ≤ 150`.
+
+| matrix | size | verified | ms | max rel width | 128 ok | 128 ms | 128 width | naive ms | naive width |
+|---|---|---|---|---|---|---|---|---|---|
+| random int | 20×5 | true | 0.5 | 1.2e-14 | true | 78 | 2.2e-16 | 0.4 | 3.7e-15 |
+| random int | 100×20 | true | 21 | 1.6e-13 | true | 7531 | 2.2e-16 | 23 | 1.2e-13 |
+| random int | 200×50 | true | 164 | 1.1e-11 | - | - | - | 255 | 1.1e-10 |
+| random int | 400×100 | true | 1252 | 2.8e-10 | - | - | - | 1935 | 7.7e-9 |
+| random, radius 1e-9 | 20×5 | true | 0.4 | 5.4e-8 | true | 86 | 5.4e-8 | 0.5 | 1.5e-7 |
+| random, radius 1e-9 | 100×20 | true | 21 | 3.2e-7 | true | 7503 | 3.2e-7 | 22 | 3.4e-6 |
+| random, radius 1e-9 | 200×50 | true | 162 | 1.5e-5 | - | - | - | 255 | 3.0e-3 |
+| Vandermonde deg 5 | 60×6 | true | 4.1 | 8.4e-13 | true | 1256 | 2.0e-16 | 1.5 | 7.8e-4 |
+| Vandermonde deg 7 | 60×8 | true | 4.5 | 1.9e-11 | true | 1372 | 2.0e-16 | 2.5 | 5.4e3 |
+| Vandermonde deg 9 | 60×10 | true | 4.6 | 5.0e-10 | true | 1548 | 2.0e-16 | 4.0 | fail |
+| Vandermonde deg 11 | 60×12 | true | 5.3 | 1.4e-8 | true | 1619 | 2.2e-16 | 5.0 | fail |
+| Vandermonde deg 13 | 60×14 | true | 5.7 | 4.3e-7 | true | 1764 | 2.1e-16 | 9.6 | fail |
+| Hilbert-like | 30×6 | true | 0.9 | 1.6e-10 | true | 262 | 2.0e-16 | 0.8 | 2.8e2 |
+| Hilbert-like | 30×8 | true | 1.1 | 4.6e-8 | true | 266 | 1.9e-16 | 1.3 | fail |
+| Hilbert-like | 30×10 | true | 1.2 | 1.8e-5 | true | 307 | 2.1e-16 | 2.5 | fail |
+| Hilbert-like | 30×12 | false | 2.6 | fail | true | 363 | 2.2e-16 | 2.7 | fail |
+| Hilbert-like | 30×14 | false | 3.2 | fail | true | 412 | 9.4e-16 | 3.3 | fail |
+
+The verified solver is as fast as the naive method (and faster on large random systems),
+its enclosures are 1–10⁹ times narrower on ill-conditioned fits, and the naive method fails
+(unbounded) from `cond(A)² ≈ 10¹⁶`. On the `30 × 12` Hilbert-like matrix (beyond binary64)
+only the double-double path certifies. The 128-bit path costs `~10²–10³` times more here because
+the double-double kernels are not vectorised.
+
+**Limits.** Full column (row) rank is required and is proved, not assumed: a rank-deficient
+`A'` anywhere in the box makes the check fail. `lsqSolve` expects the data to be exact or
+narrow; wide boxes fail once `cond(A)·rad(A) ≳ 1`. The binary64 check is limited to roughly
+`cond(A) < 10¹⁵`; double-double reaches Hilbert-like `30 × 14`. `sigMinGt` squares the
+condition number (Gram route). The GPU path is not wired up separately: `lsqCheck` is `linCheck`
+on `augMat α A`, so `linCheckGpu` can be used on that matrix directly (not benchmarked).
 
 ## Limitations
 
