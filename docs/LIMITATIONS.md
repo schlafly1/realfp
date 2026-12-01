@@ -92,6 +92,17 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 ## Roots
 - `∃!` for systems needs Krawczyk to contract on the chosen box.
 
+## Verified linear algebra
+- Linear systems and determinants need `cond(A)·2⁻⁵³·n < 1` roughly; Hilbert works up to
+  `n = 11` and fails at `n = 12`. There is no kernel (`decide`) path, no least-squares
+  solver and no GPU path. Details: [LINALG.md](LINALG.md#limitations).
+- Eigenvalue enclosures are for *real* eigenvalues, and the positive-definiteness and
+  “all `n` eigenvalues” results assume a real symmetric matrix (or every symmetric
+  member of a box). There is no eigenvector enclosure, no complex-eigenvalue enclosure,
+  and no counting theorem when the Gershgorin disks overlap. Residual error in the
+  binary64 eigenvectors limits the smallest Hilbert eigenvalues: `H₁₁` is certified
+  positive definite, `H₁₂` and larger get a slightly negative lower bound on `λ_min`.
+
 ## Tooling and API
 - Plain `lake env lean` needs `--load-dynlib` and `--plugin` flags for the C runtime; without them
   tactics give a clear error, but `#eval` gives Lean's own error.

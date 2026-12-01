@@ -1,9 +1,12 @@
 # Verified linear algebra
 
-realfp can prove facts about linear systems `A x = b`, matrix inverses and determinants
-over ℝ: invertibility, an enclosure of every solution entry, bounds on inverse entries and
-bounds on the determinant. `A` and `b` may be point matrices (for example rationals) or
-interval boxes. Box results hold for **every** real matrix in the box.
+realfp can prove facts about linear systems `A x = b`, matrix inverses, determinants
+and eigenvalues over ℝ: invertibility, an enclosure of every solution entry, bounds on
+inverse entries, bounds on the determinant, and enclosures of the eigenvalues of a real
+symmetric matrix (or of every symmetric member of an interval box). `A` and `b` may be
+point matrices (for example rationals) or interval boxes. Box results hold for **every**
+real matrix in the box (every real eigenvalue of every matrix in the box, and, when
+symmetry is assumed, every eigenvalue).
 
 The method is a Rump/Krawczyk-style a-posteriori check. Fast untrusted floating-point code
 produces an approximate inverse `R` and an approximate solution `Xt`. A trusted check, using
@@ -12,14 +15,15 @@ is a Lean definition proved sound over ℝ. At runtime it runs as a C kernel
 (`@[implemented_by]`) that is bit-identical to the Lean definition, and the proofs are
 closed with `native_decide`.
 
-- Lean (computation): `Interval64/LinSolve.lean`, `Interval64/LinDet.lean` (namespace
-  `Interval64.Lin`). No Mathlib needed.
-- C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c` (`iv64_lin_check`, `iv64_det_rho`, and the
-  untrusted `iv64_approx_inv`, `iv64_lu_inv`).
-- Proofs: `RealFPMathlib/RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet}.lean` (namespace
-  `RealFP.Lin`).
-- Examples: `RealFPMathlib/RealFPMathlib/Examples/LinSolve.lean`.
-- Tests: `linTests` in `Interval64Test.lean`. Benchmark: `scripts/LinBench.lean`.
+- Lean (computation): `Interval64/LinSolve.lean`, `Interval64/LinDet.lean`,
+  `Interval64/LinEig.lean` (namespace `Interval64.Lin`). No Mathlib needed.
+- C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c` (`iv64_lin_check`, `iv64_det_rho`,
+  `iv64_mul_xp`, and the untrusted `iv64_approx_inv`, `iv64_lu_inv`, `iv64_approx_eig`).
+- Proofs: `RealFPMathlib/RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet,LinEigAlg,LinEig}.lean`
+  (namespace `RealFP.Lin`).
+- Examples: `RealFPMathlib/RealFPMathlib/Examples/LinSolve.lean` and `Examples/LinEig.lean`.
+- Tests: `linTests` and `eigTests` in `Interval64Test.lean`. Benchmarks:
+  `scripts/LinBench.lean`, `scripts/EigBench.lean`.
 
 ## Quick start
 
@@ -48,6 +52,30 @@ get candidate bounds, evaluate `suggestBounds A B` (optionally rounded with
 `roundBounds den`) and paste the result. See `Examples/LinSolve.lean` for complete proofs:
 `hilbert8_solve`, `hilbert6_inv`, `box3_solve`, `rand100_det_ne_zero`, `hilbert6_det`,
 `rand50_det`, `box3_det_pos`.
+
+Eigenvalues (real symmetric, or every symmetric member of a box):
+
+```lean
+import RealFPMathlib.LinEig
+open Interval64 Interval64.Lin RealFP.Lin Matrix
+
+def a2 (i j : ℕ) : ℚ := if i = j then 2 else 1
+def A2 : Matrix (Fin 2) (Fin 2) ℝ := Matrix.of fun i j => (a2 i j : ℝ)
+
+theorem a2_pd_check : eigIsPD (ratMat 2 a2) = true := by native_decide
+
+theorem sym2_posDef : A2.PosDef :=
+  posDef_of_eigIsPD a2_pd_check (by ext i j; fin_cases i <;> fin_cases j <;> simp [A2, a2])
+    (ratMat_mem 2 a2)
+
+-- tighter rational enclosures of the two eigenvalues (exactly 1 and 3):
+-- evaluate `suggestEigBounds (ratMat 2 a2)` (optionally `roundEigBounds den`) and paste
+theorem a2_check : eigWithin (ratMat 2 a2) [(0, 999999/1000000, 1000001/1000000),
+    (1, 2999999/1000000, 3000001/1000000)] = true := by native_decide
+```
+
+See `Examples/LinEig.lean` for complete proofs: `sym2_posDef`, `sym2_bounds`,
+`hilbert11_posDef`, `box2_bounds`.
 
 ## API
 
@@ -94,6 +122,38 @@ get candidate bounds, evaluate `suggestBounds A B` (optionally rounded with
 | `det_mem_of_detCheck`, `det_mem_of_detOK` | `det A' ∈ detEncl A c` |
 | `det_bounds_of_detWithin` | `lo ≤ det A' ≤ hi` |
 
+**Eigenvalues** (`A : IMat`; intended for real symmetric matrices, or every symmetric
+member of a box). An untrusted Jacobi pass on the symmetrised midpoint produces almost
+orthogonal `X`. The trusted check inverts `X` (condition number ≈ 1), not `A`, and
+encloses `C = X⁻¹ A X`. The reported intervals are the Gershgorin disks of that
+enclosure.
+
+| Lean (`Interval64.Lin`) | meaning |
+|---|---|
+| `mkEigCert A : EigCert` | untrusted `X` plus a `linCheck` certificate for `X⁻¹(A X)` |
+| `eigCheck A c : Bool` | **the trusted check** |
+| `eigEncl A c` / `eigI A` | the `n` Gershgorin intervals |
+| `eigOK A` | `eigCheck` with a fresh certificate |
+| `eigDisjoint gs` | the intervals are pairwise disjoint (reported; no counting theorem yet) |
+| `lamMinLo` / `lamMaxHi` | `min` of the lower ends, `max` of the upper ends |
+| `lamMinGe A s` / `lamMaxLe A s` | `eigOK` plus every interval is `≥ s` / `≤ s` |
+| `eigIsPD A` | `eigOK` and every interval is strictly positive |
+| `eigWithin A bnds` | `eigOK` plus rational bounds `(i, lo, hi)` on interval `i` |
+| `suggestEigBounds A` / `roundEigBounds den` | rational bounds to paste into `bnds` |
+| `naiveGersh A` | Gershgorin on `A` itself (comparison only) |
+
+| Theorem (`RealFP.Lin`) | statement |
+|---|---|
+| `eigCheck_sound`, `ev_mem_of_eigOK` | every real eigenvalue of every real `A' ∈ A` lies in the union of the intervals |
+| `ev_mem_of_eigCheck` | if `A'ᵀ = A'`, every `IsHermitian.eigenvalues i` lies in some interval |
+| `lamMin_ge_of_lamMinGe` | every real eigenvalue of every `A' ∈ A` is `≥ s` |
+| `lamMax_le_of_lamMaxLe` | every real eigenvalue of every `A' ∈ A` is `≤ s` |
+| `posDef_of_eigIsPD` | every real symmetric `A' ∈ A` is positive definite |
+| `bounds_of_eigWithin` | if `μ` already lies in interval `i`, the requested `(i, lo, hi)` holds |
+
+The existing `pdCheck` / `posDef_of_pdCheck` path is unchanged; `eigIsPD` also produces
+quantitative `λ_min` / `λ_max` enclosures.
+
 ## How it works
 
 **Linear systems.** The certificate is `R ≈ mid(A)⁻¹`, `Xt ≈ R·mid(B)` (with one step of
@@ -133,11 +193,38 @@ all `≤ a`. Then:
 
 So `det A' ∈ ±[(1−a)ⁿ, (1+a)ⁿ] / ∏ XU_ii`.
 
-**Trust.** `R`, `Xt`, `D`, the LU factors and `a` are untrusted: a wrong certificate can only
-make the check fail. The trusted code is the spec (`linSpec`, `detRhoSpec`) plus
-`Interval64` arithmetic. Their C implementations perform the same interval operations in the
-same order, and were compared bit for bit on 336 random cases with 0 mismatches. As
-everywhere in realfp, `native_decide` trusts the compiler and the C kernels; see
+**Eigenvalues.** An untrusted cyclic Jacobi pass (`iv64_approx_eig`) on the symmetrised
+midpoint of `A` produces `X` whose columns are approximate eigenvectors, sorted by
+increasing approximate eigenvalue and scaled to unit 2-norm. The trusted code computes the
+interval product `B = A X` (`mulXP` / `iv64_mul_xp`, the same `idot` / `ivm_mulp` order as
+the Lean spec) and runs `linCheck` on the *point* matrix `X` with right-hand side `B`. A
+passing check encloses `C = X⁻¹ A X`, which is similar to `A` (same eigenvalues). The
+reported interval for index `i` is the Gershgorin disk
+`C_ii + [−r_i, r_i]`, `r_i = Σ_{j≠i} mag(C_ij)`.
+
+Soundness, in `eigCheck_sound`:
+1. `linCheck_sound` gives `det X ≠ 0` and `C = X⁻¹ A' X` is in the computed enclosure.
+2. Similarity preserves eigenvalues (`hasEigenvalue_conj`).
+3. Mathlib's `eigenvalue_mem_ball` puts every eigenvalue of `C` in some Gershgorin disk;
+   `mem_gEncl` lifts that into the interval enclosure of `C`.
+
+Hence every real eigenvalue of every `A' ∈ A` lies in the union of the disks. For a
+symmetric `A'` all eigenvalues are real, so `λ_min ≥ min lo` and `λ_max ≤ max hi`, and if
+every `lo > 0` then `A'` is positive definite (`posDef_of_eigIsPD`). Pairwise disjoint
+disks would each contain exactly one eigenvalue; that counting theorem is not proved in
+this version (`eigDisjoint` is reported only).
+
+Because the check inverts `X` (condition number ≈ 1) rather than `A`, ill-conditioned
+symmetric matrices still pass: Hilbert works at `n = 30`, where the linear solver already
+fails at `n = 12`.
+
+**Trust.** `R`, `Xt`, `D`, the LU factors, `a` and the approximate eigenvectors `X` are
+untrusted: a wrong certificate can only make the check fail. The trusted code is the spec
+(`linSpec`, `detRhoSpec`, `mulXPSpec`) plus `Interval64` arithmetic. Their C
+implementations perform the same interval operations in the same order, and were compared
+bit for bit (`mulXP` on 42 cases with dimensions 0, 1, 2, 3, 5, 8, 13 and special values,
+0 mismatches; the solver kernels on 336 random cases, 0 mismatches). As everywhere in
+realfp, `native_decide` trusts the compiler and the C kernels; see
 [SOUNDNESS.md](SOUNDNESS.md).
 
 ## Benchmarks
@@ -181,17 +268,64 @@ End to end, a `native_decide` proof that a random integer matrix is invertible
 (`solveCheck A (IRect.eye n)`, including Lean start-up and building `A` from rationals) takes
 1.5 s for n = 100, 2.6 s for n = 200 and 9.1 s for n = 400.
 
+## Eigenvalue benchmarks
+
+`scripts/EigBench.lean` compares `mkEigCert` / `eigCheck` with naive Gershgorin disks of
+`A` itself (`naiveGersh`, comparison only). Times are in ms on the same 8-core Xeon VM,
+interpreted driver with C kernels.
+
+| matrix | n | verified | cert ms | check ms | max width | disjoint | PD | naive ms | naive max width |
+|---|---|---|---|---|---|---|---|---|---|
+| random sym | 10 | true | 0.3 | 0.1 | 3.7e-11 | true | false | 0.0 | 1.2e4 |
+| random sym | 50 | true | 11 | 5.6 | 1.3e-9 | true | false | 0.1 | 5.7e4 |
+| random sym | 100 | true | 82 | 39 | 7.2e-9 | true | false | 0.4 | 1.1e5 |
+| random sym | 200 | true | 664 | 283 | 3.9e-8 | true | false | 2.4 | 2.3e5 |
+| random, radius 1e-9 | 10 | true | 0.2 | 0.1 | 1.5e-7 | true | false | 0.0 | 1.2e4 |
+| random, radius 1e-9 | 50 | true | 11 | 5.1 | 3.5e-6 | true | false | 0.1 | 5.7e4 |
+| random, radius 1e-9 | 100 | true | 81 | 38 | 1.4e-5 | true | false | 0.5 | 1.1e5 |
+| Hilbert | 4 | true | 0.0 | 0.0 | 2.7e-15 | true | true | 0.0 | 2.2e0 |
+| Hilbert | 6 | true | 0.1 | 0.0 | 5.8e-15 | true | true | 0.0 | 2.9e0 |
+| Hilbert | 8 | true | 0.1 | 0.0 | 6.9e-15 | true | true | 0.0 | 3.4e0 |
+| Hilbert | 10 | true | 0.1 | 0.1 | 8.7e-15 | true | true | 0.0 | 3.9e0 |
+| Hilbert | 11 | true | 0.2 | 0.1 | 1.2e-14 | true | true | 0.0 | 4.0e0 |
+| Hilbert | 12 | true | 0.2 | 0.1 | 1.1e-14 | true | false | 0.0 | 4.2e0 |
+| Hilbert | 16 | true | 0.5 | 0.2 | 1.6e-14 | false | false | 0.0 | 4.8e0 |
+| Hilbert | 20 | true | 0.8 | 0.4 | 2.3e-14 | false | false | 0.0 | 5.2e0 |
+| cluster 1,1,1,10 | 4 | true | 0.0 | 0.0 | 1.1e-14 | false | true | 0.0 | 6.0e-12 |
+
+Naive Gershgorin on `A` itself has radius equal to the off-diagonal 1-norm of each row, so
+it is useless on a dense random matrix (widths 10⁴–10⁵) and on Hilbert (widths of order 1).
+The verified intervals are about `n · u` wide on well-separated point eigenvalues, and
+about `n · radius` on a box. The cluster `diag(1,1,1,10)` is certified positive definite;
+the three copies of 1 are not reported as disjoint, because the intervals touch.
+
+Hilbert `H₁₁` is certified positive definite, with a lower bound on `λ_min` of about
+`1.8·10⁻¹⁵`. From `H₁₂` the true smallest eigenvalue is below a scale that binary64
+residuals can certify as positive, so the lower bound is slightly negative and `eigIsPD`
+fails, but `eigOK` still passes (through at least `H₃₀`). The linear solver, which inverts
+`A` rather than `X`, already fails at `H₁₂`.
+
 ## Limitations
 
 - **`native_decide` only.** There is no kernel (`decide`) path. Proofs trust the Lean
   compiler and the C kernels; examples add the `native_decide` axiom (`#print axioms`).
-- **Ill-conditioning.** The check needs `ρ < 1`, roughly `cond(A)·2⁻⁵³·n < 1`, with
-  `R` computed in binary64. Hilbert works up to `n = 11`, and `n = 12` fails. There is no
-  double-double residual or iterative refinement of `R`.
+- **Ill-conditioning (linear systems and determinants).** The check needs `ρ < 1`, roughly
+  `cond(A)·2⁻⁵³·n < 1`, with `R` computed in binary64. Hilbert works up to `n = 11`, and
+  `n = 12` fails. There is no double-double residual or iterative refinement of `R`.
+- **Eigenvalue tightness.** The check inverts the almost-orthogonal `X`, so it is not
+  limited by `cond(A)` in the same way. Residual error in the binary64 eigenvectors still
+  limits the smallest Hilbert eigenvalues: `H₁₁` is certified positive definite, `H₁₂` and
+  larger get a slightly negative lower bound on `λ_min`. Overlapping disks (tight clusters,
+  or `H₁₆` and larger) give a union enclosure, not a 1–1 assignment; `eigDisjoint` is
+  reported only, with no counting theorem in this version.
+- **Real eigenvalues; intended use is symmetric.** `eigCheck_sound` encloses every *real*
+  eigenvalue of every real `A' ∈ A`. Positive definiteness and “all `n` eigenvalues” use
+  symmetry so that every eigenvalue is real. There is no enclosure of complex eigenvalues,
+  of eigenvectors, or of a spectral radius for a nonsymmetric matrix.
 - **Wide boxes.** The enclosure holds for every matrix in the box, so its width cannot be
-  smaller than the solution set's hull. Wide boxes or large `cond(A)` make the check fail.
+  smaller than the solution set's hull (or the eigenvalue hull). Wide boxes or a
+  poorly conditioned `X` make the check fail.
 - **Determinant widths.** Relative width grows like `(1+a)ⁿ/(1−a)ⁿ`: about 5e−5 for H₈ and
   0.07 for H₁₀. Use `detWithin` with loose bounds, or `det_ne_zero_of_solveCheck` when you
   only need invertibility.
-- Square systems only. There is no least-squares solver or eigenvalue enclosure, and no GPU
-  path.
+- Square systems only. There is no least-squares solver, and no GPU path.

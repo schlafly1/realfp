@@ -6,7 +6,7 @@
 - [Reference](REFERENCE.md) — operations, theorem names, kernels, backends, tactics, and [Precision 128](REFERENCE.md#precision-128-precision--128)
 - [Comparisons](COMPARISONS.md) — measured comparisons with FloatLib, LeanCert, and two research showcases
 - [Limitations](LIMITATIONS.md) — known gaps (not soundness bugs), including the limits of precision 128
-- [Verified linear algebra](LINALG.md) — certified `A x = b`, inverse and determinant bounds (point or interval matrices); benchmarks against interval Gaussian elimination
+- [Verified linear algebra](LINALG.md) — certified `A x = b`, inverse and determinant bounds, and eigenvalue enclosures for real symmetric (point or interval) matrices; benchmarks against interval Gaussian elimination and naive Gershgorin
 - [Sum-of-squares certificates](SOS.md) — `realfp_sos`: exact rational SOS / Positivstellensatz certificates for polynomial inequalities; the `sos/` search tool
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI

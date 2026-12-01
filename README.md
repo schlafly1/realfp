@@ -111,7 +111,7 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [Reference](docs/REFERENCE.md) — operations, theorems, kernels, tactics, and precision 128
 - [Comparisons](docs/COMPARISONS.md) — FloatLib, LeanCert, and two research showcases
 - [Limitations](docs/LIMITATIONS.md) — known gaps
-- [Verified linear algebra](docs/LINALG.md) — certified solutions of `A x = b`, inverse and determinant bounds for point or interval matrices (approximate inverse + interval contraction check, C kernels, `native_decide`)
+- [Verified linear algebra](docs/LINALG.md) — certified solutions of `A x = b`, inverse and determinant bounds, and eigenvalue enclosures for real symmetric (point or interval) matrices (approximate inverse / Jacobi + interval contraction and Gershgorin, C kernels, `native_decide`)
 - [Sum-of-squares certificates](docs/SOS.md) — `realfp_sos`: exact polynomial inequalities, global or under polynomial hypotheses, with an untrusted SDP search tool (`sos/`)
 - [GPU / many-box proofs](docs/GPU.md) — opt-in `interval_grid` and the `realfp-grid` search tool (CUDA or CPU) for problems needing 10⁵–10¹⁰ boxes; when to use it, trust, showcases
 - [Taylor-model leaves for `interval_grid`](docs/TAYLOR.md) — `(taylor := true)` centred-form (first-order) and `(taylor := 2)` second-order Taylor-model leaves, 10²–10⁵× fewer boxes on small-margin bounds

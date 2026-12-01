@@ -6,6 +6,26 @@ between minor versions.
 
 ## Unreleased
 
+- **Verified eigenvalue enclosures** ([docs/LINALG.md](docs/LINALG.md)): for a real
+  symmetric matrix, or every symmetric member of an interval box, an untrusted Jacobi
+  eigendecomposition plus a trusted check (interval `A X`, `linCheck` on the almost
+  orthogonal `X`, Gershgorin on the enclosure of `X⁻¹ A X`) yields verified intervals
+  containing every eigenvalue, a lower bound on `λ_min` and an `eigIsPD` positive-
+  definiteness test. Hilbert `H₁₁` is certified positive definite; `H₂₀` and `H₃₀` still
+  pass `eigOK`. A random 200 × 200 symmetric matrix is verified in about 1 s, with
+  interval widths about `4·10⁻⁸`, versus naive Gershgorin widths of order `10⁵`.
+  - Lean spec `Interval64/LinEig.lean` (`eigCheck`, `eigOK`, `eigI`, `eigIsPD`,
+    `lamMinGe`, `lamMaxLe`, `eigWithin`, `suggestEigBounds`). Trusted product
+    `mulXP` / `iv64_mul_xp` is bit-identical to the Lean spec; approximate
+    eigenvectors come from untrusted `iv64_approx_eig`.
+  - Soundness in `RealFPMathlib/{LinEigAlg,LinEig}.lean`: `eigCheck_sound`,
+    `ev_mem_of_eigCheck`, `lamMin_ge_of_lamMinGe`, `lamMax_le_of_lamMaxLe`,
+    `posDef_of_eigIsPD`, `bounds_of_eigWithin`. Standard axioms only.
+  - Examples `RealFPMathlib/Examples/LinEig.lean`: `[[2,1],[1,2]]` (eigenvalues 1 and 3),
+    Hilbert `H₁₁` positive definite, and a 2 × 2 box of radius `10⁻⁶`.
+  - Tests `eigTests` in `Interval64Test.lean` (C vs spec, exact eigenvalues, Hilbert
+    1..11 PD, rejected certificates, boxes). Benchmark `scripts/EigBench.lean`.
+
 - **Verified linear algebra** ([docs/LINALG.md](docs/LINALG.md)): certified enclosures of
   `A x = b` (several right-hand sides), inverse bounds and determinant bounds, for point or
   interval matrices. Uses an approximate inverse and a Rump/Krawczyk contraction check.
