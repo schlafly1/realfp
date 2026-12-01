@@ -3,6 +3,7 @@
 #include <lean/lean.h>
 #include <string.h>
 #include "iv64_matrix.h"
+#include "iv64_eigns.h"
 
 /* Copy a FloatArray into a dense buffer of length m, reading 0 past its end
    (the spec's `fget`). */
@@ -194,6 +195,19 @@ LEAN_EXPORT lean_obj_res iv64_approx_eig(b_lean_obj_arg nobj, b_lean_obj_arg a) 
   size_t outn = n + nn;
   lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
   if (iv64m_approx_eig(n, w, lean_float_array_cptr(res)) != 0) lean_internal_panic_out_of_memory();
+  free(w);
+  return res;
+}
+
+/* Interval64.Lin.approxEigNsImpl (n : @& Nat) (a : @& FloatArray) : FloatArray (length 2n + 2n^2) */
+LEAN_EXPORT lean_obj_res iv64_approx_eig_ns(b_lean_obj_arg nobj, b_lean_obj_arg a) {
+  size_t n = ivm_nat(nobj, "iv64_approx_eig_ns: matrix too large");
+  if (n > (1u << 14)) lean_internal_panic("iv64_approx_eig_ns: matrix too large");
+  size_t nn = n * n;
+  double *w = ivm_buf(a, nn);
+  size_t outn = 2 * n + 2 * nn;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_approx_eig_ns(n, w, lean_float_array_cptr(res)) != 0) lean_internal_panic_out_of_memory();
   free(w);
   return res;
 }

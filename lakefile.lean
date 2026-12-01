@@ -122,7 +122,8 @@ target iv64_matrix.o pkg : FilePath := do
     let h1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_rnerr.h"))
     let h2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "interval128.h"))
     let h3 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_matrix.h"))
-    return (h1.mix h2).mix h3)
+    let h4 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_eigns.h"))
+    return ((h1.mix h2).mix h3).mix h4)
 
 /-- A C string literal holding `s` (for embedding the NVRTC sources). -/
 def cStringLit (s : String) : String :=
