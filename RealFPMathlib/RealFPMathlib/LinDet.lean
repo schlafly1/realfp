@@ -37,15 +37,15 @@ def permF {n : ℕ} (sw : List (ℕ × ℕ)) (h : SwOK n sw) (i : Fin n) : Fin n
 theorem nSwaps_cons (a b : ℕ) (l : List (ℕ × ℕ)) :
     nSwaps ((a, b) :: l) = nSwaps l + if a = b then 0 else 1 := by
   by_cases h : a = b
-  · simp [nSwaps, List.filter_cons, h]
-  · simp [nSwaps, List.filter_cons, h, Nat.add_comm]
+  · simp [nSwaps, h]
+  · simp [nSwaps, h, Nat.add_comm]
 
 theorem det_submatrix_perm {n : ℕ} : ∀ (sw : List (ℕ × ℕ)) (h : SwOK n sw)
     (M : Matrix (Fin n) (Fin n) ℝ),
     (M.submatrix (permF sw h) id).det = (-1) ^ nSwaps sw * M.det
   | [], _, M => by
     have : permF (n := n) [] (fun p hp => by simp at hp) = id := by funext i; rfl
-    simp [nSwaps, permF, permIdx]
+    simp [nSwaps]
     rfl
   | (a, b) :: l, h, M => by
     have hab := h (a, b) (List.mem_cons_self ..)
@@ -102,14 +102,14 @@ def xuR (n : ℕ) (XU : FloatArray) : Matrix (Fin n) (Fin n) ℝ :=
 theorem det_xlR (n : ℕ) (XL : FloatArray) : (xlR n XL).det = 1 := by
   rw [det_of_isLowerTriangular _ (fun i k (h : OrderDual.toDual k < OrderDual.toDual i) => by
     have : (i : ℕ) < k := h
-    simp only [xlR]; rw [if_neg (by omega)])]
+    simp only [xlR]; split_ifs <;> first | rfl | omega)]
   simp [xlR]
 
 theorem det_xuR (n : ℕ) (XU : FloatArray) :
     (xuR n XU).det = ∏ i : Fin n, (fget XU (i * n + i)).toReal := by
   rw [det_of_isUpperTriangular (fun i k (h : k < i) => by
     have : (k : ℕ) < i := h
-    simp only [xuR]; rw [if_neg (by omega)])]
+    simp only [xuR]; split_ifs <;> first | rfl | omega)]
   simp [xuR]
 
 /-- `Σ_{k : Fin n, i ≤ k} F k = Σ_{t < n - i} F (i + t)`. -/
@@ -204,5 +204,94 @@ theorem dc_mem (hsw : SwOK A.n c.sw) (hXL : allFinite c.XL (A.n * A.n) = true)
     exact t1_mem hsw hXL hA ⟨i + t, hkn⟩ j
 
 end
+
+/-! ### Main theorem -/
+
+theorem detRho_eq {A : IMat} {p : Array ℕ} {XL XU : FloatArray} {i : ℕ} (hi : i < A.n) :
+    fget (detRho A p XL XU) i =
+      (isum (fun j => Interval64.abs (dcEnt A.n XU (t1Arr A p XL) i j)) A.n).hi := by
+  show fget (detRhoSpec A p XL XU) i = _
+  simp only [detRhoSpec]
+  rw [fget_ofFn hi]
+
+/-- **Soundness of the determinant certificate.** If `detCheck A c = true`, then
+    `det A' ∈ detEncl A c` for every real `A' ∈ A`. -/
+theorem det_mem_of_detCheck {A : IMat} {c : DetCert} (h : detCheck A c = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A') : A'.det ∈ detEncl A c := by
+  simp only [detCheck, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq,
+    List.all_eq_true, List.mem_range] at h
+  obtain ⟨⟨⟨⟨⟨⟨hsw', hXL⟩, hXU⟩, han⟩, hai⟩, ha1⟩, hr⟩ := h
+  have hsw : SwOK A.n c.sw := fun p hp => hsw' p hp
+  set PA := A'.submatrix (permF c.sw hsw) id
+  set M := xuR A.n c.XU * (xlR A.n c.XL * PA)
+  set C' := 1 - M
+  have hρ : ∀ i, ∑ j, |C' i j| ≤ c.a.toReal := by
+    intro i
+    have hm : (∑ j, |C' i j|) ∈ isum (fun j => Interval64.abs
+        (dcEnt A.n c.XU (t1Arr A (permArr A.n c.sw) c.XL) i j)) A.n := by
+      rw [sum_fin]
+      refine mem_isum A.n fun j hj => ?_
+      simp only [extV, hj, ↓reduceDIte]
+      exact mem_abs (dc_mem hsw hXL hXU hA i ⟨j, hj⟩)
+    have hle := hr i i.isLt
+    rw [detRho_eq i.isLt] at hle
+    exact le_of_mem_hi_le hm hle han hai
+  have ha := toReal_lt_one ha1 han hai
+  have hCM : 1 - C' = M := sub_sub_cancel 1 M
+  have hlo := det_one_sub_ge C' ha hρ
+  have hhi := det_one_sub_le C' hρ
+  have hpos := det_one_sub_pos C' ha hρ
+  rw [hCM] at hlo hhi hpos
+  set P := ∏ i : Fin A.n, (fget c.XU (i * A.n + i)).toReal
+  set k := nSwaps c.sw
+  have hM : M.det = P * ((-1) ^ k * A'.det) := by
+    simp only [M, PA, Matrix.det_mul, det_xlR, det_xuR, one_mul, det_submatrix_perm, P, k]
+  have hP : P ≠ 0 := by
+    intro h0; rw [hM, h0, zero_mul] at hpos; exact lt_irrefl _ hpos
+  -- `det M ∈ [lo, hi]`
+  have m1 := mem_ipow (Iv.sub_mem (mem_one) (toReal_mem_point han hai)) A.n
+  have m2 := mem_ipow (Iv.add_mem (mem_one) (toReal_mem_point han hai)) A.n
+  obtain ⟨⟨hl1, hl2⟩, -⟩ := mem_toSet_iff_toE.1 m1
+  obtain ⟨-, ⟨hh1, hh2⟩⟩ := mem_toSet_iff_toE.1 m2
+  have hD : M.det ∈ (⟨(ipow (point 1 - point c.a) A.n).lo, (ipow (point 1 + point c.a) A.n).hi⟩ :
+      Interval64) :=
+    mem_toSet_of_toE (I := ⟨_, _⟩) hl1 hh1 (hl2.trans (EReal.coe_le_coe_iff.2 hlo))
+      ((EReal.coe_le_coe_iff.2 hhi).trans hh2)
+  have hPm : P ∈ iprod (fun i => point (fget c.XU (i * A.n + i))) A.n := by
+    rw [show P = ∏ i ∈ range A.n, (fget c.XU (i * A.n + i)).toReal from
+      Fin.prod_univ_eq_prod_range (fun i => (fget c.XU (i * A.n + i)).toReal) A.n]
+    refine mem_iprod A.n fun i hi => ?_
+    have := fin_of_allFinite hXU (idx_lt hi hi)
+    exact toReal_mem_point this.1 this.2
+  have hq := Iv.mem_div hD hPm hP
+  have hdet : A'.det = (-1) ^ k * (M.det / P) := by
+    rw [hM, mul_div_cancel_left₀ _ hP, ← mul_assoc, ← pow_add, ← two_mul, pow_mul]
+    norm_num
+  rw [hdet]
+  unfold detEncl
+  by_cases hk : k % 2 = 0
+  · have : (-1 : ℝ) ^ k = 1 := Even.neg_one_pow (Nat.even_iff.2 hk)
+    rw [this, one_mul]
+    simp only [show nSwaps c.sw % 2 = 0 from hk, ↓reduceIte]
+    exact hq
+  · have : (-1 : ℝ) ^ k = -1 := Odd.neg_one_pow (Nat.odd_iff.2 (by omega))
+    rw [this, neg_one_mul]
+    simp only [show ¬ nSwaps c.sw % 2 = 0 from hk, ↓reduceIte]
+    exact mem_neg hq
+
+/-- `detOK A = true` (e.g. by `native_decide`) → `det A' ∈ detI A` for every real `A' ∈ A`. -/
+theorem det_mem_of_detOK {A : IMat} (h : detOK A = true) {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
+    (hA : A.Mem A') : A'.det ∈ detI A :=
+  det_mem_of_detCheck h hA
+
+/-- `detWithin A lo hi = true` (e.g. by `native_decide`) → `lo ≤ det A' ≤ hi` for every real
+    `A' ∈ A`. -/
+theorem det_bounds_of_detWithin {A : IMat} {lo hi : ℚ} (h : detWithin A lo hi = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A') :
+    (lo : ℝ) ≤ A'.det ∧ A'.det ≤ (hi : ℝ) := by
+  simp only [detWithin, Bool.and_eq_true] at h
+  obtain ⟨⟨hc, h1⟩, h2⟩ := h
+  have hm := det_mem_of_detCheck hc hA
+  exact ⟨ge_of_mem_loGe hm h1, le_of_mem_hiLe hm h2⟩
 
 end RealFP.Lin

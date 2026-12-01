@@ -14,6 +14,8 @@ import RealFPMathlib.Bern
 import RealFPMathlib.Conv
 import RealFPMathlib.LinAlg
 import RealFPMathlib.LinSolve
+import RealFPMathlib.LinDetAlg
+import RealFPMathlib.LinDet
 import RealFPMathlib.Examples.LinSolve
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo

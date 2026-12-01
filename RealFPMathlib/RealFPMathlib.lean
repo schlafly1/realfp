@@ -24,6 +24,8 @@ import RealFPMathlib.I128Mem
 import RealFPMathlib.Matrix
 import RealFPMathlib.LinAlg
 import RealFPMathlib.LinSolve
+import RealFPMathlib.LinDetAlg
+import RealFPMathlib.LinDet
 import RealFPMathlib.Poly
 import RealFPMathlib.Quad
 import RealFPMathlib.KMatrix
