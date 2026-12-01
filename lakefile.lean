@@ -243,6 +243,12 @@ lean_exe ddres_smoke where
   root := `DDResSmoke
   moreLeancArgs := #["-O3"]
 
+/-- End-to-end CPU vs GPU benchmark of the linear-algebra checks (scripts/GpuLinBench.lean). -/
+lean_exe gpulin_lean_bench where
+  srcDir := "scripts"
+  root := `GpuLinBench
+  moreLeancArgs := #["-O3"]
+
 lean_lib Interval128Tests
 
 lean_lib Interval128DyTests
