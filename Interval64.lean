@@ -25,6 +25,7 @@ import Interval64.Tape
 import Interval64.Matrix
 import Interval64.LinSolve
 import Interval64.LinDet
+import Interval64.LinEig
 import Interval64.Poly
 import Interval64.Quad
 import Interval64.Kernel.Matrix

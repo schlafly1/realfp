@@ -169,3 +169,31 @@ LEAN_EXPORT lean_obj_res iv64_ige(b_lean_obj_arg A, b_lean_obj_arg B) {
   free(alo); free(ahi); free(blo); free(bhi);
   return res;
 }
+
+/* Interval64.Lin.mulXPImpl (A : @& IMat) (X : @& FloatArray) : FloatArray */
+LEAN_EXPORT lean_obj_res iv64_mul_xp(b_lean_obj_arg A, b_lean_obj_arg X) {
+  size_t n = ivm_nat(lean_ctor_get(A, 0), "iv64_mul_xp: matrix too large");
+  if (n > (1u << 15)) lean_internal_panic("iv64_mul_xp: matrix too large");
+  size_t nn = n * n;
+  double *alo = ivm_buf(lean_ctor_get(A, 1), nn), *ahi = ivm_buf(lean_ctor_get(A, 2), nn);
+  double *x = ivm_buf(X, nn);
+  size_t outn = 2 * nn;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_mul_xp(n, alo, ahi, x, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(alo); free(ahi); free(x);
+  return res;
+}
+
+/* Interval64.Lin.approxEigImpl (n : @& Nat) (a : @& FloatArray) : FloatArray */
+LEAN_EXPORT lean_obj_res iv64_approx_eig(b_lean_obj_arg nobj, b_lean_obj_arg a) {
+  size_t n = ivm_nat(nobj, "iv64_approx_eig: matrix too large");
+  if (n > (1u << 15)) lean_internal_panic("iv64_approx_eig: matrix too large");
+  size_t nn = n * n;
+  double *w = ivm_buf(a, nn);
+  size_t outn = n + nn;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_approx_eig(n, w, lean_float_array_cptr(res)) != 0) lean_internal_panic_out_of_memory();
+  free(w);
+  return res;
+}

@@ -345,4 +345,123 @@ static inline int iv64m_ige(size_t n, size_t m, const double *alo, const double 
   return 0;
 }
 
+/* Interval64.Lin.mulXPSpec: (A X) i l = Σ_k A i k * X k l, X an n×n point
+   matrix, row-major. out has 2 n² entries (lo, hi per entry). Same operations
+   in the same order as the Lean spec. Returns 0. */
+static inline int iv64m_mul_xp(size_t n, const double *alo, const double *ahi,
+                               const double *x, double *out) {
+  for (size_t i = 0; i < n; i++) {
+    for (size_t l = 0; l < n; l++) {
+      iv64m_t acc = { 0.0, 0.0 };
+      for (size_t k = 0; k < n; k++) {
+        iv64m_t a = { alo[i * n + k], ahi[i * n + k] };
+        acc = ivm_add(acc, ivm_mulp(a, x[k * n + l]));
+      }
+      size_t p = i * n + l;
+      out[2 * p] = acc.lo;
+      out[2 * p + 1] = acc.hi;
+    }
+  }
+  return 0;
+}
+
+/* Untrusted symmetric eigensolver (cyclic Jacobi). Input a is n×n row-major
+   (symmetrised on entry). Output: n eigenvalues in ascending order, then n×n
+   eigenvectors (row-major, column j for eigenvalue j). Returns 0 / -1. */
+static inline int iv64m_approx_eig(size_t n, const double *a, double *out) {
+  if (n == 0) return 0;
+  size_t nn = n * n;
+  double *A = (double *)malloc(sizeof(double) * nn);
+  double *V = (double *)malloc(sizeof(double) * nn);
+  if (!A || !V) { free(A); free(V); return -1; }
+  for (size_t i = 0; i < n; i++) {
+    for (size_t j = 0; j < n; j++)
+      A[i * n + j] = 0.5 * (a[i * n + j] + a[j * n + i]);
+  }
+  for (size_t i = 0; i < n; i++)
+    for (size_t j = 0; j < n; j++)
+      V[i * n + j] = (i == j) ? 1.0 : 0.0;
+
+  const int max_sweeps = 64;
+  for (int sweep = 0; sweep < max_sweeps; sweep++) {
+    double off = 0.0, ad = 0.0;
+    for (size_t i = 0; i < n; i++) {
+      ad += fabs(A[i * n + i]);
+      for (size_t j = i + 1; j < n; j++) {
+        double v = A[i * n + j];
+        off += v * v;
+      }
+    }
+    off = sqrt(off);
+    if (off <= 1.1102230246251565e-16 * (1.0 + ad)) break;
+
+    for (size_t p = 0; p + 1 < n; p++) {
+      for (size_t q = p + 1; q < n; q++) {
+        double app = A[p * n + p], aqq = A[q * n + q], apq = A[p * n + q];
+        double scale = fabs(app) + fabs(aqq);
+        if (apq == 0.0 || fabs(apq) <= 1.1102230246251565e-16 * scale) {
+          A[p * n + q] = A[q * n + p] = 0.0;
+          continue;
+        }
+        double tau = (aqq - app) / (2.0 * apq);
+        double t;
+        if (!isfinite(tau) || fabs(tau) > 1.0e18)
+          t = 1.0 / (2.0 * tau);
+        else
+          t = copysign(1.0, tau) / (fabs(tau) + sqrt(1.0 + tau * tau));
+        if (!isfinite(t)) continue;
+        double c = 1.0 / sqrt(1.0 + t * t);
+        double s = t * c;
+        if (!isfinite(c) || !isfinite(s)) continue;
+        for (size_t k = 0; k < n; k++) {
+          if (k == p || k == q) continue;
+          double akp = A[k * n + p], akq = A[k * n + q];
+          double nkp = c * akp - s * akq;
+          double nkq = s * akp + c * akq;
+          A[k * n + p] = A[p * n + k] = nkp;
+          A[k * n + q] = A[q * n + k] = nkq;
+        }
+        A[p * n + p] = c * c * app - 2.0 * s * c * apq + s * s * aqq;
+        A[q * n + q] = s * s * app + 2.0 * s * c * apq + c * c * aqq;
+        A[p * n + q] = A[q * n + p] = 0.0;
+        for (size_t k = 0; k < n; k++) {
+          double vkp = V[k * n + p], vkq = V[k * n + q];
+          V[k * n + p] = c * vkp - s * vkq;
+          V[k * n + q] = s * vkp + c * vkq;
+        }
+      }
+    }
+  }
+
+  /* Sort eigenvalues ascending; permute columns of V. */
+  size_t *idx = (size_t *)malloc(sizeof(size_t) * n);
+  if (!idx) { free(A); free(V); return -1; }
+  for (size_t i = 0; i < n; i++) idx[i] = i;
+  for (size_t i = 0; i < n; i++) {
+    size_t m = i;
+    for (size_t j = i + 1; j < n; j++)
+      if (A[idx[j] * n + idx[j]] < A[idx[m] * n + idx[m]]) m = j;
+    size_t t = idx[i]; idx[i] = idx[m]; idx[m] = t;
+  }
+  for (size_t j = 0; j < n; j++) {
+    size_t col = idx[j];
+    out[j] = A[col * n + col];
+    /* 2-norm of column col, then copy normalised (largest entry ≥ 0). */
+    double n2 = 0.0, amax = 0.0; size_t imax = 0;
+    for (size_t i = 0; i < n; i++) {
+      double v = V[i * n + col];
+      n2 += v * v;
+      if (fabs(v) > fabs(amax)) { amax = v; imax = i; }
+    }
+    double inv = (n2 > 0.0 && isfinite(n2)) ? 1.0 / sqrt(n2) : 1.0;
+    if (amax < 0.0) inv = -inv;
+    (void)imax;
+    for (size_t i = 0; i < n; i++)
+      out[n + i * n + j] = V[i * n + col] * inv;
+  }
+  free(idx); free(A); free(V);
+  return 0;
+}
+
+
 #endif
