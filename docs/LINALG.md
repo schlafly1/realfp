@@ -17,13 +17,18 @@ closed with `native_decide`.
 
 - Lean (computation): `Interval64/LinSolve.lean`, `Interval64/LinDet.lean`,
   `Interval64/LinEig.lean` (namespace `Interval64.Lin`). No Mathlib needed.
-- C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c` (`iv64_lin_check`, `iv64_det_rho`,
-  `iv64_mul_xp`, and the untrusted `iv64_approx_inv`, `iv64_lu_inv`, `iv64_approx_eig`).
-- Proofs: `RealFPMathlib/RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet,LinEigAlg,LinEig}.lean`
+  Double-double residual variants: `Interval64/LinSolve128.lean`,
+  `Interval64/LinEig128.lean` (`linCheck128`, `eigCheck128`).
+- C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c` (`iv64_lin_check`, `iv64_lin_check128`,
+  `iv64_det_rho`, `iv64_mul_xp`, `iv64_mul_xp128`, and the untrusted `iv64_approx_inv`,
+  `iv64_approx_inv_dd`, `iv64_lu_inv`, `iv64_approx_eig`, `iv64_approx_eig_dd`).
+- Proofs: `RealFPMathlib/RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet,LinEigAlg,LinEig,LinSolve128,LinEig128}.lean`
   (namespace `RealFP.Lin`).
-- Examples: `RealFPMathlib/RealFPMathlib/Examples/LinSolve.lean` and `Examples/LinEig.lean`.
-- Tests: `linTests` and `eigTests` in `Interval64Test.lean`. Benchmarks:
-  `scripts/LinBench.lean`, `scripts/EigBench.lean`.
+- Examples: `RealFPMathlib/RealFPMathlib/Examples/LinSolve.lean` and `Examples/LinEig.lean`,
+  plus `Examples/LinSolve128.lean` (`hilbert12_invertible`) and
+  `Examples/LinEig128.lean` (`hilbert12_posDef`).
+- Tests: `linTests`, `eigTests`, `linTests128` and `eigTests128` in `Interval64Test.lean`.
+  Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`, `scripts/DDResSmoke.lean`.
 
 ## Quick start
 
@@ -77,6 +82,28 @@ theorem a2_check : eigWithin (ratMat 2 a2) [(0, 999999/1000000, 1000001/1000000)
 See `Examples/LinEig.lean` for complete proofs: `sym2_posDef`, `sym2_bounds`,
 `hilbert11_posDef`, `box2_bounds`.
 
+For worse-conditioned matrices, use the double-double residual path. The approximate
+inverse (or almost-orthogonal `X`) is still computed in floating point, but as a
+double-double, and the trusted residual `I − R A` (and `A X`) is computed in
+`Interval128`. The binary64 API is unchanged.
+
+```lean
+import RealFPMathlib.LinEig128
+open Interval64 Interval64.Lin RealFP.Lin Matrix
+
+def hq (i j : ℕ) : ℚ := 1 / ((i : ℚ) + j + 1)
+
+theorem h12_pd_check : eigIsPD128 (ratMat128 12 hq) = true := by native_decide
+
+-- H₁₂ is positive definite; `eigIsPD (ratMat 12 hq)` is false.
+theorem hilbert12_posDef : (Matrix.of fun i j : Fin 12 => ((hq i j : ℚ) : ℝ)).PosDef :=
+  posDef_of_eigIsPD128 h12_pd_check (by ext i j; simp [hq]; field_simp; ring)
+    (ratMat128_mem 12 hq)
+```
+
+`solveCheck128 (ratMat128 12 hq) (IRect128.eye 12)` similarly certifies that `H₁₂` is
+invertible. The same checks succeed through `H₂₁` (see `linTests128` / `eigTests128`).
+
 ## API
 
 **Data.**
@@ -107,6 +134,27 @@ See `Examples/LinEig.lean` for complete proofs: `sym2_posDef`, `sym2_bounds`,
 | `bounds_of_solveWithin` | `det A' ≠ 0` and `lo ≤ X_il ≤ hi` for each `(i,l,lo,hi) ∈ bnds` |
 | `vec_bounds_of_solveWithin` | the same for one right-hand side, `A' *ᵥ x = b` |
 | `inv_bounds_of_solveWithin` | with `B = IRect.eye n`: bounds on `(A'⁻¹)_ij` |
+
+**Linear systems, double-double residual** (`A : IMat128`, `B : IRect128`; point
+matrices `R` and `Xt` are `DDRect`). Tight outward `ofRat` into `Interval128` plus a
+double-double approximate inverse let `‖I − R A‖ < 1` hold well past the binary64
+limit.
+
+| Lean (`Interval64.Lin`) | meaning |
+|---|---|
+| `IMat128`, `IRect128`, `DDRect` | interval and double-double point matrices |
+| `ratMat128 n q`, `IRect128.eye n` | rationals and the identity, tight in `Interval128` |
+| `mkLinCert128 A B` | untrusted double-double `R`, `Xt`, `D` |
+| `linCheck128 A B R Xt D` | **the trusted check** (residual in `Interval128`) |
+| `solveCheck128 A B` / `solveEncl128 A B` | with a fresh certificate |
+| `solveWithin128 A B bnds` / `suggestBounds128` | plus rational bounds |
+
+| Theorem (`RealFP.Lin`) | statement, for all real `A' ∈ A`, `B' ∈ B` |
+|---|---|
+| `linCheck128_sound` | `det A' ≠ 0` and `(A'⁻¹B')_il` lies in the (binary64 hull of the) enclosure |
+| `mem_encl_of_linCheck128` | every `X` with `A' X = B'` lies in the enclosure |
+| `det_ne_zero_of_solveCheck128` | `det A' ≠ 0` |
+| `ratMat128_mem`, `eye128_mem` | membership for rational matrices and `I` |
 
 **Determinants:**
 
@@ -150,6 +198,25 @@ enclosure.
 | `lamMax_le_of_lamMaxLe` | every real eigenvalue of every `A' ∈ A` is `≤ s` |
 | `posDef_of_eigIsPD` | every real symmetric `A' ∈ A` is positive definite |
 | `bounds_of_eigWithin` | if `μ` already lies in interval `i`, the requested `(i, lo, hi)` holds |
+
+**Eigenvalues, double-double residual** (`A : IMat128`). A double-double Jacobi sweep
+produces `X`; the trusted products and the residual are in `Interval128`. Gershgorin
+disks are reported as binary64 hulls (`gEncl`), so the soundness argument reuses
+`mem_gEncl` / `eigenvalue_mem_ball`.
+
+| Lean (`Interval64.Lin`) | meaning |
+|---|---|
+| `mkEigCert128 A` | untrusted double-double `X` plus a `linCheck128` certificate |
+| `eigCheck128 A c` / `eigOK128 A` | **the trusted check** |
+| `eigEncl128 A c` / `eigI128 A` | the `n` Gershgorin intervals (binary64 hulls) |
+| `lamMinGe128` / `lamMaxLe128` / `eigIsPD128` / `eigWithin128` | as above |
+
+| Theorem (`RealFP.Lin`) | statement |
+|---|---|
+| `eigCheck128_sound`, `ev_mem_of_eigOK128` | every real eigenvalue of every real `A' ∈ A` lies in the union of the intervals |
+| `ev_mem_of_eigCheck128` | if `A'ᵀ = A'`, every `IsHermitian.eigenvalues i` lies in some interval |
+| `lamMin_ge_of_lamMinGe128` / `lamMax_le_of_lamMaxLe128` | every real eigenvalue is `≥ s` / `≤ s` |
+| `posDef_of_eigIsPD128` | every real symmetric `A' ∈ A` is positive definite |
 
 The existing `pdCheck` / `posDef_of_pdCheck` path is unchanged; `eigIsPD` also produces
 quantitative `λ_min` / `λ_max` enclosures.
@@ -305,19 +372,44 @@ residuals can certify as positive, so the lower bound is slightly negative and `
 fails, but `eigOK` still passes (through at least `H₃₀`). The linear solver, which inverts
 `A` rather than `X`, already fails at `H₁₂`.
 
+The double-double residual path certifies invertibility (`solveCheck128`) and
+positive definiteness (`eigIsPD128`) for Hilbert matrices through `n = 21`
+(PD fails at `n = 22`; invertibility fails at `n = 23`). The Gershgorin intervals
+are binary64 hulls of the `Interval128` enclosures, so their widths sit at about
+one unit in the last place (`≈ 6.7·10⁻¹⁶`); the certified lower bound on
+`λ_min(H₂₀)` is about `7.7·10⁻²⁹`. Times from compiled `ddres_smoke` (AVX-512), in ms:
+
+| n | solve64 | solve128 | pd64 | pd128 |
+|---|---|---|---|---|
+| 11 | 2.1 (pass) | 11 (pass) | 2.3 (pass) | 16 (pass) |
+| 12 | 2.5 (fail) | 13 (pass) | 2.7 (fail) | 19 (pass) |
+| 16 | 4.5 (fail) | 26 (pass) | 5.0 (fail) | 40 (pass) |
+| 20 | 7.5 (fail) | 47 (pass) | 8.3 (fail) | 70 (pass) |
+
+On well-conditioned matrices the binary64 path remains the faster default; use
+the 128-bit path when `solveCheck` or `eigIsPD` fails because of conditioning.
+
 ## Limitations
 
 - **`native_decide` only.** There is no kernel (`decide`) path. Proofs trust the Lean
   compiler and the C kernels; examples add the `native_decide` axiom (`#print axioms`).
-- **Ill-conditioning (linear systems and determinants).** The check needs `ρ < 1`, roughly
-  `cond(A)·2⁻⁵³·n < 1`, with `R` computed in binary64. Hilbert works up to `n = 11`, and
-  `n = 12` fails. There is no double-double residual or iterative refinement of `R`.
+- **Ill-conditioning (linear systems and determinants).** The binary64 check needs
+  `ρ < 1`, roughly `cond(A)·2⁻⁵³·n < 1`, with `R` computed in binary64. Hilbert works
+  up to `n = 11`, and `n = 12` fails. The double-double path (`linCheck128`,
+  `solveCheck128`) uses a double-double approximate inverse and an `Interval128`
+  residual; Hilbert invertibility is certified through `n = 21` (`α ≈ 6·10⁻⁴` at
+  `n = 20`). The check is still true at `n = 22` but not at `n = 23`. Absolute
+  inverse widths still grow like `cond(A)` and are huge for large
+  Hilbert inverses; use relative widths, or `det_ne_zero_of_solveCheck128` when you only
+  need invertibility. There is no GPU path.
 - **Eigenvalue tightness.** The check inverts the almost-orthogonal `X`, so it is not
-  limited by `cond(A)` in the same way. Residual error in the binary64 eigenvectors still
-  limits the smallest Hilbert eigenvalues: `H₁₁` is certified positive definite, `H₁₂` and
-  larger get a slightly negative lower bound on `λ_min`. Overlapping disks (tight clusters,
-  or `H₁₆` and larger) give a union enclosure, not a 1–1 assignment; `eigDisjoint` is
-  reported only, with no counting theorem in this version.
+  limited by `cond(A)` in the same way. Residual error in binary64 eigenvectors still
+  limits the smallest Hilbert eigenvalues on the binary64 path: `H₁₁` is certified
+  positive definite, `H₁₂` and larger get a slightly negative lower bound on `λ_min`.
+  The double-double path (`eigCheck128`, `eigIsPD128`, with a double-double Jacobi
+  sweep) certifies positive definiteness through `H₂₁` (`λ_min(H₂₀) ≈ 7.7·10⁻²⁹`).
+  Overlapping disks (tight clusters) still give a union enclosure, not a 1–1
+  assignment; `eigDisjoint` is reported only, with no counting theorem in this version.
 - **Real eigenvalues; intended use is symmetric.** `eigCheck_sound` encloses every *real*
   eigenvalue of every real `A' ∈ A`. Positive definiteness and “all `n` eigenvalues” use
   symmetry so that every eigenvalue is real. There is no enclosure of complex eigenvalues,

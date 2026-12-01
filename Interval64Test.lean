@@ -1,5 +1,7 @@
 import Interval64
 import Interval64CSpec
+import Interval64.LinSolve128
+import Interval64.LinEig128
 
 open Interval64 Interval64.Directed
 
@@ -1137,6 +1139,129 @@ def eigTests : IO Nat := do
   fails := fails + evFails
   return fails
 
+
+def linTests128 : IO Nat := do
+  let mut fails := 0
+  -- 1. linOut128 / mulXPOut128: C vs Lean spec, bit-exact.
+  let mut s : UInt64 := 0x1234ABCD
+  let mut nCases := 0
+  let mut bad := 0
+  for n in [0, 1, 2, 3, 5, 8] do
+    for m in [1, 2] do
+      for rep in [0:3] do
+        let special := rep % 2 == 1
+        let mut lh : Array Float := #[]
+        let mut ll : Array Float := #[]
+        let mut uh : Array Float := #[]
+        let mut ul : Array Float := #[]
+        for _ in [0:n*n] do
+          s := xorshift s; let a := randFloat s special
+          s := xorshift s; let b := randFloat s special
+          lh := lh.push (min a b); ll := ll.push 0
+          uh := uh.push (max a b); ul := ul.push 0
+        let A : IMat128 := ⟨n, ⟨lh⟩, ⟨ll⟩, ⟨uh⟩, ⟨ul⟩⟩
+        let mut blh : Array Float := #[]
+        let mut bll : Array Float := #[]
+        let mut buh : Array Float := #[]
+        let mut bul : Array Float := #[]
+        for _ in [0:n*m] do
+          s := xorshift s; let a := randFloat s special
+          s := xorshift s; let b := randFloat s special
+          blh := blh.push (min a b); bll := bll.push 0
+          buh := buh.push (max a b); bul := bul.push 0
+        let B : IRect128 := ⟨n, m, ⟨blh⟩, ⟨bll⟩, ⟨buh⟩, ⟨bul⟩⟩
+        let mut sR := s
+        let mut Rhi : Array Float := #[]
+        let mut Rlo : Array Float := #[]
+        for _ in [0:n*n] do
+          sR := xorshift sR; Rhi := Rhi.push (randFloat sR special)
+          sR := xorshift sR; Rlo := Rlo.push (randFloat sR special)
+        let R : DDRect := ⟨n, n, ⟨Rhi⟩, ⟨Rlo⟩⟩
+        let mut Xthi : Array Float := #[]
+        let mut Xtlo : Array Float := #[]
+        for _ in [0:n*m] do
+          sR := xorshift sR; Xthi := Xthi.push (randFloat sR special)
+          sR := xorshift sR; Xtlo := Xtlo.push (randFloat sR special)
+        let Xt : DDRect := ⟨n, m, ⟨Xthi⟩, ⟨Xtlo⟩⟩
+        let mut Dv : Array Float := #[]
+        for _ in [0:m] do
+          sR := xorshift sR; Dv := Dv.push (randFloat sR special)
+        s := sR
+        let D := FloatArray.mk Dv
+        let c := Lin.mkLinCert128 A B
+        for (R', Xt', D') in [(R, Xt, D), (c.R, c.Xt, c.D)] do
+          let x := Lin.linOut128C A B R' Xt' D'
+          let y := Lin.linSpec128 A B R' Xt' D'
+          nCases := nCases + 1
+          if x.size != y.size then bad := bad + 1
+          else for k in [0:x.size] do
+            if !sameBitsOrNaN x[k]! y[k]! then bad := bad + 1
+  IO.println s!"linOut128C C vs spec: {nCases} cases, {bad} mismatches"
+  fails := fails + bad
+  -- 2. Hilbert invertibility: binary64 through n=11, double-double through n=20.
+  let hilb64 := fun n => IMat.ofFn n fun i j => ofRat (1 / (i + j + 1 : Rat))
+  let hilb128 := fun n => Lin.ratMat128 n fun i j => 1 / (i + j + 1 : Rat)
+  let mut hFails := 0
+  for n in [1:12] do
+    if !Lin.solveCheck (hilb64 n) (IRect.eye n) then hFails := hFails + 1
+    if !Lin.solveCheck128 (hilb128 n) (IRect128.eye n) then hFails := hFails + 1
+  for n in [12:21] do
+    if Lin.solveCheck (hilb64 n) (IRect.eye n) then hFails := hFails + 1
+    if !Lin.solveCheck128 (hilb128 n) (IRect128.eye n) then hFails := hFails + 1
+  IO.println s!"Hilbert solveCheck128 (true 1..20; solveCheck false from 12): {hFails} failures"
+  fails := fails + hFails
+  return fails
+
+def eigTests128 : IO Nat := do
+  let mut fails := 0
+  -- 1. mulXPOut128 C vs Lean spec, bit-exact.
+  let mut s : UInt64 := 0x1234ABCD
+  let mut nCases := 0
+  let mut bad := 0
+  for n in [0, 1, 2, 3, 5, 8] do
+    for rep in [0:3] do
+      let special := rep % 2 == 1
+      let mut lh : Array Float := #[]
+      let mut ll : Array Float := #[]
+      let mut uh : Array Float := #[]
+      let mut ul : Array Float := #[]
+      let mut xh : Array Float := #[]
+      let mut xl : Array Float := #[]
+      for _ in [0:n*n] do
+        s := xorshift s; let a := randFloat s special
+        s := xorshift s; let b := randFloat s special
+        lh := lh.push (min a b); ll := ll.push 0
+        uh := uh.push (max a b); ul := ul.push 0
+        s := xorshift s; xh := xh.push (randFloat s special)
+        s := xorshift s; xl := xl.push (randFloat s special)
+      let A : IMat128 := ⟨n, ⟨lh⟩, ⟨ll⟩, ⟨uh⟩, ⟨ul⟩⟩
+      let X : DDRect := ⟨n, n, ⟨xh⟩, ⟨xl⟩⟩
+      let u := Lin.mulXPOut128C A X
+      let v := Lin.mulXPSpec128 A X
+      nCases := nCases + 1
+      if u.size != v.size then bad := bad + 1
+      else for k in [0:u.size] do
+        if !sameBitsOrNaN u[k]! v[k]! then bad := bad + 1
+  IO.println s!"mulXPOut128C C vs spec: {nCases} cases, {bad} mismatches"
+  fails := fails + bad
+  -- 2. Hilbert PD: binary64 through n=11, double-double through n=20.
+  let hilb64 := fun n => IMat.ofFn n fun i j => ofRat (1 / (i + j + 1 : Rat))
+  let hilb128 := fun n => Lin.ratMat128 n fun i j => 1 / (i + j + 1 : Rat)
+  let mut evFails := 0
+  for n in [1:12] do
+    if !Lin.eigIsPD (hilb64 n) then evFails := evFails + 1
+    if !Lin.eigIsPD128 (hilb128 n) then evFails := evFails + 1
+  for n in [12:21] do
+    if Lin.eigIsPD (hilb64 n) then evFails := evFails + 1
+    if !Lin.eigIsPD128 (hilb128 n) then evFails := evFails + 1
+  -- rejected zero X
+  let A2 := Lin.ratMat128 2 fun i j => if i == j then 2 else 1
+  let Z : DDRect := ⟨2, 2, FloatArray.ofFn 4 fun _ => 0, FloatArray.ofFn 4 fun _ => 0⟩
+  if Lin.eigCheck128 A2 ⟨Z, Z, Z, FloatArray.ofFn 2 fun _ => 1⟩ then evFails := evFails + 1
+  IO.println s!"eigIsPD128 (Hilbert PD 1..20; eigIsPD false from 12; rejected X=0): {evFails} failures"
+  fails := fails + evFails
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
   IO.println s!"C backend: {backendName}"
@@ -1334,13 +1459,15 @@ def main : IO UInt32 := do
   IO.println "----- verified linear algebra -----"
   let linFails ← linTests
   let eigFails ← eigTests
+  let lin128Fails ← linTests128
+  let eig128Fails ← eigTests128
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + lin128Fails + eig128Fails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} lin128={lin128Fails} eig128={eig128Fails} ckern={cFails2}"
     return 1

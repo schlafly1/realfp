@@ -6,6 +6,23 @@ between minor versions.
 
 ## Unreleased
 
+- **Double-double residual for linear systems and eigenvalues** ([docs/LINALG.md](docs/LINALG.md)):
+  `linCheck128` / `eigCheck128` compute the trusted residual `I − R A` (and `A X`) in
+  `Interval128`, with a double-double approximate inverse and a double-double Jacobi
+  sweep. The existing binary64 `linCheck` / `eigCheck` paths are unchanged. Hilbert
+  invertibility and positive definiteness are certified through `H₂₁` (`H₁₂` is the first
+  size the binary64 path cannot handle).
+  - Lean specs `Interval64/{LinSolve128,LinEig128}.lean`; C kernels `iv64_lin_check128`,
+    `iv64_mul_xp128`, and untrusted `iv64_approx_inv_dd`, `iv64_approx_eig_dd`,
+    `iv64_mid_dd`, `iv64_refine_dd`.
+  - Soundness `RealFPMathlib/{LinSolve128,LinEig128}.lean`: `linCheck128_sound`,
+    `eigCheck128_sound`, `posDef_of_eigIsPD128`, `det_ne_zero_of_solveCheck128`.
+    Standard axioms only.
+  - Examples `Examples/LinSolve128.lean` (`hilbert12_invertible`) and
+    `Examples/LinEig128.lean` (`hilbert12_posDef`).
+  - Tests `linTests128` / `eigTests128` in `Interval64Test.lean`; smoke and comparison
+    `scripts/DDResSmoke.lean`.
+
 - **Verified eigenvalue enclosures** ([docs/LINALG.md](docs/LINALG.md)): for a real
   symmetric matrix, or every symmetric member of an interval box, an untrusted Jacobi
   eigendecomposition plus a trusted check (interval `A X`, `linCheck` on the almost
