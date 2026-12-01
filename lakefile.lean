@@ -250,6 +250,17 @@ lean_exe gpulin_lean_bench where
   root := `GpuLinBench
   moreLeancArgs := #["-O3"]
 
+/-- Differential test of the pure-Lean directed-rounding kernels against the spec and the C kernels. -/
+lean_exe interval64_puretest where
+  root := `Interval64PureTest
+  moreLeancArgs := #["-O3"]
+
+/-- Speed of the pure-Lean kernels vs the C kernels vs the spec (scripts/PureBenchC.lean). -/
+lean_exe interval64_purebench where
+  srcDir := "scripts"
+  root := `PureBenchC
+  moreLeancArgs := #["-O3"]
+
 lean_lib Interval128Tests
 
 lean_lib Interval128DyTests
