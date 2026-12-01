@@ -59,7 +59,11 @@ package «interval64» where
   -- (and therefore the `@[implemented_by]` C kernels). Off in the pure-Lean build: there is no
   -- C code to load, and building and loading a dynamic library is exactly what native Windows blocks.
   precompileModules := !usePure
-  moreLinkArgs := #["-lm"]
+  -- Pure build: the (never called) `@[extern]` stubs of the C kernels must not stay linked.
+  -- Per-function sections let the linker drop them (on Windows/COFF, otherwise one `.text` section
+  -- per object file keeps every reference alive and the link fails with undefined `iv64_*`).
+  moreLeancArgs := if usePure then #["-ffunction-sections"] else #[]
+  moreLinkArgs := #["-lm"] ++ (if usePure then #["-Wl,--gc-sections"] else #[])
 
 /-- True when Lake runs on x86_64 (the C kernels are built for the host). -/
 def isX86_64 : Bool := System.Platform.target.startsWith "x86_64"
