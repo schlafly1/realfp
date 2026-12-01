@@ -16,6 +16,14 @@
 #ifndef INTERVAL128_H
 #define INTERVAL128_H
 
+#if defined(__CUDACC_RTC__)
+/* CUDA device backend (NVRTC, c/iv64_gpu.c): CUDA's per-instruction IEEE directed
+   rounding (__dadd_rd ...), i.e. the same results as the AVX-512 backend. The
+   includes and fesetround are host-only; c/iv64_gpu_prelude.h supplies the macros. */
+#define I128_CUDA 1
+#define I128_AVX512 0
+#else
+#define I128_CUDA 0
 #include <math.h>
 #include <float.h>
 #include <fenv.h>
@@ -29,6 +37,7 @@
 #else
 #define I128_AVX512 0
 #endif
+#endif
 
 typedef struct { double lh, ll, uh, ul; } i128_t;
 typedef struct { double hi, lo; } i128_dd;
@@ -38,6 +47,7 @@ typedef struct { double lo, hi; } i128_iv64;
 #define I128_FE_HOOK() ((void)0)
 #endif
 
+#if !I128_CUDA
 /* fesetround fma: correct directed FMA anywhere (slow; saves/restores the mode). */
 static inline double i128_fe_fma(double a, double b, double c, int up) {
   I128_FE_HOOK();
@@ -48,8 +58,29 @@ static inline double i128_fe_fma(double a, double b, double c, int up) {
   fesetround(old);
   return r;
 }
+#endif
 
-#if I128_AVX512
+#if I128_CUDA
+static inline double add_dn(double a, double b) { return __dadd_rd(a, b); }
+static inline double add_up(double a, double b) { return __dadd_ru(a, b); }
+static inline double sub_dn(double a, double b) { return __dsub_rd(a, b); }
+static inline double sub_up(double a, double b) { return __dsub_ru(a, b); }
+static inline double mul_dn(double a, double b) { return __dmul_rd(a, b); }
+static inline double mul_up(double a, double b) { return __dmul_ru(a, b); }
+static inline double div_dn(double a, double b) { return __ddiv_rd(a, b); }
+static inline double div_up(double a, double b) { return __ddiv_ru(a, b); }
+static inline double sqrt_dn(double a) { return __dsqrt_rd(a); }
+static inline double sqrt_up(double a) { return __dsqrt_ru(a); }
+static inline double fma_dn(double a, double b, double c) { return __fma_rd(a, b, c); }
+static inline double fma_up(double a, double b, double c) { return __fma_ru(a, b, c); }
+/* Error-free patterns: plain directed FMA (as in the AVX-512 backend). */
+static inline double perr_dn(double a, double b, double p) { return fma_dn(a, b, -p); }
+static inline double perr_up(double a, double b, double p) { return fma_up(a, b, -p); }
+static inline double drem_dn(double q, double b, double a) { return fma_dn(-q, b, a); }
+static inline double drem_up(double q, double b, double a) { return fma_up(-q, b, a); }
+static inline double srem_dn(double s, double a) { return fma_dn(-s, s, a); }
+static inline double srem_up(double s, double a) { return fma_up(-s, s, a); }
+#elif I128_AVX512
 #define I128_RD (_MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC)
 #define I128_RU (_MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC)
 #define I128_BIN(name, intr, mode) \

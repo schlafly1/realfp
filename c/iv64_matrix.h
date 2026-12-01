@@ -8,9 +8,11 @@
 #ifndef IV64_MATRIX_H
 #define IV64_MATRIX_H
 
+#if !defined(__CUDACC_RTC__)
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
+#endif
 #include "interval128.h"
 
 typedef struct { double lo, hi; } iv64m_t;
