@@ -464,4 +464,420 @@ static inline int iv64m_approx_eig(size_t n, const double *a, double *out) {
 }
 
 
+
+/* ---------- Interval128 residual (Interval64.Lin.linSpec128) ---------- */
+
+static inline i128_t i128z(void) { return (i128_t){ 0.0, 0.0, 0.0, 0.0 }; }
+static inline i128_t i128pt(double x) { return (i128_t){ x, 0.0, x, 0.0 }; }
+static inline i128_t i128at4(const double *lh, const double *ll,
+                            const double *uh, const double *ul, size_t k) {
+  return (i128_t){ lh[k], ll[k], uh[k], ul[k] };
+}
+static inline i128_t i128dd(const double *hi, const double *lo, size_t k) {
+  double h = hi[k], l = lo[k];
+  return (i128_t){ h, l, h, l };
+}
+
+/* Interval64.Lin.linSpec128 on dense row-major arrays (already padded with 0):
+   A: 4 arrays n×n, B: 4 arrays n×m, R/Xt: hi,lo, D: m. out has 3nm + n
+   binary64 hulls. Same Interval128 operations in the same order as the Lean
+   spec. Returns 0 / -1. */
+static inline int iv64m_lin128(size_t n, size_t m,
+                               const double *Alh, const double *All,
+                               const double *Auh, const double *Aul,
+                               const double *Blh, const double *Bll,
+                               const double *Buh, const double *Bul,
+                               const double *Rhi, const double *Rlo,
+                               const double *Xthi, const double *Xtlo,
+                               const double *d, double *out) {
+  size_t nn = n * n, nm = n * m;
+  i128_t *C = (i128_t *)malloc(sizeof(i128_t) * (nn ? nn : 1));
+  i128_t *RES = (i128_t *)malloc(sizeof(i128_t) * (nm ? nm : 1));
+  i128_t *RHO = (i128_t *)malloc(sizeof(i128_t) * (n ? n : 1));
+  if (!C || !RES || !RHO) { free(C); free(RES); free(RHO); return -1; }
+  /* C i j = δ_ij - Σ_k R i k * A k j */
+  for (size_t i = 0; i < n; i++) {
+    i128_t *row = C + i * n;
+    for (size_t j = 0; j < n; j++) row[j] = i128z();
+    for (size_t k = 0; k < n; k++) {
+      i128_t x = i128dd(Rhi, Rlo, i * n + k);
+      for (size_t j = 0; j < n; j++)
+        row[j] = i128k_add(row[j], i128k_mul(x, i128at4(Alh, All, Auh, Aul, k * n + j)));
+    }
+    for (size_t j = 0; j < n; j++) {
+      i128_t e = (i == j) ? i128pt(1.0) : i128z();
+      row[j] = i128k_sub(e, row[j]);
+    }
+    i128_t s = i128z();
+    for (size_t j = 0; j < n; j++) s = i128k_add(s, i128k_abs(row[j]));
+    RHO[i] = s;
+  }
+  /* res k l = B k l - Σ_j A k j * Xt j l */
+  for (size_t k = 0; k < n; k++) {
+    i128_t *row = RES + k * m;
+    for (size_t l = 0; l < m; l++) row[l] = i128z();
+    for (size_t j = 0; j < n; j++) {
+      i128_t a = i128at4(Alh, All, Auh, Aul, k * n + j);
+      for (size_t l = 0; l < m; l++)
+        row[l] = i128k_add(row[l], i128k_mul(a, i128dd(Xthi, Xtlo, j * m + l)));
+    }
+    for (size_t l = 0; l < m; l++)
+      row[l] = i128k_sub(i128at4(Blh, Bll, Buh, Bul, k * m + l), row[l]);
+  }
+  i128_t *Z = (i128_t *)malloc(sizeof(i128_t) * (m ? m : 1));
+  if (!Z) { free(C); free(RES); free(RHO); return -1; }
+  for (size_t i = 0; i < n; i++) {
+    /* Z i l = Σ_k R i k * res k l */
+    for (size_t l = 0; l < m; l++) Z[l] = i128z();
+    for (size_t k = 0; k < n; k++) {
+      i128_t x = i128dd(Rhi, Rlo, i * n + k);
+      const i128_t *rr = RES + k * m;
+      for (size_t l = 0; l < m; l++) Z[l] = i128k_add(Z[l], i128k_mul(x, rr[l]));
+    }
+    for (size_t l = 0; l < m; l++) {
+      double dl = d[l];
+      i128_t t = i128k_add(i128k_abs(Z[l]), i128k_mul(RHO[i], i128pt(dl)));
+      i128_t acc = i128z();
+      i128_t di = (i128_t){ -dl, 0.0, dl, 0.0 };
+      for (size_t j = 0; j < n; j++) acc = i128k_add(acc, i128k_mul(C[i * n + j], di));
+      i128_t e = i128k_add(i128dd(Xthi, Xtlo, i * m + l), i128k_add(Z[l], acc));
+      size_t p = i * m + l;
+      i128_iv64 th = iv_hull(t), eh = iv_hull(e);
+      out[3 * p] = th.hi;
+      out[3 * p + 1] = eh.lo;
+      out[3 * p + 2] = eh.hi;
+    }
+  }
+  for (size_t i = 0; i < n; i++) out[3 * nm + i] = iv_hull(RHO[i]).hi;
+  free(C); free(RES); free(RHO); free(Z);
+  return 0;
+}
+
+/* Interval64.Lin.mulXPSpec128: (A X) i l = Σ_k A i k * X k l, X an n×n
+   double-double point matrix. out has 4 n² entries (lh,ll,uh,ul per entry).
+   Same operations in the same order as the Lean spec. Returns 0. */
+static inline int iv64m_mul_xp128(size_t n,
+                                  const double *Alh, const double *All,
+                                  const double *Auh, const double *Aul,
+                                  const double *Xhi, const double *Xlo,
+                                  double *out) {
+  for (size_t i = 0; i < n; i++) {
+    for (size_t l = 0; l < n; l++) {
+      i128_t acc = i128z();
+      for (size_t k = 0; k < n; k++) {
+        i128_t a = i128at4(Alh, All, Auh, Aul, i * n + k);
+        acc = i128k_add(acc, i128k_mul(a, i128dd(Xhi, Xlo, k * n + l)));
+      }
+      size_t p = i * n + l;
+      out[4 * p]     = acc.lh;
+      out[4 * p + 1] = acc.ll;
+      out[4 * p + 2] = acc.uh;
+      out[4 * p + 3] = acc.ul;
+    }
+  }
+  return 0;
+}
+
+/* ---------- Untrusted round-to-nearest double-double arithmetic ---------- */
+
+typedef struct { double hi, lo; } ivdd_t;
+
+static inline ivdd_t ivdd_two_sum(double a, double b) {
+  double s = a + b;
+  double v = s - a;
+  return (ivdd_t){ s, (a - (s - v)) + (b - v) };
+}
+static inline ivdd_t ivdd_quick_sum(double a, double b) {
+  double s = a + b;
+  return (ivdd_t){ s, b - (s - a) };
+}
+static inline ivdd_t ivdd_two_prod(double a, double b) {
+  double p = a * b;
+  return (ivdd_t){ p, fma(a, b, -p) };
+}
+static inline ivdd_t ivdd_add(ivdd_t a, ivdd_t b) {
+  ivdd_t s = ivdd_two_sum(a.hi, b.hi);
+  ivdd_t t = ivdd_two_sum(a.lo, b.lo);
+  s.lo += t.hi;
+  s = ivdd_quick_sum(s.hi, s.lo);
+  s.lo += t.lo;
+  return ivdd_quick_sum(s.hi, s.lo);
+}
+static inline ivdd_t ivdd_sub(ivdd_t a, ivdd_t b) {
+  return ivdd_add(a, (ivdd_t){ -b.hi, -b.lo });
+}
+static inline ivdd_t ivdd_mul(ivdd_t a, ivdd_t b) {
+  ivdd_t p = ivdd_two_prod(a.hi, b.hi);
+  p.lo = fma(a.hi, b.lo, p.lo);
+  p.lo = fma(a.lo, b.hi, p.lo);
+  p = ivdd_quick_sum(p.hi, p.lo);
+  p.lo = fma(a.lo, b.lo, p.lo);
+  return ivdd_quick_sum(p.hi, p.lo);
+}
+static inline ivdd_t ivdd_div(ivdd_t a, ivdd_t b) {
+  double q1 = a.hi / b.hi;
+  ivdd_t r = ivdd_sub(a, ivdd_mul(b, (ivdd_t){ q1, 0.0 }));
+  double q2 = r.hi / b.hi;
+  r = ivdd_sub(r, ivdd_mul(b, (ivdd_t){ q2, 0.0 }));
+  double q3 = r.hi / b.hi;
+  ivdd_t s = ivdd_add((ivdd_t){ q1, 0.0 }, (ivdd_t){ q2, 0.0 });
+  return ivdd_add(s, (ivdd_t){ q3, 0.0 });
+}
+static inline ivdd_t ivdd_sqrt(ivdd_t a) {
+  if (!(a.hi > 0.0)) return (ivdd_t){ sqrt(a.hi), 0.0 };
+  double s = sqrt(a.hi);
+  ivdd_t ss = ivdd_mul((ivdd_t){ s, 0.0 }, (ivdd_t){ s, 0.0 });
+  ivdd_t r = ivdd_sub(a, ss);
+  ivdd_t den = (ivdd_t){ 2.0 * s, 0.0 };
+  return ivdd_add((ivdd_t){ s, 0.0 }, ivdd_div(r, den));
+}
+static inline double ivdd_abs_hi(ivdd_t a) { return fabs(a.hi); }
+
+/* Untrusted symmetric eigensolver in RN double-double (cyclic Jacobi).
+   Input A is n×n, hi/lo row-major (symmetrised on entry). Output packed:
+   2 n eigenvalue words (hi, lo) in ascending order, then 2 n² eigenvector
+   words (hi, lo per entry, row-major, column j for eigenvalue j).
+   Returns 0 / -1. */
+static inline int iv64m_approx_eig_dd(size_t n, const double *ahi, const double *alo,
+                                      double *out) {
+  if (n == 0) return 0;
+  size_t nn = n * n;
+  ivdd_t *A = (ivdd_t *)malloc(sizeof(ivdd_t) * nn);
+  ivdd_t *V = (ivdd_t *)malloc(sizeof(ivdd_t) * nn);
+  if (!A || !V) { free(A); free(V); return -1; }
+  for (size_t i = 0; i < n; i++) {
+    for (size_t j = 0; j < n; j++) {
+      ivdd_t x = { ahi[i * n + j], alo[i * n + j] };
+      ivdd_t y = { ahi[j * n + i], alo[j * n + i] };
+      A[i * n + j] = ivdd_mul(ivdd_add(x, y), (ivdd_t){ 0.5, 0.0 });
+    }
+  }
+  for (size_t i = 0; i < n; i++)
+    for (size_t j = 0; j < n; j++)
+      V[i * n + j] = (ivdd_t){ (i == j) ? 1.0 : 0.0, 0.0 };
+
+  const int max_sweeps = 80;
+  const double eps = 1.232595164407831e-32; /* 2^-106 */
+  for (int sweep = 0; sweep < max_sweeps; sweep++) {
+    double off = 0.0, ad = 0.0;
+    for (size_t i = 0; i < n; i++) {
+      ad += fabs(A[i * n + i].hi);
+      for (size_t j = i + 1; j < n; j++) {
+        double v = A[i * n + j].hi;
+        off += v * v;
+      }
+    }
+    off = sqrt(off);
+    if (off <= eps * (1.0 + ad)) break;
+
+    for (size_t p = 0; p + 1 < n; p++) {
+      for (size_t q = p + 1; q < n; q++) {
+        ivdd_t app = A[p * n + p], aqq = A[q * n + q], apq = A[p * n + q];
+        double scale = fabs(app.hi) + fabs(aqq.hi);
+        if ((apq.hi == 0.0 && apq.lo == 0.0) || fabs(apq.hi) <= eps * scale) {
+          A[p * n + q] = A[q * n + p] = (ivdd_t){ 0.0, 0.0 };
+          continue;
+        }
+        ivdd_t two_apq = ivdd_add(apq, apq);
+        ivdd_t tau = ivdd_div(ivdd_sub(aqq, app), two_apq);
+        ivdd_t t, one = { 1.0, 0.0 };
+        if (!isfinite(tau.hi) || fabs(tau.hi) > 1.0e18) {
+          t = ivdd_div(one, ivdd_add(tau, tau));
+        } else {
+          ivdd_t at = (ivdd_t){ fabs(tau.hi), tau.hi < 0 ? -tau.lo : tau.lo };
+          ivdd_t root = ivdd_sqrt(ivdd_add(one, ivdd_mul(tau, tau)));
+          ivdd_t den = ivdd_add(at, root);
+          t = ivdd_div(one, den);
+          if (tau.hi < 0) { t.hi = -t.hi; t.lo = -t.lo; }
+        }
+        if (!isfinite(t.hi)) continue;
+        ivdd_t c = ivdd_div(one, ivdd_sqrt(ivdd_add(one, ivdd_mul(t, t))));
+        ivdd_t s = ivdd_mul(t, c);
+        if (!isfinite(c.hi) || !isfinite(s.hi)) continue;
+        for (size_t k = 0; k < n; k++) {
+          if (k == p || k == q) continue;
+          ivdd_t akp = A[k * n + p], akq = A[k * n + q];
+          ivdd_t nkp = ivdd_sub(ivdd_mul(c, akp), ivdd_mul(s, akq));
+          ivdd_t nkq = ivdd_add(ivdd_mul(s, akp), ivdd_mul(c, akq));
+          A[k * n + p] = A[p * n + k] = nkp;
+          A[k * n + q] = A[q * n + k] = nkq;
+        }
+        /* [c, -s; s, c]^T [app, apq; apq, aqq] [c, -s; s, c] */
+        ivdd_t cc = ivdd_mul(c, c), ss = ivdd_mul(s, s), sc = ivdd_mul(s, c);
+        A[p * n + p] = ivdd_add(ivdd_sub(ivdd_mul(cc, app), ivdd_mul(ivdd_add(sc, sc), apq)), ivdd_mul(ss, aqq));
+        A[q * n + q] = ivdd_add(ivdd_add(ivdd_mul(ss, app), ivdd_mul(ivdd_add(sc, sc), apq)), ivdd_mul(cc, aqq));
+        A[p * n + q] = A[q * n + p] = (ivdd_t){ 0.0, 0.0 };
+        for (size_t k = 0; k < n; k++) {
+          ivdd_t vkp = V[k * n + p], vkq = V[k * n + q];
+          V[k * n + p] = ivdd_sub(ivdd_mul(c, vkp), ivdd_mul(s, vkq));
+          V[k * n + q] = ivdd_add(ivdd_mul(s, vkp), ivdd_mul(c, vkq));
+        }
+      }
+    }
+  }
+
+  size_t *idx = (size_t *)malloc(sizeof(size_t) * n);
+  if (!idx) { free(A); free(V); return -1; }
+  for (size_t i = 0; i < n; i++) idx[i] = i;
+  for (size_t i = 0; i < n; i++) {
+    size_t m = i;
+    for (size_t j = i + 1; j < n; j++)
+      if (A[idx[j] * n + idx[j]].hi < A[idx[m] * n + idx[m]].hi) m = j;
+    size_t tmp = idx[i]; idx[i] = idx[m]; idx[m] = tmp;
+  }
+  for (size_t j = 0; j < n; j++) {
+    size_t col = idx[j];
+    out[2 * j] = A[col * n + col].hi;
+    out[2 * j + 1] = A[col * n + col].lo;
+    ivdd_t n2 = { 0.0, 0.0 };
+    double amax = 0.0;
+    for (size_t i = 0; i < n; i++) {
+      ivdd_t v = V[i * n + col];
+      n2 = ivdd_add(n2, ivdd_mul(v, v));
+      if (fabs(v.hi) > fabs(amax)) amax = v.hi;
+    }
+    ivdd_t inv = (n2.hi > 0.0 && isfinite(n2.hi)) ? ivdd_div((ivdd_t){ 1.0, 0.0 }, ivdd_sqrt(n2))
+                                                  : (ivdd_t){ 1.0, 0.0 };
+    if (amax < 0.0) { inv.hi = -inv.hi; inv.lo = -inv.lo; }
+    for (size_t i = 0; i < n; i++) {
+      ivdd_t v = ivdd_mul(V[i * n + col], inv);
+      size_t p = n + i * n + j;
+      out[2 * p] = v.hi;
+      out[2 * p + 1] = v.lo;
+    }
+  }
+  free(idx); free(A); free(V);
+  return 0;
+}
+
+
+/* Gauss–Jordan inverse in RN double-double with partial pivoting (untrusted).
+   Input A is n×n, hi/lo row-major. Output packed 2 n² (hi, lo per entry).
+   Writes NaN everywhere if a pivot is 0. Returns 0 / -1. */
+static inline int iv64m_approx_inv_dd(size_t n, const double *ahi, const double *alo,
+                                      double *out) {
+  size_t nn = n * n, n2 = 2 * n;
+  ivdd_t *w = (ivdd_t *)malloc(sizeof(ivdd_t) * (n ? n * n2 : 1));
+  if (!w) return -1;
+  for (size_t i = 0; i < n; i++) {
+    for (size_t j = 0; j < n; j++) {
+      w[i * n2 + j] = (ivdd_t){ ahi[i * n + j], alo[i * n + j] };
+      w[i * n2 + n + j] = (ivdd_t){ (i == j) ? 1.0 : 0.0, 0.0 };
+    }
+  }
+  int ok = 1;
+  for (size_t c = 0; c < n; c++) {
+    size_t p = c;
+    double best = ivdd_abs_hi(w[c * n2 + c]);
+    for (size_t i = c + 1; i < n; i++) {
+      double v = ivdd_abs_hi(w[i * n2 + c]);
+      if (v > best) { best = v; p = i; }
+    }
+    if (!(best > 0.0) || !isfinite(best)) { ok = 0; break; }
+    if (p != c) {
+      for (size_t j = 0; j < n2; j++) {
+        ivdd_t tmp = w[c * n2 + j];
+        w[c * n2 + j] = w[p * n2 + j];
+        w[p * n2 + j] = tmp;
+      }
+    }
+    ivdd_t piv = w[c * n2 + c];
+    ivdd_t invp = ivdd_div((ivdd_t){ 1.0, 0.0 }, piv);
+    for (size_t j = 0; j < n2; j++) w[c * n2 + j] = ivdd_mul(w[c * n2 + j], invp);
+    for (size_t i = 0; i < n; i++) if (i != c) {
+      ivdd_t f = w[i * n2 + c];
+      if (f.hi == 0.0 && f.lo == 0.0) continue;
+      for (size_t j = 0; j < n2; j++)
+        w[i * n2 + j] = ivdd_sub(w[i * n2 + j], ivdd_mul(f, w[c * n2 + j]));
+    }
+  }
+  if (!ok) {
+    size_t outn = 2 * nn;
+    for (size_t k = 0; k < outn; k++) out[k] = NAN;
+  } else {
+    for (size_t i = 0; i < n; i++)
+      for (size_t j = 0; j < n; j++) {
+        ivdd_t v = w[i * n2 + n + j];
+        out[2 * (i * n + j)] = v.hi;
+        out[2 * (i * n + j) + 1] = v.lo;
+      }
+  }
+  free(w);
+  return 0;
+}
+
+/* Untrusted RN double-double product: (R * b)_il = Σ_k R_ik * b_kl, left to
+   right. R is n×n, b is n×m, hi/lo row-major. out packed 2 n m. Returns 0. */
+static inline int iv64m_mul_dd(size_t n, size_t m,
+                               const double *Rhi, const double *Rlo,
+                               const double *bhi, const double *blo,
+                               double *out) {
+  for (size_t i = 0; i < n; i++) {
+    for (size_t l = 0; l < m; l++) {
+      ivdd_t s = { 0.0, 0.0 };
+      for (size_t k = 0; k < n; k++) {
+        ivdd_t r = { Rhi[i * n + k], Rlo[i * n + k] };
+        ivdd_t b = { bhi[k * m + l], blo[k * m + l] };
+        s = ivdd_add(s, ivdd_mul(r, b));
+      }
+      size_t p = i * m + l;
+      out[2 * p] = s.hi;
+      out[2 * p + 1] = s.lo;
+    }
+  }
+  return 0;
+}
+
+/* Untrusted residual iteration: Xt ← Xt + R (B - A Xt), all RN double-double.
+   A,R n×n; B,Xt n×m. out packed 2 n m. Returns 0 / -1. */
+static inline int iv64m_refine_dd(size_t n, size_t m,
+                                  const double *Ahi, const double *Alo,
+                                  const double *Rhi, const double *Rlo,
+                                  const double *Bhi, const double *Blo,
+                                  const double *Xthi, const double *Xtlo,
+                                  double *out) {
+  size_t nm = n * m;
+  double *rhi = (double *)malloc(sizeof(double) * (nm ? 2 * nm : 2));
+  if (!rhi) return -1;
+  double *rlo = rhi + (nm ? nm : 1);
+  for (size_t k = 0; k < n; k++) {
+    for (size_t l = 0; l < m; l++) {
+      ivdd_t s = { Bhi[k * m + l], Blo[k * m + l] };
+      for (size_t j = 0; j < n; j++) {
+        ivdd_t a = { Ahi[k * n + j], Alo[k * n + j] };
+        ivdd_t x = { Xthi[j * m + l], Xtlo[j * m + l] };
+        s = ivdd_sub(s, ivdd_mul(a, x));
+      }
+      rhi[k * m + l] = s.hi;
+      rlo[k * m + l] = s.lo;
+    }
+  }
+  double *d = (double *)malloc(sizeof(double) * (nm ? 2 * nm : 2));
+  if (!d) { free(rhi); return -1; }
+  iv64m_mul_dd(n, m, Rhi, Rlo, rhi, rlo, d);
+  for (size_t p = 0; p < nm; p++) {
+    ivdd_t s = ivdd_add((ivdd_t){ Xthi[p], Xtlo[p] }, (ivdd_t){ d[2 * p], d[2 * p + 1] });
+    out[2 * p] = s.hi;
+    out[2 * p + 1] = s.lo;
+  }
+  free(rhi); free(d);
+  return 0;
+}
+
+
+/* Untrusted midpoint of an Interval128 array: mid = (lo + hi) / 2 in RN
+   double-double. length is the number of entries. Returns 0. */
+static inline int iv64m_mid_dd(size_t len,
+                               const double *lh, const double *ll,
+                               const double *uh, const double *ul,
+                               double *mhi, double *mlo) {
+  for (size_t k = 0; k < len; k++) {
+    ivdd_t s = ivdd_add((ivdd_t){ lh[k], ll[k] }, (ivdd_t){ uh[k], ul[k] });
+    ivdd_t m = ivdd_mul(s, (ivdd_t){ 0.5, 0.0 });
+    mhi[k] = m.hi;
+    mlo[k] = m.lo;
+  }
+  return 0;
+}
+
 #endif

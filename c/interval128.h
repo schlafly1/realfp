@@ -312,6 +312,25 @@ static inline int i128_isfin(i128_t x) {
   return isfinite(x.lh) && isfinite(x.ll) && isfinite(x.uh) && isfinite(x.ul);
 }
 static inline i128_t i128_neg(i128_t x) { return (i128_t){ -x.uh, -x.ul, -x.lh, -x.ll }; }
+/* Interval64.abs on a binary64 interval (same tests as ivm_abs / Interval64.abs). */
+static inline i128_iv64 iv_abs(i128_iv64 a) {
+  if (isnan(a.lo) || isnan(a.hi)) return iv_nan();
+  if (0.0 <= a.lo) return a;
+  if (a.hi <= 0.0) return (i128_iv64){ -a.hi, -a.lo };
+  double m = (-a.lo > a.hi) ? -a.lo : a.hi;
+  return (i128_iv64){ 0.0, m };
+}
+/* Interval128.abs (Interval128/Interval.lean). */
+static inline i128_t i128k_abs(i128_t x) {
+  if (i128_isfin(x)) {
+    if (dd_nonneg(x.lh, x.ll)) return x;
+    if (dd_nonpos(x.uh, x.ul)) return i128_neg(x);
+    i128_dd u = dd_max_hi((i128_dd){ -x.lh, -x.ll }, (i128_dd){ x.uh, x.ul });
+    if (dd_fin(u)) return (i128_t){ 0.0, 0.0, u.hi, u.lo };
+    return i128_of64(iv_abs(iv_hull(x)));
+  }
+  return i128_of64(iv_abs(iv_hull(x)));
+}
 
 #define I128_PICK(L, U, SLOW) do { \
     int fl_ = dd_fin(L), fu_ = dd_fin(U); \

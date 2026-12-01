@@ -1,4 +1,7 @@
 import Interval128.DD
+import Interval64.Interval
+import Interval64.OfRat
+import Interval64.Ops
 
 /-!
 `Interval128`: intervals whose endpoints are double-doubles.
@@ -196,6 +199,18 @@ instance : OfScientific Interval128 := ⟨ofScientific⟩
 instance : Coe Rat Interval128 := ⟨ofRat⟩
 instance : Coe Float Interval128 := ⟨point⟩
 instance : Coe Interval64 Interval128 := ⟨ofInterval64⟩
+
+/-- `|X|`: `X` if `0 ≤ lo`, `-X` if `hi ≤ 0`, else `[0, max(-lo, hi)]`.
+    A non-finite input falls back to `Interval64.abs` of the outward hull. -/
+def abs (X : Interval128) : Interval128 :=
+  if X.isFin then
+    if DD.nonneg X.lh X.ll then X
+    else if DD.nonpos X.uh X.ul then neg X
+    else
+      let u := DD.maxHi ⟨-X.lh, -X.ll⟩ ⟨X.uh, X.ul⟩
+      if u.isFin then ofDD ⟨0, 0⟩ u
+      else ofInterval64 (Interval64.abs (toInterval64 X))
+  else ofInterval64 (Interval64.abs (toInterval64 X))
 
 /-- Upper bound of the width `(uh + ul) - (lh + ll)` as a double. -/
 def width (X : Interval128) : Float :=

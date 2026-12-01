@@ -197,3 +197,134 @@ LEAN_EXPORT lean_obj_res iv64_approx_eig(b_lean_obj_arg nobj, b_lean_obj_arg a) 
   free(w);
   return res;
 }
+
+/* Interval64.Lin.linImpl128 (A : @& IMat128) (B : @& IRect128) (R Xt : @& DDRect) (D : @& FloatArray) */
+LEAN_EXPORT lean_obj_res iv64_lin_check128(b_lean_obj_arg A, b_lean_obj_arg B, b_lean_obj_arg R,
+                                           b_lean_obj_arg Xt, b_lean_obj_arg D) {
+  size_t n = ivm_nat(lean_ctor_get(A, 0), "iv64_lin_check128: matrix too large");
+  size_t m = ivm_nat(lean_ctor_get(B, 1), "iv64_lin_check128: too many columns");
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28))
+    lean_internal_panic("iv64_lin_check128: matrix too large");
+  size_t nn = n * n, nm = n * m;
+  double *Alh = ivm_buf(lean_ctor_get(A, 1), nn), *All = ivm_buf(lean_ctor_get(A, 2), nn);
+  double *Auh = ivm_buf(lean_ctor_get(A, 3), nn), *Aul = ivm_buf(lean_ctor_get(A, 4), nn);
+  double *Blh = ivm_buf(lean_ctor_get(B, 2), nm), *Bll = ivm_buf(lean_ctor_get(B, 3), nm);
+  double *Buh = ivm_buf(lean_ctor_get(B, 4), nm), *Bul = ivm_buf(lean_ctor_get(B, 5), nm);
+  double *Rhi = ivm_buf(lean_ctor_get(R, 2), nn), *Rlo = ivm_buf(lean_ctor_get(R, 3), nn);
+  double *Xthi = ivm_buf(lean_ctor_get(Xt, 2), nm), *Xtlo = ivm_buf(lean_ctor_get(Xt, 3), nm);
+  double *d = ivm_buf(D, m);
+  size_t outn = 3 * nm + n;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  int rc = iv64m_lin128(n, m, Alh, All, Auh, Aul, Blh, Bll, Buh, Bul,
+                        Rhi, Rlo, Xthi, Xtlo, d, lean_float_array_cptr(res));
+  free(Alh); free(All); free(Auh); free(Aul);
+  free(Blh); free(Bll); free(Buh); free(Bul);
+  free(Rhi); free(Rlo); free(Xthi); free(Xtlo); free(d);
+  if (rc != 0) lean_internal_panic_out_of_memory();
+  return res;
+}
+
+/* Interval64.Lin.mulXPImpl128 */
+LEAN_EXPORT lean_obj_res iv64_mul_xp128(b_lean_obj_arg A, b_lean_obj_arg X) {
+  size_t n = ivm_nat(lean_ctor_get(A, 0), "iv64_mul_xp128: matrix too large");
+  if (n > (1u << 15)) lean_internal_panic("iv64_mul_xp128: matrix too large");
+  size_t nn = n * n;
+  double *Alh = ivm_buf(lean_ctor_get(A, 1), nn), *All = ivm_buf(lean_ctor_get(A, 2), nn);
+  double *Auh = ivm_buf(lean_ctor_get(A, 3), nn), *Aul = ivm_buf(lean_ctor_get(A, 4), nn);
+  double *Xhi = ivm_buf(lean_ctor_get(X, 2), nn), *Xlo = ivm_buf(lean_ctor_get(X, 3), nn);
+  size_t outn = 4 * nn;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_mul_xp128(n, Alh, All, Auh, Aul, Xhi, Xlo, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(Alh); free(All); free(Auh); free(Aul); free(Xhi); free(Xlo);
+  return res;
+}
+
+/* Interval64.Lin.approxInvDDF (n : Nat) (hi lo : FloatArray) : FloatArray (length 2n²) */
+LEAN_EXPORT lean_obj_res iv64_approx_inv_dd(b_lean_obj_arg nobj, b_lean_obj_arg hi, b_lean_obj_arg lo) {
+  size_t n = ivm_nat(nobj, "iv64_approx_inv_dd: matrix too large");
+  if (n > (1u << 15)) lean_internal_panic("iv64_approx_inv_dd: matrix too large");
+  size_t nn = n * n;
+  double *ahi = ivm_buf(hi, nn), *alo = ivm_buf(lo, nn);
+  size_t outn = 2 * nn;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_approx_inv_dd(n, ahi, alo, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(ahi); free(alo);
+  return res;
+}
+
+/* Interval64.Lin.mulDDImpl */
+LEAN_EXPORT lean_obj_res iv64_mul_dd(b_lean_obj_arg nobj, b_lean_obj_arg mobj,
+                                     b_lean_obj_arg Rhi, b_lean_obj_arg Rlo,
+                                     b_lean_obj_arg bhi, b_lean_obj_arg blo) {
+  size_t n = ivm_nat(nobj, "iv64_mul_dd: matrix too large");
+  size_t m = ivm_nat(mobj, "iv64_mul_dd: too many columns");
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28))
+    lean_internal_panic("iv64_mul_dd: matrix too large");
+  size_t nn = n * n, nm = n * m;
+  double *rh = ivm_buf(Rhi, nn), *rl = ivm_buf(Rlo, nn);
+  double *bh = ivm_buf(bhi, nm), *bl = ivm_buf(blo, nm);
+  size_t outn = 2 * nm;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_mul_dd(n, m, rh, rl, bh, bl, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(rh); free(rl); free(bh); free(bl);
+  return res;
+}
+
+/* Interval64.Lin.refineDDImpl */
+LEAN_EXPORT lean_obj_res iv64_refine_dd(b_lean_obj_arg nobj, b_lean_obj_arg mobj,
+                                        b_lean_obj_arg Ahi, b_lean_obj_arg Alo,
+                                        b_lean_obj_arg Rhi, b_lean_obj_arg Rlo,
+                                        b_lean_obj_arg Bhi, b_lean_obj_arg Blo,
+                                        b_lean_obj_arg Xthi, b_lean_obj_arg Xtlo) {
+  size_t n = ivm_nat(nobj, "iv64_refine_dd: matrix too large");
+  size_t m = ivm_nat(mobj, "iv64_refine_dd: too many columns");
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28))
+    lean_internal_panic("iv64_refine_dd: matrix too large");
+  size_t nn = n * n, nm = n * m;
+  double *ah = ivm_buf(Ahi, nn), *al = ivm_buf(Alo, nn);
+  double *rh = ivm_buf(Rhi, nn), *rl = ivm_buf(Rlo, nn);
+  double *bh = ivm_buf(Bhi, nm), *bl = ivm_buf(Blo, nm);
+  double *xh = ivm_buf(Xthi, nm), *xl = ivm_buf(Xtlo, nm);
+  size_t outn = 2 * nm;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  int rc = iv64m_refine_dd(n, m, ah, al, rh, rl, bh, bl, xh, xl, lean_float_array_cptr(res));
+  free(ah); free(al); free(rh); free(rl); free(bh); free(bl); free(xh); free(xl);
+  if (rc != 0) lean_internal_panic_out_of_memory();
+  return res;
+}
+
+/* Interval64.Lin.midDDImpl (len : Nat) (lh ll uh ul : FloatArray) : FloatArray (2 len, hi/lo packed) */
+LEAN_EXPORT lean_obj_res iv64_mid_dd(b_lean_obj_arg lenobj,
+                                     b_lean_obj_arg lh, b_lean_obj_arg ll,
+                                     b_lean_obj_arg uh, b_lean_obj_arg ul) {
+  size_t len = ivm_nat(lenobj, "iv64_mid_dd: too many entries");
+  if (len > (1u << 28)) lean_internal_panic("iv64_mid_dd: too many entries");
+  double *L1 = ivm_buf(lh, len), *L2 = ivm_buf(ll, len);
+  double *U1 = ivm_buf(uh, len), *U2 = ivm_buf(ul, len);
+  double *tmp = (double *)malloc(sizeof(double) * (len ? 2 * len : 2));
+  if (!tmp) { free(L1); free(L2); free(U1); free(U2); lean_internal_panic_out_of_memory(); }
+  if (iv64m_mid_dd(len, L1, L2, U1, U2, tmp, tmp + (len ? len : 1)) != 0)
+    lean_internal_panic_out_of_memory();
+  lean_object *pack = lean_alloc_sarray(sizeof(double), 2 * len, 2 * len);
+  double *p = lean_float_array_cptr(pack);
+  for (size_t k = 0; k < len; k++) { p[2 * k] = tmp[k]; p[2 * k + 1] = tmp[(len ? len : 1) + k]; }
+  free(tmp); free(L1); free(L2); free(U1); free(U2);
+  return pack;
+}
+
+/* Interval64.Lin.approxEigDDImpl (n : Nat) (hi lo : FloatArray) : FloatArray (2(n+n²)) */
+LEAN_EXPORT lean_obj_res iv64_approx_eig_dd(b_lean_obj_arg nobj, b_lean_obj_arg hi, b_lean_obj_arg lo) {
+  size_t n = ivm_nat(nobj, "iv64_approx_eig_dd: matrix too large");
+  if (n > (1u << 12)) lean_internal_panic("iv64_approx_eig_dd: matrix too large");
+  size_t nn = n * n;
+  double *ahi = ivm_buf(hi, nn), *alo = ivm_buf(lo, nn);
+  size_t outn = 2 * (n + nn);
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_approx_eig_dd(n, ahi, alo, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(ahi); free(alo);
+  return res;
+}

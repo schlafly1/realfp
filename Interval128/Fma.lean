@@ -11,7 +11,8 @@ exact special-value product `mulU` followed by `addU`, which is IEEE's rule.
 Runtime: `i128_fma_down` / `i128_fma_up` (AVX-512 embedded-rounding FMA on x86_64;
 fesetround + `fma` elsewhere). Differentially tested against this spec.
 -/
-import Interval64
+import Interval64.Spec
+import Interval64.Directed
 
 namespace Interval64.Spec
 
