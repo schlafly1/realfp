@@ -6,6 +6,25 @@ between minor versions.
 
 ## Unreleased
 
+- **Verified linear algebra** ([docs/LINALG.md](docs/LINALG.md)): certified enclosures of
+  `A x = b` (several right-hand sides), inverse bounds and determinant bounds, for point or
+  interval matrices. Uses an approximate inverse and a Rump/Krawczyk contraction check.
+  - Lean spec `Interval64/LinSolve.lean` and `Interval64/LinDet.lean` (`linCheck`,
+    `solveCheck`, `solveWithin`, `suggestBounds`, `detCheck`, `detOK`, `detWithin`). The
+    trusted checks run as bit-identical C kernels via `@[implemented_by]`
+    (`iv64_lin_check`, `iv64_det_rho`); certificates come from untrusted kernels
+    (`iv64_approx_inv`, `iv64_lu_inv`).
+  - Soundness in `RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet}.lean`:
+    `linCheck_sound`, `bounds_of_solveWithin`, `vec_bounds_of_solveWithin`,
+    `inv_bounds_of_solveWithin`, `det_ne_zero_of_solveCheck`, `det_mem_of_detCheck`,
+    `det_bounds_of_detWithin`. Standard axioms only.
+  - Examples `RealFPMathlib/Examples/LinSolve.lean`: `H₈ x = 1`, `H₆⁻¹`, `det H₆`, an
+    interval 3 × 3 system, and random 50 × 50 and 100 × 100 integer matrices.
+  - Tests `linTests` in `Interval64Test.lean`: exact rational solutions, inverses and
+    determinants; singular matrices rejected; C kernels match the spec bit for bit.
+  - Benchmark `scripts/LinBench.lean`. A random 800 × 800 system is verified in 3.4 s. Naive
+    interval Gaussian elimination fails beyond n ≈ 50.
+
 - **Split format-3 certificates** ([docs/TAYLOR.md](docs/TAYLOR.md#split-format-3-certificates)):
   `grid/gen_lean.py` / `showcase.sh` accept version-3 problems (`Top.toCertQ`, `Job.checkQ`,
   `Top.soundQ`, `TopQ`, `proveTopQ_le/ge`, `proveTopQ2_le/ge`). Showcases `LSE6Q2`
