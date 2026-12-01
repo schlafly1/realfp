@@ -12,7 +12,7 @@ Trusted computation (`linSpec`, directed rounding; C kernel `iv64_lin_check` att
 * `Z = R (B - A Xt)` (interval `n × m`),
 * `t_il = |Z_il| + ρ_i · δ_l` and the enclosure `E_il = Xt_il + (Z_il + Σ_j C_ij · [-δ_l, δ_l])`.
 
-`linCheck` asks `t_il.hi < δ_l` for every `i, l` (and finite inputs). Then for every real
+`linCheck` asks `0 < δ_l` and `t_il.hi < δ_l` for every `i, l` (and finite inputs). Then for every real
 `A' ∈ A`, `B' ∈ B`: `A'` is invertible and `(A'⁻¹ B')_il ∈ E_il`, with
 `|(A'⁻¹ B')_il - Xt_il| < δ_l` (`RealFP.Lin` in the Mathlib layer). Taking `B = I` gives
 enclosures of `A'⁻¹`.
@@ -139,8 +139,9 @@ def linOut (A : @& IMat) (B : @& IRect) (R Xt D : @& FloatArray) : FloatArray :=
 def allFinite (a : FloatArray) (len : Nat) : Bool :=
   (List.range len).all fun k => let x := fget a k; !x.isNaN && !x.isInf
 
-/-- Every `t_il.hi < δ_l`. -/
+/-- Every `δ_l > 0` and every `t_il.hi < δ_l`. -/
 def tOK (n m : Nat) (out D : FloatArray) : Bool :=
+  (List.range m).all (fun l => decide (0 < fget D l)) &&
   (List.range n).all fun i => (List.range m).all fun l =>
     decide (fget out (3 * (i * m + l)) < fget D l)
 
