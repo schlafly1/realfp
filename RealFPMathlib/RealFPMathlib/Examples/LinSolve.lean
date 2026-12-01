@@ -8,8 +8,10 @@ then checked with directed rounding); the real-number statements follow from
 * `hilbert6_inv` : every entry of `H₆⁻¹` is within `1/100` of the exact integer inverse.
 * `box3_solve` : bounds for every `A' x = b'` with `A'`, `b'` in an interval box.
 * `rand100_det_ne_zero` : a pseudo-random `100 × 100` integer matrix is invertible.
+* `hilbert6_det`, `rand50_det`, `box3_det_pos` : determinant enclosures (`detWithin`).
 -/
 import RealFPMathlib.LinSolve
+import RealFPMathlib.LinDet
 import RealFPMathlib.Examples.MatrixPD
 
 open Interval64 Interval64.Lin RealFP.Lin RealFP.Mat Matrix
@@ -134,5 +136,41 @@ theorem rand100_check : solveCheck (ratMat 100 (rq 100)) (ratRect 100 1 fun _ _ 
 theorem rand100_det_ne_zero :
     (Matrix.of fun i j : Fin 100 => ((rq 100 i j : ℚ) : ℝ)).det ≠ 0 :=
   det_ne_zero_of_solveCheck rand100_check (ratMat_mem 100 (rq 100)) (ratRect_mem 100 1 _)
+
+/-! ### Determinants -/
+
+/-- `det H₆ = 1 / 186313420339200000`, so this is a relative error of `10⁻⁶`. -/
+theorem h6det_check : detWithin (ratMat 6 hq) (1 / 186313420339200000 * (1 - 1 / 10 ^ 6))
+    (1 / 186313420339200000 * (1 + 1 / 10 ^ 6)) = true := by
+  native_decide
+
+/-- **`det H₆`** is within relative error `10⁻⁶` of `1 / 186313420339200000`. -/
+theorem hilbert6_det :
+    ((1 / 186313420339200000 * (1 - 1 / 10 ^ 6) : ℚ) : ℝ) ≤
+        (RealFP.Examples.MatrixPD.hilbert 6).det ∧
+      (RealFP.Examples.MatrixPD.hilbert 6).det ≤ ((1 / 186313420339200000 * (1 + 1 / 10 ^ 6) : ℚ) : ℝ) := by
+  rw [hilbert_eq]
+  exact det_bounds_of_detWithin h6det_check (ratMat_mem 6 hq)
+
+theorem rand50det_check : detWithin (ratMat 50 (rq 50)) (40825 * 10 ^ 165) (40826 * 10 ^ 165) = true := by
+  native_decide
+
+/-- **The pseudo-random `50 × 50` integer matrix has `det ∈ [4.0825·10¹⁶⁹, 4.0826·10¹⁶⁹]`.** -/
+theorem rand50_det :
+    ((40825 * 10 ^ 165 : ℚ) : ℝ) ≤ (Matrix.of fun i j : Fin 50 => ((rq 50 i j : ℚ) : ℝ)).det ∧
+      (Matrix.of fun i j : Fin 50 => ((rq 50 i j : ℚ) : ℝ)).det ≤ ((40826 * 10 ^ 165 : ℚ) : ℝ) :=
+  det_bounds_of_detWithin rand50det_check (ratMat_mem 50 (rq 50))
+
+theorem box3det_check : detWithin (boxMat 3 tlo thi) 13 24 = true := by
+  native_decide
+
+/-- **Every matrix in the interval box `box3` has determinant in `[13, 24]`** (the centre has
+    determinant `18`). -/
+theorem box3_det_pos {A' : Matrix (Fin 3) (Fin 3) ℝ}
+    (hA : ∀ i j : Fin 3, (tlo i j : ℝ) ≤ A' i j ∧ A' i j ≤ thi i j) :
+    (13 : ℝ) ≤ A'.det ∧ A'.det ≤ 24 := by
+  have := det_bounds_of_detWithin box3det_check (boxMat_mem hA)
+  push_cast at this
+  exact this
 
 end RealFP.Examples.LinSolve
