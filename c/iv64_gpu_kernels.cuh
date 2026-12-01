@@ -189,3 +189,34 @@ extern "C" __global__ void g64_cmat_t(u64 n, const double *r, const double *alo,
     C[i * n + j] = ivm_sub(e, acc);
   }
 }
+
+/* ---------------- untrusted round-to-nearest helpers (certificate search) ---------------- */
+/* out = R b (n×n times n×m), left-to-right sums from 0 (Interval64.Lin.mulF). */
+extern "C" __global__ void grn_mul(u64 n, u64 m, const double *R, const double *b, double *out) {
+  u64 p = gtid();
+  if (p >= n * m) return;
+  u64 i = p / m, l = p % m;
+  double s = 0.0;
+  for (u64 k = 0; k < n; k++) s = s + R[i * n + k] * b[k * m + l];
+  out[p] = s;
+}
+/* r = b - a Xt (Interval64.Lin.refineF's residual). */
+extern "C" __global__ void grn_resid(u64 n, u64 m, const double *a, const double *b,
+                                     const double *xt, double *r) {
+  u64 p = gtid();
+  if (p >= n * m) return;
+  u64 k = p / m, l = p % m;
+  double s = b[p];
+  for (u64 j = 0; j < n; j++) s = s - a[k * n + j] * xt[j * m + l];
+  r[p] = s;
+}
+/* out = xt + R r */
+extern "C" __global__ void grn_upd(u64 n, u64 m, const double *R, const double *r,
+                                   const double *xt, double *out) {
+  u64 p = gtid();
+  if (p >= n * m) return;
+  u64 i = p / m, l = p % m;
+  double s = 0.0;
+  for (u64 k = 0; k < n; k++) s = s + R[i * n + k] * r[k * m + l];
+  out[p] = xt[p] + s;
+}

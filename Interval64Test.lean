@@ -2,6 +2,7 @@ import Interval64
 import Interval64CSpec
 import Interval64.LinSolve128
 import Interval64.LinEig128
+import Interval64.LinGpu128
 
 open Interval64 Interval64.Directed
 
@@ -1262,6 +1263,141 @@ def eigTests128 : IO Nat := do
   fails := fails + evFails
   return fails
 
+/-- Random flat array (special values when `special`); returns the new seed. -/
+def rndArr (s0 : UInt64) (len : Nat) (special : Bool) (scale : Float := 1) : UInt64 × FloatArray := Id.run do
+  let mut s := s0
+  let mut v : Array Float := #[]
+  for _ in [0:len] do
+    s := xorshift s; v := v.push (scale * randFloat s special)
+  return (s, FloatArray.mk v)
+
+/-- Opt-in GPU path (`Interval64.LinGpu`, `LinGpu128`): GPU kernel vs C kernel vs Lean spec,
+    bit-exact, and the GPU checks agree with the CPU checks. Without a usable GPU the GPU entry
+    points run the CPU kernel, and the comparisons still run. -/
+def gpuTests : IO Nat := do
+  let st ← Lin.gpuStatus
+  IO.println s!"GPU path: {st}"
+  let mut fails := 0
+  let mut s : UInt64 := 0x6A09E667
+  let mut nCases := 0
+  let mut bad := 0
+  let mut used := 0
+  -- 1. binary64: linOutGpu / mulXPOutGpu vs linOut / mulXPOut (C) vs the spec.
+  for n in [0, 1, 2, 3, 5, 8, 13, 40] do
+    for m in [1, 3, n] do
+      for rep in [0:4] do
+        let special := rep % 2 == 1
+        let (s1, a) := rndArr s (n*n) special
+        let (s2, b) := rndArr s1 (n*n) special
+        let A : IMat := ⟨n, FloatArray.ofFn (n*n) fun k => min (fget a k) (fget b k),
+                            FloatArray.ofFn (n*n) fun k => max (fget a k) (fget b k)⟩
+        let (s3, c) := rndArr s2 (n*m) special
+        let (s4, d) := rndArr s3 (n*m) special
+        let B : IRect := ⟨n, m, FloatArray.ofFn (n*m) fun k => min (fget c k) (fget d k),
+                               FloatArray.ofFn (n*m) fun k => max (fget c k) (fget d k)⟩
+        let (s5, R) := rndArr s4 (n*n) special
+        let (s6, Xt) := rndArr s5 (n*m) special
+        let (s7, D) := rndArr s6 m special
+        let (s8, X) := rndArr s7 (n*n) special
+        s := s8
+        let cert := Lin.mkLinCertGpu A B
+        for (R', Xt', D') in [(R, Xt, D), (cert.R, cert.Xt, cert.D)] do
+          let g := Lin.linOutGpu A B R' Xt' D'
+          if ← Lin.gpuLastUsed then used := used + 1
+          let x := Lin.linOut A B R' Xt' D'
+          let y := if n ≤ 13 then Lin.linSpec A B R' Xt' D' else x
+          nCases := nCases + 1
+          if g.size != x.size || g.size != y.size then bad := bad + 1
+          else for k in [0:g.size] do
+            if !sameBitsOrNaN g[k]! x[k]! || !sameBitsOrNaN g[k]! y[k]! then bad := bad + 1
+        let g := Lin.mulXPOutGpu A X
+        if ← Lin.gpuLastUsed then used := used + 1
+        let x := Lin.mulXPOut A X
+        let y := if n ≤ 13 then Lin.mulXPSpec A X else x
+        nCases := nCases + 1
+        if g.size != x.size || g.size != y.size then bad := bad + 1
+        else for k in [0:g.size] do
+          if !sameBitsOrNaN g[k]! x[k]! || !sameBitsOrNaN g[k]! y[k]! then bad := bad + 1
+  IO.println s!"linOutGpu / mulXPOutGpu vs C vs spec: {nCases} cases ({used} ran on the GPU), {bad} mismatches"
+  fails := fails + bad
+  -- 2. double-double: linOut128Gpu / mulXPOut128Gpu vs C vs the spec.
+  let mut nCases2 := 0
+  let mut bad2 := 0
+  let mut used2 := 0
+  for n in [0, 1, 2, 3, 5, 8, 24] do
+    for m in [1, 2, n] do
+      for rep in [0:3] do
+        let special := rep % 2 == 1
+        let (s1, a) := rndArr s (n*n) special
+        let (s2, b) := rndArr s1 (n*n) special
+        let (s3, al) := rndArr s2 (n*n) special (2.0 ^ (-60 : Float))
+        let A : IMat128 := ⟨n, FloatArray.ofFn (n*n) fun k => min (fget a k) (fget b k), al,
+                               FloatArray.ofFn (n*n) fun k => max (fget a k) (fget b k), al⟩
+        let (s4, c) := rndArr s3 (n*m) special
+        let (s5, d) := rndArr s4 (n*m) special
+        let B : IRect128 := ⟨n, m, FloatArray.ofFn (n*m) fun k => min (fget c k) (fget d k),
+                                 FloatArray.ofFn (n*m) fun _ => 0,
+                                 FloatArray.ofFn (n*m) fun k => max (fget c k) (fget d k),
+                                 FloatArray.ofFn (n*m) fun _ => 0⟩
+        let (s6, Rh) := rndArr s5 (n*n) special
+        let (s7, Rl) := rndArr s6 (n*n) special (2.0 ^ (-58 : Float))
+        let (s8, Xh) := rndArr s7 (n*m) special
+        let (s9, Xl) := rndArr s8 (n*m) special (2.0 ^ (-58 : Float))
+        let (s10, D) := rndArr s9 m special
+        s := s10
+        let R : DDRect := ⟨n, n, Rh, Rl⟩
+        let Xt : DDRect := ⟨n, m, Xh, Xl⟩
+        let cert := Lin.mkLinCert128Gpu A B
+        for (R', Xt', D') in [(R, Xt, D), (cert.R, cert.Xt, cert.D)] do
+          let g := Lin.linOut128Gpu A B R' Xt' D'
+          if ← Lin.gpuLastUsed then used2 := used2 + 1
+          let x := Lin.linOut128C A B R' Xt' D'
+          let y := if n ≤ 8 then Lin.linSpec128 A B R' Xt' D' else x
+          nCases2 := nCases2 + 1
+          if g.size != x.size || g.size != y.size then bad2 := bad2 + 1
+          else for k in [0:g.size] do
+            if !sameBitsOrNaN g[k]! x[k]! || !sameBitsOrNaN g[k]! y[k]! then bad2 := bad2 + 1
+        let XX : DDRect := ⟨n, n, Rh, Rl⟩
+        let g := Lin.mulXPOut128Gpu A XX
+        if ← Lin.gpuLastUsed then used2 := used2 + 1
+        let x := Lin.mulXPOut128C A XX
+        let y := if n ≤ 8 then Lin.mulXPSpec128 A XX else x
+        nCases2 := nCases2 + 1
+        if g.size != x.size || g.size != y.size then bad2 := bad2 + 1
+        else for k in [0:g.size] do
+          if !sameBitsOrNaN g[k]! x[k]! || !sameBitsOrNaN g[k]! y[k]! then bad2 := bad2 + 1
+  IO.println s!"linOut128Gpu / mulXPOut128Gpu vs C vs spec: {nCases2} cases ({used2} ran on the GPU), {bad2} mismatches"
+  fails := fails + bad2
+  -- 3. The GPU checks give the CPU answers (Hilbert, random symmetric).
+  let hilb64 := fun n => IMat.ofFn n fun i j => ofRat (1 / (i + j + 1 : Rat))
+  let hilb128 := fun n => Lin.ratMat128 n fun i j => 1 / (i + j + 1 : Rat)
+  let mut hFails := 0
+  for n in [1:15] do
+    if Lin.solveCheckGpu (hilb64 n) (IRect.eye n) != Lin.solveCheck (hilb64 n) (IRect.eye n) then
+      hFails := hFails + 1
+    if Lin.eigIsPDGpu (hilb64 n) != Lin.eigIsPD (hilb64 n) then hFails := hFails + 1
+  for n in [1:24] do
+    let ok := Lin.solveCheck128Gpu (hilb128 n) (IRect128.eye n)
+    if ok != decide (n ≤ 22) then hFails := hFails + 1
+  for n in [10, 20, 21, 22] do
+    if Lin.eigIsPD128Gpu (hilb128 n) != decide (n ≤ 21) then hFails := hFails + 1
+  for n in [5, 30, 60] do
+    let (s1, a) := rndArr s (n*n) false
+    s := s1
+    let A := IMat.ofFn n fun i j =>
+      let v := fget a (min i j * n + max i j) + (if i == j then 4 else 0)
+      ⟨v, v⟩
+    if Lin.eigOKGpu A != Lin.eigOK A then hFails := hFails + 1
+    if !Lin.eigOKGpu A then hFails := hFails + 1
+    let gs := Lin.eigIGpu A
+    let gc := Lin.eigI A
+    for i in [0:n] do
+      -- same checks, possibly different (untrusted) certificates: both must be valid enclosures
+      if (gs.getD i ⟨0, 0⟩).lo.isNaN || (gc.getD i ⟨0, 0⟩).lo.isNaN then hFails := hFails + 1
+  IO.println s!"GPU checks vs CPU checks (Hilbert 1..14 solve/PD, solveCheck128Gpu 1..23, eigIsPD128Gpu, random symmetric): {hFails} failures"
+  fails := fails + hFails
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
   IO.println s!"C backend: {backendName}"
@@ -1461,13 +1597,15 @@ def main : IO UInt32 := do
   let eigFails ← eigTests
   let lin128Fails ← linTests128
   let eig128Fails ← eigTests128
+  IO.println "----- opt-in GPU path -----"
+  let gpuFails ← gpuTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + lin128Fails + eig128Fails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + lin128Fails + eig128Fails + gpuFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} lin128={lin128Fails} eig128={eig128Fails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} lin128={lin128Fails} eig128={eig128Fails} gpu={gpuFails} ckern={cFails2}"
     return 1

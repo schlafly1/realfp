@@ -432,6 +432,66 @@ static int iv64g_mul_xp128(size_t n, const double *Alh, const double *All, const
 #endif
 }
 
+/* Untrusted RN helpers: out = R b; out = Xt + R (b - a Xt). */
+static int iv64g_rn(int refine, size_t n, size_t m, const double *a, const double *R,
+                    const double *bb, const double *xt, double *out) {
+#if defined(_WIN32)
+  (void)refine; (void)n; (void)m; (void)a; (void)R; (void)bb; (void)xt; (void)out;
+  return 0;
+#else
+  if (!g_init()) return 0;
+  if (G.cuCtxSetCurrent(G.ctx) != 0) return 0;
+  gbufs b = { {0}, 0, 0 };
+  u64 nn = n, mm = m;
+  size_t n2 = n * n, nm = n * m;
+  CUdeviceptr dR = gb_up(&b, R, n2), db = gb_up(&b, bb, nm);
+  CUdeviceptr dout = gb_alloc(&b, nm * sizeof(double));
+  if (!refine) {
+    void *a1[] = { &nn, &mm, &dR, &db, &dout };
+    g_launch(&b, "grn_mul", nm, a1);
+  } else {
+    CUdeviceptr da = gb_up(&b, a, n2), dx = gb_up(&b, xt, nm);
+    CUdeviceptr dr = gb_alloc(&b, nm * sizeof(double));
+    void *a1[] = { &nn, &mm, &da, &db, &dx, &dr };
+    g_launch(&b, "grn_resid", nm, a1);
+    void *a2[] = { &nn, &mm, &dR, &dr, &dx, &dout };
+    g_launch(&b, "grn_upd", nm, a2);
+  }
+  g_fetch(&b, out, dout, nm);
+  int bad = b.bad;
+  gb_free(&b);
+  if (bad) { g_fail("rn"); return 0; }
+  return 1;
+#endif
+}
+static void iv64c_rn(int refine, size_t n, size_t m, const double *a, const double *R,
+                     const double *b, const double *xt, double *out) {
+  if (!refine) {
+    for (size_t p = 0; p < n * m; p++) {
+      size_t i = p / m, l = p % m;
+      double s = 0.0;
+      for (size_t k = 0; k < n; k++) s = s + R[i * n + k] * b[k * m + l];
+      out[p] = s;
+    }
+    return;
+  }
+  double *r = (double *)malloc(sizeof(double) * (n * m ? n * m : 1));
+  if (!r) return;
+  for (size_t p = 0; p < n * m; p++) {
+    size_t k = p / m, l = p % m;
+    double s = b[p];
+    for (size_t j = 0; j < n; j++) s = s - a[k * n + j] * xt[j * m + l];
+    r[p] = s;
+  }
+  for (size_t p = 0; p < n * m; p++) {
+    size_t i = p / m, l = p % m;
+    double s = 0.0;
+    for (size_t k = 0; k < n; k++) s = s + R[i * n + k] * r[k * m + l];
+    out[p] = xt[p] + s;
+  }
+  free(r);
+}
+
 /* ---------------- entry points (GPU, else CPU) ---------------- */
 /* used: 1 if the last call ran on the GPU (for tests and benchmarks) */
 static int g_last_used = 0;
@@ -472,6 +532,14 @@ int iv64gpu_mul_xp128(size_t n, const double *Alh, const double *All, const doub
   g_unlock();
   if (ok) return 0;
   return iv64m_mul_xp128(n, Alh, All, Auh, Aul, Xhi, Xlo, out);
+}
+void iv64gpu_rn(int refine, size_t n, size_t m, const double *a, const double *R,
+                const double *b, const double *xt, double *out) {
+  g_lock();
+  int ok = iv64g_rn(refine, n, m, a, R, b, xt, out);
+  g_last_used = ok;
+  g_unlock();
+  if (!ok) iv64c_rn(refine, n, m, a, R, b, xt, out);
 }
 const char *iv64gpu_status(void) {
   g_lock();
@@ -534,22 +602,25 @@ LEAN_EXPORT lean_obj_res iv64_mul_xp_gpu(b_lean_obj_arg M, b_lean_obj_arg X) {
   return r;
 }
 
-/* Interval64.Lin.linImpl128Gpu (A : @& IMat128) (B : @& IRect128) (R Xt : @& DDRect) (D : @& FloatArray) */
-LEAN_EXPORT lean_obj_res iv64_lin_check128_gpu(b_lean_obj_arg A, b_lean_obj_arg B, b_lean_obj_arg R,
-                                               b_lean_obj_arg Xt, b_lean_obj_arg D) {
-  /* IMat128: n, lh, ll, uh, ul; IRect128: rows, cols, lh, ll, uh, ul; DDRect: rows, cols, hi, lo */
-  size_t n = ivg_nat(lean_ctor_get(A, 0), "iv64_lin_check128_gpu: matrix too large");
-  size_t m = ivg_nat(lean_ctor_get(B, 1), "iv64_lin_check128_gpu: too many columns");
-  if (n > (1u << 14) || m > (1u << 20) || n * m > (1u << 27))
+/* The double-double entry points take flat arrays (not IMat128 / IRect128 / DDRect) so their
+   Lean declarations can live in the precompiled Interval64 library, where native_decide finds
+   them (Interval64/LinGpu.lean; LinGpu128.lean wraps them).
+   Interval64.Lin.lin128GpuRaw (n m : @& Nat) (Alh All Auh Aul Blh Bll Buh Bul Rhi Rlo Xhi Xlo D : @& FloatArray) */
+LEAN_EXPORT lean_obj_res iv64_lin_check128_gpu(b_lean_obj_arg nobj, b_lean_obj_arg mobj,
+    b_lean_obj_arg Alh_, b_lean_obj_arg All_, b_lean_obj_arg Auh_, b_lean_obj_arg Aul_,
+    b_lean_obj_arg Blh_, b_lean_obj_arg Bll_, b_lean_obj_arg Buh_, b_lean_obj_arg Bul_,
+    b_lean_obj_arg Rhi_, b_lean_obj_arg Rlo_, b_lean_obj_arg Xhi_, b_lean_obj_arg Xlo_,
+    b_lean_obj_arg D_) {
+  size_t n = ivg_nat(nobj, "iv64_lin_check128_gpu: matrix too large");
+  size_t m = ivg_nat(mobj, "iv64_lin_check128_gpu: too many columns");
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28))
     lean_internal_panic("iv64_lin_check128_gpu: matrix too large");
   size_t nn = n * n, nm = n * m;
-  double *Alh = ivg_buf(lean_ctor_get(A, 1), nn), *All = ivg_buf(lean_ctor_get(A, 2), nn);
-  double *Auh = ivg_buf(lean_ctor_get(A, 3), nn), *Aul = ivg_buf(lean_ctor_get(A, 4), nn);
-  double *Blh = ivg_buf(lean_ctor_get(B, 2), nm), *Bll = ivg_buf(lean_ctor_get(B, 3), nm);
-  double *Buh = ivg_buf(lean_ctor_get(B, 4), nm), *Bul = ivg_buf(lean_ctor_get(B, 5), nm);
-  double *Rhi = ivg_buf(lean_ctor_get(R, 2), nn), *Rlo = ivg_buf(lean_ctor_get(R, 3), nn);
-  double *Xhi = ivg_buf(lean_ctor_get(Xt, 2), nm), *Xlo = ivg_buf(lean_ctor_get(Xt, 3), nm);
-  double *d = ivg_buf(D, m);
+  double *Alh = ivg_buf(Alh_, nn), *All = ivg_buf(All_, nn), *Auh = ivg_buf(Auh_, nn), *Aul = ivg_buf(Aul_, nn);
+  double *Blh = ivg_buf(Blh_, nm), *Bll = ivg_buf(Bll_, nm), *Buh = ivg_buf(Buh_, nm), *Bul = ivg_buf(Bul_, nm);
+  double *Rhi = ivg_buf(Rhi_, nn), *Rlo = ivg_buf(Rlo_, nn);
+  double *Xhi = ivg_buf(Xhi_, nm), *Xlo = ivg_buf(Xlo_, nm);
+  double *d = ivg_buf(D_, m);
   size_t outn = 3 * nm + n;
   lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
   if (iv64gpu_lin128(n, m, Alh, All, Auh, Aul, Blh, Bll, Buh, Bul, Rhi, Rlo, Xhi, Xlo, d,
@@ -560,19 +631,43 @@ LEAN_EXPORT lean_obj_res iv64_lin_check128_gpu(b_lean_obj_arg A, b_lean_obj_arg 
   return res;
 }
 
-/* Interval64.Lin.mulXPImpl128Gpu (A : @& IMat128) (X : @& DDRect) : FloatArray */
-LEAN_EXPORT lean_obj_res iv64_mul_xp128_gpu(b_lean_obj_arg A, b_lean_obj_arg X) {
-  size_t n = ivg_nat(lean_ctor_get(A, 0), "iv64_mul_xp128_gpu: matrix too large");
+/* Interval64.Lin.mulXP128GpuRaw (n : @& Nat) (Alh All Auh Aul Xhi Xlo : @& FloatArray) */
+LEAN_EXPORT lean_obj_res iv64_mul_xp128_gpu(b_lean_obj_arg nobj,
+    b_lean_obj_arg Alh_, b_lean_obj_arg All_, b_lean_obj_arg Auh_, b_lean_obj_arg Aul_,
+    b_lean_obj_arg Xhi_, b_lean_obj_arg Xlo_) {
+  size_t n = ivg_nat(nobj, "iv64_mul_xp128_gpu: matrix too large");
   if (n > (1u << 14)) lean_internal_panic("iv64_mul_xp128_gpu: matrix too large");
   size_t nn = n * n;
-  double *Alh = ivg_buf(lean_ctor_get(A, 1), nn), *All = ivg_buf(lean_ctor_get(A, 2), nn);
-  double *Auh = ivg_buf(lean_ctor_get(A, 3), nn), *Aul = ivg_buf(lean_ctor_get(A, 4), nn);
-  double *Xhi = ivg_buf(lean_ctor_get(X, 2), nn), *Xlo = ivg_buf(lean_ctor_get(X, 3), nn);
+  double *Alh = ivg_buf(Alh_, nn), *All = ivg_buf(All_, nn), *Auh = ivg_buf(Auh_, nn), *Aul = ivg_buf(Aul_, nn);
+  double *Xhi = ivg_buf(Xhi_, nn), *Xlo = ivg_buf(Xlo_, nn);
   lean_object *r = lean_alloc_sarray(sizeof(double), 4 * nn, 4 * nn);
   if (iv64gpu_mul_xp128(n, Alh, All, Auh, Aul, Xhi, Xlo, lean_float_array_cptr(r)) != 0)
     lean_internal_panic_out_of_memory();
   free(Alh); free(All); free(Auh); free(Aul); free(Xhi); free(Xlo);
   return r;
+}
+
+/* Interval64.Lin.mulRNGpuImpl (n m : @& Nat) (R b : @& FloatArray) : FloatArray  (untrusted) */
+LEAN_EXPORT lean_obj_res iv64_mul_rn_gpu(b_lean_obj_arg nobj, b_lean_obj_arg mobj,
+                                         b_lean_obj_arg R, b_lean_obj_arg B) {
+  size_t n = ivg_nat(nobj, "iv64_mul_rn_gpu: too large"), m = ivg_nat(mobj, "iv64_mul_rn_gpu: too large");
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28)) lean_internal_panic("iv64_mul_rn_gpu: too large");
+  double *r = ivg_buf(R, n * n), *b = ivg_buf(B, n * m);
+  lean_object *res = lean_alloc_sarray(sizeof(double), n * m, n * m);
+  iv64gpu_rn(0, n, m, NULL, r, b, NULL, lean_float_array_cptr(res));
+  free(r); free(b);
+  return res;
+}
+/* Interval64.Lin.refineRNGpuImpl (n m : @& Nat) (a R b Xt : @& FloatArray) : FloatArray  (untrusted) */
+LEAN_EXPORT lean_obj_res iv64_refine_rn_gpu(b_lean_obj_arg nobj, b_lean_obj_arg mobj, b_lean_obj_arg A,
+                                            b_lean_obj_arg R, b_lean_obj_arg B, b_lean_obj_arg X) {
+  size_t n = ivg_nat(nobj, "iv64_refine_rn_gpu: too large"), m = ivg_nat(mobj, "iv64_refine_rn_gpu: too large");
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28)) lean_internal_panic("iv64_refine_rn_gpu: too large");
+  double *a = ivg_buf(A, n * n), *r = ivg_buf(R, n * n), *b = ivg_buf(B, n * m), *x = ivg_buf(X, n * m);
+  lean_object *res = lean_alloc_sarray(sizeof(double), n * m, n * m);
+  iv64gpu_rn(1, n, m, a, r, b, x, lean_float_array_cptr(res));
+  free(a); free(r); free(b); free(x);
+  return res;
 }
 
 /* Interval64.Lin.gpuStatusImpl (u : Unit) : String — "gpu: <device>" or "cpu: <reason>" */
