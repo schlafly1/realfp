@@ -10,6 +10,8 @@
   `interval_grid` snippets (opt-in GPU module, native_decide); check with
   `cd RealFPMathlib && lake build RealFPGrid && lake lean ../paper/snippets/PaperGridSnippets.lean`.
   Table 4 (grid timings, DGX Spark, 2026-11-27) is taken from docs/GPU.md.
+  Tables 5–6 and the SOS / Taylor / linear-algebra numbers follow docs/TAYLOR.md,
+  docs/SOS.md, docs/LINALG.md and docs/GPU.md (elementary-function rows).
 - `bench/`: raw logs and goal files behind the benchmark tables (2026-11-25 unless the
   file name says otherwise; 8-vCPU Xeon VM with AVX-512, Lean/Mathlib v4.36.0, realfp 61f8eef).
   - `kernel-vs-native-*.txt`, `goals-kn/`: Table 1 (`goals-kn/run.sh`).
