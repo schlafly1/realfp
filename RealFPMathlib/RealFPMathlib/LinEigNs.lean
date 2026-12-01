@@ -18,7 +18,7 @@ noncomputable section
 namespace RealFP.Lin
 
 /-- `z` lies in the disk: some centre `a + i b` with `a ∈ re`, `b ∈ im` is within `r`. -/
-def NsDisk.Mem (d : NsDisk) (z : ℂ) : Prop :=
+def _root_.Interval64.Lin.NsDisk.Mem (d : NsDisk) (z : ℂ) : Prop :=
   ∃ a b : ℝ, a ∈ d.re ∧ b ∈ d.im ∧ ‖z - ⟨a, b⟩‖ ≤ d.r.toReal
 
 /-! ### The embedding -/
@@ -243,5 +243,121 @@ theorem nsCheck_sound {A : IMat} {c : NsCert} (h : nsCheck A c = true)
     _ ≤ ∑ j ∈ univ.erase k, ‖M k j‖ := hball
     _ ≤ ∑ j ∈ univ.erase k, (|topM W k j| + |botM W k j|) := Finset.sum_le_sum fun j _ => hnorm j
     _ ≤ _ := hle
+
+
+/-! ### Applications -/
+
+section apps
+
+theorem toReal_zero' : (0 : Float).toReal = 0 := by
+  have h := toE_eq_toReal (f := 0) isNaN_zero (by decide)
+  rw [toE_zero] at h
+  exact (EReal.coe_injective (by simpa using h.symm))
+
+theorem isInf_one' : (1 : Float).isInf = false := by decide
+
+theorem toReal_one' : (1 : Float).toReal = 1 := by
+  have h := toE_eq_toReal (f := 1) isNaN_one isInf_one'
+  rw [toE_one] at h
+  exact (EReal.coe_injective (by simpa using h.symm))
+
+theorem disk_re_mem {d : NsDisk} (hf : dFinite d = true) {z : ℂ} (hz : d.Mem z) :
+    z.re ∈ dRe d := by
+  obtain ⟨a, b, ha, hb, hd⟩ := hz
+  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, -⟩ := dFinite_fields hf
+  have h1 : |z.re - a| ≤ d.r.toReal := by
+    have := Complex.abs_re_le_norm (z - ⟨a, b⟩)
+    simpa using this.trans hd
+  have : z.re = a + (z.re - a) := by ring
+  rw [dRe, this]
+  exact Iv.add_mem ha (mem_dI hrn hri h1)
+
+theorem disk_im_mem {d : NsDisk} (hf : dFinite d = true) {z : ℂ} (hz : d.Mem z) :
+    z.im ∈ dIm d := by
+  obtain ⟨a, b, ha, hb, hd⟩ := hz
+  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, -⟩ := dFinite_fields hf
+  have h1 : |z.im - b| ≤ d.r.toReal := by
+    have := Complex.abs_im_le_norm (z - ⟨a, b⟩)
+    simpa using this.trans hd
+  have : z.im = b + (z.im - b) := by ring
+  rw [dIm, this]
+  exact Iv.add_mem hb (mem_dI hrn hri h1)
+
+theorem disk_mod_mem {d : NsDisk} (hf : dFinite d = true) {z : ℂ} (hz : d.Mem z) :
+    ‖z‖ ∈ dMod d := by
+  obtain ⟨a, b, ha, hb, hd⟩ := hz
+  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, -⟩ := dFinite_fields hf
+  have h1 : |‖z‖ - ‖(⟨a, b⟩ : ℂ)‖| ≤ d.r.toReal :=
+    (abs_norm_sub_norm_le z ⟨a, b⟩).trans hd
+  have hc : ‖(⟨a, b⟩ : ℂ)‖ ∈ Interval64.sqrt (Interval64.abs d.re * Interval64.abs d.re +
+      Interval64.abs d.im * Interval64.abs d.im) := by
+    have e : ‖(⟨a, b⟩ : ℂ)‖ = Real.sqrt (|a| * |a| + |b| * |b|) := by
+      rw [Complex.norm_def, Complex.normSq_mk, abs_mul_abs_self, abs_mul_abs_self]
+    rw [e]
+    exact Iv.mem_sqrt (Iv.add_mem (Iv.mem_mul (mem_abs ha) (mem_abs ha))
+      (Iv.mem_mul (mem_abs hb) (mem_abs hb))) (by positivity)
+  have : ‖z‖ = ‖(⟨a, b⟩ : ℂ)‖ + (‖z‖ - ‖(⟨a, b⟩ : ℂ)‖) := by ring
+  rw [dMod, this]
+  exact Iv.add_mem hc (mem_dI hrn hri h1)
+
+/-- `rhoLe A s` implies every complex eigenvalue of every real `A' ∈ A` has `|λ| ≤ s`
+    (a bound on the spectral radius). -/
+theorem rhoLe_sound {A : IMat} {s : ℚ} (h : rhoLe A s = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
+    {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
+    ‖μ‖ ≤ (s : ℝ) := by
+  simp only [rhoLe, Bool.and_eq_true, Array.all_eq_true] at h
+  obtain ⟨hc, hb⟩ := h
+  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
+  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
+  have := hb i.val (by rw [hsz]; exact i.isLt)
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  exact le_of_mem_hiLe (disk_mod_mem hf hz) this
+
+/-- `reLe A s` implies every complex eigenvalue of every real `A' ∈ A` has `Re λ ≤ s`. -/
+theorem reLe_sound {A : IMat} {s : ℚ} (h : reLe A s = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
+    {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
+    μ.re ≤ (s : ℝ) := by
+  simp only [reLe, Bool.and_eq_true, Array.all_eq_true] at h
+  obtain ⟨hc, hb⟩ := h
+  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
+  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
+  have := hb i.val (by rw [hsz]; exact i.isLt)
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  exact le_of_mem_hiLe (disk_re_mem hf hz) this
+
+/-- **Hurwitz stability.** `hurwitzCheck A = true` implies every complex eigenvalue of every
+    real `A' ∈ A` has `Re λ < 0`. -/
+theorem hurwitz_sound {A : IMat} (h : hurwitzCheck A = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
+    {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
+    μ.re < 0 := by
+  simp only [hurwitzCheck, Bool.and_eq_true, Array.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hc, hb⟩ := h
+  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
+  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
+  have := hb i.val (by rw [hsz]; exact i.isLt)
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, -⟩ := dFinite_fields hf
+  have h0 := lt_of_mem_hi_lt (disk_re_mem hf hz) this isNaN_zero (by decide)
+  rwa [toReal_zero'] at h0
+
+/-- **Schur stability.** `schurCheck A = true` implies every complex eigenvalue of every real
+    `A' ∈ A` has `|λ| < 1`. -/
+theorem schur_sound {A : IMat} (h : schurCheck A = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
+    {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
+    ‖μ‖ < 1 := by
+  simp only [schurCheck, Bool.and_eq_true, Array.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hc, hb⟩ := h
+  obtain ⟨i, hf, hz⟩ := nsCheck_sound hc hA hμ
+  have hsz : (nsDisks A (mkNsCert A)).size = A.n := by simp [nsDisks]
+  have := hb i.val (by rw [hsz]; exact i.isLt)
+  rw [Array.getElem_eq_getD (default : NsDisk)] at this
+  have h0 := lt_of_mem_hi_lt (disk_mod_mem hf hz) this isNaN_one isInf_one'
+  rwa [toReal_one'] at h0
+
+end apps
 
 end RealFP.Lin
