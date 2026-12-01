@@ -58,6 +58,7 @@ import RealFPMathlib.LinEig128
 import RealFPMathlib.LinEigNs
 import RealFPMathlib.LinLsqAlg
 import RealFPMathlib.LinLsq
+import RealFPMathlib.LinLsq128
 import RealFPMathlib.LinEigNs128
 import RealFPMathlib.LinCount
 import RealFPMathlib.LinSV

@@ -32,6 +32,7 @@ import RealFPMathlib.LinEigNsAlg
 import RealFPMathlib.LinEigNs
 import RealFPMathlib.LinLsqAlg
 import RealFPMathlib.LinLsq
+import RealFPMathlib.LinLsq128
 import RealFPMathlib.LinCountAlg
 import RealFPMathlib.LinCount
 import RealFPMathlib.LinSVAlg
