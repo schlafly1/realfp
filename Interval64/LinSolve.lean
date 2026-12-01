@@ -227,5 +227,34 @@ def solveEncl (A : IMat) (B : IRect) : Array Interval64 :=
   let out := linOut A B c.R c.Xt c.D
   Array.ofFn (n := A.n * B.cols) fun p => enclOf B.cols out (p.val / B.cols) (p.val % B.cols)
 
+
+/-! ### Rational bounds on the solution -/
+
+/-- A requested bound: entry `(i, l)` of the solution lies in `[lo, hi]`. -/
+abbrev Bound := Nat × Nat × Rat × Rat
+
+/-- Every requested bound holds for the computed enclosure (`loGe`, `hiLe`: exact rational
+    comparisons of the endpoints). -/
+def boundsOK (n m : Nat) (out : FloatArray) (bnds : List Bound) : Bool :=
+  bnds.all fun b => decide (b.1 < n) && decide (b.2.1 < m) &&
+    (enclOf m out b.1 b.2.1).loGe b.2.2.1 && (enclOf m out b.1 b.2.1).hiLe b.2.2.2
+
+/-- `linCheck` plus rational bounds, for a given certificate. -/
+def certWithin (A : IMat) (B : IRect) (c : LinCert) (bnds : List Bound) : Bool :=
+  linCheck A B c.R c.Xt c.D && boundsOK A.n B.cols (linOut A B c.R c.Xt c.D) bnds
+
+/-- `certWithin` with a freshly computed certificate (use with `native_decide`). -/
+def solveWithin (A : IMat) (B : IRect) (bnds : List Bound) : Bool :=
+  certWithin A B (mkLinCert A B) bnds
+
+/-- Bounds `[lo, hi]` for every entry from a fresh certificate, rounded outward to rationals
+    with denominators `2^k` (an untrusted helper for writing `solveWithin` goals). -/
+def suggestBounds (A : IMat) (B : IRect) : List Bound :=
+  let c := mkLinCert A B
+  let out := linOut A B c.R c.Xt c.D
+  (List.range A.n).flatMap fun i => (List.range B.cols).map fun l =>
+    let e := enclOf B.cols out i l
+    (i, l, (Spec.bitsToRat? e.lo.toBits).getD 0, (Spec.bitsToRat? e.hi.toBits).getD 0)
+
 end Lin
 end Interval64

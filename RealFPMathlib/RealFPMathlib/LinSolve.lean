@@ -264,4 +264,88 @@ theorem mem_encl_of_linCheck {A : IMat} {B : IRect} {R Xt D : FloatArray}
       Matrix.one_mul]
   rw [this]; exact (hs i l).1
 
+
+/-! ### Rational bounds, vectors, inverses -/
+
+theorem bounds_of_certWithin {A : IMat} {B : IRect} {c : LinCert} {bnds : List Bound}
+    (h : certWithin A B c bnds = true) {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
+    {B' X : Matrix (Fin A.n) (Fin B.cols) ℝ} (hB : B.Mem B') (hX : A' * X = B') :
+    A'.det ≠ 0 ∧ ∀ (i : Fin A.n) (l : Fin B.cols) (lo hi : ℚ), ((i : ℕ), (l : ℕ), lo, hi) ∈ bnds →
+      (lo : ℝ) ≤ X i l ∧ X i l ≤ (hi : ℝ) := by
+  simp only [certWithin, Bool.and_eq_true] at h
+  obtain ⟨hc, hb⟩ := h
+  refine ⟨det_ne_zero_of_linCheck hc hA hB, fun i l lo hi hmem => ?_⟩
+  have hx := mem_encl_of_linCheck hc hA hB hX i l
+  simp only [boundsOK, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hb
+  obtain ⟨⟨-, h1⟩, h2⟩ := hb _ hmem
+  exact ⟨ge_of_mem_loGe hx h1, le_of_mem_hiLe hx h2⟩
+
+/-- `solveWithin A B bnds = true` (e.g. by `native_decide`) → for real `A' ∈ A`, `B' ∈ B`,
+    `A'` is invertible and every solution of `A' X = B'` obeys the bounds. -/
+theorem bounds_of_solveWithin {A : IMat} {B : IRect} {bnds : List Bound}
+    (h : solveWithin A B bnds = true) {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
+    {B' X : Matrix (Fin A.n) (Fin B.cols) ℝ} (hB : B.Mem B') (hX : A' * X = B') :
+    A'.det ≠ 0 ∧ ∀ (i : Fin A.n) (l : Fin B.cols) (lo hi : ℚ), ((i : ℕ), (l : ℕ), lo, hi) ∈ bnds →
+      (lo : ℝ) ≤ X i l ∧ X i l ≤ (hi : ℝ) :=
+  bounds_of_certWithin h hA hB hX
+
+/-- Column-vector form: if `B` has one column, every solution of `A' x = b'` (`b' ∈ B`)
+    obeys the bounds `(i, 0, lo, hi)`. -/
+theorem vec_bounds_of_solveWithin {A : IMat} {B : IRect} {bnds : List Bound}
+    (h : solveWithin A B bnds = true) (hc : B.cols = 1) {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
+    (hA : A.Mem A') {b x : Fin A.n → ℝ} (hb : ∀ i : Fin A.n, b i ∈ B.get i 0)
+    (hx : A' *ᵥ x = b) :
+    A'.det ≠ 0 ∧ ∀ (i : Fin A.n) (lo hi : ℚ), ((i : ℕ), 0, lo, hi) ∈ bnds →
+      (lo : ℝ) ≤ x i ∧ x i ≤ (hi : ℝ) := by
+  have h0 : 0 < B.cols := by omega
+  obtain ⟨hd, hbd⟩ := bounds_of_solveWithin (B' := Matrix.of fun i _ => b i) (X := Matrix.of fun i _ => x i) h hA
+    (fun i j => by
+      have : (j : ℕ) = 0 := by have := j.isLt; omega
+      rw [this]; exact hb i)
+    (by
+      ext i j
+      rw [Matrix.mul_apply]
+      have := congrFun hx i
+      simpa [Matrix.mulVec, dotProduct] using this)
+  exact ⟨hd, fun i lo hi hm => by simpa using hbd i ⟨0, h0⟩ lo hi hm⟩
+
+theorem eye_cols (n : ℕ) : (IRect.eye n).cols = n := rfl
+
+theorem one_mem_eye (n : ℕ) (i : Fin n) (j : Fin (IRect.eye n).cols) :
+    (1 : Matrix (Fin n) (Fin n) ℝ) i (Fin.cast (eye_cols n) j) ∈ (IRect.eye n).get i j := by
+  have hi := i.isLt
+  have hj : (j : ℕ) < n := j.isLt
+  show _ ∈ (⟨fget (IRect.eye n).lo (i * n + j), fget (IRect.eye n).hi (i * n + j)⟩ : Interval64)
+  simp only [IRect.eye, IRect.ofFn]
+  rw [fget_ofFn (idx_lt hi hj), fget_ofFn (idx_lt hi hj)]
+  simp only [idx_div hj, idx_mod hj]
+  by_cases hij : (i : ℕ) = j
+  · have : i = Fin.cast (eye_cols n) j := Fin.ext hij
+    rw [← this]; simp only [Matrix.one_apply_eq, hij, ↓reduceIte]; exact mem_one
+  · have : i ≠ Fin.cast (eye_cols n) j := fun h => hij (congrArg Fin.val h)
+    simp only [Matrix.one_apply_ne this, hij, ↓reduceIte]; exact zeroI_mem
+
+/-- Inverse bounds: `solveWithin A (IRect.eye A.n) bnds = true` → every real `A' ∈ A` is
+    invertible and `A'⁻¹ i j ∈ [lo, hi]` for each requested `(i, j, lo, hi)`. -/
+theorem inv_bounds_of_solveWithin {A : IMat} {bnds : List Bound}
+    (h : solveWithin A (IRect.eye A.n) bnds = true) {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
+    (hA : A.Mem A') :
+    A'.det ≠ 0 ∧ ∀ (i j : Fin A.n) (lo hi : ℚ), ((i : ℕ), (j : ℕ), lo, hi) ∈ bnds →
+      (lo : ℝ) ≤ A'⁻¹ i j ∧ A'⁻¹ i j ≤ (hi : ℝ) := by
+  have hB : (IRect.eye A.n).Mem (n := A.n)
+      (Matrix.of fun i j => (1 : Matrix (Fin A.n) (Fin A.n) ℝ) i (Fin.cast (eye_cols A.n) j)) :=
+    fun i j => one_mem_eye A.n i j
+  obtain ⟨hd, hbd⟩ := bounds_of_solveWithin (X := Matrix.of fun i j => A'⁻¹ i (Fin.cast (eye_cols A.n) j))
+    h hA hB (by
+      ext i j
+      rw [Matrix.mul_apply]
+      have := congrFun (congrFun (Matrix.mul_nonsing_inv A' (isUnit_iff_ne_zero.2
+        (det_ne_zero_of_linCheck (B := IRect.eye A.n) (by
+          simp only [solveWithin, certWithin, Bool.and_eq_true] at h; exact h.1) hA hB))) i)
+        (Fin.cast (eye_cols A.n) j)
+      simpa [Matrix.mul_apply] using this)
+  refine ⟨hd, fun i j lo hi hm => ?_⟩
+  have := hbd i (Fin.cast (eye_cols A.n).symm j) lo hi (by simpa using hm)
+  simpa using this
+
 end RealFP.Lin
