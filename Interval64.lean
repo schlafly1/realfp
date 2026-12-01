@@ -26,6 +26,7 @@ import Interval64.Matrix
 import Interval64.LinSolve
 import Interval64.LinDet
 import Interval64.LinEig
+import Interval64.LinCount
 import Interval64.LinDD
 import Interval64.LinGpu
 import Interval64.Poly
