@@ -55,6 +55,7 @@ import RealFPMathlib.KTaylor2
 import RealFPMathlib.Krawczyk
 import RealFPMathlib.LinSolve128
 import RealFPMathlib.LinEig128
+import RealFPMathlib.LinCount
 import RealFPMathlib.Matrix
 import RealFPMathlib.MatrixPD
 import RealFPMathlib.Mem

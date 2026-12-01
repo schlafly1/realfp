@@ -285,3 +285,17 @@ def eigVecCertOK (A : IMat) (X : FloatArray) (c : EigVecCert) : Bool :=
 
 end Lin
 end Interval64
+
+namespace Interval64
+namespace Lin
+
+/-- Exactly `m` eigenvalues of every symmetric `A' ∈ A` lie in `(lo, hi)` (unit scaling). -/
+def eigCountIn (A : IMat) (lo hi : Rat) (m : Nat) : Bool :=
+  let X := eigX A
+  let cd := congrData A X
+  match countAt cd lo (onesF A.n), countAt cd hi (onesF A.n) with
+  | some a, some b => xOK A.n X && b - a == m
+  | _, _ => false
+
+end Lin
+end Interval64

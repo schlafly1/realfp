@@ -456,4 +456,20 @@ theorem eigVecCheck_sound {A : IMat} {X : FloatArray} {k : ℕ} {lo rho hi : ℚ
     linarith
   exact le_of_mul_le_mul_left this hg2
 
+/-- `eigCountIn A lo hi m` : exactly `m` eigenvalues (with multiplicity) of every symmetric
+    `A' ∈ A` lie in `(lo, hi)`. -/
+theorem eigCountIn_sound {A : IMat} {lo hi : ℚ} {m : ℕ} (h : eigCountIn A lo hi m = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A') :
+    (univ.filter fun i => (lo : ℝ) < (isHermitian_of_symm hsym).eigenvalues i ∧
+        (isHermitian_of_symm hsym).eigenvalues i < hi).card = m := by
+  simp only [eigCountIn] at h
+  split at h
+  · rename_i a b ha hb
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨hx, hm⟩ := h
+    obtain ⟨c1, -, n1⟩ := countAt_sound hx ha hsym hA
+    obtain ⟨c2, -, -⟩ := countAt_sound hx hb hsym hA
+    rw [card_between _ c1 c2 n1, hm]
+  · exact absurd h (by simp)
+
 end RealFP.Lin

@@ -1070,6 +1070,37 @@ def linTests : IO Nat := do
   return fails
 
 
+def countTests : IO Nat := do
+  -- Verified eigenvalue counting (no new C kernel: reuses mulXP).
+  let mut f := 0
+  let A2 := IMat.ofFn 2 fun i j => ofRat (if i == j then 2 else 1 : Rat)
+  if Lin.countsAt A2 (Lin.eigX A2) [0, 2, 4, 1/2, 7/2] != [some 0, some 1, some 2, some 0, some 2] then
+    f := f + 1
+  let D := IMat.ofFn 4 fun i j => ofRat (if i == j then (i + 1 : Rat) else 0)
+  if Lin.countsAt D (Lin.eigX D) [1/2, 3/2, 5/2, 7/2, 9/2] !=
+      [some 0, some 1, some 2, some 3, some 4] then f := f + 1
+  let C3 := IMat.ofFn 3 fun i j => ofRat
+    (if i == j then (if i < 2 then 2 else 3) else if i + j == 1 then 1 else 0 : Rat)
+  if !Lin.eigCountIn C3 2 4 2 || !Lin.eigCountIn C3 0 2 1 then f := f + 1
+  if Lin.eigCountIn C3 2 4 1 then f := f + 1          -- wrong count rejected
+  if Lin.countsOK C3 (Lin.eigX C3) [(3, Lin.onesF 3, 1)] then f := f + 1  -- threshold on λ: rejected
+  let Z : FloatArray := FloatArray.ofFn 4 fun _ => 0
+  if Lin.countsOK A2 Z [(0, Lin.onesF 2, 0)] then f := f + 1               -- X = 0 rejected
+  let hilb := fun n : Nat => IMat.ofFn n fun i j => ofRat (1 / ((i + j + 1 : Nat) : Rat))
+  for n in [1:13] do
+    if !Lin.eigSeparated (hilb n) then f := f + 1
+  match Lin.eigBnds A2 with
+  | some [(l0, h0), (l1, h1)] =>
+    if !(l0 < 1 && 1 < h0 && l1 < 3 && 3 < h1 && h0 - l0 < 1/10^12 && h1 - l1 < 1/10^12) then
+      f := f + 1
+  | _ => f := f + 1
+  let c := Lin.mkEigVec A2 1
+  if !Lin.eigVecCertOK A2 (Lin.eigX A2) c || c.e > 1/10^12 then f := f + 1
+  if !Lin.eigMinGt A2 (99/100) || Lin.eigMinGt A2 (101/100) || !Lin.eigMaxLt A2 (301/100) then
+    f := f + 1
+  IO.println s!"eigenvalue counting / tight bounds / eigenvectors: {f} failures"
+  return f
+
 def eigTests : IO Nat := do
   let mut fails := 0
   -- 1. mulXP C vs Lean spec, bit-exact.
@@ -1595,17 +1626,18 @@ def main : IO UInt32 := do
   IO.println "----- verified linear algebra -----"
   let linFails ← linTests
   let eigFails ← eigTests
+  let cntFails ← countTests
   let lin128Fails ← linTests128
   let eig128Fails ← eigTests128
   IO.println "----- opt-in GPU path -----"
   let gpuFails ← gpuTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + lin128Fails + eig128Fails + gpuFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + lin128Fails + eig128Fails + gpuFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} lin128={lin128Fails} eig128={eig128Fails} gpu={gpuFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} lin128={lin128Fails} eig128={eig128Fails} gpu={gpuFails} ckern={cFails2}"
     return 1
