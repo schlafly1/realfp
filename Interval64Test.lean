@@ -4,6 +4,7 @@ import Interval64.LinSolve128
 import Interval64.LinEig128
 import Interval64.LinEigNs128
 import Interval64.LinGpu128
+import Interval64.LinLsq128
 
 open Interval64 Interval64.Directed
 
@@ -1599,6 +1600,231 @@ def gpuTests : IO Nat := do
   fails := fails + hFails
   return fails
 
+/-! ## Least squares / minimum norm (`Interval64.Lin`, `LinLsq`, `LinLsq128`)
+
+No new C kernel: the trusted check is `linCheck` / `linCheck128` on the augmented system, whose
+C-vs-Lean agreement is tested in `linTests` / `linTests128`. Here: exact-rational reference
+(normal equations over `ℚ`), certificate rejection, rank deficiency, 64 vs 128 bit, `σ_min`. -/
+
+def ratTr (A : Array (Array Rat)) (m n : Nat) : Array (Array Rat) :=
+  (Array.range n).map fun j => (Array.range m).map fun i => A[i]![j]!
+
+def ratMul (A B : Array (Array Rat)) (m k n : Nat) : Array (Array Rat) :=
+  (Array.range m).map fun i => (Array.range n).map fun j =>
+    (List.range k).foldl (fun acc l => acc + A[i]![l]! * B[l]![j]!) 0
+
+def inEnc (e : Interval64) (q : Rat) : Bool :=
+  match Spec.bitsToRat? e.lo.toBits, Spec.bitsToRat? e.hi.toBits with
+  | some l, some h => l ≤ q && q ≤ h
+  | _, _ => false
+
+def encW (e : Interval64) : Float := e.hi - e.lo
+
+/-- Exact least squares `(x, r)` of `A x ≈ b` via the normal equations; `none` if rank-deficient. -/
+def exactLsq (A : Array (Array Rat)) (b : Array Rat) (m n : Nat) :
+    Option (Array Rat × Array Rat) :=
+  let At := ratTr A m n
+  let bc : Array (Array Rat) := b.map fun v => #[v]
+  match ratSolve n 1 (ratMul At A n m n) (ratMul At bc n m 1) with
+  | none => none
+  | some x =>
+    let xv := x.map fun r => r[0]!
+    let Ax := ratMul A x m n 1
+    some (xv, (Array.range m).map fun i => b[i]! - Ax[i]![0]!)
+
+/-- Exact minimum-norm solution `Aᵀ (A Aᵀ)⁻¹ b` (`m < n`); `none` if rank-deficient. -/
+def exactMn (A : Array (Array Rat)) (b : Array Rat) (m n : Nat) : Option (Array Rat) :=
+  let At := ratTr A m n
+  let bc : Array (Array Rat) := b.map fun v => #[v]
+  match ratSolve m 1 (ratMul A At m n m) bc with
+  | none => none
+  | some y => some ((ratMul At y n m 1).map fun r => r[0]!)
+
+def lsqTests : IO Nat := do
+  let mut fails := 0
+  let mut s : UInt64 := 0x51ED270B
+  let rv : UInt64 → Rat := fun s => (Rat.ofInt ((s % 25).toNat : Int) - 12) / 4
+  -- 1. random point systems vs exact rational reference (64-bit and 128-bit)
+  let mut nLs := 0; let mut nMn := 0; let mut bad := 0; let mut singular := 0
+  let mut bad128 := 0; let mut n128 := 0; let mut wider := 0
+  for (m, n) in [(3, 2), (5, 3), (8, 4), (12, 6), (20, 5), (30, 10), (40, 12)] do
+    for _ in [0:8] do
+      let mut A : Array (Array Rat) := #[]
+      for _ in [0:m] do
+        let mut row : Array Rat := #[]
+        for _ in [0:n] do
+          s := xorshift s; row := row.push (rv s)
+        A := A.push row
+      let mut b : Array Rat := #[]
+      for _ in [0:m] do
+        s := xorshift s; b := b.push (rv s)
+      let AI := Lin.ratRect m n fun i j => A[i]![j]!
+      let bI := Lin.ratRect m 1 fun i _ => b[i]!
+      match exactLsq A b m n with
+      | none =>
+        singular := singular + 1
+        if (Lin.lsqSolve AI bI).ok || Lin.fullColRankCheck AI then bad := bad + 1
+      | some (x, r) =>
+        nLs := nLs + 1
+        let res := Lin.lsqSolve AI bI
+        if !res.ok then bad := bad + 1
+        else
+          for j in [0:n] do
+            if !inEnc (res.x.getD j ⟨0, 0⟩) x[j]! then bad := bad + 1
+          for i in [0:m] do
+            if !inEnc (res.r.getD i ⟨0, 0⟩) r[i]! then bad := bad + 1
+        let r128 := Lin.lsqSolve128 (IRect128.ofIRect AI) (IRect128.ofIRect bI)
+        n128 := n128 + 1
+        if !r128.ok then bad128 := bad128 + 1
+        else
+          for j in [0:n] do
+            let e := r128.x.getD j ⟨0, 0⟩
+            if !inEnc e x[j]! then bad128 := bad128 + 1
+            if res.ok && encW e > encW (res.x.getD j ⟨0, 0⟩) then wider := wider + 1
+        -- rank check
+        if !Lin.fullColRankCheck AI then bad := bad + 1
+      -- minimum norm for the wide matrix Aᵀ (n × m, n < m is false here, so use rows = n < m)
+      let W := ratTr A m n    -- n × m, wide
+      let bw : Array Rat := b.extract 0 n
+      let WI := Lin.ratRect n m fun i j => W[i]![j]!
+      let bwI := Lin.ratRect n 1 fun i _ => bw[i]!
+      match exactMn W bw n m with
+      | none =>
+        singular := singular + 1
+        if (Lin.mnSolve WI bwI).ok || Lin.fullRowRankCheck WI then bad := bad + 1
+      | some z =>
+        nMn := nMn + 1
+        let res := Lin.mnSolve WI bwI
+        if !res.ok then bad := bad + 1
+        else
+          for j in [0:m] do
+            if !inEnc (res.x.getD j ⟨0, 0⟩) z[j]! then bad := bad + 1
+        let r128 := Lin.mnSolve128 (IRect128.ofIRect WI) (IRect128.ofIRect bwI)
+        n128 := n128 + 1
+        if !r128.ok then bad128 := bad128 + 1
+        else
+          for j in [0:m] do
+            if !inEnc (r128.x.getD j ⟨0, 0⟩) z[j]! then bad128 := bad128 + 1
+        if !Lin.fullRowRankCheck WI then bad := bad + 1
+  IO.println s!"lsq/mn point systems vs exact ℚ: {nLs} LS + {nMn} MN ({singular} singular), {bad} failures; 128-bit {n128} cases {bad128} failures, {wider} wider-than-64"
+  fails := fails + bad + bad128 + wider
+  -- 2. interval boxes: every sampled point matrix inside the box has its exact solution enclosed
+  let mut nBox := 0; let mut nSamp := 0; let mut badB := 0; let mut uncert := 0
+  for (m, n) in [(4, 2), (8, 3), (15, 5), (25, 8)] do
+    for _ in [0:6] do
+      let mut A : Array (Array Rat) := #[]
+      for _ in [0:m] do
+        let mut row : Array Rat := #[]
+        for _ in [0:n] do
+          s := xorshift s; row := row.push (rv s)
+        A := A.push row
+      let mut b : Array Rat := #[]
+      for _ in [0:m] do
+        s := xorshift s; b := b.push (rv s)
+      let rad : Rat := 1 / 64
+      let ABox := IRect.ofFn m n fun i j => (⟨(Float.ofInt ((A[i]![j]! * 4).num) / 4) - 1 / 64,
+                                              (Float.ofInt ((A[i]![j]! * 4).num) / 4) + 1 / 64⟩ : Interval64)
+      let bBox := IRect.ofFn m 1 fun i _ => (⟨(Float.ofInt ((b[i]! * 4).num) / 4) - 1 / 8,
+                                              (Float.ofInt ((b[i]! * 4).num) / 4) + 1 / 8⟩ : Interval64)
+      let res := Lin.lsqSolve ABox bBox
+      if !res.ok then uncert := uncert + 1
+      else
+        nBox := nBox + 1
+        for _ in [0:5] do
+          let mut Ap : Array (Array Rat) := #[]
+          for i in [0:m] do
+            let mut row : Array Rat := #[]
+            for j in [0:n] do
+              s := xorshift s; row := row.push (A[i]![j]! + (Rat.ofInt ((s % 9).toNat : Int) - 4) / 256)
+            Ap := Ap.push row
+          let mut bp : Array Rat := #[]
+          for i in [0:m] do
+            s := xorshift s; bp := bp.push (b[i]! + (Rat.ofInt ((s % 9).toNat : Int) - 4) / 32)
+          match exactLsq Ap bp m n with
+          | none => badB := badB + 1   -- certified full rank contradicted
+          | some (x, r) =>
+            nSamp := nSamp + 1
+            for j in [0:n] do
+              if !inEnc (res.x.getD j ⟨0, 0⟩) x[j]! then badB := badB + 1
+            for i in [0:m] do
+              if !inEnc (res.r.getD i ⟨0, 0⟩) r[i]! then badB := badB + 1
+  IO.println s!"lsq interval boxes: {nBox} certified ({uncert} uncertified), {nSamp} samples, {badB} failures"
+  fails := fails + badB + (if nBox < 12 then 1 else 0)
+  -- 3. rejection of bad certificates / bad scales
+  let A3 := Lin.ratRect 6 3 fun i j => (Rat.ofInt (((i + 1) ^ j : Nat) : Int)) / 2
+  let b3 := Lin.ratRect 6 1 fun i _ => (Rat.ofInt (i : Int)) - 2
+  let alpha := Lin.chooseAlpha A3
+  let c := Lin.lsqCert alpha A3 (Lin.lsRhs 6 3 b3)
+  let good := Lin.lsqCheck alpha A3 b3 c.R c.Xt c.D
+  let nn := (6 + 3) * (6 + 3)
+  let zerosN := FloatArray.ofFn nn fun _ => 0
+  let rej : List (String × Bool) := [
+    ("alpha = 0", Lin.lsqCheck 0 A3 b3 c.R c.Xt c.D),
+    ("alpha = NaN", Lin.lsqCheck (0.0 / 0.0) A3 b3 c.R c.Xt c.D),
+    ("alpha = inf", Lin.lsqCheck (1.0 / 0.0) A3 b3 c.R c.Xt c.D),
+    ("alpha = -1", Lin.lsqCheck (-1) A3 b3 c.R c.Xt c.D),
+    ("R = 0", Lin.lsqCheck alpha A3 b3 zerosN c.Xt c.D),
+    ("R scaled 1.5", Lin.lsqCheck alpha A3 b3 (FloatArray.ofFn nn fun k => 1.5 * fget c.R k) c.Xt c.D),
+    ("R NaN", Lin.lsqCheck alpha A3 b3 (FloatArray.ofFn nn fun k => if k == 4 then 0.0 / 0.0 else fget c.R k) c.Xt c.D)]
+  let mut badRej := 0
+  for (nm, v) in rej do
+    if v then
+      badRej := badRej + 1
+      IO.println s!"  ACCEPTED bad certificate: {nm}"
+  if !good then badRej := badRej + 1
+  -- rank-deficient inputs
+  let dup := Lin.ratRect 6 3 fun i j => if j == 2 then (Rat.ofInt ((i * 3 + 1 : Nat) : Int)) / 2 else (Rat.ofInt ((i * 3 + j * j + 1 : Nat) : Int)) / 2
+  let wideDef := Lin.ratRect 2 4 fun i j => if i == 1 then (Rat.ofInt (j : Int)) else (Rat.ofInt (2 * j : Int))
+  let boxDef : IRect := IRect.ofFn 4 2 fun i j =>
+    let v : Float := if j == 0 then Float.ofNat (i + 1) else Float.ofNat (i + 1) + (if i == 0 then 1.0 / 128 else 0)
+    ⟨v - 1.0 / 64, v + 1.0 / 64⟩   -- contains the rank-1 matrix (i+1, i+1)
+  let defRej := [
+    ("dup column LS", (Lin.lsqSolve dup b3).ok || Lin.fullColRankCheck dup),
+    ("dup row MN", (Lin.mnSolve wideDef (Lin.ratRect 2 1 fun _ _ => 1)).ok || Lin.fullRowRankCheck wideDef),
+    ("box containing rank-1", Lin.fullColRankCheck boxDef || (Lin.lsqSolve boxDef (Lin.ratRect 4 1 fun _ _ => 1)).ok),
+    ("sigMinGt rank-deficient", Lin.sigMinGt dup (1 / 1000000))]
+  for (nm, v) in defRej do
+    if v then
+      badRej := badRej + 1
+      IO.println s!"  ACCEPTED rank-deficient input: {nm}"
+  IO.println s!"bad-certificate / rank-deficient rejection: {badRej} failures"
+  fails := fails + badRej
+  -- 4. sigma_min bound vs sampled Rayleigh quotients (exact rational), and a known case
+  let D := Lin.ratRect 3 2 fun i j => if i == j then (if i == 0 then 3 else 4) else 0
+  let Dw := Lin.ratRect 2 3 fun i j => if i == j then (if i == 0 then 3 else 4) else 0
+  let mut badS := 0
+  if !(Lin.sigMinGt D (29 / 10)) || Lin.sigMinGt D (31 / 10) then badS := badS + 1
+  if !(Lin.sigMinGtT Dw (29 / 10)) || Lin.sigMinGtT Dw (31 / 10) then badS := badS + 1
+  let mut nS := 0
+  for (m, n) in [(5, 3), (10, 4), (20, 6)] do
+    for _ in [0:6] do
+      let mut A : Array (Array Rat) := #[]
+      for _ in [0:m] do
+        let mut row : Array Rat := #[]
+        for _ in [0:n] do
+          s := xorshift s; row := row.push (rv s)
+        A := A.push row
+      let AI := Lin.ratRect m n fun i j => A[i]![j]!
+      -- largest certified s among powers of two
+      let mut sv : Rat := 1 / 4096
+      for k in [0:14] do
+        let t : Rat := (1 : Rat) / (2 : Rat) ^ (13 - k)
+        if Lin.sigMinGt AI t then sv := t; break
+      if !(Lin.sigMinGt AI sv) then continue
+      nS := nS + 1
+      for _ in [0:40] do
+        let mut v : Array Rat := #[]
+        for _ in [0:n] do
+          s := xorshift s; v := v.push (rv s)
+        if v.all (· == 0) then continue
+        let Av := ratMul A (v.map fun q => #[q]) m n 1
+        let nAv := (Av.toList.map fun r => r[0]! * r[0]!).foldl (· + ·) 0
+        let nv := (v.toList.map fun q => q * q).foldl (· + ·) 0
+        if sv * sv * nv > nAv then badS := badS + 1
+  IO.println s!"sigMinGt: {nS} random matrices, {badS} failures"
+  fails := fails + badS
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
   IO.println s!"C backend: {backendName}"
@@ -1800,15 +2026,16 @@ def main : IO UInt32 := do
   let eigNsFails ← eigNsTests
   let lin128Fails ← linTests128
   let eig128Fails ← eigTests128
+  let lsqFails ← lsqTests
   IO.println "----- opt-in GPU path -----"
   let gpuFails ← gpuTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + lsqFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} gpu={gpuFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} gpu={gpuFails} ckern={cFails2}"
     return 1
