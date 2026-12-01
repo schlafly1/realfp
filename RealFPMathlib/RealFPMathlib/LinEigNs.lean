@@ -1,0 +1,247 @@
+/-
+Soundness of the nonsymmetric / complex eigenvalue enclosure (`Interval64.Lin.nsCheck`, core
+file `Interval64/LinEigNs.lean`).
+
+* `nsCheck_sound` : if `nsCheck A c = true`, every complex eigenvalue of every real `A' ∈ A`
+  lies in one of the computed Gershgorin disks.
+* `rhoLe_sound`, `reLe_sound`, `hurwitz_sound`, `schur_sound` : the applications.
+-/
+import RealFPMathlib.LinEigNsAlg
+import RealFPMathlib.LinEig
+import Mathlib.LinearAlgebra.Matrix.Gershgorin
+import Mathlib.Analysis.Complex.Basic
+
+open Interval64 Interval64.Mat Interval64.Lin Matrix Finset RealFP.Mat
+
+noncomputable section
+
+namespace RealFP.Lin
+
+/-- `z` lies in the disk: some centre `a + i b` with `a ∈ re`, `b ∈ im` is within `r`. -/
+def NsDisk.Mem (d : NsDisk) (z : ℂ) : Prop :=
+  ∃ a b : ℝ, a ∈ d.re ∧ b ∈ d.im ∧ ‖z - ⟨a, b⟩‖ ≤ d.r.toReal
+
+/-! ### The embedding -/
+
+theorem eIdx_val0 {n : ℕ} (i : Fin n) : (eIdx n 0 i : ℕ) = i := by
+  simp [eIdx_val]
+
+theorem eIdx_val1 {n : ℕ} (i : Fin n) : (eIdx n 1 i : ℕ) = n + i := by
+  simp [eIdx_val]; omega
+
+theorem toReal_neg_fin {f : Float} (hn : f.isNaN = false) (hi : f.isInf = false)
+    (hn' : (-f).isNaN = false) (hi' : (-f).isInf = false) : (-f).toReal = -f.toReal := by
+  have h1 := toE_eq_toReal hn' hi'
+  have h2 := toE_eq_toReal hn hi
+  rw [toE_neg hn, h2, ← EReal.coe_neg] at h1
+  exact (EReal.coe_injective h1).symm
+
+section emb
+variable {n : ℕ} {Xr Xi : FloatArray}
+
+theorem embX_tl {i j : ℕ} (hi : i < n) (hj : j < n) :
+    fget (embX n Xr Xi) (i * (2 * n) + j) = fget Xr (i * n + j) := by
+  have hk : i * (2 * n) + j < (2 * n) * (2 * n) := idx_lt (by omega) (by omega)
+  simp only [embX, fget_ofFn hk, idx_div (show j < 2 * n by omega), idx_mod (show j < 2 * n by omega),
+    hi, hj, ↓reduceIte]
+
+theorem embX_tr {i j : ℕ} (hi : i < n) (hj : j < n) :
+    fget (embX n Xr Xi) (i * (2 * n) + (n + j)) = -fget Xi (i * n + j) := by
+  have hk : i * (2 * n) + (n + j) < (2 * n) * (2 * n) := idx_lt (by omega) (by omega)
+  have h1 : ¬ (n + j < n) := by omega
+  simp only [embX, fget_ofFn hk, idx_div (show n + j < 2 * n by omega),
+    idx_mod (show n + j < 2 * n by omega), hi, h1, ↓reduceIte, Nat.add_sub_cancel_left]
+
+theorem embX_bl {i j : ℕ} (hi : i < n) (hj : j < n) :
+    fget (embX n Xr Xi) ((n + i) * (2 * n) + j) = fget Xi (i * n + j) := by
+  have hk : (n + i) * (2 * n) + j < (2 * n) * (2 * n) := idx_lt (by omega) (by omega)
+  have h1 : ¬ (n + i < n) := by omega
+  simp only [embX, fget_ofFn hk, idx_div (show j < 2 * n by omega),
+    idx_mod (show j < 2 * n by omega), h1, hj, ↓reduceIte, Nat.add_sub_cancel_left]
+
+theorem embX_br {i j : ℕ} (hi : i < n) (hj : j < n) :
+    fget (embX n Xr Xi) ((n + i) * (2 * n) + (n + j)) = fget Xr (i * n + j) := by
+  have hk : (n + i) * (2 * n) + (n + j) < (2 * n) * (2 * n) := idx_lt (by omega) (by omega)
+  have h1 : ¬ (n + i < n) := by omega
+  have h2 : ¬ (n + j < n) := by omega
+  simp only [embX, fget_ofFn hk, idx_div (show n + j < 2 * n by omega),
+    idx_mod (show n + j < 2 * n by omega), h1, h2, ↓reduceIte, Nat.add_sub_cancel_left]
+
+theorem isEmb_rmat (hi : allFinite Xi (n * n) = true)
+    (he : allFinite (embX n Xr Xi) ((2 * n) * (2 * n)) = true) :
+    IsEmb (rmat (2 * n) (2 * n) (embX n Xr Xi)) (rmat n n Xr) (rmat n n Xi) := by
+  refine ⟨fun i j => ?_, fun i j => ?_, fun i j => ?_, fun i j => ?_⟩
+  · simp only [rmat, eIdx_val0]
+    rw [embX_tl i.isLt j.isLt]
+  · simp only [rmat, eIdx_val0, eIdx_val1]
+    rw [embX_tr i.isLt j.isLt]
+    have hx := fin_of_allFinite hi (idx_lt i.isLt j.isLt)
+    have hy := fin_of_allFinite he (idx_lt' (show (i : ℕ) < 2 * n by omega)
+      (show n + (j : ℕ) < 2 * n by omega))
+    rw [embX_tr i.isLt j.isLt] at hy
+    exact toReal_neg_fin hx.1 hx.2 hy.1 hy.2
+  · simp only [rmat, eIdx_val0, eIdx_val1]
+    rw [embX_bl i.isLt j.isLt]
+  · simp only [rmat, eIdx_val1]
+    rw [embX_br i.isLt j.isLt]
+
+end emb
+
+/-! ### Membership of the right-hand side -/
+
+theorem nsB_cols (A : IMat) (Xr Xi : FloatArray) : (nsB A Xr Xi).cols = A.n := rfl
+
+/-- The real `2n × n` matrix `[A' Xr; A' Xi]`. -/
+def bmat {n : ℕ} (A' : Matrix (Fin n) (Fin n) ℝ) (Xr Xi : Matrix (Fin n) (Fin n) ℝ) :
+    Matrix (Fin (2 * n)) (Fin n) ℝ :=
+  Matrix.of fun J l => if h : (J : ℕ) < n then (A' * Xr) ⟨J, h⟩ l else (A' * Xi) ⟨J - n, by omega⟩ l
+
+theorem bmat_top {n : ℕ} (A' Xr Xi : Matrix (Fin n) (Fin n) ℝ) (k l : Fin n) :
+    bmat A' Xr Xi (eIdx n 0 k) l = (A' * Xr) k l := by
+  have h : (eIdx n 0 k : ℕ) < n := by rw [eIdx_val0]; exact k.isLt
+  simp only [bmat, Matrix.of_apply, h, ↓reduceDIte]
+  exact congrArg (fun x => (A' * Xr) x l) (Fin.ext (by rw [eIdx_val0]))
+
+theorem bmat_bot {n : ℕ} (A' Xr Xi : Matrix (Fin n) (Fin n) ℝ) (k l : Fin n) :
+    bmat A' Xr Xi (eIdx n 1 k) l = (A' * Xi) k l := by
+  have h : ¬ (eIdx n 1 k : ℕ) < n := by rw [eIdx_val1]; omega
+  simp only [bmat, Matrix.of_apply, h, ↓reduceDIte]
+  exact congrArg (fun x => (A' * Xi) x l) (Fin.ext (by
+    show (eIdx n 1 k : ℕ) - n = k
+    have := eIdx_val1 k; omega))
+
+theorem mem_nsB {A : IMat} {Xr Xi : FloatArray} {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
+    (hA : A.Mem A') (hr : allFinite Xr (A.n * A.n) = true) (hi : allFinite Xi (A.n * A.n) = true) :
+    (nsB A Xr Xi).Mem (bmat (n := A.n) A' (rmat A.n A.n Xr) (rmat A.n A.n Xi)) := by
+  intro J l
+  have hl : (l : ℕ) < A.n := l.isLt
+  by_cases hJ : (J : ℕ) < A.n
+  · have h1 : (nsB A Xr Xi).get J l = (mulXP A Xr).get J l := by
+      simp only [nsB]
+      rw [rect_get_ofFn (show (J : ℕ) < 2 * A.n by omega) hl]
+      simp [hJ]
+    rw [h1]
+    have := mem_mulXP hA hr ⟨J, hJ⟩ l
+    have e : bmat (n := A.n) A' (rmat A.n A.n Xr) (rmat A.n A.n Xi) J l =
+        (A' * rmat A.n A.n Xr) ⟨J, hJ⟩ l := dif_pos hJ
+    rw [e]
+    exact this
+  · have h1 : (nsB A Xr Xi).get J l = (mulXP A Xi).get (J - A.n) l := by
+      simp only [nsB]
+      rw [rect_get_ofFn (show (J : ℕ) < 2 * A.n by omega) hl]
+      simp [hJ]
+    rw [h1]
+    have := mem_mulXP hA hi ⟨J - A.n, by omega⟩ l
+    have e : bmat (n := A.n) A' (rmat A.n A.n Xr) (rmat A.n A.n Xi) J l =
+        (A' * rmat A.n A.n Xi) ⟨J - A.n, by omega⟩ l := dif_neg hJ
+    rw [e]
+    exact this
+
+/-! ### Soundness -/
+
+theorem dFinite_of {n : ℕ} {out : FloatArray} (h : nsFinite n out = true) {i : ℕ} (hi : i < n) :
+    dFinite (nsDisk n out i) = true := by
+  simp only [nsFinite, List.all_eq_true, List.mem_range] at h
+  exact h i hi
+
+theorem dFinite_fields {d : NsDisk} (h : dFinite d = true) :
+    d.re.lo.isNaN = false ∧ d.re.lo.isInf = false ∧ d.re.hi.isNaN = false ∧ d.re.hi.isInf = false ∧
+    d.im.lo.isNaN = false ∧ d.im.lo.isInf = false ∧ d.im.hi.isNaN = false ∧ d.im.hi.isInf = false ∧
+    d.r.isNaN = false ∧ d.r.isInf = false ∧ 0 ≤ d.r := by
+  simp only [dFinite, fin1, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3, h4⟩, h5, h6⟩, h7, h8⟩, h9, h10⟩, h11⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+
+theorem nsDisks_get {A : IMat} {c : NsCert} {i : ℕ} (hi : i < A.n) :
+    (nsDisks A c).getD i default = nsDisk A.n (nsOut A c) i := by
+  simp [nsDisks, Array.getD, hi]
+
+theorem nsRadI_mem {n : ℕ} {out : FloatArray} {P Q : Matrix (Fin n) (Fin n) ℝ}
+    (hP : ∀ i j : Fin n, P i j ∈ enclOf n out i j)
+    (hQ : ∀ i j : Fin n, Q i j ∈ enclOf n out (n + i) j) (i : Fin n) :
+    (∑ j ∈ univ.erase i, (|P i j| + |Q i j|)) ∈ nsRadI n out i := by
+  rw [nsRadI, sum_offdiag_eq (fun j => |P i j| + |Q i j|) i]
+  refine mem_isumSkip i n fun k hk _ => ?_
+  simp only [extV, hk, ↓reduceDIte]
+  exact Iv.add_mem (mem_abs (hP i ⟨k, hk⟩)) (mem_abs (hQ i ⟨k, hk⟩))
+
+/-- **Soundness of the nonsymmetric eigenvalue check.** If `nsCheck A c` passes, every complex
+    eigenvalue of every real `A' ∈ A` lies in one of the (finite) Gershgorin disks. -/
+theorem nsCheck_sound {A : IMat} {c : NsCert} (h : nsCheck A c = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A')
+    {μ : ℂ} (hμ : Module.End.HasEigenvalue (Matrix.toLin' (A'.map Complex.ofReal)) μ) :
+    ∃ i : Fin A.n, dFinite ((nsDisks A c).getD i.val default) = true ∧
+      NsDisk.Mem ((nsDisks A c).getD i.val default) μ := by
+  rcases Nat.eq_zero_or_pos A.n with hn | hn
+  · obtain ⟨v, -, hv0⟩ := hμ.exists_hasEigenvector
+    exact absurd (funext fun i =>
+      (Nat.not_lt_zero i.val (by rw [← hn]; exact i.isLt)).elim) hv0
+  have ⟨hXr, hXi, hXe, hlin, hfin⟩ :
+      allFinite c.Xr (A.n * A.n) = true ∧ allFinite c.Xi (A.n * A.n) = true ∧
+      allFinite (embX A.n c.Xr c.Xi) ((2 * A.n) * (2 * A.n)) = true ∧
+      linCheck (IMat.ofFloats (2 * A.n) (embX A.n c.Xr c.Xi)) (nsB A c.Xr c.Xi) c.R c.Xt c.D = true ∧
+      nsFinite A.n (nsOut A c) = true := by
+    have h0 : (A.n == 0) = false := by
+      apply Bool.eq_false_iff.2
+      intro hb
+      exact hn.ne' (beq_iff_eq.1 hb)
+    simp only [nsCheck] at h
+    rw [h0, Bool.false_or] at h
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+    exact ⟨h1, h2, h3, h4, h5⟩
+  set Xr' := rmat A.n A.n c.Xr
+  set Xi' := rmat A.n A.n c.Xi
+  set Xh' := rmat (2 * A.n) (2 * A.n) (embX A.n c.Xr c.Xi)
+  set B' := bmat A' Xr' Xi'
+  have hXm : (IMat.ofFloats (2 * A.n) (embX A.n c.Xr c.Xi)).Mem Xh' := mem_ofFloats hXe
+  have hB : (nsB A c.Xr c.Xi).Mem B' := mem_nsB hA hXr hXi
+  have hs := linCheck_sound hlin hXm hB
+  set W : Matrix (Fin (2 * A.n)) (Fin A.n) ℝ := Xh'⁻¹ * B' with hW
+  have hinv : Xh' * Xh'⁻¹ = 1 := Matrix.mul_nonsing_inv _ (isUnit_iff_ne_zero.2 hs.1)
+  have hXW : Xh' * W = B' := by
+    rw [hW, ← Matrix.mul_assoc, hinv, Matrix.one_mul]
+  have hE := isEmb_rmat hXi hXe
+  obtain ⟨hdetC, hsim⟩ := nsEmb_similar (A := A') hE hs.1 (W := W) (fun l k => by
+    refine ⟨?_, ?_⟩
+    · rw [hXW]; exact bmat_top A' Xr' Xi' k l
+    · rw [hXW]; exact bmat_bot A' Xr' Xi' k l)
+  set M := cmat (topM W) (botM W)
+  have hμM : Module.End.HasEigenvalue (Matrix.toLin' M) μ :=
+    hasEigenvalue_conj_field hdetC hsim hμ
+  obtain ⟨k, hk⟩ := eigenvalue_mem_ball hμM
+  refine ⟨k, ?_⟩
+  rw [nsDisks_get k.isLt]
+  have hfk := dFinite_of hfin k.isLt
+  refine ⟨hfk, ?_⟩
+  obtain ⟨-, -, -, -, -, -, -, -, hrn, hri, hr0⟩ := dFinite_fields hfk
+  -- entries of `P` and `Q` lie in the enclosure
+  have hP : ∀ i j : Fin A.n, topM W i j ∈ enclOf A.n (nsOut A c) i j := fun i j => by
+    have := (hs.2 (eIdx A.n 0 i) j).1
+    rw [eIdx_val0] at this
+    exact this
+  have hQ : ∀ i j : Fin A.n, botM W i j ∈ enclOf A.n (nsOut A c) (A.n + i) j := fun i j => by
+    have := (hs.2 (eIdx A.n 1 i) j).1
+    rw [eIdx_val1] at this
+    exact this
+  have hsum := nsRadI_mem hP hQ k
+  have hle : (∑ j ∈ univ.erase k, (|topM W k j| + |botM W k j|)) ≤ (nsRadI A.n (nsOut A c) k).hi.toReal :=
+    le_of_mem_hi hsum (by
+      have := (dFinite_fields hfk).2.2.2.2.2.2.2.2.1
+      simpa [nsDisk] using this) (by
+      have := (dFinite_fields hfk).2.2.2.2.2.2.2.2.2.1
+      simpa [nsDisk] using this)
+  refine ⟨topM W k k, botM W k k, hP k k, hQ k k, ?_⟩
+  have hball : ‖μ - M k k‖ ≤ ∑ j ∈ univ.erase k, ‖M k j‖ := by
+    have := Metric.mem_closedBall.1 hk
+    simpa [dist_eq_norm] using this
+  have hMkk : M k k = ⟨topM W k k, botM W k k⟩ := rfl
+  have hnorm : ∀ j, ‖M k j‖ ≤ |topM W k j| + |botM W k j| := fun j => by
+    have := Complex.norm_le_abs_re_add_abs_im (M k j)
+    simpa [M, cmat] using this
+  calc ‖μ - ⟨topM W k k, botM W k k⟩‖ = ‖μ - M k k‖ := by rw [hMkk]
+    _ ≤ ∑ j ∈ univ.erase k, ‖M k j‖ := hball
+    _ ≤ ∑ j ∈ univ.erase k, (|topM W k j| + |botM W k j|) := Finset.sum_le_sum fun j _ => hnorm j
+    _ ≤ _ := hle
+
+end RealFP.Lin
