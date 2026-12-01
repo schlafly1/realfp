@@ -321,4 +321,49 @@ theorem count_of_signs_scaled {A : Matrix n n ℝ} (hA : A.IsHermitian) (X : Mat
     have := mul_lt_mul_of_pos_left (hneg i hi) (hd i)
     linarith
 
+/-! ### Eigenvector bound (Davis–Kahan / `sin θ` type, residual over gap) -/
+
+/-- If every eigenvalue other than `λ_{i₀}` is at distance `≥ g` from `ρ`, there is an
+    eigenvector `v` for `λ_{i₀}` (the projection of `x` on its eigenvector) with
+    `g² ‖x - v‖² ≤ ‖A x - ρ x‖²`. -/
+theorem evec_bound {A : Matrix n n ℝ} (hA : A.IsHermitian) (x : n → ℝ) (ρ g : ℝ) (i0 : n)
+    (hgap : ∀ i, i ≠ i0 → g ≤ |hA.eigenvalues i - ρ|) (hg : 0 ≤ g) :
+    ∃ v : n → ℝ, A *ᵥ v = hA.eigenvalues i0 • v ∧
+      g ^ 2 * ((x - v) ⬝ᵥ (x - v)) ≤ (A *ᵥ x - ρ • x) ⬝ᵥ (A *ᵥ x - ρ • x) := by
+  set U := eU hA
+  set y := star U *ᵥ x
+  set sv : n → ℝ := Pi.single i0 (y i0)
+  have hx : x = U *ᵥ y := by simp only [y, mulVec_mulVec, U, eU_mul_star, one_mulVec]
+  refine ⟨U *ᵥ sv, ?_, ?_⟩
+  · have hd : diagonal hA.eigenvalues *ᵥ sv = hA.eigenvalues i0 • sv := by
+      ext j
+      rw [mulVec_diagonal, Pi.smul_apply, smul_eq_mul]
+      by_cases hj : j = i0
+      · subst hj; rfl
+      · simp [sv, Pi.single_apply, hj]
+    rw [mulVec_mulVec, A_mul_eU, ← mulVec_mulVec, hd, mulVec_smul]
+  · have e1 : x - U *ᵥ sv = U *ᵥ (y - sv) := by
+      rw [mulVec_sub, ← hx]
+    have e2 : A *ᵥ x - ρ • x = U *ᵥ (diagonal hA.eigenvalues *ᵥ y - ρ • y) := by
+      conv_lhs => rw [hx]
+      rw [mulVec_mulVec, A_mul_eU, ← mulVec_mulVec, mulVec_sub, mulVec_smul]
+    rw [e1, e2, dot_eU, dot_eU]
+    simp only [dotProduct, Finset.mul_sum]
+    refine Finset.sum_le_sum fun j _ => ?_
+    simp only [Pi.sub_apply, mulVec_diagonal, Pi.smul_apply, smul_eq_mul]
+    by_cases hj : j = i0
+    · subst hj
+      simp only [sv, Pi.single_eq_same, sub_self, mul_zero]
+      exact mul_self_nonneg _
+    · have hs : sv j = 0 := by simp [sv, Pi.single_apply, hj]
+      rw [hs, sub_zero]
+      have h1 := hgap j hj
+      have h2 : g ^ 2 ≤ (hA.eigenvalues j - ρ) ^ 2 := by
+        rw [← sq_abs (hA.eigenvalues j - ρ)]
+        exact pow_le_pow_left₀ hg h1 2
+      have h3 : (hA.eigenvalues j * y j - ρ * y j) * (hA.eigenvalues j * y j - ρ * y j) =
+          (hA.eigenvalues j - ρ) ^ 2 * (y j * y j) := by ring
+      rw [h3]
+      exact mul_le_mul_of_nonneg_right h2 (mul_self_nonneg _)
+
 end RealFP.Lin

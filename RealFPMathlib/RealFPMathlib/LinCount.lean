@@ -367,4 +367,93 @@ theorem eigBnds_sound {A : IMat} {bs : List (ℚ × ℚ)} (h : eigBnds A = some 
     simpa using this
   · cases h
 
+/-! ### Eigenvector enclosures -/
+
+/-- Real vector of a float array. -/
+def rvec (n : ℕ) (x : FloatArray) : Fin n → ℝ := fun i => (fget x i).toReal
+
+theorem mem_vresEnt {A : IMat} {x : FloatArray} {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
+    (hA : A.Mem A') (hx : allFinite x A.n = true) {rhoI : Interval64} {ρ : ℝ} (hρ : ρ ∈ rhoI)
+    (i : Fin A.n) :
+    (A' *ᵥ rvec A.n x - ρ • rvec A.n x) i ∈ vresEnt A x rhoI i := by
+  rw [Pi.sub_apply, Pi.smul_apply, smul_eq_mul, vresEnt]
+  refine Iv.sub_mem ?_ (Iv.mem_mul hρ ?_)
+  · rw [mulVec, dotProduct, sum_fin_mul]
+    refine mem_idot A.n (fun k hk => ?_) (fun k hk => ?_)
+    · simp only [extV, hk, ↓reduceDIte]; exact hA i ⟨k, hk⟩
+    · have hf := fin_of_allFinite hx hk
+      simp only [extV, hk, ↓reduceDIte, rvec]
+      exact toReal_mem_point hf.1 hf.2
+  · have hf := fin_of_allFinite hx i.isLt
+    exact toReal_mem_point hf.1 hf.2
+
+theorem mem_vres2 {A : IMat} {x : FloatArray} {A' : Matrix (Fin A.n) (Fin A.n) ℝ}
+    (hA : A.Mem A') (hx : allFinite x A.n = true) {rhoI : Interval64} {ρ : ℝ} (hρ : ρ ∈ rhoI) :
+    (A' *ᵥ rvec A.n x - ρ • rvec A.n x) ⬝ᵥ (A' *ᵥ rvec A.n x - ρ • rvec A.n x) ∈
+      vres2 A x rhoI := by
+  rw [dotProduct, sum_fin, vres2]
+  refine mem_isum A.n fun k hk => ?_
+  simp only [extV, hk, ↓reduceDIte]
+  rw [← abs_mul_abs_self]
+  have h := mem_abs (mem_vresEnt hA hx hρ ⟨k, hk⟩)
+  exact Iv.mem_mul h h
+
+/-- **Eigenvector enclosure.** If `eigVecCheck A X k lo ρ hi x e` passes, then for every real
+    symmetric `A' ∈ A` there are a unique eigenvalue `μ ∈ (lo, hi)` (with multiplicity one,
+    the `(k+1)`-th smallest) and an eigenvector `v` (`A' v = μ v`) with `‖x - v‖₂² ≤ e²`. -/
+theorem eigVecCheck_sound {A : IMat} {X : FloatArray} {k : ℕ} {lo rho hi : ℚ} {x : FloatArray}
+    {e : ℚ} (h : eigVecCheck A X k lo rho hi x e = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hsym : A'ᵀ = A') (hA : A.Mem A') :
+    ∃ i0 : Fin A.n,
+      (univ.filter fun i => (lo : ℝ) < (isHermitian_of_symm hsym).eigenvalues i ∧
+        (isHermitian_of_symm hsym).eigenvalues i < hi) = {i0} ∧
+      (univ.filter fun i => (isHermitian_of_symm hsym).eigenvalues i < lo).card = k ∧
+      ∃ v : Fin A.n → ℝ, A' *ᵥ v = (isHermitian_of_symm hsym).eigenvalues i0 • v ∧
+        (rvec A.n x - v) ⬝ᵥ (rvec A.n x - v) ≤ (e : ℝ) ^ 2 := by
+  simp only [eigVecCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨hx, hlr⟩, hrh⟩, hc⟩, hres⟩ := h
+  set hH := isHermitian_of_symm hsym
+  obtain ⟨c1, n1⟩ := countsOK_sound hc hsym hA (List.mem_cons_self ..)
+  obtain ⟨c2, -⟩ := countsOK_sound hc hsym hA
+    (List.mem_cons_of_mem _ (List.mem_singleton_self _))
+  have hb := card_between _ c1 c2 n1
+  rw [show k + 1 - k = 1 by omega] at hb
+  obtain ⟨i0, hi0⟩ := Finset.card_eq_one.1 hb
+  refine ⟨i0, hi0, c1, ?_⟩
+  set g : ℚ := min (rho - lo) (hi - rho)
+  have hg : (0 : ℝ) < g := by
+    have : (0 : ℚ) < g := lt_min (sub_pos.2 hlr) (sub_pos.2 hrh)
+    exact_mod_cast this
+  have hgap : ∀ i, i ≠ i0 → (g : ℝ) ≤ |hH.eigenvalues i - rho| := by
+    intro i hii
+    have hnot : ¬ ((lo : ℝ) < hH.eigenvalues i ∧ hH.eigenvalues i < hi) := by
+      intro hin
+      have : i ∈ univ.filter fun i => (lo : ℝ) < hH.eigenvalues i ∧ hH.eigenvalues i < hi := by
+        simp [hin]
+      rw [hi0, Finset.mem_singleton] at this
+      exact hii this
+    have hg1 : (g : ℝ) ≤ rho - lo := by
+      have : g ≤ rho - lo := min_le_left _ _
+      exact_mod_cast this
+    have hg2 : (g : ℝ) ≤ hi - rho := by
+      have : g ≤ hi - rho := min_le_right _ _
+      exact_mod_cast this
+    rcases le_or_gt (hH.eigenvalues i) lo with h1 | h1
+    · rw [abs_sub_comm, abs_of_nonneg (by linarith [(by exact_mod_cast hlr : (lo : ℝ) < rho)])]
+      linarith
+    · have h2 : (hi : ℝ) ≤ hH.eigenvalues i := by
+        by_contra h3; exact hnot ⟨h1, lt_of_not_ge h3⟩
+      rw [abs_of_nonneg (by linarith [(by exact_mod_cast hrh : (rho : ℝ) < hi)])]
+      linarith
+  obtain ⟨v, hv, hbound⟩ := evec_bound hH (rvec A.n x) rho g i0 hgap hg.le
+  refine ⟨v, hv, ?_⟩
+  have hr := le_of_mem_hiLe (mem_vres2 hA hx (mem_toSet_ofRat rho)) hres
+  push_cast at hr
+  have hg2 : (0 : ℝ) < (g : ℝ) ^ 2 := by positivity
+  have : (g : ℝ) ^ 2 * ((rvec A.n x - v) ⬝ᵥ (rvec A.n x - v)) ≤ (g : ℝ) ^ 2 * (e : ℝ) ^ 2 := by
+    have e1 : ((e : ℝ) ^ 2 * (min ((rho : ℝ) - lo) ((hi : ℝ) - rho)) ^ 2) = (g : ℝ) ^ 2 * (e : ℝ) ^ 2 := by
+      simp only [g]; push_cast; ring
+    linarith
+  exact le_of_mul_le_mul_left this hg2
+
 end RealFP.Lin

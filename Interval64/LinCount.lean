@@ -227,3 +227,61 @@ def eigCountPD (A : IMat) : Bool := eigMinGt A 0
 
 end Lin
 end Interval64
+
+namespace Interval64
+namespace Lin
+
+open Mat
+
+/-! ### Eigenvector enclosures -/
+
+/-- `(A x)_i - ρ x_i` for a point vector `x` (`ρ` enclosed by `rhoI`). -/
+def vresEnt (A : IMat) (x : FloatArray) (rhoI : Interval64) (i : Nat) : Interval64 :=
+  idot (fun k => A.get i k) (fun k => point (fget x k)) A.n - rhoI * point (fget x i)
+
+/-- `Σ_i |r_i|²`. -/
+def vres2 (A : IMat) (x : FloatArray) (rhoI : Interval64) : Interval64 :=
+  isum (fun i => Interval64.abs (vresEnt A x rhoI i) * Interval64.abs (vresEnt A x rhoI i)) A.n
+
+/-- **Eigenvector check.** Exactly `k` eigenvalues below `lo`, `k + 1` below `hi`,
+    `lo < ρ < hi`, and `‖A x - ρ x‖² ≤ e² g²` with `g = min (ρ - lo) (hi - ρ)`. Then the
+    eigenvalue `μ` in `(lo, hi)` has an eigenvector `v` with `‖x - v‖₂ ≤ e`. -/
+def eigVecCheck (A : IMat) (X : FloatArray) (k : Nat) (lo rho hi : Rat) (x : FloatArray)
+    (e : Rat) : Bool :=
+  allFinite x A.n && decide (lo < rho) && decide (rho < hi) &&
+    countsOK A X [(lo, onesF A.n, k), (hi, onesF A.n, k + 1)] &&
+    (vres2 A x (ofRat rho)).hiLe (e ^ 2 * (min (rho - lo) (hi - rho)) ^ 2)
+
+/-- Inputs of an eigenvector certificate. -/
+structure EigVecCert where
+  k : Nat
+  lo : Rat
+  rho : Rat
+  hi : Rat
+  x : FloatArray
+  e : Rat
+  deriving Inhabited
+
+/-- Untrusted: certificate for eigenvector `k` (column `k` of `eigX`, Rayleigh quotient,
+    separation points as the isolating interval, and the bound `e` from the residual). -/
+def mkEigVec (A : IMat) (k : Nat) : EigVecCert :=
+  let n := A.n
+  let X := eigX A
+  let cd := congrData A X
+  let ts := eigSepPoints A
+  let x := FloatArray.ofFn n fun i => fget X (i * n + k)
+  let rho := fToQ (midI (cd.M.get k k) / midI (cd.G.get k k))
+  let lo := ts.getD k 0
+  let hi := ts.getD (k + 1) 0
+  let g := min (rho - lo) (hi - rho)
+  let r2 := (vres2 A x (ofRat rho)).hi
+  let gF := Float.ofInt g.num / Float.ofNat g.den
+  let e := fToQ (Float.sqrt r2 / gF * (1 + 1e-6) + 1e-300)
+  ⟨k, lo, rho, hi, x, e⟩
+
+/-- Run `eigVecCheck` on a certificate. -/
+def eigVecCertOK (A : IMat) (X : FloatArray) (c : EigVecCert) : Bool :=
+  eigVecCheck A X c.k c.lo c.rho c.hi c.x c.e
+
+end Lin
+end Interval64
