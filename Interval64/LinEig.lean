@@ -47,11 +47,12 @@ opaque mulXPImpl (A : @& IMat) (X : @& FloatArray) : FloatArray
 @[implemented_by mulXPImpl]
 def mulXPOut (A : @& IMat) (X : @& FloatArray) : FloatArray := mulXPSpec A X
 
-/-- Interval matrix `A X`. -/
+/-- Interval matrix `A X` (`rows` and `cols` are definitionally `A.n`). -/
 def mulXP (A : IMat) (X : FloatArray) : IRect :=
-  let n := A.n
   let o := mulXPOut A X
-  IRect.ofFn n n fun i l => ⟨fget o (2 * (i * n + l)), fget o (2 * (i * n + l) + 1)⟩
+  { rows := A.n, cols := A.n
+    lo := FloatArray.ofFn (A.n * A.n) fun k => fget o (2 * k)
+    hi := FloatArray.ofFn (A.n * A.n) fun k => fget o (2 * k + 1) }
 
 /-- Radius `Σ_{j ≠ i} |C i j|` as an interval (left-to-right `isumSkip`). -/
 def gRadI (n : Nat) (C : Array Interval64) (i : Nat) : Interval64 :=
@@ -87,6 +88,7 @@ def gFinite (n : Nat) (C : Array Interval64) : Bool :=
   (List.range n).all fun i =>
     let g := gEncl n C i
     !g.lo.isNaN && !g.lo.isInf && !g.hi.isNaN && !g.hi.isInf &&
+      !(gRadI n C i).hi.isNaN && !(gRadI n C i).hi.isInf &&
       decide (0 ≤ (gRadI n C i).hi)
 
 /-- **The certificate check.** `n = 0` holds vacuously. -/
