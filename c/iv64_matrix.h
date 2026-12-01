@@ -119,4 +119,119 @@ static inline int iv64m_pd_margins(size_t n, const double *alo, const double *ah
   return 0;
 }
 
+
+/* Interval64.Lin.linSpec on dense row-major arrays (already padded with 0):
+   alo/ahi n×n, blo/bhi n×m, r n×n, xt n×m, d m. out has 3nm + n entries.
+   Same Interval64 operations in the same order as the Lean spec. Returns 0 / -1. */
+static inline int iv64m_lin(size_t n, size_t m, const double *alo, const double *ahi,
+                            const double *blo, const double *bhi, const double *r,
+                            const double *xt, const double *d, double *out) {
+  size_t nn = n * n, nm = n * m;
+  iv64m_t *C = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
+  iv64m_t *RES = (iv64m_t *)malloc(sizeof(iv64m_t) * (nm ? nm : 1));
+  iv64m_t *RHO = (iv64m_t *)malloc(sizeof(iv64m_t) * (n ? n : 1));
+  if (!C || !RES || !RHO) { free(C); free(RES); free(RHO); return -1; }
+  /* C i j = δ_ij - Σ_k R i k * A k j */
+  for (size_t i = 0; i < n; i++) {
+    iv64m_t *row = C + i * n;
+    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t k = 0; k < n; k++) {
+      double x = r[i * n + k];
+      const double *al = alo + k * n, *ah = ahi + k * n;
+      for (size_t j = 0; j < n; j++)
+        row[j] = ivm_add(row[j], ivm_pmul(x, (iv64m_t){ al[j], ah[j] }));
+    }
+    for (size_t j = 0; j < n; j++) {
+      iv64m_t e = (i == j) ? (iv64m_t){ 1.0, 1.0 } : (iv64m_t){ 0.0, 0.0 };
+      row[j] = ivm_sub(e, row[j]);
+    }
+    iv64m_t s = { 0.0, 0.0 };
+    for (size_t j = 0; j < n; j++) s = ivm_add(s, ivm_abs(row[j]));
+    RHO[i] = s;
+  }
+  /* res k l = B k l - Σ_j A k j * Xt j l */
+  for (size_t k = 0; k < n; k++) {
+    iv64m_t *row = RES + k * m;
+    for (size_t l = 0; l < m; l++) row[l] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t j = 0; j < n; j++) {
+      iv64m_t a = { alo[k * n + j], ahi[k * n + j] };
+      const double *xr = xt + j * m;
+      for (size_t l = 0; l < m; l++) row[l] = ivm_add(row[l], ivm_mulp(a, xr[l]));
+    }
+    for (size_t l = 0; l < m; l++)
+      row[l] = ivm_sub((iv64m_t){ blo[k * m + l], bhi[k * m + l] }, row[l]);
+  }
+  iv64m_t *Z = (iv64m_t *)malloc(sizeof(iv64m_t) * (m ? m : 1));
+  if (!Z) { free(C); free(RES); free(RHO); return -1; }
+  for (size_t i = 0; i < n; i++) {
+    /* Z i l = Σ_k R i k * res k l */
+    for (size_t l = 0; l < m; l++) Z[l] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t k = 0; k < n; k++) {
+      double x = r[i * n + k];
+      const iv64m_t *rr = RES + k * m;
+      for (size_t l = 0; l < m; l++) Z[l] = ivm_add(Z[l], ivm_pmul(x, rr[l]));
+    }
+    for (size_t l = 0; l < m; l++) {
+      double dl = d[l];
+      iv64m_t t = ivm_add(ivm_abs(Z[l]), ivm_mulp(RHO[i], dl));
+      iv64m_t acc = { 0.0, 0.0 };
+      iv64m_t di = { -dl, dl };
+      for (size_t j = 0; j < n; j++) acc = ivm_add(acc, ivm_mul(C[i * n + j], di));
+      iv64m_t xv = { xt[i * m + l], xt[i * m + l] };
+      iv64m_t e = ivm_add(xv, ivm_add(Z[l], acc));
+      size_t p = i * m + l;
+      out[3 * p] = t.hi;
+      out[3 * p + 1] = e.lo;
+      out[3 * p + 2] = e.hi;
+    }
+  }
+  for (size_t i = 0; i < n; i++) out[3 * nm + i] = RHO[i].hi;
+  free(C); free(RES); free(RHO); free(Z);
+  return 0;
+}
+
+/* Approximate inverse of a row-major n×n matrix by Gauss–Jordan elimination with partial
+   pivoting, round to nearest. Untrusted (only an input to the checked computation).
+   Writes NaN everywhere if a pivot is 0. Returns 0 / -1. */
+static inline int iv64m_approx_inv(size_t n, const double *a, double *inv) {
+  size_t nn = n * n;
+  double *w = (double *)malloc(sizeof(double) * (nn ? nn : 1));
+  if (!w) return -1;
+  for (size_t k = 0; k < nn; k++) w[k] = a[k];
+  for (size_t i = 0; i < n; i++)
+    for (size_t j = 0; j < n; j++) inv[i * n + j] = (i == j) ? 1.0 : 0.0;
+  for (size_t c = 0; c < n; c++) {
+    size_t p = c;
+    double best = fabs(w[c * n + c]);
+    for (size_t i = c + 1; i < n; i++) {
+      double v = fabs(w[i * n + c]);
+      if (v > best) { best = v; p = i; }
+    }
+    if (!(best > 0.0)) {
+      for (size_t k = 0; k < nn; k++) inv[k] = NAN;
+      free(w);
+      return 0;
+    }
+    if (p != c) {
+      for (size_t j = 0; j < n; j++) {
+        double t = w[c * n + j]; w[c * n + j] = w[p * n + j]; w[p * n + j] = t;
+        t = inv[c * n + j]; inv[c * n + j] = inv[p * n + j]; inv[p * n + j] = t;
+      }
+    }
+    double piv = w[c * n + c];
+    for (size_t j = 0; j < n; j++) { w[c * n + j] /= piv; inv[c * n + j] /= piv; }
+    for (size_t i = 0; i < n; i++) {
+      if (i == c) continue;
+      double f = w[i * n + c];
+      if (f == 0.0) continue;
+      for (size_t j = 0; j < n; j++) {
+        w[i * n + j] -= f * w[c * n + j];
+        inv[i * n + j] -= f * inv[c * n + j];
+      }
+    }
+  }
+  free(w);
+  return 0;
+}
+
 #endif
