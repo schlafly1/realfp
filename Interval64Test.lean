@@ -1119,6 +1119,129 @@ def countTests : IO Nat := do
   IO.println s!"eigenvalue counting / tight bounds / eigenvectors / singular values: {f} failures"
   return f
 
+/-- xorshift step (test data only). -/
+def nsNext (s : UInt64) : UInt64 :=
+  let s := s ^^^ (s <<< 13)
+  let s := s ^^^ (s >>> 7)
+  s ^^^ (s <<< 17)
+
+/-- A uniform float in `[-1, 1)` from the state. -/
+def nsUnif (s : UInt64) : Float := (s >>> 11).toFloat / 4503599627370496.0 - 1.0
+
+def eigNsTests : IO Nat := do
+  -- Nonsymmetric / complex eigenvalue enclosures (`Interval64/LinEigNs.lean`).
+  let mut f := 0
+  let bitsEq (a b : FloatArray) : Bool :=
+    a.size == b.size && (List.range a.size).all fun k => (a.get! k).toBits == (b.get! k).toBits
+  -- 1. C kernels vs Lean spec on the embedded problem (bit-exact), point and box matrices.
+  let mut st : UInt64 := 0x9E3779B97F4A7C15
+  let mut nCases := 0
+  let mut bad := 0
+  for n in [1, 2, 3, 5, 8, 11] do
+    for rep in [0:3] do
+      let r : Float := if rep == 0 then 0 else if rep == 1 then 1e-9 else 1e-3
+      let mut lo : Array Float := #[]
+      let mut hi : Array Float := #[]
+      for _ in [0:n * n] do
+        st := nsNext st
+        let a := nsUnif st
+        lo := lo.push (a - r)
+        hi := hi.push (a + r)
+      let A : IMat := ⟨n, FloatArray.mk lo, FloatArray.mk hi⟩
+      let c := Lin.mkNsCert A
+      let Xh := Lin.embX n c.Xr c.Xi
+      let M := IMat.ofFloats (2 * n) Xh
+      let B := Lin.nsB A c.Xr c.Xi
+      nCases := nCases + 1
+      if !bitsEq (Lin.nsOut A c) (Lin.linSpec M B c.R c.Xt c.D) then bad := bad + 1
+      -- the embedding has the block shape [[Xr, -Xi], [Xi, Xr]]
+      let ok := (List.range n).all fun i => (List.range n).all fun j =>
+        fget Xh (i * (2 * n) + j) == fget c.Xr (i * n + j) &&
+        fget Xh (i * (2 * n) + n + j) == -(fget c.Xi (i * n + j)) &&
+        fget Xh ((n + i) * (2 * n) + j) == fget c.Xi (i * n + j) &&
+        fget Xh ((n + i) * (2 * n) + n + j) == fget c.Xr (i * n + j)
+      if !ok then bad := bad + 1
+  if bad != 0 then f := f + 1
+  IO.println s!"  nsCheck C vs spec, {nCases} cases: {bad} mismatches"
+  -- 2. Known spectra. Rotation by 0.5: eigenvalues cos 0.5 ± i sin 0.5.
+  let rot := IMat.ofFn 2 fun i j =>
+    let c := Float.cos 0.5; let s := Float.sin 0.5
+    let v := if i == 0 && j == 1 then -s else if i == 1 && j == 0 then s else c
+    ⟨v, v⟩
+  let cr := Lin.mkNsCert rot
+  if !Lin.nsCheck rot cr then f := f + 1
+  let ds := Lin.nsDisks rot cr
+  let near (d : Lin.NsDisk) (x y : Float) : Bool :=
+    Float.sqrt ((d.re.lo - x) * (d.re.lo - x) + (d.im.lo - y) * (d.im.lo - y)) ≤ d.r + 1e-12
+  if !(ds.any fun d => near d (Float.cos 0.5) (Float.sin 0.5)) ||
+     !(ds.any fun d => near d (Float.cos 0.5) (-(Float.sin 0.5))) then f := f + 1
+  -- spectral radius / stability of 0.9 · rotation
+  let rot9 := IMat.ofFn 2 fun i j => let e := rot.get i j; ⟨0.9 * e.lo, 0.9 * e.hi⟩
+  if !Lin.rhoLe rot9 (91/100) || Lin.rhoLe rot9 (89/100) then f := f + 1
+  if !Lin.schurCheck rot9 || Lin.schurCheck rot then f := f + 1
+  if Lin.hurwitzCheck rot9 then f := f + 1
+  -- companion matrix of (x+1)(x+2)(x+3) = x³ + 6x² + 11x + 6: Hurwitz, not Schur.
+  let comp := IMat.ofFn 3 fun i j =>
+    let v : Float := if i == 0 && j == 1 then 1 else if i == 1 && j == 2 then 1
+      else if i == 2 then (if j == 0 then -6 else if j == 1 then -11 else -6) else 0
+    ⟨v, v⟩
+  if !Lin.hurwitzCheck comp || Lin.schurCheck comp || !Lin.reLe comp (-9/10) || Lin.reLe comp (-11/10)
+    then f := f + 1
+  if !Lin.rhoLe comp (31/10) || Lin.rhoLe comp (29/10) then f := f + 1
+  -- unstable: x² - x + 1 has eigenvalues (1 ± i√3)/2 (Re > 0, |λ| = 1)
+  let unst := IMat.ofFn 2 fun i j =>
+    let v : Float := if i == 0 && j == 1 then 1 else if i == 1 && j == 0 then -1 else if i == 1 then 1 else 0
+    ⟨v, v⟩
+  if Lin.hurwitzCheck unst || Lin.schurCheck unst || !Lin.rhoLe unst (1001/1000) then f := f + 1
+  -- 3. Bad certificates are rejected.
+  let z4 : FloatArray := FloatArray.mk #[0, 0, 0, 0]
+  if Lin.nsCheck rot { cr with Xr := z4, Xi := z4 } then f := f + 1
+  let one2 : FloatArray := FloatArray.mk #[1, 1, 0, 0]       -- X = [[1,1],[0,0]] singular
+  if Lin.nsCheck rot { cr with Xr := one2, Xi := z4 } then f := f + 1
+  if Lin.nsCheck rot { cr with Xr := FloatArray.mk #[1, 0, 0, Float.ofScientific 1 false 0 / 0], Xi := z4 } then
+    f := f + 1                                                  -- NaN in X
+  -- 4. Monte-Carlo containment: random A' in a box of radius 1e-3 (n = 6).
+  let n := 6
+  let mut lo : Array Float := #[]
+  let mut hi : Array Float := #[]
+  let mut mid : Array Float := #[]
+  for _ in [0:n * n] do
+    st := nsNext st
+    let a := nsUnif st
+    mid := mid.push a; lo := lo.push (a - 1e-3); hi := hi.push (a + 1e-3)
+  let Ab : IMat := ⟨n, FloatArray.mk lo, FloatArray.mk hi⟩
+  let cb := Lin.mkNsCert Ab
+  if !Lin.nsCheck Ab cb then f := f + 1
+  let dsb := Lin.nsDisks Ab cb
+  let mut outside := 0
+  for _ in [0:200] do
+    let mut a : Array Float := #[]
+    for k in [0:n * n] do
+      st := nsNext st
+      let t := (nsUnif st + 1) / 2
+      a := a.push (lo[k]! + t * (hi[k]! - lo[k]!))
+    let raw := Lin.approxEigNsF n (FloatArray.mk a)
+    for k in [0:n] do
+      let lr := raw.get! (2 * k)
+      let li := raw.get! (2 * k + 1)
+      let inside := dsb.any fun d =>
+        let dx := max (max (d.re.lo - lr) (lr - d.re.hi)) (0 : Float)
+        let dy := max (max (d.im.lo - li) (li - d.im.hi)) (0 : Float)
+        Float.sqrt (dx * dx + dy * dy) ≤ d.r + 1e-12
+      if !inside then outside := outside + 1
+  if outside != 0 then f := f + 1
+  IO.println s!"  Monte-Carlo (200 samples x 6 eigenvalues): {outside} outside the disks"
+  -- 5. A defective matrix in a box is not claimed to be tight: Jordan block, box radius 1e-9,
+  --    perturbation moves the eigenvalues by about 1e-3, so a passing check must have radius >= 1e-4.
+  let jb := IMat.ofFn 3 fun i j =>
+    let v : Float := if i == j then 0.5 else if j == i + 1 then 1 else 0
+    ⟨v - 1e-9, v + 1e-9⟩
+  let cj := Lin.mkNsCert jb
+  if Lin.nsCheck jb cj then
+    if (Lin.nsDisks jb cj).any fun d => d.r < 1e-4 then f := f + 1
+  IO.println s!"nonsymmetric / complex eigenvalue enclosures: {f} failures"
+  return f
+
 def eigTests : IO Nat := do
   let mut fails := 0
   -- 1. mulXP C vs Lean spec, bit-exact.
@@ -1645,17 +1768,18 @@ def main : IO UInt32 := do
   let linFails ← linTests
   let eigFails ← eigTests
   let cntFails ← countTests
+  let eigNsFails ← eigNsTests
   let lin128Fails ← linTests128
   let eig128Fails ← eigTests128
   IO.println "----- opt-in GPU path -----"
   let gpuFails ← gpuTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + lin128Fails + eig128Fails + gpuFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} lin128={lin128Fails} eig128={eig128Fails} gpu={gpuFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} gpu={gpuFails} ckern={cFails2}"
     return 1
