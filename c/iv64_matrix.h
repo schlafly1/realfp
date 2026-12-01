@@ -234,4 +234,56 @@ static inline int iv64m_approx_inv(size_t n, const double *a, double *inv) {
   return 0;
 }
 
+
+/* LU with partial pivoting of a row-major n×n matrix (round to nearest, untrusted), then
+   XL = L⁻¹ (unit lower) and XU = U⁻¹ (upper). out: [piv (n), XL (n²), XU (n²)], piv[k] = the row
+   swapped with row k at step k. A zero pivot gives NaN in XU. Returns 0 / -1. */
+static inline int iv64m_lu_inv(size_t n, const double *a, double *out) {
+  size_t nn = n * n;
+  double *w = (double *)malloc(sizeof(double) * (nn ? nn : 1));
+  if (!w) return -1;
+  for (size_t k = 0; k < nn; k++) w[k] = a[k];
+  double *piv = out, *XL = out + n, *XU = out + n + nn;
+  for (size_t k = 0; k < n; k++) {
+    size_t p = k;
+    double best = fabs(w[k * n + k]);
+    for (size_t i = k + 1; i < n; i++) {
+      double v = fabs(w[i * n + k]);
+      if (v > best) { best = v; p = i; }
+    }
+    piv[k] = (double)p;
+    if (p != k)
+      for (size_t j = 0; j < n; j++) { double t = w[k * n + j]; w[k * n + j] = w[p * n + j]; w[p * n + j] = t; }
+    double d = w[k * n + k];
+    if (d == 0.0) continue;
+    for (size_t i = k + 1; i < n; i++) {
+      double l = w[i * n + k] / d;
+      w[i * n + k] = l;
+      if (l != 0.0)
+        for (size_t j = k + 1; j < n; j++) w[i * n + j] -= l * w[k * n + j];
+    }
+  }
+  for (size_t k = 0; k < nn; k++) { XL[k] = 0.0; XU[k] = 0.0; }
+  for (size_t j = 0; j < n; j++) {
+    XL[j * n + j] = 1.0;
+    for (size_t i = j + 1; i < n; i++) {
+      double s = 0.0;
+      for (size_t k = j; k < i; k++) s += w[i * n + k] * XL[k * n + j];
+      XL[i * n + j] = -s;
+    }
+  }
+  for (size_t jj = n; jj-- > 0;) {
+    XU[jj * n + jj] = 1.0 / w[jj * n + jj];
+    for (size_t ii = jj; ii-- > 0;) {
+      double s = 0.0;
+      for (size_t k = ii + 1; k <= jj; k++) s += w[ii * n + k] * XU[k * n + jj];
+      XU[ii * n + jj] = -s / w[ii * n + ii];
+    }
+  }
+  for (size_t k = 0; k < nn; k++)
+    if (!isfinite(XU[k]) || !isfinite(XL[k])) { for (size_t q = 0; q < nn; q++) XU[q] = NAN; break; }
+  free(w);
+  return 0;
+}
+
 #endif

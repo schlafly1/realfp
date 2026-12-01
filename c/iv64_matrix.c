@@ -78,3 +78,80 @@ LEAN_EXPORT lean_obj_res iv64_approx_inv(b_lean_obj_arg nobj, b_lean_obj_arg a) 
   free(w);
   return res;
 }
+
+/* fget: entry k of a FloatArray, 0 past its end. */
+static inline double ivm_fget(b_lean_obj_arg a, size_t k) {
+  return k < lean_sarray_size(a) ? lean_float_array_cptr(a)[k] : 0.0;
+}
+
+/* Interval64.Lin.detRhoImpl (A : @& IMat) (p : @& Array Nat) (XL XU : @& FloatArray) : FloatArray
+   Same operations in the same order as `detRhoSpec`. */
+LEAN_EXPORT lean_obj_res iv64_det_rho(b_lean_obj_arg A, b_lean_obj_arg P, b_lean_obj_arg XLo,
+                                      b_lean_obj_arg XUo) {
+  size_t n = ivm_nat(lean_ctor_get(A, 0), "iv64_det_rho: matrix too large");
+  if (n > (1u << 15)) lean_internal_panic("iv64_det_rho: matrix too large");
+  size_t nn = n * n;
+  b_lean_obj_arg alo = lean_ctor_get(A, 1), ahi = lean_ctor_get(A, 2);
+  double *xl = ivm_buf(XLo, nn), *xu = ivm_buf(XUo, nn);
+  size_t psz = lean_array_size(P);
+  /* the rows p k of A, with fget semantics (0 past the end of the arrays) */
+  iv64m_t *PA = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
+  iv64m_t *T1 = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
+  if (!PA || !T1) lean_internal_panic_out_of_memory();
+  for (size_t k = 0; k < n; k++) {
+    size_t pk = 0; int big = 0;
+    if (k < psz) {
+      b_lean_obj_arg o = lean_array_get_core(P, k);
+      if (lean_is_scalar(o)) pk = lean_unbox(o); else big = 1;
+    }
+    for (size_t j = 0; j < n; j++) {
+      if (big || pk >= ((size_t)1 << 40)) { PA[k * n + j] = (iv64m_t){ 0.0, 0.0 }; continue; }
+      size_t idx = pk * n + j;
+      PA[k * n + j] = (iv64m_t){ ivm_fget(alo, idx), ivm_fget(ahi, idx) };
+    }
+  }
+  /* T1 i j = Σ_{k ≤ i} xl(i,k) * PA k j, xl(i,i) = 1 */
+  for (size_t i = 0; i < n; i++) {
+    iv64m_t *row = T1 + i * n;
+    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t k = 0; k <= i; k++) {
+      double x = (k == i) ? 1.0 : xl[i * n + k];
+      const iv64m_t *pr = PA + k * n;
+      for (size_t j = 0; j < n; j++) row[j] = ivm_add(row[j], ivm_pmul(x, pr[j]));
+    }
+  }
+  lean_object *res = lean_alloc_sarray(sizeof(double), n, n);
+  double *out = lean_float_array_cptr(res);
+  iv64m_t *row = (iv64m_t *)malloc(sizeof(iv64m_t) * (n ? n : 1));
+  if (!row) lean_internal_panic_out_of_memory();
+  for (size_t i = 0; i < n; i++) {
+    /* T2 i j = Σ_{t < n - i} xu(i, i+t) * T1 (i+t) j */
+    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t k = i; k < n; k++) {
+      double x = xu[i * n + k];
+      const iv64m_t *tr = T1 + k * n;
+      for (size_t j = 0; j < n; j++) row[j] = ivm_add(row[j], ivm_pmul(x, tr[j]));
+    }
+    iv64m_t s = { 0.0, 0.0 };
+    for (size_t j = 0; j < n; j++) {
+      iv64m_t e = (i == j) ? (iv64m_t){ 1.0, 1.0 } : (iv64m_t){ 0.0, 0.0 };
+      s = ivm_add(s, ivm_abs(ivm_sub(e, row[j])));
+    }
+    out[i] = s.hi;
+  }
+  free(row); free(PA); free(T1); free(xl); free(xu);
+  return res;
+}
+
+/* Interval64.Lin.luInvImpl (n : @& Nat) (a : @& FloatArray) : FloatArray */
+LEAN_EXPORT lean_obj_res iv64_lu_inv(b_lean_obj_arg nobj, b_lean_obj_arg a) {
+  size_t n = ivm_nat(nobj, "iv64_lu_inv: matrix too large");
+  if (n > (1u << 15)) lean_internal_panic("iv64_lu_inv: matrix too large");
+  size_t nn = n * n;
+  double *w = ivm_buf(a, nn);
+  size_t outn = n + 2 * nn;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_lu_inv(n, w, lean_float_array_cptr(res)) != 0) lean_internal_panic_out_of_memory();
+  free(w);
+  return res;
+}
