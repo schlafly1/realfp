@@ -3,7 +3,9 @@
 realfp can prove facts about linear systems `A x = b`, matrix inverses, determinants
 and eigenvalues over ℝ: invertibility, an enclosure of every solution entry, bounds on
 inverse entries, bounds on the determinant, and enclosures of the eigenvalues of a real
-symmetric matrix (or of every symmetric member of an interval box). `A` and `b` may be
+symmetric matrix (or of every symmetric member of an interval box), eigenvalue counts
+in intervals, eigenvector enclosures, and bounds on singular values, the 2-norm and the
+2-norm condition number. `A` and `b` may be
 point matrices (for example rationals) or interval boxes. Box results hold for **every**
 real matrix in the box (every real eigenvalue of every matrix in the box, and, when
 symmetry is assumed, every eigenvalue).
@@ -18,17 +20,21 @@ closed with `native_decide`.
 - Lean (computation): `Interval64/LinSolve.lean`, `Interval64/LinDet.lean`,
   `Interval64/LinEig.lean` (namespace `Interval64.Lin`). No Mathlib needed.
   Double-double residual variants: `Interval64/LinSolve128.lean`,
-  `Interval64/LinEig128.lean` (`linCheck128`, `eigCheck128`).
+  `Interval64/LinEig128.lean` (`linCheck128`, `eigCheck128`). Eigenvalue counting,
+  tight bounds, eigenvectors and singular values: `Interval64/LinCount.lean` (no new C
+  kernels; it reuses `iv64_mul_xp`).
 - C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c` (`iv64_lin_check`, `iv64_lin_check128`,
   `iv64_det_rho`, `iv64_mul_xp`, `iv64_mul_xp128`, and the untrusted `iv64_approx_inv`,
   `iv64_approx_inv_dd`, `iv64_lu_inv`, `iv64_approx_eig`, `iv64_approx_eig_dd`).
 - Proofs: `RealFPMathlib/RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet,LinEigAlg,LinEig,LinSolve128,LinEig128}.lean`
-  (namespace `RealFP.Lin`).
+  and `{LinCountAlg,LinCount,LinSVAlg,LinSV}.lean` (namespace `RealFP.Lin`).
 - Examples: `RealFPMathlib/RealFPMathlib/Examples/LinSolve.lean` and `Examples/LinEig.lean`,
   plus `Examples/LinSolve128.lean` (`hilbert12_invertible`) and
-  `Examples/LinEig128.lean` (`hilbert12_posDef`).
-- Tests: `linTests`, `eigTests`, `linTests128` and `eigTests128` in `Interval64Test.lean`.
-  Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`, `scripts/DDResSmoke.lean`.
+  `Examples/LinEig128.lean` (`hilbert12_posDef`), `Examples/LinCount.lean` (counting,
+  eigenvectors) and `Examples/LinSV.lean` (singular values, condition numbers).
+- Tests: `linTests`, `eigTests`, `countTests`, `linTests128` and `eigTests128` in
+  `Interval64Test.lean`. Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`,
+  `scripts/CountBench.lean`, `scripts/SVBench.lean`, `scripts/DDResSmoke.lean`.
 - Opt-in GPU path: `Interval64/LinGpu.lean`, `Interval64/LinGpu128.lean`, `c/iv64_gpu.c`,
   `c/iv64_gpu_kernels.cuh`; proofs `RealFPMathlib/RealFPMathlib/LinGpu.lean`; examples
   `Examples/LinGpu.lean`; tests `gpuTests` and `tests/gpulin/`. See [GPU](#gpu-opt-in).
@@ -185,7 +191,7 @@ enclosure.
 | `eigCheck A c : Bool` | **the trusted check** |
 | `eigEncl A c` / `eigI A` | the `n` Gershgorin intervals |
 | `eigOK A` | `eigCheck` with a fresh certificate |
-| `eigDisjoint gs` | the intervals are pairwise disjoint (reported; no counting theorem yet) |
+| `eigDisjoint gs` | the intervals are pairwise disjoint (reported; for counts use `eigCountIn` / `eigBnds` below) |
 | `lamMinLo` / `lamMaxHi` | `min` of the lower ends, `max` of the upper ends |
 | `lamMinGe A s` / `lamMaxLe A s` | `eigOK` plus every interval is `≥ s` / `≤ s` |
 | `eigIsPD A` | `eigOK` and every interval is strictly positive |
@@ -220,6 +226,54 @@ disks are reported as binary64 hulls (`gEncl`), so the soundness argument reuses
 | `ev_mem_of_eigCheck128` | if `A'ᵀ = A'`, every `IsHermitian.eigenvalues i` lies in some interval |
 | `lamMin_ge_of_lamMinGe128` / `lamMax_le_of_lamMaxLe128` | every real eigenvalue is `≥ s` / `≤ s` |
 | `posDef_of_eigIsPD128` | every real symmetric `A' ∈ A` is positive definite |
+
+**Eigenvalue counting, tight bounds and eigenvectors** (`A : IMat`, symmetric members).
+These count eigenvalues below a rational threshold `q` by a verified congruence (Sylvester
+inertia), so they give exact counts per interval and isolate eigenvalues one by one, even
+inside clusters that Gershgorin cannot split. All theorems assume `A'ᵀ = A'` and `A.Mem A'`
+and speak about `(isHermitian_of_symm hsym).eigenvalues`.
+
+| Lean (`Interval64.Lin`) | meaning |
+|---|---|
+| `countAt (congrData A X) q d` | `some k`: exactly `k` eigenvalues `< q`, none `= q` (scaling `d > 0`) |
+| `countsOK A X qs` | every query `(q, d, k)` in `qs` returns `some k` |
+| `eigCountIn A lo hi m` | exactly `m` eigenvalues in `(lo, hi)` (clusters, multiplicities) |
+| `eigSeparated A` / `eigSepPoints A` | all `n` eigenvalues simple: one between each pair of consecutive points |
+| `eigBnds A` | `some [(lo₀, hi₀), …]`: the `k`-th smallest eigenvalue is the only one in `(lo_k, hi_k)` (tight, Rayleigh-quotient centred) |
+| `eigBndCheck A X bs` | the trusted check behind `eigBnds` |
+| `eigMinGt A q` / `eigMaxLt A q` / `eigCountPD A` | `λ_min > q` / `λ_max < q` / positive definite |
+| `mkEigVec A k` / `eigVecCertOK A X c` | untrusted vector `x`, Rayleigh quotient and gap for eigenvalue `k`, and its check |
+| `eigVecCheck A X k lo ρ hi x e` | **eigenvector check**: one eigenvalue in `(lo, hi)`, `k` below `lo`, an eigenvector within `e` of `x` |
+
+| Theorem (`RealFP.Lin`) | statement |
+|---|---|
+| `countAt_sound`, `countsOK_sound` | `#{i | λᵢ < q} = k`, `#{i | q < λᵢ} = n − k`, `λᵢ ≠ q` |
+| `eigCountIn_sound` | `#{i | lo < λᵢ < hi} = m` |
+| `eigSeparated_sound`, `eigSepCheck_sound` | each interval `(t_k, t_{k+1})` holds exactly one eigenvalue |
+| `eigBnds_sound`, `eigBndCheck_sound` | `#{λᵢ < lo_k} = k` and `#{lo_k < λᵢ < hi_k} = 1` |
+| `eigMinGt_sound` / `eigMaxLt_sound` / `posDef_of_eigCountPD` | `q < λᵢ` / `λᵢ < q` / `A'.PosDef` |
+| `eigVecCheck_sound` | `∃ i₀`, `{i | lo < λᵢ < hi} = {i₀}`, `#{λᵢ < lo} = k`, `∃ v`, `A' v = λ_{i₀} v ∧ ‖x − v‖₂² ≤ e²` |
+
+**Singular values, 2-norm and condition number** (`A : IMat`, any real `A' ∈ A`, not
+necessarily symmetric). These run the counting check on the Jordan–Wielandt matrix
+`J = [[0, A], [Aᵀ, 0]]` (`jwI A`, size `2n`), whose eigenvalues are `±σᵢ(A')`. Norms are
+stated with dot products: `‖v‖₂² = v ⬝ᵥ v`.
+
+| Lean (`Interval64.Lin`) | meaning |
+|---|---|
+| `svMaxLt A s` | `σ_max(A') < s`, i.e. `‖A'‖₂ < s` |
+| `svMinGt A s` | `σ_min(A') > s > 0`; `A'` is invertible |
+| `cond2Le A lo hi c` | `svMinGt A lo`, `svMaxLt A hi`, `hi ≤ c·lo`: `cond₂(A') ≤ c` |
+| `svBounds A` | `some (lo, hi)` with certified `lo < σ_min ≤ σ_max < hi` (`lo = 0` if `σ_min` is not certified) |
+| `svApprox A` | untrusted approximate singular values of `mid(A)` |
+
+| Theorem (`RealFP.Lin`) | statement |
+|---|---|
+| `svMaxLt_sound` | `(A' v) ⬝ᵥ (A' v) ≤ s² (v ⬝ᵥ v)` |
+| `svMinGt_sound`, `det_ne_zero_of_svMinGt` | `s² (v ⬝ᵥ v) ≤ (A' v) ⬝ᵥ (A' v)`; `A'.det ≠ 0` |
+| `cond2Le_sound` | `‖A' x‖² ‖y‖² ≤ c² ‖x‖² ‖A' y‖²` for all `x, y` |
+| `svBounds_sound` | both bounds of `svBounds` |
+| `sv_upper`, `sv_lower` (`LinSVAlg`) | the pure linear algebra: eigenvalue counts of `jw A'` bound `‖A' v‖` |
 
 The existing `pdCheck` / `posDef_of_pdCheck` path is unchanged; `eigIsPD` also produces
 quantitative `λ_min` / `λ_max` enclosures.
@@ -296,6 +350,34 @@ bit for bit (`mulXP` on 28 cases in `eigTests` with dimensions 0, 1, 2, 3, 5, 8,
 0 mismatches; the solver kernels on 336 random cases, 0 mismatches). As everywhere in
 realfp, `native_decide` trusts the compiler and the C kernels; see
 [SOUNDNESS.md](SOUNDNESS.md).
+
+**Eigenvalue counting.** Take an untrusted orthogonal-ish `X` (Jacobi on `mid(A)`). For a
+rational `q`, the trusted part encloses `N = Xᵀ(A' − qI)X` by `M − qG` with
+`M = mulXP(Xᵀ, A X) ⊇ XᵀA'X` and `G = mulXP(Xᵀ, X) ⊇ XᵀX` (interval products by the
+existing `iv64_mul_xp` kernel; `q` is enclosed once by `ofRat q`). With a positive
+scaling `d`, row `i` is *positive* if `Σ_{j≠i} |N_ij| d_j < d_i N_ii` and *negative* if
+`Σ_{j≠i} |N_ij| d_j < −d_i N_ii` (scaled diagonal dominance, checked with outward
+rounding). When every row is signed, `N` is congruent to `A' − qI` with `X` invertible
+(scaled dominance implies it), and a subspace-dimension argument (`card_le_of_quad`, via
+Mathlib's `eigenvectorUnitary`) gives `#{λ < q} = #negative rows` and no eigenvalue equals
+`q`. No continuity or homotopy argument is used.
+
+**Tight bounds.** For eigenvalue `k`, `eigBnds` puts thresholds at the Rayleigh quotient
+`ρ_k ± δ` and uses `d_k = 1`, `d_j = s` for `j ≠ k` (`tightScale`). Row `k` then needs
+`s·Σ_j |N_kj| < |N_kk| ≈ δ`, and each other row `j` needs `|N_jk| < s·(|N_jj| − …)`, i.e.
+`s ≳ ‖r‖/gap`. Together `δ ≈ ‖r‖²/gap`: second order in the residual `r`, instead of
+Gershgorin's first-order `‖r‖`. The
+untrusted search (doubling `δ` and `s`) is re-checked by `eigBndCheck`.
+
+**Eigenvectors.** If exactly one eigenvalue `λ` lies in `(lo, hi)` and none in a gap
+`g = min(ρ − lo, hi − ρ)` around `ρ`, then there is a unit-scaled eigenvector `v` with
+`g² ‖x − v‖² ≤ ‖A' x − ρ x‖²` (Davis–Kahan, `evec_bound` in `LinCountAlg`). The residual
+`A x − ρ x` is enclosed in interval arithmetic (`vres2`) for every `A' ∈ A`.
+
+**Singular values.** The Jordan–Wielandt matrix `J(A')` is symmetric with eigenvalues
+`±σᵢ`. `σ_max < s` iff all `2n` eigenvalues of `J` are `< s`; `σ_min > s` iff exactly `n`
+are `< −s` and `n` are `< s`. `sv_upper` / `sv_lower` turn these counts into
+`‖A' v‖² ≤ s²‖v‖²` / `≥ s²‖v‖²` by the spectral theorem for `J`.
 
 ## Benchmarks
 
@@ -391,6 +473,69 @@ one unit in the last place (`≈ 6.7·10⁻¹⁶`); the certified lower bound on
 
 On well-conditioned matrices the binary64 path remains the faster default; use
 the 128-bit path when `solveCheck` or `eigIsPD` fails because of conditioning.
+
+## Counting, tight-bound and singular-value benchmarks
+
+`scripts/CountBench.lean` compares the Gershgorin enclosures of `eigOK` with the tight
+counting bounds of `eigBnds`, eigenvalue separation (`eigSeparated`) and eigenvector bounds
+(`mkEigVec` + `eigVecCertOK`; `e` is the certified `‖x − v‖₂`). Same Xeon VM, interpreted
+driver with C kernels, times in ms. "cluster gap ε" is the dense `10 × 10`
+`Q·diag(1, 1+ε, 1+2ε, 4, …, 10)·Q` with the Householder `Q = I − (2/n)11ᵀ`.
+
+| matrix | n | Gershgorin max width | eigOK ms | tight max width | eigBnds ms | separated (ms) | eigenvector max e (ms) |
+|---|---|---|---|---|---|---|---|
+| random sym | 10 | 3.7e-11 | 0.4 | 1.4e-11 | 7 | true (1.7) | 2.3e-14 (6) |
+| random sym | 50 | 1.3e-9 | 21 | 1.8e-10 | 557 | true (118) | 1.0e-12 (589) |
+| random sym | 100 | 7.2e-9 | 118 | 5.5e-10 | 4169 | true (926) | 3.9e-12 (6391) |
+| random sym | 200 | 3.9e-8 | 915 | 1.6e-9 | 34189 | true (9499) | – |
+| random, radius 1e-9 | 10 | 1.5e-7 | 0.3 | 3.2e-8 | 5 | true (1.2) | 9.8e-11 (4) |
+| random, radius 1e-9 | 50 | 3.5e-6 | 16 | 1.5e-7 | 557 | true (117) | 1.8e-9 (588) |
+| random, radius 1e-9 | 100 | 1.4e-5 | 114 | 3.0e-7 | 4217 | true (946) | – |
+| Hilbert | 4 | 2.7e-15 | 0.1 | 4.0e-15 | 0.6 | true (0.2) | 6.7e-14 (0.7) |
+| Hilbert | 8 | 6.9e-15 | 0.1 | 1.0e-14 | 2.8 | true (0.7) | 2.3e-8 (2.7) |
+| Hilbert | 11 | 1.2e-14 | 0.2 | 1.6e-14 | 6.5 | true (1.6) | 7.7e-4 (6.2) |
+| Hilbert | 12 | 1.1e-14 | 0.3 | 1.5e-14 | 8.3 | true (1.9) | 2.3e-2 (7.8) |
+| cluster gap 1e-6 | 10 | 1.1e-13 | 0.2 | 4.0e-14 | 5 | true (1.2) | – |
+| cluster gap 1e-10 | 10 | 9.5e-14 | 0.2 | 4.1e-14 | 4.7 | true (1.2) | – |
+| cluster gap 1e-13 | 10 | 9.9e-14 | 0.2 | 4.4e-14 | 5 | true (1.2) | – |
+| cluster gap 1e-17 | 10 | 9.7e-14 | 0.2 | fail | 18 | false (0.2) | – |
+
+- On random matrices and boxes the tight bounds are **2.5–47× narrower** than Gershgorin,
+  and come with a one-eigenvalue-per-interval count. The second-order scaling `d` (rather
+  than `d = 1`) accounts for a factor of 2.5–10 of that.
+- On Hilbert matrices both are at the binary64 floor (≈ `n·u·‖A‖`); counting is a little
+  wider there, so the Gershgorin enclosures stay the better choice for widths, and counting
+  adds the simple-spectrum proof (`eigSeparated` holds through `H₁₂`, fails from `H₁₃`).
+- In the cluster family the three eigenvalues near `1` are isolated one by one down to gap
+  `10⁻¹³`, where the Gershgorin intervals (`≈ 10⁻¹³` wide) overlap. At gap `10⁻¹⁷` (below
+  binary64 resolution) individual isolation fails, but `eigCountIn A (1/2) 2 3` still
+  certifies the cluster count `3` (also for gap `0`, a triple eigenvalue), in 0.2–0.3 ms.
+- Positive definiteness by counting (`eigCountPD`) matches `eigIsPD`: true through `H₁₁`,
+  false from `H₁₂`; the Cholesky path `Mat.isPD` reaches `H₁₂`.
+- `eigBnds` costs `O(n)` counting checks of `O(n²)` each after two `O(n³)` products, about
+  35× `eigOK` at `n = 100–200`. Use `eigOK` when Gershgorin widths are enough.
+
+`scripts/SVBench.lean`: `svBounds` (random matrices are nonsymmetric integers in
+`[−1000, 1000]`). "rel gap" is `(σ − bound)/σ` against the untrusted value; the values agree
+with numpy / mpmath to the digits shown.
+
+| matrix | n | σ_min | rel gap lo | σ_max | rel gap hi | cond₂ ≤ | ms |
+|---|---|---|---|---|---|---|---|
+| random | 10 | 79.5 | 2.3e-13 | 2981 | 2.8e-14 | 37.5 | 6 |
+| random | 50 | 1.58 | 4.7e-10 | 7791 | 2.3e-13 | 4.9e3 | 226 |
+| random | 100 | 201 | 1.5e-11 | 11311 | 9.1e-13 | 56.3 | 1364 |
+| random, radius 1e-9 | 10 | 79.5 | 1.9e-9 | 2981 | 5.8e-11 | 37.5 | 9 |
+| random, radius 1e-9 | 50 | 1.58 | 3.8e-6 | 7791 | 4.7e-10 | 4.9e3 | 292 |
+| Hilbert | 4 | 9.67e-5 | 1.5e-11 | 1.50 | 3.6e-15 | 1.6e4 | 1.1 |
+| Hilbert | 6 | 1.08e-7 | 1.5e-8 | 1.62 | 7.1e-15 | 1.5e7 | 2.7 |
+| Hilbert | 8 | 1.11e-10 | 1.5e-5 | 1.70 | 1.4e-14 | 1.5e10 | 5.3 |
+| Hilbert | 10 | 1.09e-13 | 3.1e-2 | 1.75 | 1.4e-14 | 1.7e13 | 9 |
+| Hilbert | 11 | 3.39e-15 | fail | 1.77 | 1.4e-14 | fail | 9 |
+
+`σ_min` is certified to an absolute accuracy of about `n·u·σ_max` (`J` has size `2n`); it
+fails once `σ_min` is below that (Hilbert `n ≥ 11`). For a symmetric positive definite
+matrix, `σᵢ = λᵢ`, so `eigBnds` / `eigMinGt` give the same information on a matrix of half
+the size.
 
 ## GPU (opt-in)
 
@@ -538,12 +683,20 @@ What this means, honestly:
   positive definite, `H₁₂` and larger get a slightly negative lower bound on `λ_min`.
   The double-double path (`eigCheck128`, `eigIsPD128`, with a double-double Jacobi
   sweep) certifies positive definiteness through `H₂₁` (`λ_min(H₂₀) ≈ 7.7·10⁻²⁹`).
-  Overlapping disks (tight clusters) still give a union enclosure, not a 1–1
-  assignment; `eigDisjoint` is reported only, with no counting theorem in this version.
+  Overlapping Gershgorin disks give a union enclosure only; for counts per interval and
+  one-by-one isolation use `eigCountIn` / `eigSeparated` / `eigBnds`. Counting needs every
+  row of `Xᵀ(A − qI)X` to be diagonally dominant, so a threshold closer to an eigenvalue
+  than about `n·u·‖A‖` (or the box radius) cannot be certified, and eigenvalues closer than
+  that cannot be separated (the cluster count still works).
 - **Real eigenvalues; intended use is symmetric.** `eigCheck_sound` encloses every *real*
-  eigenvalue of every real `A' ∈ A`. Positive definiteness and “all `n` eigenvalues” use
-  symmetry so that every eigenvalue is real. There is no enclosure of complex eigenvalues,
-  of eigenvectors, or of a spectral radius for a nonsymmetric matrix.
+  eigenvalue of every real `A' ∈ A`. Positive definiteness, counting and eigenvectors use
+  symmetry so that every eigenvalue is real. There is no enclosure of complex eigenvalues
+  or of a spectral radius for a nonsymmetric matrix (singular values and the 2-norm do work
+  for nonsymmetric matrices). Eigenvector bounds are for simple (isolated) eigenvalues
+  only; for a cluster there is no invariant-subspace enclosure.
+- **Counting cost and precision.** `eigBnds` / `eigSeparated` / eigenvector checks are
+  binary64 only (no `Interval128` or GPU variant yet) and cost `O(n)` `O(n²)` checks after
+  two `O(n³)` products; `svBounds` works on a `2n × 2n` matrix.
 - **Wide boxes.** The enclosure holds for every matrix in the box, so its width cannot be
   smaller than the solution set's hull (or the eigenvalue hull). Wide boxes or a
   poorly conditioned `X` make the check fail.

@@ -6,6 +6,22 @@ between minor versions.
 
 ## Unreleased
 
+- **Eigenvalue counting, tight eigenvalue bounds, eigenvectors, singular values**
+  ([docs/LINALG.md](docs/LINALG.md)). Verified Sylvester-inertia counting of the eigenvalues
+  of every symmetric member of an interval matrix below a rational threshold, from an
+  enclosure of `Xᵀ(A − qI)X` (reusing the `iv64_mul_xp` kernel; no new C code).
+  - `eigCountIn` (exact counts per interval, clusters), `eigSeparated` (simple spectrum),
+    `eigBnds` (tight, Rayleigh-quotient-centred bounds, 2.5–47× narrower than the
+    Gershgorin enclosures on random matrices and boxes), `eigMinGt` / `eigMaxLt` /
+    `eigCountPD`, `eigVecCheck` (eigenvector within `e` in the 2-norm).
+  - Singular values via the Jordan–Wielandt matrix: `svMaxLt` (2-norm), `svMinGt`
+    (with invertibility), `cond2Le`, `svBounds`; for point and interval matrices,
+    symmetric or not.
+  - Lean specs `Interval64/LinCount.lean`; proofs
+    `RealFPMathlib/{LinCountAlg,LinCount,LinSVAlg,LinSV}.lean` (standard axioms only);
+    examples `Examples/{LinCount,LinSV}.lean`; tests `countTests`; benchmarks
+    `scripts/{CountBench,SVBench}.lean`. Existing APIs are unchanged.
+
 - **Double-double residual for linear systems and eigenvalues** ([docs/LINALG.md](docs/LINALG.md)):
   `linCheck128` / `eigCheck128` compute the trusted residual `I − R A` (and `A X`) in
   `Interval128`, with a double-double approximate inverse and a double-double Jacobi
