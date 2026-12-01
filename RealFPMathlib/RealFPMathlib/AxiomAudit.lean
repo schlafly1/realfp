@@ -19,10 +19,12 @@ import RealFPMathlib.LinDet
 import RealFPMathlib.LinEig
 import RealFPMathlib.LinSolve128
 import RealFPMathlib.LinEig128
+import RealFPMathlib.LinGpu
 import RealFPMathlib.Examples.LinSolve
 import RealFPMathlib.Examples.LinEig
 import RealFPMathlib.Examples.LinSolve128
 import RealFPMathlib.Examples.LinEig128
+import RealFPMathlib.Examples.LinGpu
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo
 import RealFPMathlib.Examples.AMGM

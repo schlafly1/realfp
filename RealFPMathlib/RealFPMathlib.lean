@@ -30,6 +30,7 @@ import RealFPMathlib.LinEigAlg
 import RealFPMathlib.LinEig
 import RealFPMathlib.LinSolve128
 import RealFPMathlib.LinEig128
+import RealFPMathlib.LinGpu
 import RealFPMathlib.Poly
 import RealFPMathlib.Quad
 import RealFPMathlib.KMatrix
