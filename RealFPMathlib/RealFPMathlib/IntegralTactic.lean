@@ -61,8 +61,10 @@ def meets (l h : Float) (lower upper : Option (ℚ × Bool)) : Bool :=
 def adaptCells (e : IExpr) (K : Nat) (a b : Nat) (lower upper : Option (ℚ × Bool)) (maxCells : Nat) :
     Option (List (Nat × Nat × Nat)) := Id.run do
   -- C tape when available; registered functions (`IExpr.ext`) have no tape: Lean evaluator
+  -- (not in the pure-Lean build, `backendId () = 2`: there is no C kernel to call)
   let cell : Float × Float × Float → Interval64 := match derivTape e K with
-    | some t => cellTape t
+    | some t => if Interval64.Directed.backendId () != 2 then cellTape t
+        else let ds := derivs e K; fun c => sumF ds K (ds.getLastD e) [c]
     | none => let ds := derivs e K; fun c => sumF ds K (ds.getLastD e) [c]
   let mut cs : List (Nat × Nat × Nat) := [(a, midBits a b, b)]
   for _ in List.range 64 do

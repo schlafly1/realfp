@@ -57,9 +57,23 @@ target grid_tape.o pkg : System.FilePath := do
   buildO oFile srcJob weakArgs
     #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] "cc"
 
+/-- Is there a C compiler (`cc`)? Without one (native Windows, pure-Lean core build) the grid's C
+    batch checker cannot be built; the archive is then empty and `RealFPGridNative` is unusable
+    (the rest of the package does not need it). -/
+def haveCC : IO Bool := do
+  try
+    let out ← IO.Process.output { cmd := "cc", args := #["--version"] }
+    return out.exitCode == 0
+  catch _ => return false
+
 extern_lib librealfpgrid pkg := do
+  let lib := pkg.staticLibDir / nameToStaticLib "realfpgrid"
+  if !(← haveCC) then
+    IO.FS.createDirAll pkg.staticLibDir
+    IO.FS.writeBinFile lib "!<arch>\n".toUTF8
+    return Job.pure lib
   let o ← fetch <| pkg.target ``grid_tape.o
-  buildStaticLib (pkg.staticLibDir / nameToStaticLib "realfpgrid") #[o]
+  return (← buildStaticLib lib #[o])
 
 /-- Native part of `RealFP.Grid` (no Mathlib), compiled to native code for `native_decide`. -/
 lean_lib RealFPGridNative where

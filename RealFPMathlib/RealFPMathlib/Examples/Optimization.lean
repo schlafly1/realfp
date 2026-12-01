@@ -90,8 +90,12 @@ theorem trig2_native : ∀ x ∈ Set.Icc (-3 : ℝ) 3, ∀ y ∈ Set.Icc (-3 : �
 
 /-! ### Reports (no proof): approximate minimum and minimiser -/
 
+-- (The search is untrusted compiled-kernel work; heartbeats count its allocations, and the
+-- pure-Lean backend (no C) needs more of them than the default limit. No effect on the proofs.)
+set_option maxHeartbeats 2000000 in
 #realfp_min (x ∈ Set.Icc (-2:ℝ) 2) (y ∈ Set.Icc (-1:ℝ) 1),
   4*x^2 - 2.1*x^4 + x^6/3 + x*y - 4*y^2 + 4*y^4
+set_option maxHeartbeats 2000000 in
 #realfp_max (x ∈ Set.Icc (0:ℝ) 3), x * Real.exp (-x)
 
 end RealFP.Examples.Optimization
