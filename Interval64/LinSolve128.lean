@@ -250,6 +250,7 @@ def linOut128 (A : IMat128) (B : IRect128) (R Xt : DDRect) (D : FloatArray) :
   linSpec128 A B R Xt D
 
 /-- C implementation of `linSpec128`, for compiled differential tests. -/
+@[iv64_pure linOut128]
 def linOut128C (A : IMat128) (B : IRect128) (R Xt : DDRect) (D : FloatArray) :
     FloatArray :=
   linImpl128 A B R Xt D

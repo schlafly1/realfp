@@ -16,6 +16,7 @@ namespace Lin
 opaque midDDImpl (len : @& Nat) (lh ll uh ul : @& FloatArray) : FloatArray
 
 /-- `midDDImpl` behind a compiled definition (so interpreted / `native_decide` finds it). -/
+@[iv64_pure PureK.midDD]
 def midDDF (len : Nat) (lh ll uh ul : FloatArray) : FloatArray := midDDImpl len lh ll uh ul
 
 /-- Approximate inverse in double-double (`c/iv64_matrix.c`; untrusted).
@@ -23,12 +24,14 @@ def midDDF (len : Nat) (lh ll uh ul : FloatArray) : FloatArray := midDDImpl len 
 @[extern "iv64_approx_inv_dd"]
 opaque approxInvDDImpl (n : @& Nat) (hi lo : @& FloatArray) : FloatArray
 
+@[iv64_pure PureK.approxInvDD]
 def approxInvDDF (n : Nat) (hi lo : FloatArray) : FloatArray := approxInvDDImpl n hi lo
 
 /-- `Xt = R * b` in RN double-double (untrusted). Output packed `2 n m`. -/
 @[extern "iv64_mul_dd"]
 opaque mulDDImpl (n m : @& Nat) (Rhi Rlo bhi blo : @& FloatArray) : FloatArray
 
+@[iv64_pure PureK.mulDD]
 def mulDDFRaw (n m : Nat) (Rhi Rlo bhi blo : FloatArray) : FloatArray :=
   mulDDImpl n m Rhi Rlo bhi blo
 
@@ -37,6 +40,7 @@ def mulDDFRaw (n m : Nat) (Rhi Rlo bhi blo : FloatArray) : FloatArray :=
 opaque refineDDImpl (n m : @& Nat) (Ahi Alo Rhi Rlo bhi blo Xthi Xtlo : @& FloatArray) :
     FloatArray
 
+@[iv64_pure PureK.refineDD]
 def refineDDFRaw (n m : Nat) (Ahi Alo Rhi Rlo bhi blo Xthi Xtlo : FloatArray) : FloatArray :=
   refineDDImpl n m Ahi Alo Rhi Rlo bhi blo Xthi Xtlo
 
@@ -45,6 +49,7 @@ def refineDDFRaw (n m : Nat) (Ahi Alo Rhi Rlo bhi blo Xthi Xtlo : FloatArray) : 
 @[extern "iv64_approx_eig_dd"]
 opaque approxEigDDImpl (n : @& Nat) (hi lo : @& FloatArray) : FloatArray
 
+@[iv64_pure PureK.approxEigDD]
 def approxEigDDF (n : Nat) (hi lo : FloatArray) : FloatArray := approxEigDDImpl n hi lo
 
 end Lin

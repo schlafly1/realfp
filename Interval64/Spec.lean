@@ -10,6 +10,7 @@ These functions are computable (Nat/Int/BitVec). They are the logical
 bodies of the `@[implemented_by]` directed operators.
 -/
 import Init.Data.Rat.Basic
+import Interval64.Backend
 
 namespace Interval64.Spec
 

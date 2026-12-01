@@ -216,13 +216,13 @@ def logUpSpec   (a : Float) : Float := Float.ofBits (Transc.logUpBits a.toBits)
 @[extern "iv64_dir_log_up"]   opaque logUpImpl   (a : Float) : Float
 
 /-- Correctly rounded `exp` toward `-∞` (C: CORE-MATH under RD). -/
-@[implemented_by expDownImpl] def expDown (a : Float) : Float := expDownSpec a
+@[iv64_by expDownImpl] def expDown (a : Float) : Float := expDownSpec a
 /-- Correctly rounded `exp` toward `+∞` (C: CORE-MATH under RU). -/
-@[implemented_by expUpImpl]   def expUp   (a : Float) : Float := expUpSpec a
+@[iv64_by expUpImpl]   def expUp   (a : Float) : Float := expUpSpec a
 /-- Correctly rounded natural `log` toward `-∞` (C: CORE-MATH under RD). -/
-@[implemented_by logDownImpl] def logDown (a : Float) : Float := logDownSpec a
+@[iv64_by logDownImpl] def logDown (a : Float) : Float := logDownSpec a
 /-- Correctly rounded natural `log` toward `+∞` (C: CORE-MATH under RU). -/
-@[implemented_by logUpImpl]   def logUp   (a : Float) : Float := logUpSpec a
+@[iv64_by logUpImpl]   def logUp   (a : Float) : Float := logUpSpec a
 
 /-- Round-to-nearest CORE-MATH (benchmark reference only; not a model). -/
 @[extern "iv64_cr_exp"] opaque crExp (a : Float) : Float

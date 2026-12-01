@@ -44,7 +44,7 @@ def mulXPSpec (A : IMat) (X : FloatArray) : FloatArray :=
 opaque mulXPImpl (A : @& IMat) (X : @& FloatArray) : FloatArray
 
 /-- `A X` packed as `lo, hi` pairs (Lean spec; C at runtime). -/
-@[implemented_by mulXPImpl]
+@[iv64_by mulXPImpl]
 def mulXPOut (A : @& IMat) (X : @& FloatArray) : FloatArray := mulXPSpec A X
 
 /-- Interval matrix `A X` (`rows` and `cols` are definitionally `A.n`). -/
@@ -128,7 +128,9 @@ def eigPos (gs : Array Interval64) : Bool :=
 @[extern "iv64_approx_eig"]
 opaque approxEigImpl (n : @& Nat) (a : @& FloatArray) : FloatArray
 
-/-- `approxEigImpl` behind a compiled definition (so interpreted code finds it). -/
+/-- `approxEigImpl` behind a compiled definition (so interpreted code finds it). In the pure-Lean
+    build it is `PureK.approxEig`. -/
+@[iv64_pure PureK.approxEig]
 def approxEigF (n : Nat) (a : FloatArray) : FloatArray := approxEigImpl n a
 
 /-- Symmetrised midpoint of an interval matrix (round to nearest; untrusted). -/

@@ -118,7 +118,9 @@ def dMod (d : NsDisk) : Interval64 :=
 @[extern "iv64_approx_eig_ns"]
 opaque approxEigNsImpl (n : @& Nat) (a : @& FloatArray) : FloatArray
 
-/-- `approxEigNsImpl` behind a compiled definition (so interpreted code finds it). -/
+/-- `approxEigNsImpl` behind a compiled definition (so interpreted code finds it). In the pure-Lean
+    build it is `PureK.approxEigNs`. -/
+@[iv64_pure PureK.approxEigNs]
 def approxEigNsF (n : Nat) (a : FloatArray) : FloatArray := approxEigNsImpl n a
 
 /-- Approximate eigenvalues (re, im) from `approxEigNsF` output. -/

@@ -162,25 +162,25 @@ def log10UpSpec (a : Float) : Float := Float.ofBits (Hyp.log10UpBits a.toBits)
 @[extern "iv64_dir_log10_up"] opaque log10UpImpl (a : Float) : Float
 
 /-- `sinh` rounded toward `-∞`. Lean specification; C kernel at runtime. -/
-@[implemented_by sinhDownImpl] def sinhDown (a : Float) : Float := sinhDownSpec a
+@[iv64_by sinhDownImpl] def sinhDown (a : Float) : Float := sinhDownSpec a
 /-- `sinh` rounded toward `+∞`. -/
-@[implemented_by sinhUpImpl] def sinhUp (a : Float) : Float := sinhUpSpec a
+@[iv64_by sinhUpImpl] def sinhUp (a : Float) : Float := sinhUpSpec a
 /-- `cosh` rounded toward `-∞`. -/
-@[implemented_by coshDownImpl] def coshDown (a : Float) : Float := coshDownSpec a
+@[iv64_by coshDownImpl] def coshDown (a : Float) : Float := coshDownSpec a
 /-- `cosh` rounded toward `+∞`. -/
-@[implemented_by coshUpImpl] def coshUp (a : Float) : Float := coshUpSpec a
+@[iv64_by coshUpImpl] def coshUp (a : Float) : Float := coshUpSpec a
 /-- `tanh` rounded toward `-∞`. -/
-@[implemented_by tanhDownImpl] def tanhDown (a : Float) : Float := tanhDownSpec a
+@[iv64_by tanhDownImpl] def tanhDown (a : Float) : Float := tanhDownSpec a
 /-- `tanh` rounded toward `+∞`. -/
-@[implemented_by tanhUpImpl] def tanhUp (a : Float) : Float := tanhUpSpec a
+@[iv64_by tanhUpImpl] def tanhUp (a : Float) : Float := tanhUpSpec a
 /-- `log2` rounded toward `-∞`. -/
-@[implemented_by log2DownImpl] def log2Down (a : Float) : Float := log2DownSpec a
+@[iv64_by log2DownImpl] def log2Down (a : Float) : Float := log2DownSpec a
 /-- `log2` rounded toward `+∞`. -/
-@[implemented_by log2UpImpl] def log2Up (a : Float) : Float := log2UpSpec a
+@[iv64_by log2UpImpl] def log2Up (a : Float) : Float := log2UpSpec a
 /-- `log10` rounded toward `-∞`. -/
-@[implemented_by log10DownImpl] def log10Down (a : Float) : Float := log10DownSpec a
+@[iv64_by log10DownImpl] def log10Down (a : Float) : Float := log10DownSpec a
 /-- `log10` rounded toward `+∞`. -/
-@[implemented_by log10UpImpl] def log10Up (a : Float) : Float := log10UpSpec a
+@[iv64_by log10UpImpl] def log10Up (a : Float) : Float := log10UpSpec a
 
 end Interval64.Directed
 

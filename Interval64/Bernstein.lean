@@ -60,7 +60,7 @@ def bernOnImpl (P : IPoly) (X : Interval64) (n : Nat) : Interval64 :=
   else P.eval X
 
 /-- Enclosure of `P` on `X` (Horner if an endpoint is not finite). -/
-@[implemented_by bernOnImpl]
+@[iv64_by bernOnImpl]
 def bernOn (P : IPoly) (X : Interval64) (n : Nat) : Interval64 :=
   if Quad.finite X.lo && Quad.finite X.hi then
     bern01 (P.comp #[point X.lo, point X.hi - point X.lo]) n
@@ -77,7 +77,7 @@ def bernRangeImpl (P : IPoly) (n : Nat) (fuel : Nat) (X : Interval64) : Interval
   if bernCOK (bernDeg P n) then bernRangeExt P n fuel X else bernRangeSpec P n fuel X
 
 /-- Subdivision: hull of `bernOn` over `2^fuel` boxes (C kernel at runtime). -/
-@[implemented_by bernRangeImpl]
+@[iv64_by bernRangeImpl]
 def bernRange (P : IPoly) (n : Nat) : Nat → Interval64 → Interval64
   | 0, X => bernOn P X n
   | fuel + 1, X => hull (bernRange P n fuel (bisect X).1) (bernRange P n fuel (bisect X).2)
@@ -101,10 +101,10 @@ def checkGeBImpl (P : IPoly) (c : Float) (X : Interval64) (n fuel : Nat) : Bool 
     if bernCOK (bernDeg P n) then checkAuxBExt P n 0 c fuel X
     else checkAuxB P n (fun R => decide (c ≤ R.lo)) fuel X
 
-@[implemented_by checkGtBImpl]
+@[iv64_by checkGtBImpl]
 def checkGtB (P : IPoly) (c : Float) (X : Interval64) (n fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAuxB P n (fun R => decide (c < R.lo)) fuel X
-@[implemented_by checkGeBImpl]
+@[iv64_by checkGeBImpl]
 def checkGeB (P : IPoly) (c : Float) (X : Interval64) (n fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAuxB P n (fun R => decide (c ≤ R.lo)) fuel X
 
@@ -139,7 +139,7 @@ def bern2OnImpl (P : IPoly2) (X Y : Interval64) (n m : Nat) : Interval64 :=
 /-- Tensor Bernstein enclosure of `p(x, y) = Σ_j P_j(x) y^j` on `X × Y`: with
     `x = lo + (hi - lo) s`, each `P_j(x(s)) = Σ_k β_{k,j} B_k(s)`; for each `k` the polynomial
     `Σ_j β_{k,j} y^j` is enclosed on `Y` by the 1D Bernstein enclosure; hull over `k`. -/
-@[implemented_by bern2OnImpl]
+@[iv64_by bern2OnImpl]
 def bern2On (P : IPoly2) (X Y : Interval64) (n m : Nat) : Interval64 :=
   if Quad.finite X.lo && Quad.finite X.hi then
     let Q : IPoly2 := P.map fun Pj => Pj.comp #[point X.lo, point X.hi - point X.lo]
@@ -166,7 +166,7 @@ def checkGt2BImpl (P : IPoly2) (c : Float) (X Y : Interval64) (n m fuel : Nat) :
     if bern2COK P n m then checkAux2BExt P n m 1 c fuel X Y
     else checkAux2B P n m (fun R => decide (c < R.lo)) fuel X Y
 
-@[implemented_by checkGt2BImpl]
+@[iv64_by checkGt2BImpl]
 def checkGt2B (P : IPoly2) (c : Float) (X Y : Interval64) (n m fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAux2B P n m (fun R => decide (c < R.lo)) fuel X Y
 

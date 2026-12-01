@@ -47,6 +47,7 @@ opaque mulXPImpl128 (A : @& IMat128) (X : @& DDRect) : FloatArray
 def mulXPOut128 (A : IMat128) (X : DDRect) : FloatArray := mulXPSpec128 A X
 
 /-- C implementation of `mulXPSpec128`, for compiled differential tests. -/
+@[iv64_pure mulXPOut128]
 def mulXPOut128C (A : IMat128) (X : DDRect) : FloatArray := mulXPImpl128 A X
 
 /-- Interval matrix `A X` (`rows` and `cols` are definitionally `A.n`). -/

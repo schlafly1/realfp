@@ -12,36 +12,60 @@ fesetround fallbacks remain opaque externs (save / compute / restore MXCSR).
 They are not used as the logical model.
 -/
 import Interval64.Spec
+import Interval64.Pure
 
 namespace Interval64.Directed
 
-/-- True if the CPU advertises AVX-512F (runtime `cpuid`). -/
+/-- True if the CPU advertises AVX-512F (runtime `cpuid`; always `false` in the pure-Lean build). -/
 @[extern "iv64_has_avx512f_unit"]
-opaque hasAvx512f (u : Unit) : Bool
+opaque hasAvx512fC (u : Unit) : Bool
+
+/-- True if this CPU reports AVX-512F (`false` in the pure-Lean build). -/
+@[iv64_by hasAvx512fC]
+def hasAvx512f (_u : Unit) : Bool := false
 
 /-- True if this CPU reports AVX-512F (from `hasAvx512f`). -/
 def avx512fAvailable : Bool := hasAvx512f ()
 
-/-- Compiled C backend: 0 = AVX-512 embedded rounding, 1 = RN + exact error term. -/
+/-- Compiled backend: 0 = C with AVX-512 embedded rounding, 1 = C with RN + exact error term,
+    2 = pure Lean (no C; `lake build -Kbackend=pure`). -/
 @[extern "iv64_backend_id_unit"]
-opaque backendId (u : Unit) : UInt8
+opaque backendIdC (u : Unit) : UInt8
+
+/-- Compiled backend id (see `backendIdC`; `2` = pure Lean). -/
+@[iv64_by backendIdC]
+def backendId (_u : Unit) : UInt8 := 2
 
 /-- True if the compiled backend can run on this CPU (AVX-512F present, or the
-    portable RN + exact-error backend). -/
+    portable RN + exact-error backend, or the pure-Lean backend). -/
 @[extern "iv64_backend_ok_unit"]
-opaque backendOk (u : Unit) : Bool
+opaque backendOkC (u : Unit) : Bool
 
-/-- Human-readable name of the compiled C backend (`avx512` or `rn+err`). -/
+/-- True if the compiled backend can run (always in the pure-Lean build). -/
+@[iv64_by backendOkC]
+def backendOk (_u : Unit) : Bool := true
+
+/-- Human-readable name of the compiled backend (`avx512`, `rn+err` or `pure Lean`). -/
 def backendName : String :=
-  if backendId () == 0 then "avx512 (embedded rounding)" else "rn+err (round-to-nearest + exact error term)"
+  if backendId () == 0 then "avx512 (embedded rounding)"
+  else if backendId () == 1 then "rn+err (round-to-nearest + exact error term)"
+  else "pure Lean (no C kernels)"
 
 /-- Next representable binary64 strictly above `x` (IEEE `nextUp`). -/
 @[extern "iv64_next_up"]
-opaque nextUp (x : Float) : Float
+opaque nextUpC (x : Float) : Float
+
+/-- Next representable binary64 strictly above `x` (IEEE `nextUp`). -/
+@[iv64_by nextUpC Pure.nextUp]
+def nextUp (x : Float) : Float := Pure.nextUp x
 
 /-- Next representable binary64 strictly below `x` (IEEE `nextDown`). -/
 @[extern "iv64_next_down"]
-opaque nextDown (x : Float) : Float
+opaque nextDownC (x : Float) : Float
+
+/-- Next representable binary64 strictly below `x` (IEEE `nextDown`). -/
+@[iv64_by nextDownC Pure.nextDown]
+def nextDown (x : Float) : Float := Pure.nextDown x
 
 /-- The `token` argument exists so calls are not treated as a constant
     `debugReset () = 0` and dead-code-eliminated (the C functions are impure). -/
@@ -90,34 +114,34 @@ def sqrtUpSpec   (a : Float) : Float := Float.ofBits (Spec.sqrtUp   a.toBits)
 /-! # Public operators: spec for the kernel, backend C at runtime -/
 
 /-- Addition rounded toward `-∞`. Lean specification `addDownSpec`; C kernel at runtime. -/
-@[implemented_by addDownImpl]
+@[iv64_by addDownImpl Pure.addDown]
 def addDown (a b : Float) : Float := addDownSpec a b
 /-- Addition rounded toward `+∞`. -/
-@[implemented_by addUpImpl]
+@[iv64_by addUpImpl Pure.addUp]
 def addUp (a b : Float) : Float := addUpSpec a b
 /-- Subtraction rounded toward `-∞`. -/
-@[implemented_by subDownImpl]
+@[iv64_by subDownImpl Pure.subDown]
 def subDown (a b : Float) : Float := subDownSpec a b
 /-- Subtraction rounded toward `+∞`. -/
-@[implemented_by subUpImpl]
+@[iv64_by subUpImpl Pure.subUp]
 def subUp (a b : Float) : Float := subUpSpec a b
 /-- Multiplication rounded toward `-∞`. -/
-@[implemented_by mulDownImpl]
+@[iv64_by mulDownImpl Pure.mulDown]
 def mulDown (a b : Float) : Float := mulDownSpec a b
 /-- Multiplication rounded toward `+∞`. -/
-@[implemented_by mulUpImpl]
+@[iv64_by mulUpImpl Pure.mulUp]
 def mulUp (a b : Float) : Float := mulUpSpec a b
 /-- Division rounded toward `-∞`. -/
-@[implemented_by divDownImpl]
+@[iv64_by divDownImpl Pure.divDown]
 def divDown (a b : Float) : Float := divDownSpec a b
 /-- Division rounded toward `+∞`. -/
-@[implemented_by divUpImpl]
+@[iv64_by divUpImpl Pure.divUp]
 def divUp (a b : Float) : Float := divUpSpec a b
 /-- Square root rounded toward `-∞`. -/
-@[implemented_by sqrtDownImpl]
+@[iv64_by sqrtDownImpl Pure.sqrtDown]
 def sqrtDown (a : Float) : Float := sqrtDownSpec a
 /-- Square root rounded toward `+∞`. -/
-@[implemented_by sqrtUpImpl]
+@[iv64_by sqrtUpImpl Pure.sqrtUp]
 def sqrtUp (a : Float) : Float := sqrtUpSpec a
 
 /-- Aliases kept for existing tests / call sites. -/
@@ -132,24 +156,42 @@ abbrev avxDivUp := divUp
 abbrev avxSqrtDown := sqrtDown
 abbrev avxSqrtUp := sqrtUp
 
-@[extern "iv64_fe_add_down"] opaque feAddDown (a b : Float) : Float
-@[extern "iv64_fe_add_up"]   opaque feAddUp   (a b : Float) : Float
-@[extern "iv64_fe_sub_down"] opaque feSubDown (a b : Float) : Float
-@[extern "iv64_fe_sub_up"]   opaque feSubUp   (a b : Float) : Float
-@[extern "iv64_fe_mul_down"] opaque feMulDown (a b : Float) : Float
-@[extern "iv64_fe_mul_up"]   opaque feMulUp   (a b : Float) : Float
-@[extern "iv64_fe_div_down"] opaque feDivDown (a b : Float) : Float
-@[extern "iv64_fe_div_up"]   opaque feDivUp   (a b : Float) : Float
-@[extern "iv64_fe_sqrt_down"] opaque feSqrtDown (a : Float) : Float
-@[extern "iv64_fe_sqrt_up"]   opaque feSqrtUp   (a : Float) : Float
+@[extern "iv64_fe_add_down"] opaque feAddDownC (a b : Float) : Float
+@[iv64_by feAddDownC Pure.addDown] def feAddDown (a b : Float) : Float := Pure.addDown a b
+@[extern "iv64_fe_add_up"] opaque feAddUpC (a b : Float) : Float
+@[iv64_by feAddUpC Pure.addUp] def feAddUp (a b : Float) : Float := Pure.addUp a b
+@[extern "iv64_fe_sub_down"] opaque feSubDownC (a b : Float) : Float
+@[iv64_by feSubDownC Pure.subDown] def feSubDown (a b : Float) : Float := Pure.subDown a b
+@[extern "iv64_fe_sub_up"] opaque feSubUpC (a b : Float) : Float
+@[iv64_by feSubUpC Pure.subUp] def feSubUp (a b : Float) : Float := Pure.subUp a b
+@[extern "iv64_fe_mul_down"] opaque feMulDownC (a b : Float) : Float
+@[iv64_by feMulDownC Pure.mulDown] def feMulDown (a b : Float) : Float := Pure.mulDown a b
+@[extern "iv64_fe_mul_up"] opaque feMulUpC (a b : Float) : Float
+@[iv64_by feMulUpC Pure.mulUp] def feMulUp (a b : Float) : Float := Pure.mulUp a b
+@[extern "iv64_fe_div_down"] opaque feDivDownC (a b : Float) : Float
+@[iv64_by feDivDownC Pure.divDown] def feDivDown (a b : Float) : Float := Pure.divDown a b
+@[extern "iv64_fe_div_up"] opaque feDivUpC (a b : Float) : Float
+@[iv64_by feDivUpC Pure.divUp] def feDivUp (a b : Float) : Float := Pure.divUp a b
+@[extern "iv64_fe_sqrt_down"] opaque feSqrtDownC (a : Float) : Float
+@[iv64_by feSqrtDownC Pure.sqrtDown] def feSqrtDown (a : Float) : Float := Pure.sqrtDown a
+@[extern "iv64_fe_sqrt_up"] opaque feSqrtUpC (a : Float) : Float
+@[iv64_by feSqrtUpC Pure.sqrtUp] def feSqrtUp (a : Float) : Float := Pure.sqrtUp a
 
 /-- Run the C self-test (backend vs fesetround vs software oracles, and RN+err vs fesetround) and print a report.
     Returns the number of recorded failures. The official gate is backend vs fesetround. -/
 @[extern "iv64_selftest_report"]
-opaque selftestReport (u : Unit) : UInt64
+opaque selftestReportC (u : Unit) : UInt64
+
+/-- The C self-test report (`0` failures, nothing printed, in the pure-Lean build). -/
+@[iv64_by selftestReportC]
+def selftestReport (_u : Unit) : UInt64 := 0
 
 @[extern "iv64_run_benches"]
-opaque runCBenches (u : Unit) : UInt64
+opaque runCBenchesC (u : Unit) : UInt64
+
+/-- The C micro-benchmarks (`0`, nothing run, in the pure-Lean build). -/
+@[iv64_by runCBenchesC]
+def runCBenches (_u : Unit) : UInt64 := 0
 
 /-- Bit-identical, treating all NaNs as equal (payloads may differ). -/
 def sameBitsOrNaN (a b : Float) : Bool :=

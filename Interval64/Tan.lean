@@ -61,8 +61,8 @@ def tanUpSpec (a : Float) : Float := Float.ofBits (Tan.tanUpBits a.toBits)
 @[extern "iv64_dir_tan_up"] opaque tanUpImpl (a : Float) : Float
 
 /-- Correctly rounded `tan` toward `-∞` (C: CORE-MATH under RD). -/
-@[implemented_by tanDownImpl] def tanDown (a : Float) : Float := tanDownSpec a
-@[implemented_by tanUpImpl] def tanUp (a : Float) : Float := tanUpSpec a
+@[iv64_by tanDownImpl] def tanDown (a : Float) : Float := tanDownSpec a
+@[iv64_by tanUpImpl] def tanUp (a : Float) : Float := tanUpSpec a
 
 end Interval64.Directed
 

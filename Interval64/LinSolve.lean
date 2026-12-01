@@ -131,7 +131,7 @@ def linSpec (A : IMat) (B : IRect) (R Xt D : FloatArray) : FloatArray :=
 opaque linImpl (A : @& IMat) (B : @& IRect) (R Xt D : @& FloatArray) : FloatArray
 
 /-- The linear-system computation (Lean spec; C at runtime). -/
-@[implemented_by linImpl]
+@[iv64_by linImpl]
 def linOut (A : @& IMat) (B : @& IRect) (R Xt D : @& FloatArray) : FloatArray :=
   linSpec A B R Xt D
 
@@ -162,7 +162,9 @@ def enclOf (m : Nat) (out : FloatArray) (i l : Nat) : Interval64 :=
 @[extern "iv64_approx_inv"]
 opaque approxInvImpl (n : @& Nat) (a : @& FloatArray) : FloatArray
 
-/-- `approxInvImpl` behind a compiled definition (so interpreted code finds it). -/
+/-- `approxInvImpl` behind a compiled definition (so interpreted code finds it). In the pure-Lean
+    build it is `PureK.approxInv`. -/
+@[iv64_pure PureK.approxInv]
 def approxInvF (n : Nat) (a : FloatArray) : FloatArray := approxInvImpl n a
 
 /-- `Xt = R * b` in round to nearest (untrusted). `R` is `n × n`, `b` is `n × m`. -/
@@ -289,6 +291,54 @@ def roundBounds (den : Nat) (bs : List Bound) : List Bound :=
 @[extern "iv64_ige"]
 opaque igeImpl (A : @& IMat) (B : @& IRect) : FloatArray
 
+/-- Lean version of `igeImpl` (naive interval Gaussian elimination with pivoting on the largest
+    mignitude, then interval back substitution; the pure-Lean build). -/
+def igeLean (A : IMat) (B : IRect) : FloatArray := Id.run do
+  let n := A.n
+  let m := B.cols
+  let w := n + m
+  let mig (a : Interval64) : Float :=
+    if a.lo > 0.0 then a.lo else if a.hi < 0.0 then -a.hi else 0.0
+  let mut W : Array Interval64 := Array.replicate (n * w) ⟨0.0, 0.0⟩
+  for i in [0:n] do
+    for j in [0:n] do W := W.set! (i * w + j) (A.get i j)
+    for l in [0:m] do W := W.set! (i * w + n + l) (B.get i l)
+  let nanOut : FloatArray := FloatArray.ofFn (2 * n * m) fun _ => 0.0 / 0.0
+  for c in [0:n] do
+    let mut p := c
+    let mut best := mig W[c * w + c]!
+    for i in [c + 1:n] do
+      let v := mig W[i * w + c]!
+      if v > best then
+        best := v
+        p := i
+    if !(best > 0.0) then return nanOut
+    if p != c then
+      for j in [0:w] do
+        let t := W[c * w + j]!
+        W := W.set! (c * w + j) W[p * w + j]!
+        W := W.set! (p * w + j) t
+    let piv := W[c * w + c]!
+    for i in [c + 1:n] do
+      let f := W[i * w + c]! / piv
+      for j in [c + 1:w] do
+        W := W.set! (i * w + j) (W[i * w + j]! - f * W[c * w + j]!)
+      W := W.set! (i * w + c) ⟨0.0, 0.0⟩
+  let mut out : FloatArray := FloatArray.ofFn (2 * n * m) fun _ => 0.0
+  for l in [0:m] do
+    for t in [0:n] do
+      let ii := n - 1 - t
+      let mut acc := W[ii * w + n + l]!
+      for j in [ii + 1:n] do
+        let xj : Interval64 := ⟨out.get! (2 * (j * m + l)), out.get! (2 * (j * m + l) + 1)⟩
+        acc := acc - W[ii * w + j]! * xj
+      let x := acc / W[ii * w + ii]!
+      out := out.set! (2 * (ii * m + l)) x.lo
+      out := out.set! (2 * (ii * m + l) + 1) x.hi
+  return out
+
+/-- Naive interval Gaussian elimination (the C kernel `igeImpl`; `igeLean` in the pure-Lean build). -/
+@[iv64_pure igeLean]
 def igeSolve (A : IMat) (B : IRect) : FloatArray := igeImpl A B
 
 end Lin

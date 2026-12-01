@@ -193,10 +193,10 @@ def cosUpSpec   (a : Float) : Float := Float.ofBits (Trig.cosUpBits a.toBits)
 @[extern "iv64_dir_cos_down"] opaque cosDownImpl (a : Float) : Float
 @[extern "iv64_dir_cos_up"]   opaque cosUpImpl   (a : Float) : Float
 
-@[implemented_by sinDownImpl] def sinDown (a : Float) : Float := sinDownSpec a
-@[implemented_by sinUpImpl]   def sinUp   (a : Float) : Float := sinUpSpec a
-@[implemented_by cosDownImpl] def cosDown (a : Float) : Float := cosDownSpec a
-@[implemented_by cosUpImpl]   def cosUp   (a : Float) : Float := cosUpSpec a
+@[iv64_by sinDownImpl] def sinDown (a : Float) : Float := sinDownSpec a
+@[iv64_by sinUpImpl]   def sinUp   (a : Float) : Float := sinUpSpec a
+@[iv64_by cosDownImpl] def cosDown (a : Float) : Float := cosDownSpec a
+@[iv64_by cosUpImpl]   def cosUp   (a : Float) : Float := cosUpSpec a
 
 @[extern "iv64_cr_sin"] opaque crSin (a : Float) : Float
 @[extern "iv64_cr_cos"] opaque crCos (a : Float) : Float

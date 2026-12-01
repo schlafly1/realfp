@@ -94,10 +94,10 @@ def acosUpSpec (a : Float) : Float := Float.ofBits (Asin.acosUpBits a.toBits)
 @[extern "iv64_dir_acos_down"] opaque acosDownImpl (a : Float) : Float
 @[extern "iv64_dir_acos_up"] opaque acosUpImpl (a : Float) : Float
 
-@[implemented_by asinDownImpl] def asinDown (a : Float) : Float := asinDownSpec a
-@[implemented_by asinUpImpl] def asinUp (a : Float) : Float := asinUpSpec a
-@[implemented_by acosDownImpl] def acosDown (a : Float) : Float := acosDownSpec a
-@[implemented_by acosUpImpl] def acosUp (a : Float) : Float := acosUpSpec a
+@[iv64_by asinDownImpl] def asinDown (a : Float) : Float := asinDownSpec a
+@[iv64_by asinUpImpl] def asinUp (a : Float) : Float := asinUpSpec a
+@[iv64_by acosDownImpl] def acosDown (a : Float) : Float := acosDownSpec a
+@[iv64_by acosUpImpl] def acosUp (a : Float) : Float := acosUpSpec a
 
 end Interval64.Directed
 

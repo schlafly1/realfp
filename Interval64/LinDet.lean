@@ -58,7 +58,7 @@ def detRhoSpec (A : IMat) (p : Array Nat) (XL XU : FloatArray) : FloatArray :=
 opaque detRhoImpl (A : @& IMat) (p : @& Array Nat) (XL XU : @& FloatArray) : FloatArray
 
 /-- Row sums of `|I - XU XL P A|` (Lean spec; C at runtime). -/
-@[implemented_by detRhoImpl]
+@[iv64_by detRhoImpl]
 def detRho (A : @& IMat) (p : @& Array Nat) (XL XU : @& FloatArray) : FloatArray :=
   detRhoSpec A p XL XU
 
@@ -104,6 +104,7 @@ def detEncl (A : IMat) (c : DetCert) : Interval64 :=
 @[extern "iv64_lu_inv"]
 opaque luInvImpl (n : @& Nat) (a : @& FloatArray) : FloatArray
 
+@[iv64_pure PureK.luInv]
 def luInvF (n : Nat) (a : FloatArray) : FloatArray := luInvImpl n a
 
 /-- Compute a determinant certificate (untrusted). -/

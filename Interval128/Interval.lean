@@ -145,15 +145,15 @@ def sqrtSpec (X : Interval128) : Interval128 :=
 @[extern "i128_sqrt"] opaque sqrtImpl (X : @& Interval128) : Interval128
 
 /-- Outward-rounded addition. Lean specification `addSpec`; C kernel at runtime. -/
-@[implemented_by addImpl] def add (X Y : @& Interval128) : Interval128 := addSpec X Y
+@[iv64_by addImpl] def add (X Y : @& Interval128) : Interval128 := addSpec X Y
 /-- Outward-rounded subtraction. -/
-@[implemented_by subImpl] def sub (X Y : @& Interval128) : Interval128 := subSpec X Y
+@[iv64_by subImpl] def sub (X Y : @& Interval128) : Interval128 := subSpec X Y
 /-- Outward-rounded multiplication. -/
-@[implemented_by mulImpl] def mul (X Y : @& Interval128) : Interval128 := mulSpec X Y
+@[iv64_by mulImpl] def mul (X Y : @& Interval128) : Interval128 := mulSpec X Y
 /-- Outward-rounded division. If the divisor contains 0, the result is the whole line. -/
-@[implemented_by divImpl] def div (X Y : @& Interval128) : Interval128 := divSpec X Y
+@[iv64_by divImpl] def div (X Y : @& Interval128) : Interval128 := divSpec X Y
 /-- Outward-rounded square root. Invalid if the upper endpoint is negative. -/
-@[implemented_by sqrtImpl] def sqrt (X : @& Interval128) : Interval128 := sqrtSpec X
+@[iv64_by sqrtImpl] def sqrt (X : @& Interval128) : Interval128 := sqrtSpec X
 
 instance : Add Interval128 := ⟨add⟩
 instance : Sub Interval128 := ⟨sub⟩
@@ -219,6 +219,11 @@ def width (X : Interval128) : Float :=
 end Interval128
 
 namespace Interval128
-/-- Compiled backend of the Interval128 kernels: 0 = AVX-512, 1 = RN + exact error. -/
-@[extern "i128_backend_id"] opaque backendId (u : Unit) : UInt8
+/-- Compiled backend of the Interval128 kernels: 0 = AVX-512, 1 = RN + exact error,
+    2 = pure Lean (no C). -/
+@[extern "i128_backend_id"] opaque backendIdC (u : Unit) : UInt8
+
+/-- Compiled backend id (see `backendIdC`). -/
+@[iv64_by backendIdC]
+def backendId (_u : Unit) : UInt8 := 2
 end Interval128

@@ -29,14 +29,22 @@ open Mat
 @[extern "iv64_gpu_status"]
 opaque gpuStatusImpl (u : Unit) : String
 
+/-- `gpuStatus` in the pure-Lean build. -/
+def gpuStatusPure : IO String := pure "cpu: pure-Lean build (no C code, no GPU)"
+
+/-- `gpuLastUsed` in the pure-Lean build. -/
+def gpuLastUsedPure : IO Bool := pure false
+
 /-- `"gpu: <device> (sm_XY)"` if the GPU path is usable, else `"cpu: <reason>"`
     (no driver, no NVRTC, no device, `REALFP_NO_GPU` set, …). Diagnostics only. -/
+@[iv64_pure gpuStatusPure]
 def gpuStatus : IO String := pure (gpuStatusImpl ())
 
 @[extern "iv64_gpu_last_used"]
 opaque gpuLastUsedImpl (u : Unit) : Bool
 
 /-- Whether the last GPU-path call actually ran on the GPU (tests, benchmarks). -/
+@[iv64_pure gpuLastUsedPure]
 def gpuLastUsed : IO Bool := pure (gpuLastUsedImpl ())
 
 /-! ### Trusted: the same specifications, GPU kernels attached -/
@@ -46,7 +54,7 @@ def gpuLastUsed : IO Bool := pure (gpuLastUsedImpl ())
 opaque linImplGpu (A : @& IMat) (B : @& IRect) (R Xt D : @& FloatArray) : FloatArray
 
 /-- `linSpec`, run on the GPU. -/
-@[implemented_by linImplGpu]
+@[iv64_by linImplGpu]
 def linOutGpu (A : @& IMat) (B : @& IRect) (R Xt D : @& FloatArray) : FloatArray :=
   linSpec A B R Xt D
 
@@ -65,7 +73,7 @@ theorem linCheckGpu_eq : linCheckGpu = linCheck := rfl
 opaque mulXPImplGpu (A : @& IMat) (X : @& FloatArray) : FloatArray
 
 /-- `mulXPSpec`, run on the GPU. -/
-@[implemented_by mulXPImplGpu]
+@[iv64_by mulXPImplGpu]
 def mulXPOutGpu (A : @& IMat) (X : @& FloatArray) : FloatArray := mulXPSpec A X
 
 theorem mulXPOutGpu_eq : mulXPOutGpu = mulXPOut := rfl
@@ -116,6 +124,12 @@ where `native_decide` finds them. -/
 opaque lin128GpuRaw (n m : @& Nat) (Alh All Auh Aul Blh Bll Buh Bul Rhi Rlo Xhi Xlo D : @& FloatArray) :
     FloatArray
 
+/-- The GPU kernels do not exist in the pure-Lean build (`linOut128Gpu` is then the plain
+    specification and never reaches this function). -/
+def lin128GpuF_unavailable (n m : Nat) (_Alh _All _Auh _Aul _Blh _Bll _Buh _Bul _Rhi _Rlo _Xhi _Xlo _D : FloatArray) :
+    FloatArray := panic! "realfp: GPU kernels are not available in the pure-Lean build"
+
+@[iv64_pure lin128GpuF_unavailable]
 def lin128GpuF (n m : Nat) (Alh All Auh Aul Blh Bll Buh Bul Rhi Rlo Xhi Xlo D : FloatArray) :
     FloatArray :=
   lin128GpuRaw n m Alh All Auh Aul Blh Bll Buh Bul Rhi Rlo Xhi Xlo D
@@ -124,6 +138,10 @@ def lin128GpuF (n m : Nat) (Alh All Auh Aul Blh Bll Buh Bul Rhi Rlo Xhi Xlo D : 
 @[extern "iv64_mul_xp128_gpu"]
 opaque mulXP128GpuRaw (n : @& Nat) (Alh All Auh Aul Xhi Xlo : @& FloatArray) : FloatArray
 
+def mulXP128GpuF_unavailable (n : Nat) (_Alh _All _Auh _Aul _Xhi _Xlo : FloatArray) : FloatArray :=
+  panic! "realfp: GPU kernels are not available in the pure-Lean build"
+
+@[iv64_pure mulXP128GpuF_unavailable]
 def mulXP128GpuF (n : Nat) (Alh All Auh Aul Xhi Xlo : FloatArray) : FloatArray :=
   mulXP128GpuRaw n Alh All Auh Aul Xhi Xlo
 
@@ -137,7 +155,9 @@ opaque mulRNGpuImpl (n m : @& Nat) (R b : @& FloatArray) : FloatArray
 @[extern "iv64_refine_rn_gpu"]
 opaque refineRNGpuImpl (n m : @& Nat) (a R b Xt : @& FloatArray) : FloatArray
 
+@[iv64_pure mulF]
 def mulRNGpu (n m : Nat) (R b : FloatArray) : FloatArray := mulRNGpuImpl n m R b
+@[iv64_pure refineF]
 def refineRNGpu (n m : Nat) (a R b Xt : FloatArray) : FloatArray := refineRNGpuImpl n m a R b Xt
 
 /-- `chooseD` with the GPU kernel (definitionally `chooseD`). -/

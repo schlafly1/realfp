@@ -146,7 +146,7 @@ def quadFImpl (e : IExpr) (K : Nat) (cs : List (Float × Float × Float)) : Inte
   | none => quadFSpec e K cs
 
 /-- Taylor quadrature on `Interval64` (C at runtime). -/
-@[implemented_by quadFImpl]
+@[iv64_by quadFImpl]
 def quadF (e : IExpr) (K : Nat) (cs : List (Float × Float × Float)) : Interval64 := quadFSpec e K cs
 
 /-- One cell with a precompiled tape (for adaptive partitioning). -/

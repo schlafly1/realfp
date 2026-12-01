@@ -46,10 +46,10 @@ def fmaUpSpec (a b c : Float) : Float :=
 @[extern "i128_fma_up"]   opaque fmaUpImpl   (a b c : Float) : Float
 
 /-- `RD(a*b + c)`, one rounding. -/
-@[implemented_by fmaDownImpl]
+@[iv64_by fmaDownImpl]
 def fmaDown (a b c : Float) : Float := fmaDownSpec a b c
 /-- `RU(a*b + c)`, one rounding. -/
-@[implemented_by fmaUpImpl]
+@[iv64_by fmaUpImpl]
 def fmaUp (a b c : Float) : Float := fmaUpSpec a b c
 
 end Interval64.Directed

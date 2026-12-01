@@ -23,7 +23,7 @@ def linImpl128GpuW (A : IMat128) (B : IRect128) (R Xt : DDRect) (D : FloatArray)
   lin128GpuF A.n B.cols A.lh A.ll A.uh A.ul B.lh B.ll B.uh B.ul R.hi R.lo Xt.hi Xt.lo D
 
 /-- `linSpec128`, run on the GPU. -/
-@[implemented_by linImpl128GpuW]
+@[iv64_by linImpl128GpuW]
 def linOut128Gpu (A : IMat128) (B : IRect128) (R Xt : DDRect) (D : FloatArray) : FloatArray :=
   linSpec128 A B R Xt D
 
@@ -42,7 +42,7 @@ def mulXPImpl128GpuW (A : IMat128) (X : DDRect) : FloatArray :=
   mulXP128GpuF A.n A.lh A.ll A.uh A.ul X.hi X.lo
 
 /-- `mulXPSpec128`, run on the GPU. -/
-@[implemented_by mulXPImpl128GpuW]
+@[iv64_by mulXPImpl128GpuW]
 def mulXPOut128Gpu (A : IMat128) (X : DDRect) : FloatArray := mulXPSpec128 A X
 
 theorem mulXPOut128Gpu_eq : mulXPOut128Gpu = mulXPOut128 := rfl

@@ -42,7 +42,7 @@ def hornerAux (c : Nat → Interval64) (X : Interval64) : Nat → Nat → Interv
 def evalImpl (P : IPoly) (X : Interval64) : Interval64 := evalExt P X
 
 /-- Interval Horner evaluation (C kernel `iv64_poly_eval` at runtime). -/
-@[implemented_by evalImpl]
+@[iv64_by evalImpl]
 def eval (P : IPoly) (X : Interval64) : Interval64 := hornerAux P.coeff X 0 P.size
 
 /-- Build from a coefficient function. -/
@@ -93,7 +93,7 @@ def evalMVImpl (P dP : IPoly) (X : Interval64) : Interval64 := evalMVExt P dP X
 
 /-- Mean-value form at `m = mid X`: `P(m) + P'(X) (X - m)`, intersected with Horner
     (`dP` should be `deriv P`; Horner alone if `m` is infinite). -/
-@[implemented_by evalMVImpl]
+@[iv64_by evalMVImpl]
 def evalMV (P dP : IPoly) (X : Interval64) : Interval64 :=
   let m := mid X
   let H := eval P X
@@ -105,7 +105,7 @@ opaque rangeAuxExt (P dP : @& IPoly) (fuel : @& Nat) (X : @& Interval64) : Inter
 def rangeAuxImpl (P dP : IPoly) (fuel : Nat) (X : Interval64) : Interval64 := rangeAuxExt P dP fuel X
 
 /-- Enclosure of `P` on `X` by bisection to depth `fuel` (hull of the mean-value forms). -/
-@[implemented_by rangeAuxImpl]
+@[iv64_by rangeAuxImpl]
 def rangeAux (P dP : IPoly) : Nat → Interval64 → Interval64
   | 0, X => evalMV P dP X
   | fuel + 1, X => hull (rangeAux P dP fuel (bisect X).1) (rangeAux P dP fuel (bisect X).2)
@@ -134,16 +134,16 @@ def checkLtImpl (P : IPoly) (c : Float) (X : Interval64) (fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAuxC P (deriv P) 3 c fuel X
 
 /-- `c ≤ p x` for all `x ∈ X` (certificate by bisection, at most `2^fuel` boxes). -/
-@[implemented_by checkGeImpl]
+@[iv64_by checkGeImpl]
 def checkGe (P : IPoly) (c : Float) (X : Interval64) (fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAux P (deriv P) (fun R => decide (c ≤ R.lo)) fuel X
-@[implemented_by checkGtImpl]
+@[iv64_by checkGtImpl]
 def checkGt (P : IPoly) (c : Float) (X : Interval64) (fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAux P (deriv P) (fun R => decide (c < R.lo)) fuel X
-@[implemented_by checkLeImpl]
+@[iv64_by checkLeImpl]
 def checkLe (P : IPoly) (c : Float) (X : Interval64) (fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAux P (deriv P) (fun R => decide (R.hi ≤ c)) fuel X
-@[implemented_by checkLtImpl]
+@[iv64_by checkLtImpl]
 def checkLt (P : IPoly) (c : Float) (X : Interval64) (fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAux P (deriv P) (fun R => decide (R.hi < c)) fuel X
 
@@ -160,7 +160,7 @@ def coeff (P : IPoly2) (j : Nat) : IPoly := P.getD j #[]
 def eval2Impl (P : IPoly2) (X Y : Interval64) : Interval64 := eval2Ext P X Y
 
 /-- `Σ_j P_j(X) Y^j` (Horner in `y`, coefficients by Horner in `x`). -/
-@[implemented_by eval2Impl]
+@[iv64_by eval2Impl]
 def eval2 (P : IPoly2) (X Y : Interval64) : Interval64 :=
   IPoly.hornerAux (fun j => IPoly.eval (P.coeff j) X) Y 0 P.size
 
@@ -182,10 +182,10 @@ def checkGt2Impl (P : IPoly2) (c : Float) (X Y : Interval64) (fuel : Nat) : Bool
   !c.isNaN && !c.isInf && checkAux2C P 1 c fuel X Y
 
 /-- `c ≤ p x y` on `X × Y` (bisection of the wider side, `fuel` levels). -/
-@[implemented_by checkGe2Impl]
+@[iv64_by checkGe2Impl]
 def checkGe2 (P : IPoly2) (c : Float) (X Y : Interval64) (fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAux2 P (fun R => decide (c ≤ R.lo)) fuel X Y
-@[implemented_by checkGt2Impl]
+@[iv64_by checkGt2Impl]
 def checkGt2 (P : IPoly2) (c : Float) (X Y : Interval64) (fuel : Nat) : Bool :=
   !c.isNaN && !c.isInf && checkAux2 P (fun R => decide (c < R.lo)) fuel X Y
 

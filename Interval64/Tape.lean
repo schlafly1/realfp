@@ -117,7 +117,11 @@ opaque evalC (code : @& ByteArray) (consts : @& FloatArray) (fns : @& Array (Int
   (atan2 : @& (Interval64 → Interval64 → Interval64)) (root : UInt32) (env : @& Array Interval64) :
   Interval64
 
+/-- `evalTape` in the pure-Lean build: the reference evaluator. -/
+def evalTapeRef (env : List Interval64) (e : IExpr) : Interval64 := evalI env e
+
 /-- `evalI env e` by the C tape evaluator (untrusted; for tests and benchmarks). -/
+@[iv64_pure evalTapeRef]
 def evalTape (env : List Interval64) (e : IExpr) : Interval64 :=
   match compile [e] with
   | some t => evalC t.code t.consts unaryFns atan2Fn t.roots[0]! env.toArray

@@ -181,11 +181,11 @@ def atan2UpSpec   (y x : Float) : Float := Float.ofBits (InvTrig.atan2UpBits y.t
 @[extern "iv64_dir_atan2_up"]   opaque atan2UpImpl   (y x : Float) : Float
 
 /-- Correctly rounded `atan` toward `-∞` (C: CORE-MATH under RD). -/
-@[implemented_by atanDownImpl] def atanDown (a : Float) : Float := atanDownSpec a
-@[implemented_by atanUpImpl]   def atanUp   (a : Float) : Float := atanUpSpec a
+@[iv64_by atanDownImpl] def atanDown (a : Float) : Float := atanDownSpec a
+@[iv64_by atanUpImpl]   def atanUp   (a : Float) : Float := atanUpSpec a
 /-- Correctly rounded `atan2 y x` toward `-∞` (C: CORE-MATH under RD). -/
-@[implemented_by atan2DownImpl] def atan2Down (y x : Float) : Float := atan2DownSpec y x
-@[implemented_by atan2UpImpl]   def atan2Up   (y x : Float) : Float := atan2UpSpec y x
+@[iv64_by atan2DownImpl] def atan2Down (y x : Float) : Float := atan2DownSpec y x
+@[iv64_by atan2UpImpl]   def atan2Up   (y x : Float) : Float := atan2UpSpec y x
 
 @[extern "iv64_cr_atan"] opaque crAtan (a : Float) : Float
 @[extern "iv64_cr_atan2"] opaque crAtan2 (y x : Float) : Float

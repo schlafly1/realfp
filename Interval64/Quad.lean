@@ -78,12 +78,12 @@ def integrateE1Impl (e : IExpr) (a b tol : Float) (fuel : Nat) : Interval64 :=
   | none => integrate (cell1 (fun X => evalI [X] e) (fun X => evalI [X] (e.diff 0))) a b tol fuel
 
 /-- `∫_a^b e(x) dx`, zeroth-order cells. -/
-@[implemented_by integrateE0Impl]
+@[iv64_by integrateE0Impl]
 def integrateE0 (e : IExpr) (a b tol : Float) (fuel : Nat) : Interval64 :=
   integrate (cell0 fun X => evalI [X] e) a b tol fuel
 
 /-- `∫_a^b e(x) dx`, second-order cells (derivative `e.diff 0`). -/
-@[implemented_by integrateE1Impl]
+@[iv64_by integrateE1Impl]
 def integrateE1 (e : IExpr) (a b tol : Float) (fuel : Nat) : Interval64 :=
   integrate (cell1 (fun X => evalI [X] e) (fun X => evalI [X] (e.diff 0))) a b tol fuel
 

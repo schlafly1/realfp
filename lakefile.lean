@@ -1,16 +1,64 @@
 import Lake
 open System Lake DSL
 
+/-- Run the C compiler `cc` on a tiny program that uses the C library headers realfp needs;
+    true when that works. -/
+def ccWorksIO (cc : String) : IO Bool := do
+  let (h, f) ← IO.FS.createTempFile
+  h.putStr "#include <math.h>\n#include <fenv.h>\n#include <stdint.h>\n#include <stdlib.h>\nint f(void){return 0;}\n"
+  h.flush
+  let src := f.withExtension "c"
+  IO.FS.rename f src
+  let out ← IO.Process.output { cmd := cc, args := #["-fsyntax-only", src.toString] }
+  try IO.FS.removeFile src catch _ => pure ()
+  return out.exitCode == 0
+
+unsafe def ccWorksUnsafe (cc : String) : Bool :=
+  match unsafeBaseIO (ccWorksIO cc).toBaseIO with
+  | .ok b => b
+  | .error _ => false
+
+/-- Is some C compiler (`$CC`, `cc`, `gcc`, `clang`) able to compile a C file that includes the C
+    library headers? (Evaluated when `lakefile.lean` is loaded.) -/
+@[implemented_by ccWorksUnsafe] opaque ccWorks (cc : String) : Bool
+
+unsafe def envUnsafe (name : String) : Option String := unsafeBaseIO do
+  let v ← IO.getEnv name
+  return v.filter (!·.isEmpty)
+
+/-- The value of an environment variable (when `lakefile.lean` is loaded). -/
+@[implemented_by envUnsafe] opaque envVar (name : String) : Option String
+
+/-- A working C compiler exists. -/
+def haveWorkingCC : Bool :=
+  (envVar "CC").any ccWorks ||
+  ["cc", "gcc", "clang"].any ccWorks
+
+/-- Backend request: `-Kbackend=X` or `IV64_BACKEND=X`
+    (`pure`, `c` / `rnerr` / `avx512`; default automatic). -/
+def backendRequest : Option String := (get_config? backend).orElse fun _ => envVar "IV64_BACKEND"
+
+/-- The pure-Lean backend (no C code, no loadable library) is used when requested
+    (`-Kbackend=pure`, `IV64_BACKEND=pure`), and by default when this is native Windows
+    (Smart App Control blocks the freshly built DLLs, so the C kernels cannot be loaded there) or no
+    C compiler works. `-Kbackend=c` (or `rnerr`, `avx512`) forces the C backend. -/
+def usePure : Bool :=
+  match backendRequest with
+  | some "pure" => true
+  | some _ => false
+  | none => System.Platform.isWindows || !haveWorkingCC
+
 package «interval64» where
   version := v!"0.1.1"
   description := "Binary64 interval arithmetic with hardware directed rounding (realfp core)"
   license := "Apache-2.0"
   homepage := "https://github.com/schlafly1/realfp"
   -- Core library has no Mathlib dependency.
-  moreLeanArgs := #["-DautoImplicit=false"]
+  moreLeanArgs := #["-DautoImplicit=false"] ++ (if usePure then #["-Dweak.iv64.pure=true"] else #[])
   -- So `#eval` / the editor / `native_decide` load compiled modules
-  -- (and therefore the `@[implemented_by]` C kernels).
-  precompileModules := true
+  -- (and therefore the `@[implemented_by]` C kernels). Off in the pure-Lean build: there is no
+  -- C code to load, and building and loading a dynamic library is exactly what native Windows blocks.
+  precompileModules := !usePure
   moreLinkArgs := #["-lm"]
 
 /-- True when Lake runs on x86_64 (the C kernels are built for the host). -/
@@ -215,6 +263,14 @@ target iv64_transc.o pkg : FilePath := transcObj pkg "iv64_transc.c" "iv64_trans
     expose a C library to module dynlibs; `moreLinkObjs` is not linked into
     per-module dynlibs.) -/
 extern_lib libleaninterval64 pkg := do
+  let name := nameToStaticLib "leaninterval64"
+  if usePure then
+    -- No C code: an empty archive (just the `ar` magic), so linking `-lleaninterval64` works
+    -- without any C compiler or archiver.
+    let lib := (pkg : Package).staticLibDir / name
+    IO.FS.createDirAll (pkg : Package).staticLibDir
+    IO.FS.writeBinFile lib "!<arch>\n".toUTF8
+    return Job.pure lib
   let oFile ← interval64.o.fetch
   let objs := #[oFile, ← cm_exp.o.fetch, ← cm_log.o.fetch, ← cm_sin.o.fetch, ← cm_cos.o.fetch,
     ← cm_atan.o.fetch, ← cm_atan2.o.fetch,
@@ -222,7 +278,6 @@ extern_lib libleaninterval64 pkg := do
     ← cm_tanh.o.fetch, ← cm_log2.o.fetch, ← cm_log10.o.fetch, ← cm_pow.o.fetch,
     ← iv64_transc.o.fetch, ← interval128.o.fetch, ← iv64_matrix.o.fetch,
     ← iv64_poly.o.fetch, ← iv64_gpu.o.fetch]
-  let name := nameToStaticLib "leaninterval64"
   buildStaticLib ((pkg : Package).staticLibDir / name) objs
 
 @[default_target]

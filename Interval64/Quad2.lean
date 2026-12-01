@@ -42,11 +42,11 @@ def integrate2E1Impl (e : IExpr) (a b c d tol : Float) (fuel : Nat) : Interval64
       integrate (cell1 (fun Y => evalI [X, Y] e) (fun Y => evalI [X, Y] (e.diff 1))) c d tol fuel)
       a b tol fuel
 
-@[implemented_by integrate2E0Impl]
+@[iv64_by integrate2E0Impl]
 def integrate2E0 (e : IExpr) (a b c d tol : Float) (fuel : Nat) : Interval64 :=
   integrate2 (fun X Y => evalI [X, Y] e) a b c d tol fuel
 
-@[implemented_by integrate2E1Impl]
+@[iv64_by integrate2E1Impl]
 def integrate2E1 (e : IExpr) (a b c d tol : Float) (fuel : Nat) : Interval64 :=
   integrate (cell0 fun X =>
     integrate (cell1 (fun Y => evalI [X, Y] e) (fun Y => evalI [X, Y] (e.diff 1))) c d tol fuel)
@@ -117,7 +117,7 @@ def taylor2Impl (e : IExpr) (K : Nat) (a b c d : Float) (xs ys : List (Float × 
 
 /-- `∫_a^b ∫_c^d e(x, y) dy dx` by tensor Taylor cells of even order `K > 0` on the grid
     `xs × ys` (`whole` if the grid is not a valid partition). C at runtime. -/
-@[implemented_by taylor2Impl]
+@[iv64_by taylor2Impl]
 def taylor2 (e : IExpr) (K : Nat) (a b c d : Float) (xs ys : List (Float × Float × Float)) :
     Interval64 :=
   if t2OK K a b c d xs ys then t2Sum e K xs ys else whole

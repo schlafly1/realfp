@@ -27,6 +27,7 @@ Derived checks: `lamMinCheck M X s` (`A - s I` positive definite, i.e. `λ_min(A
 -/
 import Interval64.Ops
 import Interval64.Conv
+import Interval64.PureKernels
 
 namespace Interval64
 
@@ -131,7 +132,7 @@ def pdMarginsSpec (M : IMat) (X : FloatArray) : FloatArray :=
 opaque pdMarginsImpl (M : @& IMat) (X : @& FloatArray) : FloatArray
 
 /-- Gershgorin margins of `X A Xᵀ` (Lean spec; C at runtime). -/
-@[implemented_by pdMarginsImpl]
+@[iv64_by pdMarginsImpl]
 def pdMargins (M : @& IMat) (X : @& FloatArray) : FloatArray := pdMarginsSpec M X
 
 /-- Every entry `X i j` with `j ≤ i < n` is finite. -/

@@ -63,7 +63,8 @@ def splitter : Float := 134217729.0
 
 /-! ### addition -/
 
-/-- Sum of `s = RN(a+b)` and its exact error (Knuth TwoSum; exact when `s` is finite). -/
+/-- Exact error `a + b - s` of `s = RN(a+b)` (Knuth TwoSum). Exact when `|s| < 2^1020`; for larger `|s|`
+    the intermediate `s - a` can overflow, so `addDown` / `addUp` use the specification there. -/
 @[inline] def twoSumErr (a b s : Float) : Float :=
   let bb := s - a
   (a - (s - bb)) + (b - bb)
@@ -72,6 +73,7 @@ def addDown (a b : Float) : Float :=
   let s := a + b
   if s.isNaN || s.isInf then
     if a.isInf || b.isInf || s.isNaN then s else ovfDown s
+  else if decide (hiThr ≤ Float.abs s) then addDownS a b
   else
     let e := twoSumErr a b s
     if e < 0 then nextDown s
@@ -83,6 +85,7 @@ def addUp (a b : Float) : Float :=
   let s := a + b
   if s.isNaN || s.isInf then
     if a.isInf || b.isInf || s.isNaN then s else ovfUp s
+  else if decide (hiThr ≤ Float.abs s) then addUpS a b
   else
     let e := twoSumErr a b s
     if e > 0 then nextUp s else s
