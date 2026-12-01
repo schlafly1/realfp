@@ -181,4 +181,94 @@ theorem eq_of_isMinNorm {A : Matrix (Fin q) (Fin p) ℝ} {b : Fin q → ℝ} {s 
     le_antisymm h3 (dot_self_nonneg _)
   exact sub_eq_zero.1 (dotProduct_self_eq_zero.1 h4)
 
+/-! ### Norm bounds from `σ_min` -/
+
+/-- Cauchy–Schwarz for the dot product on `Fin n → ℝ`. -/
+theorem dot_sq_le {n : ℕ} (u v : Fin n → ℝ) : (u ⬝ᵥ v) ^ 2 ≤ (u ⬝ᵥ u) * (v ⬝ᵥ v) := by
+  have := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ u v
+  simpa [dotProduct, sq] using this
+
+/-- A least-squares solution satisfies the normal equations. -/
+theorem normal_of_isLSQ {A : Matrix (Fin p) (Fin q) ℝ} {b : Fin p → ℝ} {x : Fin q → ℝ}
+    (hx : IsLSQ A b x) : Aᵀ *ᵥ (b - A *ᵥ x) = 0 := by
+  ext j
+  set r := b - A *ᵥ x with hr
+  set v : Fin q → ℝ := Pi.single j 1 with hv
+  have hAv : r ⬝ᵥ (A *ᵥ v) = (Aᵀ *ᵥ r) j := by
+    rw [dotProduct_mulVec, ← mulVec_transpose]
+    simp [hv, dotProduct, Pi.single_apply]
+  set a := r ⬝ᵥ (A *ᵥ v)
+  set c := (A *ᵥ v) ⬝ᵥ (A *ᵥ v)
+  have hc : 0 ≤ c := dot_self_nonneg _
+  have key : ∀ t : ℝ, 0 ≤ -2 * t * a + t ^ 2 * c := by
+    intro t
+    have h := hx (x + t • v)
+    have e : b - A *ᵥ (x + t • v) = r - t • (A *ᵥ v) := by
+      rw [mulVec_add, mulVec_smul, hr]; abel
+    rw [e] at h
+    have h2 : (r - t • (A *ᵥ v)) ⬝ᵥ (r - t • (A *ᵥ v)) = r ⬝ᵥ r - 2 * t * a + t ^ 2 * c := by
+      simp only [sub_dotProduct, dotProduct_sub, smul_dotProduct, dotProduct_smul, smul_eq_mul,
+        dotProduct_comm (A *ᵥ v) r, a, c]
+      ring
+    rw [h2] at h
+    linarith
+  have h1 := key (a / (c + 1))
+  have hc1 : 0 < c + 1 := by linarith
+  have h3 : a ^ 2 * (c + 2) ≤ 0 := by
+    have : -2 * (a / (c + 1)) * a + (a / (c + 1)) ^ 2 * c = -(a ^ 2 * (c + 2)) / (c + 1) ^ 2 := by
+      field_simp; ring
+    rw [this] at h1
+    have h4 : 0 ≤ -(a ^ 2 * (c + 2)) := by
+      have := (div_nonneg_iff.1 h1)
+      rcases this with ⟨h, _⟩ | ⟨h, h'⟩
+      · exact h.trans' (le_of_eq rfl) |>.trans (le_of_eq rfl)
+      · exact absurd h' (not_le.2 (by positivity))
+    linarith
+  have ha : a = 0 := by
+    by_contra hne
+    have : 0 < a ^ 2 * (c + 2) := by positivity
+    linarith
+  rw [← hAv]; simpa using ha
+
+/-- **Pseudo-inverse bound.** If `‖A v‖ ≥ s ‖v‖` for all `v`, a solution `x` of the normal
+    equations `Aᵀ (w - A x) = 0` has `s ‖x‖ ≤ ‖w‖` (`‖A⁺‖ ≤ 1 / s`). -/
+theorem pinv_bound {A : Matrix (Fin p) (Fin q) ℝ} {s : ℝ}
+    (hs : ∀ v, s ^ 2 * (v ⬝ᵥ v) ≤ (A *ᵥ v) ⬝ᵥ (A *ᵥ v)) {w : Fin p → ℝ} {x : Fin q → ℝ}
+    (hx : Aᵀ *ᵥ (w - A *ᵥ x) = 0) : s ^ 2 * (x ⬝ᵥ x) ≤ w ⬝ᵥ w := by
+  have h1 : (A *ᵥ x) ⬝ᵥ (A *ᵥ x) = (A *ᵥ x) ⬝ᵥ w := by
+    have : (A *ᵥ x) ⬝ᵥ (w - A *ᵥ x) = 0 := by
+      rw [dotProduct_comm, dotProduct_mulVec, ← mulVec_transpose, hx]; simp
+    rw [dotProduct_sub] at this; linarith
+  set a := (A *ᵥ x) ⬝ᵥ (A *ᵥ x)
+  have hcs := dot_sq_le (A *ᵥ x) w
+  rw [← h1] at hcs
+  have ha : 0 ≤ a := dot_self_nonneg _
+  have hW := dot_self_nonneg w
+  have : a ≤ w ⬝ᵥ w := by
+    rcases ha.eq_or_lt with h0 | h0
+    · rw [← h0]; exact hW
+    · by_contra hlt; push Not at hlt
+      nlinarith
+  exact (hs x).trans this
+
+/-- **Minimum-norm bound.** If `‖Aᵀ y‖ ≥ s ‖y‖` for all `y`, a solution `z = Aᵀ y` of `A z = b`
+    has `s ‖z‖ ≤ ‖b‖`. -/
+theorem mn_bound {A : Matrix (Fin q) (Fin p) ℝ} {s : ℝ}
+    (hs : ∀ y, s ^ 2 * (y ⬝ᵥ y) ≤ (Aᵀ *ᵥ y) ⬝ᵥ (Aᵀ *ᵥ y)) {b : Fin q → ℝ} {z : Fin p → ℝ}
+    {y : Fin q → ℝ} (hz : A *ᵥ z = b) (hy : z = Aᵀ *ᵥ y) : s ^ 2 * (z ⬝ᵥ z) ≤ b ⬝ᵥ b := by
+  have h1 : z ⬝ᵥ z = y ⬝ᵥ b := by
+    calc z ⬝ᵥ z = (Aᵀ *ᵥ y) ⬝ᵥ z := by conv_lhs => arg 1; rw [hy]
+      _ = y ⬝ᵥ (A *ᵥ z) := by rw [mulVec_transpose, ← dotProduct_mulVec]
+      _ = y ⬝ᵥ b := by rw [hz]
+  have h2 : (z ⬝ᵥ z) ^ 2 ≤ (y ⬝ᵥ y) * (b ⬝ᵥ b) := by rw [h1]; exact dot_sq_le y b
+  have h3 : s ^ 2 * (y ⬝ᵥ y) ≤ z ⬝ᵥ z := by
+    have := hs y; rw [← hy] at this; exact this
+  have hZ := dot_self_nonneg z
+  have hW := dot_self_nonneg b
+  have hY := dot_self_nonneg y
+  rcases hZ.eq_or_lt with h0 | h0
+  · rw [← h0]; simpa using hW
+  · by_contra hlt; push Not at hlt
+    nlinarith [mul_nonneg (sq_nonneg s) hY, sq_nonneg s]
+
 end RealFP.Lsq

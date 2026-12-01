@@ -192,7 +192,7 @@ theorem mnCheck128_sound {α : Float} {A b : IRect128} {R Xt : DDRect} {D : Floa
     (hA : A.Mem (n := A.rows) A') {b' : Fin A.rows → ℝ}
     (hb : ∀ i : Fin A.rows, b' i ∈ toSet (b.get i 0)) :
     (∀ y, A'ᵀ *ᵥ y = 0 → y = 0) ∧
-    ∃ z : Fin A.cols → ℝ, IsMinNorm A' b' z ∧
+    ∃ z : Fin A.cols → ℝ, IsMinNorm A' b' z ∧ (∃ y : Fin A.rows → ℝ, z = A'ᵀ *ᵥ y) ∧
       (∀ w, IsMinNorm A' b' w → w = z) ∧
       ∀ w, IsMinNorm A' b' w → ∀ j : Fin A.cols, w j ∈ mnXEncl (mnOut128 α A b R Xt D) j := by
   simp only [mnCheck128, Bool.and_eq_true] at h
@@ -232,7 +232,12 @@ theorem mnCheck128_sound {α : Float} {A b : IRect128} {R Xt : DDRect} {D : Floa
         _ = b' := h2⟩
   have h1' := h1
   have hne : α.toReal ≠ 0 := hαr.ne'
-  refine ⟨s, isMinNorm_of_aug hne (by simpa using h1') h2', fun w hw =>
+  have hrow : s = A'ᵀ *ᵥ ((-(α.toReal)⁻¹) • y) := by
+    have h3 : A'ᵀ *ᵥ y = -(α.toReal • s) := by
+      rw [eq_neg_iff_add_eq_zero, add_comm]; exact h1
+    rw [mulVec_smul, h3]
+    simp [smul_smul, hne]
+  refine ⟨s, isMinNorm_of_aug hne (by simpa using h1') h2', ⟨_, hrow⟩, fun w hw =>
     eq_of_isMinNorm hne (by simpa using h1') h2' hw, fun w hw j => ?_⟩
   have hws : w = s := eq_of_isMinNorm hne (by simpa using h1') h2' hw
   subst hws
@@ -283,7 +288,7 @@ theorem mn128_bounds_of_certWithin {α : Float} {A b : IRect128} {c : LinCert128
         ((j : ℕ), 0, lo, hi) ∈ bnds → (lo : ℝ) ≤ w j ∧ w j ≤ (hi : ℝ) := by
   simp only [mnCertWithin128, Bool.and_eq_true] at h
   obtain ⟨hc, hbd⟩ := h
-  obtain ⟨hr, z, hz, hu, hm⟩ := mnCheck128_sound hc hA hb
+  obtain ⟨hr, z, hz, -, hu, hm⟩ := mnCheck128_sound hc hA hb
   refine ⟨hr, z, hz, hu, fun w hw j lo hi hmem => ?_⟩
   have hwj := hm w hw j
   simp only [boundsOK, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hbd

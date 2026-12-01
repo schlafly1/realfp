@@ -176,4 +176,36 @@ theorem mn_hilbert6x12 :
   obtain ⟨hr, -, hb⟩ := mn_ratFit (ε := 1 / 10 ^ 6) mn_hilb_check
   exact ⟨hr, fun x hx j => by simpa using hb x hx j⟩
 
+/-! ### Rank and the pseudo-inverse norm -/
+
+theorem hilb12x8_rank_check : fullColRankCheck (ratRect 12 8 hq) = true := by native_decide
+
+/-- The `12 × 8` Hilbert-like matrix has full column rank (condition ≈ 10¹⁰). -/
+theorem hilbert12x8_full_col_rank :
+    ∀ z : Fin 8 → ℝ, (Matrix.of fun (i : Fin 12) (j : Fin 8) => ((hq i j : ℚ) : ℝ)) *ᵥ z = 0 →
+      z = 0 :=
+  fullColRank_of_check hilb12x8_rank_check (ratRect_mem 12 8 hq)
+
+theorem hilb8x12_rank_check : fullRowRankCheck (ratRect 8 12 hq) = true := by native_decide
+
+/-- The `8 × 12` Hilbert-like matrix has full row rank. -/
+theorem hilbert8x12_full_row_rank :
+    ∀ y : Fin 8 → ℝ, (Matrix.of fun (i : Fin 8) (j : Fin 12) => ((hq i j : ℚ) : ℝ))ᵀ *ᵥ y = 0 →
+      y = 0 :=
+  fullRowRank_of_check hilb8x12_rank_check (ratRect_mem 8 12 hq)
+
+theorem poly_sigmin_check : sigMinGt (ratRect 21 6 polyA) (1 / 1000) = true := by native_decide
+
+/-- **`σ_min ≥ 10⁻³` for the `21 × 6` Vandermonde matrix**, hence `‖A⁺‖₂ ≤ 10³`: every
+    least-squares solution `x` of `A x ≈ b'` (any `b'`) has `‖x‖² ≤ 10⁶ ‖b'‖²`. -/
+theorem poly5_pinv_norm {b' : Fin 21 → ℝ} {x : Fin 6 → ℝ}
+    (hx : IsLSQ (Matrix.of fun (i : Fin 21) (j : Fin 6) => ((polyA i j : ℚ) : ℝ)) b' x) :
+    (x ⬝ᵥ x) ≤ 10 ^ 6 * (b' ⬝ᵥ b') := by
+  have h : (1 / 1000 : ℝ) ^ 2 * (x ⬝ᵥ x) ≤ b' ⬝ᵥ b' := by
+    have := lsq_norm_bound (s := 1 / 1000) poly_sigmin_check (ratRect_mem 21 6 polyA) hx
+    push_cast at this
+    exact this
+  norm_num at h
+  linarith
+
 end RealFP.Examples.LinLsq

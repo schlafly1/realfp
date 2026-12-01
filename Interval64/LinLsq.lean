@@ -16,8 +16,11 @@ enclosures contain the (unique) least-squares / minimum-norm solution and the re
 Untrusted: the scale `α` (an estimate of `σ_min(A) / √2`, rounded to a power of two), the
 approximate inverse `R ≈ mid(K)⁻¹` and `Xt` (`mkLinCert`). A poor choice only makes the check fail.
 
-Also here: `gramI A` (an interval enclosure of `A'ᵀ A'`) and `sigMinGt A s` (`σ_min(A') > s`
-by positive definiteness of `Gram - s² I`), which bounds `‖A'⁺‖₂ ≤ 1 / s`.
+Also here: `gramI A` (an interval enclosure of `A'ᵀ A'`) and `sigMinGt A s` (`σ_min(A') ≥ s`
+by positive definiteness of `Gram - t I`, `t ≥ s²`), which bounds `‖A'⁺‖₂ ≤ 1 / s`. The Gram
+route squares the condition number (it works to about `cond(A) ≈ 10⁷` in binary64); the
+augmented-system check (`lsqCheck`) reaches `cond(A) ≈ 10¹⁵`. Rank certification itself uses
+the augmented system (`fullColRankCheck`, `fullRowRankCheck`).
 -/
 import Interval64.LinSolve
 
@@ -155,16 +158,6 @@ def mnSolve (A b : IRect) : LsqResult :=
   let r1 := mnSolveWith (chooseAlpha A.transpose) A b
   if r1.ok then r1 else mnSolveWith 1 A b
 
-/-- Full column rank of every `A' ∈ A` (`m ≥ n`): the least-squares check for `b = 0`. -/
-def fullColRankCheck (A : IRect) : Bool :=
-  let b := IRect.ofFn A.rows 1 fun _ _ => zeroI
-  (lsqSolve A b).ok
-
-/-- Full row rank of every `A' ∈ A` (`m ≤ n`): the minimum-norm check for `b = 0`. -/
-def fullRowRankCheck (A : IRect) : Bool :=
-  let b := IRect.ofFn A.rows 1 fun _ _ => zeroI
-  (mnSolve A b).ok
-
 /-! ### Rational bounds (for `native_decide` examples) -/
 
 /-- Requested bounds `(j, 0, lo, hi)` on `x_j` hold for the least-squares enclosure. -/
@@ -216,6 +209,35 @@ def mnSuggestBounds (A b : IRect) : List Bound :=
   (List.range A.cols).map fun j =>
     let e := r.x.getD j ⟨0, 0⟩
     (j, 0, (Spec.bitsToRat? e.lo.toBits).getD 0, (Spec.bitsToRat? e.hi.toBits).getD 0)
+
+/-- The zero right-hand side (`m × 1`). -/
+def zeroRhs (m : Nat) : IRect := IRect.ofFn m 1 fun _ _ => zeroI
+
+/-- **Full column rank** of every `A' ∈ A` (`m × n`; the least-squares check with `b = 0`;
+    use with `native_decide`). -/
+def fullColRankCheck (A : IRect) : Bool := lsqWithin A (zeroRhs A.rows) []
+
+/-- **Full row rank** of every `A' ∈ A` (the minimum-norm check with `b = 0`). -/
+def fullRowRankCheck (A : IRect) : Bool := mnWithin A (zeroRhs A.rows) []
+
+/-! ### `σ_min` and the pseudo-inverse norm: the Gram matrix -/
+
+/-- Interval enclosure of `A'ᵀ A'` (`n × n`) for every `A' ∈ A`. -/
+def gramI (A : IRect) : IMat :=
+  IMat.ofFn A.cols fun i j => idot (fun k => A.get k i) (fun k => A.get k j) A.rows
+
+/-- `‖A' v‖² > t ‖v‖²` for every `v ≠ 0` and every `A' ∈ A`: `Gram - t I` is positive definite
+    (`t ≥ 0` a binary64). -/
+def sigSqGt (A : IRect) (t : Float) : Bool := decide (0 ≤ t) && lamMinGt (gramI A) t
+
+/-- `σ_min(A') ≥ s` for every `A' ∈ A` (`s ≥ 0` rational): `sigSqGt` with `t ≥ s²` the upper
+    binary64 bound of `s²`. Then `‖A'⁺‖₂ ≤ 1 / s` (for full column rank `A'`). -/
+def sigMinGt (A : IRect) (s : Rat) : Bool :=
+  decide (0 ≤ s) && sigSqGt A ((s * s : Rat) : Interval64).hi
+
+/-- `σ_min` bound for the transpose: `‖A'ᵀ y‖ ≥ s ‖y‖` (full row rank; bounds the minimum-norm
+    solution by `‖z‖ ≤ ‖b‖ / s`). -/
+def sigMinGtT (A : IRect) (s : Rat) : Bool := sigMinGt A.transpose s
 
 end Lin
 end Interval64

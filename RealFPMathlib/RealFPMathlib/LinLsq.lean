@@ -182,7 +182,7 @@ theorem mnCheck_sound {α : Float} {A b : IRect} {R Xt D : FloatArray}
     (h : mnCheck α A b R Xt D = true) {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A')
     {b' : Fin A.rows → ℝ} (hb : ∀ i : Fin A.rows, b' i ∈ b.get i 0) :
     (∀ y, A'ᵀ *ᵥ y = 0 → y = 0) ∧
-    ∃ z : Fin A.cols → ℝ, IsMinNorm A' b' z ∧
+    ∃ z : Fin A.cols → ℝ, IsMinNorm A' b' z ∧ (∃ y : Fin A.rows → ℝ, z = A'ᵀ *ᵥ y) ∧
       (∀ w, IsMinNorm A' b' w → w = z) ∧
       ∀ w, IsMinNorm A' b' w → ∀ j : Fin A.cols, w j ∈ mnXEncl (mnOut α A b R Xt D) j := by
   simp only [mnCheck, Bool.and_eq_true] at h
@@ -221,7 +221,12 @@ theorem mnCheck_sound {α : Float} {A b : IRect} {R Xt D : FloatArray}
         _ = b' := h2⟩
   have h1' := h1
   have hne : α.toReal ≠ 0 := hαr.ne'
-  refine ⟨s, isMinNorm_of_aug hne (by simpa using h1') h2', fun w hw =>
+  have hrow : s = A'ᵀ *ᵥ ((-(α.toReal)⁻¹) • y) := by
+    have h3 : A'ᵀ *ᵥ y = -(α.toReal • s) := by
+      rw [eq_neg_iff_add_eq_zero, add_comm]; exact h1
+    rw [mulVec_smul, h3]
+    simp [smul_smul, hne]
+  refine ⟨s, isMinNorm_of_aug hne (by simpa using h1') h2', ⟨_, hrow⟩, fun w hw =>
     eq_of_isMinNorm hne (by simpa using h1') h2' hw, fun w hw j => ?_⟩
   have hws : w = s := eq_of_isMinNorm hne (by simpa using h1') h2' hw
   subst hws
@@ -271,7 +276,7 @@ theorem mn_bounds_of_certWithin {α : Float} {A b : IRect} {c : LinCert} {bnds :
         ((j : ℕ), 0, lo, hi) ∈ bnds → (lo : ℝ) ≤ w j ∧ w j ≤ (hi : ℝ) := by
   simp only [mnCertWithin, Bool.and_eq_true] at h
   obtain ⟨hc, hbd⟩ := h
-  obtain ⟨hr, z, hz, hu, hm⟩ := mnCheck_sound hc hA hb
+  obtain ⟨hr, z, hz, -, hu, hm⟩ := mnCheck_sound hc hA hb
   refine ⟨hr, z, hz, hu, fun w hw j lo hi hmem => ?_⟩
   have hwj := hm w hw j
   simp only [mnBoundsOK, boundsOK, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hbd
@@ -328,5 +333,110 @@ theorem mn_ratFit {m n : ℕ} {q : ℕ → ℕ → ℚ} {y sol : ℕ → ℚ} {�
     (List.mem_map.2 ⟨j, List.mem_range.2 j.isLt, rfl⟩)
   push_cast at this
   rw [abs_le]; constructor <;> linarith [this.1, this.2]
+
+/-! ### `σ_min` and norm bounds (Gram matrix) -/
+
+theorem le_hi_of_mem {I : Interval64} {x : ℝ} (hx : x ∈ I) (hn : I.hi.isNaN = false)
+    (hi : I.hi.isInf = false) : x ≤ I.hi.toReal := by
+  obtain ⟨-, ⟨hh, hx2⟩⟩ := mem_toSet_iff_toE.1 hx
+  rw [toE_eq_toReal hn hi] at hx2
+  exact EReal.coe_le_coe_iff.1 hx2
+
+theorem gramI_mem {A : IRect} {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') :
+    (gramI A).Mem (A'ᵀ * A') := by
+  have key : ∀ i j : Fin A.cols, (A'ᵀ * A') i j ∈ (gramI A).get i j := by
+    intro i j
+    obtain ⟨i, hi⟩ := i
+    obtain ⟨j, hj⟩ := j
+    show _ ∈ (IMat.ofFn A.cols _).get i j
+    rw [get_ofFn hi hj]
+    have : (A'ᵀ * A') ⟨i, hi⟩ ⟨j, hj⟩ = ∑ k : Fin A.rows, A' k ⟨i, hi⟩ * A' k ⟨j, hj⟩ := by
+      simp [Matrix.mul_apply]
+    rw [this, sum_fin_mul]
+    refine mem_idot A.rows (fun k hk => ?_) (fun k hk => ?_)
+    · simp only [extV, hk, ↓reduceDIte]; exact hA ⟨k, hk⟩ ⟨i, hi⟩
+    · simp only [extV, hk, ↓reduceDIte]; exact hA ⟨k, hk⟩ ⟨j, hj⟩
+  exact key
+
+theorem quad_gram {p q : ℕ} {A' : Matrix (Fin p) (Fin q) ℝ} (x : Fin q → ℝ) :
+    x ⬝ᵥ ((A'ᵀ * A') *ᵥ x) = (A' *ᵥ x) ⬝ᵥ (A' *ᵥ x) := by
+  rw [← mulVec_mulVec, dotProduct_mulVec, vecMul_transpose]
+
+/-- `sigSqGt A t = true`: `t ‖v‖² < ‖A' v‖²` for every `v ≠ 0`, every real `A' ∈ A`. -/
+theorem sigSqGt_sound {A : IRect} {t : Float} (h : sigSqGt A t = true)
+    {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') {v : Fin A.cols → ℝ} (hv : v ≠ 0) :
+    t.toReal * (v ⬝ᵥ v) < (A' *ᵥ v) ⬝ᵥ (A' *ᵥ v) := by
+  simp only [sigSqGt, lamMinGt, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨-, hc⟩ := h
+  have hsym : (A'ᵀ * A')ᵀ = A'ᵀ * A' := by rw [Matrix.transpose_mul, Matrix.transpose_transpose]
+  have := lt_quad_of_lamMinCheck hc hsym (gramI_mem hA) hv
+  exact lt_of_lt_of_eq this (quad_gram v)
+
+/-- `sigMinGt A s = true` (`s ≥ 0`): `s² ‖v‖² ≤ ‖A' v‖²` for every `v`, every real `A' ∈ A`
+    (`σ_min(A') ≥ s`). -/
+theorem sigMinGt_sound {A : IRect} {s : ℚ} (h : sigMinGt A s = true)
+    {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') (v : Fin A.cols → ℝ) :
+    (s : ℝ) ^ 2 * (v ⬝ᵥ v) ≤ (A' *ᵥ v) ⬝ᵥ (A' *ᵥ v) := by
+  simp only [sigMinGt, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨hs0, hg⟩ := h
+  by_cases hv : v = 0
+  · subst hv; simp
+  · set t : Float := ((s * s : ℚ) : Interval64).hi with ht
+    have hlt := sigSqGt_sound hg hA hv
+    have hfin : t.isNaN = false ∧ t.isInf = false := by
+      simp only [sigSqGt, lamMinGt, lamMinCheck, Bool.and_eq_true, Bool.not_eq_true',
+        decide_eq_true_eq] at hg
+      exact hg.2.1
+    have hle : ((s * s : ℚ) : ℝ) ≤ t.toReal := le_hi_of_mem (ratCoe_mem (s * s)) hfin.1 hfin.2
+    have hd := dot_self_nonneg v
+    have : (s : ℝ) ^ 2 ≤ t.toReal := by push_cast at hle; nlinarith
+    nlinarith
+
+/-- **`‖A'⁺‖₂ ≤ 1 / s`.** With `sigMinGt A s = true`, every least-squares solution `x` of every
+    `A' ∈ A` has `s² ‖x‖² ≤ ‖b'‖²` (for any `b'`). -/
+theorem lsq_norm_bound {A : IRect} {s : ℚ} (h : sigMinGt A s = true)
+    {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') {b' : Fin A.rows → ℝ}
+    {x : Fin A.cols → ℝ} (hx : IsLSQ A' b' x) : (s : ℝ) ^ 2 * (x ⬝ᵥ x) ≤ b' ⬝ᵥ b' :=
+  pinv_bound (sigMinGt_sound h hA) (normal_of_isLSQ hx)
+
+/-- `sigMinGtT A s = true`: `s² ‖y‖² ≤ ‖A'ᵀ y‖²` for every `y` (full row rank). -/
+theorem sigMinGtT_sound {A : IRect} {s : ℚ} (h : sigMinGtT A s = true)
+    {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') (y : Fin A.rows → ℝ) :
+    (s : ℝ) ^ 2 * (y ⬝ᵥ y) ≤ (A'ᵀ *ᵥ y) ⬝ᵥ (A'ᵀ *ᵥ y) :=
+  sigMinGt_sound (A := A.transpose) h (transpose_mem hA) y
+
+/-- **Minimum-norm bound.** With `sigMinGtT A s = true` and `mnCheck α A b R Xt D = true`, the
+    minimum-norm solution `z` of `A' z = b'` has `s² ‖z‖² ≤ ‖b'‖²`. -/
+theorem mn_norm_bound {α : Float} {A b : IRect} {R Xt D : FloatArray} {s : ℚ}
+    (hc : mnCheck α A b R Xt D = true) (h : sigMinGtT A s = true)
+    {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') {b' : Fin A.rows → ℝ}
+    (hb : ∀ i : Fin A.rows, b' i ∈ b.get i 0) {z : Fin A.cols → ℝ} (hz : IsMinNorm A' b' z) :
+    (s : ℝ) ^ 2 * (z ⬝ᵥ z) ≤ b' ⬝ᵥ b' := by
+  obtain ⟨-, z0, hz0, ⟨y, hy⟩, hu, -⟩ := mnCheck_sound hc hA hb
+  have hzz := hu z hz
+  subst hzz
+  exact mn_bound (sigMinGtT_sound h hA) hz.1 hy
+
+/-! ### Rank -/
+
+theorem zeroRhs_mem (m : ℕ) (i : Fin m) :
+    (0 : ℝ) ∈ (zeroRhs m).get i 0 := by
+  simp only [zeroRhs]
+  rw [rect_get_ofFn i.isLt (by omega)]
+  exact zeroI_mem
+
+/-- **Full column rank.** `fullColRankCheck A = true` (by `native_decide`) → every real
+    `A' ∈ A` (`m × n`) has linearly independent columns (`A' x = 0 → x = 0`). -/
+theorem fullColRank_of_check {A : IRect} (h : fullColRankCheck A = true)
+    {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') :
+    ∀ x : Fin A.cols → ℝ, A' *ᵥ x = 0 → x = 0 :=
+  (lsq_bounds_of_lsqWithin h hA (b' := 0) (fun i => zeroRhs_mem A.rows i)).1
+
+/-- **Full row rank.** `fullRowRankCheck A = true` → `A'ᵀ y = 0 → y = 0` for every real
+    `A' ∈ A`. -/
+theorem fullRowRank_of_check {A : IRect} (h : fullRowRankCheck A = true)
+    {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ} (hA : A.Mem A') :
+    ∀ y : Fin A.rows → ℝ, A'ᵀ *ᵥ y = 0 → y = 0 :=
+  (mn_bounds_of_mnWithin h hA (b' := 0) (fun i => zeroRhs_mem A.rows i)).1
 
 end RealFP.Lin
