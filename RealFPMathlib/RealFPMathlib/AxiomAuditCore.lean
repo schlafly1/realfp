@@ -56,6 +56,8 @@ import RealFPMathlib.Krawczyk
 import RealFPMathlib.LinSolve128
 import RealFPMathlib.LinEig128
 import RealFPMathlib.LinEigNs
+import RealFPMathlib.LinLsqAlg
+import RealFPMathlib.LinLsq
 import RealFPMathlib.LinEigNs128
 import RealFPMathlib.LinCount
 import RealFPMathlib.LinSV

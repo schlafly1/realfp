@@ -48,14 +48,14 @@ def augMat (alpha : Float) (A : IRect) : IMat :=
       (if j < A.rows then A.get j (i - A.rows) else zeroI)
 
 /-- Right-hand side `[b; 0_q]` (`(p + q) × 1`) for least squares; `b` is `p × 1`
-    (only column `0` is read). -/
-def lsRhs (b : IRect) (q : Nat) : IRect :=
-  IRect.ofFn (b.rows + q) 1 fun i _ => if i < b.rows then b.get i 0 else zeroI
+    (only column `0`, rows `< p`, are read). -/
+def lsRhs (p q : Nat) (b : IRect) : IRect :=
+  IRect.ofFn (p + q) 1 fun i _ => if i < p then b.get i 0 else zeroI
 
 /-- Right-hand side `[0_n; b]` (`(n + m) × 1`) for the minimum-norm problem of an `m × n`
     matrix; `b` is `m × 1`. -/
-def mnRhs (n : Nat) (b : IRect) : IRect :=
-  IRect.ofFn (n + b.rows) 1 fun i _ => if i < n then zeroI else b.get (i - n) 0
+def mnRhs (n m : Nat) (b : IRect) : IRect :=
+  IRect.ofFn (n + m) 1 fun i _ => if i < n then zeroI else b.get (i - n) 0
 
 /-- The scale is a positive finite float. -/
 def alphaOK (alpha : Float) : Bool := decide (0 < alpha) && !alpha.isNaN && !alpha.isInf
@@ -63,20 +63,19 @@ def alphaOK (alpha : Float) : Bool := decide (0 < alpha) && !alpha.isNaN && !alp
 /-- **Least-squares check**: `A` is `m × n`, `b` is `m × 1`; the certificate is
     `(R, Xt, D)` for the `(m + n)`-square system `augMat α A`. -/
 def lsqCheck (alpha : Float) (A b : IRect) (R Xt D : FloatArray) : Bool :=
-  alphaOK alpha && b.rows == A.rows && linCheck (augMat alpha A) (lsRhs b A.cols) R Xt D
+  alphaOK alpha && linCheck (augMat alpha A) (lsRhs A.rows A.cols b) R Xt D
 
 /-- **Minimum-norm check**: `A` is `m × n`, `b` is `m × 1`; the system is `augMat α Aᵀ`. -/
 def mnCheck (alpha : Float) (A b : IRect) (R Xt D : FloatArray) : Bool :=
-  alphaOK alpha && b.rows == A.rows &&
-    linCheck (augMat alpha A.transpose) (mnRhs A.cols b) R Xt D
+  alphaOK alpha && linCheck (augMat alpha A.transpose) (mnRhs A.cols A.rows b) R Xt D
 
 /-- Output of the underlying `linOut` for least squares. -/
 def lsqOut (alpha : Float) (A b : IRect) (R Xt D : FloatArray) : FloatArray :=
-  linOut (augMat alpha A) (lsRhs b A.cols) R Xt D
+  linOut (augMat alpha A) (lsRhs A.rows A.cols b) R Xt D
 
 /-- Output of the underlying `linOut` for minimum norm. -/
 def mnOut (alpha : Float) (A b : IRect) (R Xt D : FloatArray) : FloatArray :=
-  linOut (augMat alpha A.transpose) (mnRhs A.cols b) R Xt D
+  linOut (augMat alpha A.transpose) (mnRhs A.cols A.rows b) R Xt D
 
 /-- Enclosure of the `j`-th least-squares coordinate `x_j` (entry `m + j` of the augmented
     solution). -/
@@ -134,7 +133,7 @@ structure LsqResult where
 /-- Verified least squares with a fresh certificate and scale `alpha`
     (`ok` ⇒ `lsqCheck` holds). -/
 def lsqSolveWith (alpha : Float) (A b : IRect) : LsqResult :=
-  let c := lsqCert alpha A (lsRhs b A.cols)
+  let c := lsqCert alpha A (lsRhs A.rows A.cols b)
   let ok := lsqCheck alpha A b c.R c.Xt c.D
   let out := lsqOut alpha A b c.R c.Xt c.D
   ⟨ok, alpha, (Array.range A.cols).map (lsqXEncl A out), (Array.range A.rows).map (lsqREncl alpha out)⟩
@@ -146,7 +145,7 @@ def lsqSolve (A b : IRect) : LsqResult :=
 
 /-- Verified minimum-norm solution with scale `alpha`. -/
 def mnSolveWith (alpha : Float) (A b : IRect) : LsqResult :=
-  let c := lsqCert alpha A.transpose (mnRhs A.cols b)
+  let c := lsqCert alpha A.transpose (mnRhs A.cols A.rows b)
   let ok := mnCheck alpha A b c.R c.Xt c.D
   let out := mnOut alpha A b c.R c.Xt c.D
   ⟨ok, alpha, (Array.range A.cols).map (mnXEncl out), #[]⟩
@@ -181,10 +180,10 @@ def lsqCertWithin (alpha : Float) (A b : IRect) (c : LinCert) (bnds : List Bound
     certificate (use with `native_decide`). -/
 def lsqWithin (A b : IRect) (bnds : List Bound) : Bool :=
   let alpha := chooseAlpha A
-  let c := lsqCert alpha A (lsRhs b A.cols)
+  let c := lsqCert alpha A (lsRhs A.rows A.cols b)
   if lsqCheck alpha A b c.R c.Xt c.D then lsqCertWithin alpha A b c bnds
   else
-    let c1 := lsqCert 1 A (lsRhs b A.cols)
+    let c1 := lsqCert 1 A (lsRhs A.rows A.cols b)
     lsqCertWithin 1 A b c1 bnds
 
 /-- Suggested bounds (outward rationals) for `lsqWithin`. -/
