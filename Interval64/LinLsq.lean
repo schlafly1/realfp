@@ -169,8 +169,7 @@ def fullRowRankCheck (A : IRect) : Bool :=
 
 /-- Requested bounds `(j, 0, lo, hi)` on `x_j` hold for the least-squares enclosure. -/
 def lsqBoundsOK (A : IRect) (out : FloatArray) (bnds : List Bound) : Bool :=
-  boundsOK (A.rows + A.cols) 1 out (bnds.map fun b => (A.rows + b.1, b.2.1, b.2.2.1, b.2.2.2)) &&
-    bnds.all fun b => decide (b.1 < A.cols)
+  boundsOK (A.rows + A.cols) 1 out (bnds.map fun b => (A.rows + b.1, b.2.1, b.2.2.1, b.2.2.2))
 
 /-- `lsqCheck` and rational bounds on `x`, for a given certificate. -/
 def lsqCertWithin (alpha : Float) (A b : IRect) (c : LinCert) (bnds : List Bound) : Bool :=
@@ -189,6 +188,31 @@ def lsqWithin (A b : IRect) (bnds : List Bound) : Bool :=
 /-- Suggested bounds (outward rationals) for `lsqWithin`. -/
 def lsqSuggestBounds (A b : IRect) : List Bound :=
   let r := lsqSolve A b
+  (List.range A.cols).map fun j =>
+    let e := r.x.getD j ⟨0, 0⟩
+    (j, 0, (Spec.bitsToRat? e.lo.toBits).getD 0, (Spec.bitsToRat? e.hi.toBits).getD 0)
+
+/-- Requested bounds `(j, 0, lo, hi)` on `s_j` hold for the minimum-norm enclosure. -/
+def mnBoundsOK (A : IRect) (out : FloatArray) (bnds : List Bound) : Bool :=
+  boundsOK (A.cols + A.rows) 1 out bnds
+
+/-- `mnCheck` and rational bounds on the minimum-norm solution, for a given certificate. -/
+def mnCertWithin (alpha : Float) (A b : IRect) (c : LinCert) (bnds : List Bound) : Bool :=
+  mnCheck alpha A b c.R c.Xt c.D && mnBoundsOK A (mnOut alpha A b c.R c.Xt c.D) bnds
+
+/-- Bounds on the minimum-norm solution of `A' z = b'` for every `A' ∈ A`, `b' ∈ b`, with a
+    fresh certificate (use with `native_decide`). -/
+def mnWithin (A b : IRect) (bnds : List Bound) : Bool :=
+  let alpha := chooseAlpha A.transpose
+  let c := lsqCert alpha A.transpose (mnRhs A.cols A.rows b)
+  if mnCheck alpha A b c.R c.Xt c.D then mnCertWithin alpha A b c bnds
+  else
+    let c1 := lsqCert 1 A.transpose (mnRhs A.cols A.rows b)
+    mnCertWithin 1 A b c1 bnds
+
+/-- Suggested bounds (outward rationals) for `mnWithin`. -/
+def mnSuggestBounds (A b : IRect) : List Bound :=
+  let r := mnSolve A b
   (List.range A.cols).map fun j =>
     let e := r.x.getD j ⟨0, 0⟩
     (j, 0, (Spec.bitsToRat? e.lo.toBits).getD 0, (Spec.bitsToRat? e.hi.toBits).getD 0)

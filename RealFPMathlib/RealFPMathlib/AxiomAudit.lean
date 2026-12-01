@@ -29,6 +29,7 @@ import RealFPMathlib.LinSV
 import RealFPMathlib.Examples.LinSolve
 import RealFPMathlib.Examples.LinEig
 import RealFPMathlib.Examples.LinEigNs
+import RealFPMathlib.Examples.LinLsq
 import RealFPMathlib.Examples.LinEigNs128
 import RealFPMathlib.Examples.LinSolve128
 import RealFPMathlib.Examples.LinEig128

@@ -231,4 +231,102 @@ theorem mnCheck_sound {α : Float} {A b : IRect} {R Xt D : FloatArray}
   have := hs1 j
   exact this
 
+/-! ### Rational bounds -/
+
+theorem lsq_bounds_of_certWithin {α : Float} {A b : IRect} {c : LinCert} {bnds : List Bound}
+    (h : lsqCertWithin α A b c bnds = true) {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ}
+    (hA : A.Mem A') {b' : Fin A.rows → ℝ} (hb : ∀ i : Fin A.rows, b' i ∈ b.get i 0) :
+    (∀ x, A' *ᵥ x = 0 → x = 0) ∧
+    ∃ x : Fin A.cols → ℝ, IsLSQ A' b' x ∧ (∀ y, IsLSQ A' b' y → y = x) ∧
+      ∀ y, IsLSQ A' b' y → ∀ (j : Fin A.cols) (lo hi : ℚ),
+        ((j : ℕ), 0, lo, hi) ∈ bnds → (lo : ℝ) ≤ y j ∧ y j ≤ (hi : ℝ) := by
+  simp only [lsqCertWithin, Bool.and_eq_true] at h
+  obtain ⟨hc, hbd⟩ := h
+  obtain ⟨hr, x, hx, hu, hm⟩ := lsqCheck_sound hc hA hb
+  refine ⟨hr, x, hx, hu, fun y hy j lo hi hmem => ?_⟩
+  have hyj := (hm y hy).1 j
+  simp only [lsqBoundsOK, boundsOK, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hbd
+  obtain ⟨⟨-, h1⟩, h2⟩ := hbd _ (List.mem_map.2 ⟨_, hmem, rfl⟩)
+  exact ⟨ge_of_mem_loGe hyj h1, le_of_mem_hiLe hyj h2⟩
+
+/-- `lsqWithin A b bnds = true` (by `native_decide`) → every least-squares solution of every
+    `A' ∈ A`, `b' ∈ b` obeys the bounds, and `A'` has full column rank. -/
+theorem lsq_bounds_of_lsqWithin {A b : IRect} {bnds : List Bound}
+    (h : lsqWithin A b bnds = true) {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ}
+    (hA : A.Mem A') {b' : Fin A.rows → ℝ} (hb : ∀ i : Fin A.rows, b' i ∈ b.get i 0) :
+    (∀ x, A' *ᵥ x = 0 → x = 0) ∧
+    ∃ x : Fin A.cols → ℝ, IsLSQ A' b' x ∧ (∀ y, IsLSQ A' b' y → y = x) ∧
+      ∀ y, IsLSQ A' b' y → ∀ (j : Fin A.cols) (lo hi : ℚ),
+        ((j : ℕ), 0, lo, hi) ∈ bnds → (lo : ℝ) ≤ y j ∧ y j ≤ (hi : ℝ) := by
+  unfold lsqWithin at h
+  dsimp only at h
+  split at h <;> exact lsq_bounds_of_certWithin h hA hb
+
+theorem mn_bounds_of_certWithin {α : Float} {A b : IRect} {c : LinCert} {bnds : List Bound}
+    (h : mnCertWithin α A b c bnds = true) {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ}
+    (hA : A.Mem A') {b' : Fin A.rows → ℝ} (hb : ∀ i : Fin A.rows, b' i ∈ b.get i 0) :
+    (∀ y, A'ᵀ *ᵥ y = 0 → y = 0) ∧
+    ∃ z : Fin A.cols → ℝ, IsMinNorm A' b' z ∧ (∀ w, IsMinNorm A' b' w → w = z) ∧
+      ∀ w, IsMinNorm A' b' w → ∀ (j : Fin A.cols) (lo hi : ℚ),
+        ((j : ℕ), 0, lo, hi) ∈ bnds → (lo : ℝ) ≤ w j ∧ w j ≤ (hi : ℝ) := by
+  simp only [mnCertWithin, Bool.and_eq_true] at h
+  obtain ⟨hc, hbd⟩ := h
+  obtain ⟨hr, z, hz, hu, hm⟩ := mnCheck_sound hc hA hb
+  refine ⟨hr, z, hz, hu, fun w hw j lo hi hmem => ?_⟩
+  have hwj := hm w hw j
+  simp only [mnBoundsOK, boundsOK, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hbd
+  obtain ⟨⟨-, h1⟩, h2⟩ := hbd _ hmem
+  exact ⟨ge_of_mem_loGe hwj h1, le_of_mem_hiLe hwj h2⟩
+
+theorem mn_bounds_of_mnWithin {A b : IRect} {bnds : List Bound}
+    (h : mnWithin A b bnds = true) {A' : Matrix (Fin A.rows) (Fin A.cols) ℝ}
+    (hA : A.Mem A') {b' : Fin A.rows → ℝ} (hb : ∀ i : Fin A.rows, b' i ∈ b.get i 0) :
+    (∀ y, A'ᵀ *ᵥ y = 0 → y = 0) ∧
+    ∃ z : Fin A.cols → ℝ, IsMinNorm A' b' z ∧ (∀ w, IsMinNorm A' b' w → w = z) ∧
+      ∀ w, IsMinNorm A' b' w → ∀ (j : Fin A.cols) (lo hi : ℚ),
+        ((j : ℕ), 0, lo, hi) ∈ bnds → (lo : ℝ) ≤ w j ∧ w j ≤ (hi : ℝ) := by
+  unfold mnWithin at h
+  dsimp only at h
+  split at h <;> exact mn_bounds_of_certWithin h hA hb
+
+/-! ### Rational data -/
+
+/-- Rational least-squares fit: with `A = (q i j)` and `b = (y i)` rational, if
+    `lsqWithin A b [(j, 0, sol j - ε, sol j + ε)] = true` (by `native_decide`), then `A` has full
+    column rank, a least-squares solution exists, and every one is within `ε` of `sol`. -/
+theorem lsq_ratFit {m n : ℕ} {q : ℕ → ℕ → ℚ} {y sol : ℕ → ℚ} {ε : ℚ}
+    (h : lsqWithin (ratRect m n q) (ratRect m 1 fun i _ => y i)
+      ((List.range n).map fun j => (j, 0, sol j - ε, sol j + ε)) = true) :
+    (∀ z : Fin n → ℝ, (Matrix.of fun (i : Fin m) (j : Fin n) => ((q i j : ℚ) : ℝ)) *ᵥ z = 0 →
+        z = 0) ∧
+    (∃ x : Fin n → ℝ, IsLSQ (Matrix.of fun (i : Fin m) (j : Fin n) => ((q i j : ℚ) : ℝ))
+        (fun i => ((y i : ℚ) : ℝ)) x) ∧
+    ∀ x : Fin n → ℝ, IsLSQ (Matrix.of fun (i : Fin m) (j : Fin n) => ((q i j : ℚ) : ℝ))
+        (fun i => ((y i : ℚ) : ℝ)) x → ∀ j : Fin n, |x j - (sol j : ℝ)| ≤ (ε : ℝ) := by
+  obtain ⟨hr, x, hx, -, hb⟩ := lsq_bounds_of_lsqWithin h (ratRect_mem m n q)
+    (b' := fun i => ((y i : ℚ) : ℝ)) (fun i => ratRect_vec_mem m (fun i _ => y i) i)
+  refine ⟨hr, ⟨x, hx⟩, fun x' hx' j => ?_⟩
+  have := hb x' hx' j (sol j - ε) (sol j + ε)
+    (List.mem_map.2 ⟨j, List.mem_range.2 j.isLt, rfl⟩)
+  push_cast at this
+  rw [abs_le]; constructor <;> linarith [this.1, this.2]
+
+/-- Rational minimum-norm solution: `A = (q i j)` is `m × n`, `b = (y i)`. -/
+theorem mn_ratFit {m n : ℕ} {q : ℕ → ℕ → ℚ} {y sol : ℕ → ℚ} {ε : ℚ}
+    (h : mnWithin (ratRect m n q) (ratRect m 1 fun i _ => y i)
+      ((List.range n).map fun j => (j, 0, sol j - ε, sol j + ε)) = true) :
+    (∀ z : Fin m → ℝ, (Matrix.of fun (i : Fin m) (j : Fin n) => ((q i j : ℚ) : ℝ))ᵀ *ᵥ z = 0 →
+        z = 0) ∧
+    (∃ x : Fin n → ℝ, IsMinNorm (Matrix.of fun (i : Fin m) (j : Fin n) => ((q i j : ℚ) : ℝ))
+        (fun i => ((y i : ℚ) : ℝ)) x) ∧
+    ∀ x : Fin n → ℝ, IsMinNorm (Matrix.of fun (i : Fin m) (j : Fin n) => ((q i j : ℚ) : ℝ))
+        (fun i => ((y i : ℚ) : ℝ)) x → ∀ j : Fin n, |x j - (sol j : ℝ)| ≤ (ε : ℝ) := by
+  obtain ⟨hr, x, hx, -, hb⟩ := mn_bounds_of_mnWithin h (ratRect_mem m n q)
+    (b' := fun i => ((y i : ℚ) : ℝ)) (fun i => ratRect_vec_mem m (fun i _ => y i) i)
+  refine ⟨hr, ⟨x, hx⟩, fun x' hx' j => ?_⟩
+  have := hb x' hx' j (sol j - ε) (sol j + ε)
+    (List.mem_map.2 ⟨j, List.mem_range.2 j.isLt, rfl⟩)
+  push_cast at this
+  rw [abs_le]; constructor <;> linarith [this.1, this.2]
+
 end RealFP.Lin
