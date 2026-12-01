@@ -222,7 +222,7 @@ fails at `n = 12`.
 untrusted: a wrong certificate can only make the check fail. The trusted code is the spec
 (`linSpec`, `detRhoSpec`, `mulXPSpec`) plus `Interval64` arithmetic. Their C
 implementations perform the same interval operations in the same order, and were compared
-bit for bit (`mulXP` on 42 cases with dimensions 0, 1, 2, 3, 5, 8, 13 and special values,
+bit for bit (`mulXP` on 28 cases in `eigTests` with dimensions 0, 1, 2, 3, 5, 8, 13 and special values,
 0 mismatches; the solver kernels on 336 random cases, 0 mismatches). As everywhere in
 realfp, `native_decide` trusts the compiler and the C kernels; see
 [SOUNDNESS.md](SOUNDNESS.md).
