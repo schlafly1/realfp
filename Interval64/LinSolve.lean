@@ -280,5 +280,16 @@ def ratRect (r c : Nat) (q : Nat → Nat → Rat) : IRect := IRect.ofFn r c fun 
 def roundBounds (den : Nat) (bs : List Bound) : List Bound :=
   bs.map fun (i, l, lo, hi) => (i, l, ((lo * den).floor : Rat) / den, ((hi * den).ceil : Rat) / den)
 
+
+/-! ### Comparison only: naive interval Gaussian elimination -/
+
+/-- Naive interval Gaussian elimination (`c/iv64_matrix.c`), **not verified and not used by any
+    certificate**: for benchmarks against `linCheck`. Returns `[lo, hi]` per entry (row-major,
+    `2nm` floats); NaN if a pivot interval contains `0`. -/
+@[extern "iv64_ige"]
+opaque igeImpl (A : @& IMat) (B : @& IRect) : FloatArray
+
+def igeSolve (A : IMat) (B : IRect) : FloatArray := igeImpl A B
+
 end Lin
 end Interval64

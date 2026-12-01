@@ -286,4 +286,63 @@ static inline int iv64m_lu_inv(size_t n, const double *a, double *out) {
   return 0;
 }
 
+
+/* Naive interval Gaussian elimination (for comparison only; not used by any certificate):
+   solves A X = B (n×n, n×m interval) with pivoting on the largest mignitude, then interval
+   back substitution. out: 2nm entries (lo, hi per entry, row-major). A pivot interval that
+   contains 0 gives NaN everywhere. Returns 0 / -1. */
+static inline double ivm_mig(iv64m_t a) {
+  if (a.lo > 0.0) return a.lo;
+  if (a.hi < 0.0) return -a.hi;
+  return 0.0;
+}
+static inline iv64m_t ivm_div(iv64m_t a, iv64m_t b) {
+  /* b does not contain 0 (checked by the caller) */
+  double c[4][2] = {{a.lo, b.lo}, {a.lo, b.hi}, {a.hi, b.lo}, {a.hi, b.hi}};
+  double lo = INFINITY, hi = -INFINITY;
+  for (int k = 0; k < 4; k++) {
+    double d = div_dn(c[k][0], c[k][1]), u = div_up(c[k][0], c[k][1]);
+    if (d < lo) lo = d;
+    if (u > hi) hi = u;
+  }
+  return (iv64m_t){ lo, hi };
+}
+static inline int iv64m_ige(size_t n, size_t m, const double *alo, const double *ahi,
+                            const double *blo, const double *bhi, double *out) {
+  size_t w = n + m;
+  iv64m_t *W = (iv64m_t *)malloc(sizeof(iv64m_t) * (n * w ? n * w : 1));
+  if (!W) return -1;
+  for (size_t i = 0; i < n; i++) {
+    for (size_t j = 0; j < n; j++) W[i * w + j] = (iv64m_t){ alo[i * n + j], ahi[i * n + j] };
+    for (size_t l = 0; l < m; l++) W[i * w + n + l] = (iv64m_t){ blo[i * m + l], bhi[i * m + l] };
+  }
+  int ok = 1;
+  for (size_t c = 0; c < n && ok; c++) {
+    size_t p = c; double best = ivm_mig(W[c * w + c]);
+    for (size_t i = c + 1; i < n; i++) { double v = ivm_mig(W[i * w + c]); if (v > best) { best = v; p = i; } }
+    if (!(best > 0.0)) { ok = 0; break; }
+    if (p != c) for (size_t j = 0; j < w; j++) { iv64m_t t = W[c * w + j]; W[c * w + j] = W[p * w + j]; W[p * w + j] = t; }
+    iv64m_t piv = W[c * w + c];
+    for (size_t i = c + 1; i < n; i++) {
+      iv64m_t f = ivm_div(W[i * w + c], piv);
+      for (size_t j = c + 1; j < w; j++) W[i * w + j] = ivm_sub(W[i * w + j], ivm_mul(f, W[c * w + j]));
+      W[i * w + c] = (iv64m_t){ 0.0, 0.0 };
+    }
+  }
+  for (size_t l = 0; l < m && ok; l++) {
+    for (size_t ii = n; ii-- > 0;) {
+      iv64m_t acc = W[ii * w + n + l];
+      for (size_t j = ii + 1; j < n; j++) {
+        iv64m_t xj = { out[2 * (j * m + l)], out[2 * (j * m + l) + 1] };
+        acc = ivm_sub(acc, ivm_mul(W[ii * w + j], xj));
+      }
+      iv64m_t x = ivm_div(acc, W[ii * w + ii]);
+      out[2 * (ii * m + l)] = x.lo; out[2 * (ii * m + l) + 1] = x.hi;
+    }
+  }
+  if (!ok) for (size_t k = 0; k < 2 * n * m; k++) out[k] = NAN;
+  free(W);
+  return 0;
+}
+
 #endif

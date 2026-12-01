@@ -155,3 +155,17 @@ LEAN_EXPORT lean_obj_res iv64_lu_inv(b_lean_obj_arg nobj, b_lean_obj_arg a) {
   free(w);
   return res;
 }
+
+/* Interval64.Lin.igeImpl (A : @& IMat) (B : @& IRect) : FloatArray (comparison only) */
+LEAN_EXPORT lean_obj_res iv64_ige(b_lean_obj_arg A, b_lean_obj_arg B) {
+  size_t n = ivm_nat(lean_ctor_get(A, 0), "iv64_ige: matrix too large");
+  size_t m = ivm_nat(lean_ctor_get(B, 1), "iv64_ige: too many columns");
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28)) lean_internal_panic("iv64_ige: too large");
+  size_t nn = n * n, nm = n * m;
+  double *alo = ivm_buf(lean_ctor_get(A, 1), nn), *ahi = ivm_buf(lean_ctor_get(A, 2), nn);
+  double *blo = ivm_buf(lean_ctor_get(B, 2), nm), *bhi = ivm_buf(lean_ctor_get(B, 3), nm);
+  lean_object *res = lean_alloc_sarray(sizeof(double), 2 * nm, 2 * nm);
+  if (iv64m_ige(n, m, alo, ahi, blo, bhi, lean_float_array_cptr(res)) != 0) lean_internal_panic_out_of_memory();
+  free(alo); free(ahi); free(blo); free(bhi);
+  return res;
+}
