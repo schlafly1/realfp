@@ -123,7 +123,7 @@ theorem mem_nsB {A : IMat} {Xr Xi : FloatArray} {A' : Matrix (Fin A.n) (Fin A.n)
     rw [h1]
     have := mem_mulXP hA hr ⟨J, hJ⟩ l
     have e : bmat (n := A.n) A' (rmat A.n A.n Xr) (rmat A.n A.n Xi) J l =
-        (A' * rmat A.n A.n Xr) ⟨J, hJ⟩ l := dif_pos hJ
+        (A' * rmat A.n A.n Xr) ⟨J, hJ⟩ l := dite_eq_left_of_eq_true (eq_true hJ)
     rw [e]
     exact this
   · have h1 : (nsB A Xr Xi).get J l = (mulXP A Xi).get (J - A.n) l := by
@@ -133,7 +133,7 @@ theorem mem_nsB {A : IMat} {Xr Xi : FloatArray} {A' : Matrix (Fin A.n) (Fin A.n)
     rw [h1]
     have := mem_mulXP hA hi ⟨J - A.n, by omega⟩ l
     have e : bmat (n := A.n) A' (rmat A.n A.n Xr) (rmat A.n A.n Xi) J l =
-        (A' * rmat A.n A.n Xi) ⟨J - A.n, by omega⟩ l := dif_neg hJ
+        (A' * rmat A.n A.n Xi) ⟨J - A.n, by omega⟩ l := dite_eq_right_of_eq_false (eq_false hJ)
     rw [e]
     exact this
 

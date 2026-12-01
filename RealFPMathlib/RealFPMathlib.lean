@@ -28,6 +28,8 @@ import RealFPMathlib.LinDetAlg
 import RealFPMathlib.LinDet
 import RealFPMathlib.LinEigAlg
 import RealFPMathlib.LinEig
+import RealFPMathlib.LinEigNsAlg
+import RealFPMathlib.LinEigNs
 import RealFPMathlib.LinCountAlg
 import RealFPMathlib.LinCount
 import RealFPMathlib.LinSVAlg
