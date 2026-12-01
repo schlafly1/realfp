@@ -269,6 +269,7 @@ static void g_launch(gbufs *b, const char *fn, size_t threads, void **args) {
   unsigned tpb = 128;
   size_t blocks = (threads + tpb - 1) / tpb;
   if (G.cuLaunchKernel(f, (unsigned)blocks, 1, 1, tpb, 1, 1, 0, NULL, args, NULL) != 0) b->bad = 1;
+#if !defined(_WIN32)
   if (getenv("REALFP_GPU_TIMING")) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -277,22 +278,7 @@ static void g_launch(gbufs *b, const char *fn, size_t threads, void **args) {
     fprintf(stderr, "realfp gpu: %s %.4f s (after launch)\n", fn,
             (t1.tv_sec - t0.tv_sec) + 1e-9 * (t1.tv_nsec - t0.tv_nsec));
   }
-}
-static void g_launch2(gbufs *b, const char *fn, size_t rows, size_t cols, void **args) {
-  if (b->bad || rows == 0 || cols == 0) return;
-  CUfunction f;
-  if (G.cuModuleGetFunction(&f, G.mod, fn) != 0) { b->bad = 1; return; }
-  unsigned ts = 16;
-  if (G.cuLaunchKernel(f, (unsigned)((cols + ts - 1) / ts), (unsigned)((rows + ts - 1) / ts), 1,
-                       ts, ts, 1, 0, NULL, args, NULL) != 0) b->bad = 1;
-  if (getenv("REALFP_GPU_TIMING")) {
-    struct timespec t0, t1;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
-    if (G.cuCtxSynchronize() != 0) b->bad = 1;
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    fprintf(stderr, "realfp gpu: %s %.4f s (after launch)\n", fn,
-            (t1.tv_sec - t0.tv_sec) + 1e-9 * (t1.tv_nsec - t0.tv_nsec));
-  }
+#endif
 }
 static void g_fetch(gbufs *b, double *dst, CUdeviceptr src, size_t cnt) {
   if (b->bad) return;
@@ -327,8 +313,7 @@ static int iv64g_lin(size_t n, size_t m, const double *alo, const double *ahi,
   size_t outn = 3 * nm + n;
   CUdeviceptr dout = gb_alloc(&b, outn * sizeof(double));
   void *a1[] = { &nn, &dr, &dalo, &dahi, &dC };
-  if (getenv("REALFP_GPU_TILED")) g_launch2(&b, "g64_cmat_t", n, n, a1);
-  else g_launch(&b, "g64_cmat", n2, a1);
+  g_launch(&b, "g64_cmat", n2, a1);
   void *a2[] = { &nn, &dC, &dRHO };
   g_launch(&b, "g64_rho", n, a2);
   void *a3[] = { &nn, &mm, &dalo, &dahi, &dblo, &dbhi, &dxt, &dRES };

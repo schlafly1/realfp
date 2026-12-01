@@ -94,7 +94,9 @@ static size_t test128(size_t n, size_t m, int kind, double *tg, double *tc) {
 
 int main(int argc, char **argv) {
   const char *mode = argc > 1 ? argv[1] : "test";
-  printf("status: %s\n", iv64gpu_status());
+  double ti = now();
+  const char *st = iv64gpu_status();
+  printf("status: %s (first-call setup incl. NVRTC compile: %.2f s)\n", st, now() - ti);
   double tg, tc;
   if (!strcmp(mode, "test")) {
     size_t total = 0, cases = 0;

@@ -6,7 +6,9 @@
    output entry, the same Interval64 / Interval128 operations from the same headers
    (interval128.h's CUDA backend is CUDA's IEEE directed rounding, __dadd_rd ...),
    the same left-to-right summation order over k. Only the loops over entries run
-   in parallel; no reduction is reordered. Compiled without contraction (-fmad=false). */
+   in parallel; no reduction is reordered. Compiled without contraction (-fmad=false).
+   (Shared-memory tiling was tried and gave no gain on the GB10: the kernels are bound by
+   fp64 throughput, not memory.) */
 #include "iv64_gpu_prelude.h"
 #include "iv64_matrix.h"
 
@@ -160,34 +162,6 @@ extern "C" __global__ void g128_mulxp(u64 n, const double *Alh, const double *Al
   out[4 * p + 1] = acc.ll;
   out[4 * p + 2] = acc.uh;
   out[4 * p + 3] = acc.ul;
-}
-
-/* ---------------- shared-memory tiled variants (same per-entry order) ---------------- */
-#define IVG_TS 16
-#define IVG_TILE_BEGIN                                                        \
-  u64 ty = threadIdx.y, tx = threadIdx.x;                                     \
-  u64 i = (u64)blockIdx.y * IVG_TS + ty, j = (u64)blockIdx.x * IVG_TS + tx;
-/* C = I - R A, tiled: thread (i, j) still sums k = 0, 1, ..., n-1 in order. */
-extern "C" __global__ void g64_cmat_t(u64 n, const double *r, const double *alo,
-                                      const double *ahi, iv64m_t *C) {
-  __shared__ double sr[IVG_TS][IVG_TS], sl[IVG_TS][IVG_TS], sh[IVG_TS][IVG_TS];
-  IVG_TILE_BEGIN
-  iv64m_t acc = { 0.0, 0.0 };
-  for (u64 k0 = 0; k0 < n; k0 += IVG_TS) {
-    u64 kr = k0 + tx, ka = k0 + ty;
-    sr[ty][tx] = (i < n && kr < n) ? r[i * n + kr] : 0.0;
-    sl[ty][tx] = (ka < n && j < n) ? alo[ka * n + j] : 0.0;
-    sh[ty][tx] = (ka < n && j < n) ? ahi[ka * n + j] : 0.0;
-    __syncthreads();
-    u64 km = n - k0 < IVG_TS ? n - k0 : IVG_TS;
-    for (u64 kk = 0; kk < km; kk++)
-      acc = ivm_add(acc, ivm_pmul(sr[ty][kk], (iv64m_t){ sl[kk][tx], sh[kk][tx] }));
-    __syncthreads();
-  }
-  if (i < n && j < n) {
-    iv64m_t e = (i == j) ? (iv64m_t){ 1.0, 1.0 } : (iv64m_t){ 0.0, 0.0 };
-    C[i * n + j] = ivm_sub(e, acc);
-  }
 }
 
 /* ---------------- untrusted round-to-nearest helpers (certificate search) ---------------- */
