@@ -100,6 +100,16 @@ Rules of thumb:
 * **Not affected:** realfp's core, its default build, and the trust of every other realfp
   proof are unchanged. A file that does not import `RealFPGrid` cannot depend on the checker.
 
+### The linear-algebra GPU path is different
+
+realfp also has an opt-in GPU path for the verified linear solver and eigenvalue checks
+(`linCheckGpu`, `eigIsPDGpu`, `eigIsPD128Gpu`, …; [LINALG.md](LINALG.md#gpu-opt-in)). It does not
+use `realfp-grid`. Its CUDA kernels compute the *trusted* interval matrix products, bit-identical
+to the C kernels, and are attached to the Lean specifications with `@[implemented_by]`, so a
+`native_decide` proof that runs them trusts the GPU kernel, NVRTC and the CUDA driver (as the CPU
+path trusts the C kernel). Set `REALFP_NO_GPU=1`, or use the CPU names, to keep the GPU out of a
+proof; the CPU check then gives the same answer.
+
 ## Elementary functions
 
 `interval_grid` and `#grid_export` accept `Real.exp`, `Real.log`, `Real.sin`, `Real.cos`,

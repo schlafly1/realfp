@@ -29,6 +29,9 @@ closed with `native_decide`.
   `Examples/LinEig128.lean` (`hilbert12_posDef`).
 - Tests: `linTests`, `eigTests`, `linTests128` and `eigTests128` in `Interval64Test.lean`.
   Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`, `scripts/DDResSmoke.lean`.
+- Opt-in GPU path: `Interval64/LinGpu.lean`, `Interval64/LinGpu128.lean`, `c/iv64_gpu.c`,
+  `c/iv64_gpu_kernels.cuh`; proofs `RealFPMathlib/RealFPMathlib/LinGpu.lean`; examples
+  `Examples/LinGpu.lean`; tests `gpuTests` and `tests/gpulin/`. See [GPU](#gpu-opt-in).
 
 ## Quick start
 
@@ -389,6 +392,115 @@ one unit in the last place (`≈ 6.7·10⁻¹⁶`); the certified lower bound on
 On well-conditioned matrices the binary64 path remains the faster default; use
 the 128-bit path when `solveCheck` or `eigIsPD` fails because of conditioning.
 
+## GPU (opt-in)
+
+The trusted checks spend almost all their time in a few `O(n³)` interval matrix products:
+`I − R·A`, `A·Xt`, `R·(B − A·Xt)` and `Σ_j C_ij·[−δ, δ]` in `linCheck`, and `A·X` in
+`eigCheck`. On a CUDA GPU these can run as GPU kernels. The CPU functions are unchanged and
+stay the default; the GPU versions have their own names:
+
+| CPU | GPU | double-double CPU | double-double GPU |
+|---|---|---|---|
+| `linCheck`, `linOut` | `linCheckGpu`, `linOutGpu` | `linCheck128`, `linOut128` | `linCheck128Gpu`, `linOut128Gpu` |
+| `solveCheck`, `solveEncl`, `solveWithin` | `solveCheckGpu`, `solveEnclGpu`, `solveWithinGpu` | `solveCheck128` | `solveCheck128Gpu` |
+| `mulXP`, `eigCheck`, `eigEncl` | `mulXPGpu`, `eigCheckGpu`, `eigEnclGpu` | `eigCheck128`, `eigEncl128` | `eigCheck128Gpu`, `eigEncl128Gpu` |
+| `eigOK`, `eigI`, `eigIsPD`, `lamMinGe`, `lamMaxLe`, `eigWithin` | same names + `Gpu` | `eigOK128`, `eigIsPD128`, … | same names + `Gpu` |
+
+`Lin.gpuStatus` reports `"gpu: NVIDIA GB10 (sm_121)"` or `"cpu: <reason>"`.
+
+```lean
+import RealFPMathlib.LinGpu
+open Interval64.Lin RealFP.Lin
+
+theorem h12_pd_check : eigIsPD128Gpu (ratMat128 12 hq) = true := by native_decide
+-- then posDef_of_eigIsPD128Gpu h12_pd_check …   (see Examples/LinGpu.lean)
+```
+
+**Nothing to install at build time.** The GPU code is plain C (`c/iv64_gpu.c`). At the first
+call it loads the CUDA driver (`libcuda.so.1`) and NVRTC (`libnvrtc.so`; set `REALFP_NVRTC`
+to its path if it is not on the loader path) with `dlopen`, and compiles the kernels for the
+GPU it finds, which takes about 0.2 s. The kernel sources are embedded in the library at
+build time. If anything is missing (no driver, no NVRTC, no device, a compile or launch
+error, Windows, or `REALFP_NO_GPU=1`), every `…Gpu` function runs the CPU kernel instead,
+with the same result.
+
+**Same bits as the CPU.** Each GPU thread computes one matrix entry with the same
+`Interval64` / `Interval128` operations, from the same header (`c/interval128.h` gained a
+CUDA backend that maps `add_dn` etc. to CUDA's IEEE directed-rounding intrinsics
+`__dadd_rd`, `__dmul_ru`, `__fma_rd`, …), in the same left-to-right order over `k`. Only the
+loop over entries is parallel; no sum is reordered, and the kernels are compiled without
+contraction (`-fmad=false`). So the GPU result is bit-identical to the C kernel, which is
+bit-identical to the Lean specification (NaN payloads aside). Tested: `gpuTests` in
+`Interval64Test` (288 binary64 and 189 double-double cases, random and special values
+including ±∞, NaN, ±0 and subnormals, GPU vs C vs Lean spec, 0 mismatches, all on the GPU on
+the Spark), and `tests/gpulin` (96 cases n ≤ 100, then full comparisons at n = 500 to 2000,
+0 mismatches). The CPU on the Spark is aarch64, so this also compares the CUDA backend with
+the RN + error-term backend.
+
+**Trust.** `linOutGpu` *is* `linSpec` (only its `@[implemented_by]` differs), so
+`linCheckGpu = linCheck`, `eigCheckGpu = eigCheck`, `eigIsPD128Gpu = eigIsPD128` and so on hold
+by `rfl`, and the soundness theorems carry over unchanged (`linCheckGpu_sound`,
+`posDef_of_eigIsPDGpu`, `posDef_of_eigIsPD128Gpu`, … in `RealFPMathlib/LinGpu.lean`; standard
+axioms only). What changes is what `native_decide` trusts when the GPU is used: the GPU kernel
+(the same source as the C kernel, compiled by NVRTC), the CUDA driver and the GPU hardware,
+in place of the C compiler and CPU. This is the same kind of trust as every other
+`@[implemented_by]` kernel. (The grid tool in [GPU.md](GPU.md) is different: there the GPU
+only searches, and the CPU re-checks.) If you do not want to trust the GPU, explore with the
+GPU and prove with the CPU names, or set `REALFP_NO_GPU=1`; because the bits are the same,
+the CPU proof succeeds exactly when the GPU check did.
+
+The binary64 certificate helpers `mkLinCertGpu` / `mkEigCertGpu` also run their
+round-to-nearest products (`R·b`, residual refinement) on the GPU. They are untrusted, and a bad
+certificate only makes the check fail. The approximate inverse (`approxInvF`, Gauss–Jordan)
+and the Jacobi eigensolver stay on the CPU. The double-double certificates are the CPU ones
+(`mkLinCert128Gpu = mkLinCert128`), apart from `chooseD128Gpu` calling the GPU kernel.
+
+**Benchmarks.** These time the full residual check (`linCheck`: `C = I − R·A`, `ρ`,
+`Y = A·X̃ − B`, the final enclosure) with `m = n` right-hand sides, using `tests/gpulin`
+(`./build.sh && build/gpulin_bench bench|bench128`). GPU times include host↔device transfers
+and exclude the one-time NVRTC compile and context setup (about 0.21 s on the first call).
+GPU: NVIDIA GB10 (DGX Spark). CPU baselines are **one core**: the Spark's aarch64 core (RN +
+error-term backend), and an x86 AVX-512 core (directed-rounding backend, idle machine). All
+GPU results were compared with the CPU bit for bit wherever the CPU ran, with 0 mismatches.
+Times are in seconds; "–" means not run (at O(n³), roughly 8× the previous row).
+
+| format | n | CPU aarch64, 1 core | CPU x86 AVX-512, 1 core | GPU GB10 | GPU vs aarch64 | GPU vs x86 |
+|---|---:|---:|---:|---:|---:|---:|
+| binary64 | 100 | 0.023 | 0.017 | 0.0014¹ | 17× | 13× |
+| binary64 | 200 | 0.185 | 0.139 | 0.0056¹ | 33× | 25× |
+| binary64 | 500 | 2.886 | 2.04 | 0.072 | 40× | 28× |
+| binary64 | 1000 | 23.13 | 15.67 | 0.554 | 42× | 28× |
+| binary64 | 2000 | 184.9 | – | 4.37 | 42× | |
+| binary64 | 3000 | – | – | 14.8 | | |
+| binary64 | 4000 | – | – | 35.1 | | |
+| double-double | 100 | 0.319 | 0.121 | 0.0034¹ | 93× | 35× |
+| double-double | 200 | 2.535 | 1.00 | 0.019 | 132× | 53× |
+| double-double | 500 | 39.37 | 15.37 | 0.254 | 155× | 61× |
+| double-double | 1000 | 314.0 | – | 1.96 | 160× | |
+| double-double | 2000 | – | – | 15.7 | | |
+| double-double | 3000 | – | – | 52.7 | | |
+| double-double | 4000 | – | – | 125.6 | | |
+
+¹ The harness prints millisecond resolution (0.001, 0.006, 0.003 s); these values are the
+aarch64 time divided by the speedup that the harness printed.
+
+What this means, honestly:
+
+- **The baseline is one core.** The C kernels are single-threaded. A multithreaded CPU
+  kernel (not written) would divide the CPU column by about the core count: the GB10 Spark
+  has 20 cores, and a typical x86 desktop has 8 to 16. Against all cores, the GPU's lead in
+  binary64 would shrink to about 2–5×. Double-double keeps more of its lead, because
+  double-double arithmetic does much more work per entry.
+- **The GB10 is weak at fp64.** The kernels are fp64-throughput bound. Shared-memory tiling
+  was tried and gave nothing. A data-centre GPU with full-rate fp64 (H100, B200) should be
+  several times faster, but this has not been measured.
+- **Only the matrix products are on the GPU.** End to end (`solveCheckGpu`, `eigIsPDGpu`),
+  the untrusted CPU parts dominate for large n: the Gauss–Jordan approximate inverse and,
+  for eigenvalues, the Jacobi eigensolver. These run on one core, so end-to-end speedups are
+  smaller than in the table. `lake exe gpulin_lean_bench [n …]` measures them.
+- **Worth it** for double-double, for n in the hundreds and above, and for repeated checks.
+  **Not worth it** for small n (below about 100), where setup costs as much as the check.
+
 ## Limitations
 
 - **`native_decide` only.** There is no kernel (`decide`) path. Proofs trust the Lean
@@ -401,7 +513,7 @@ the 128-bit path when `solveCheck` or `eigIsPD` fails because of conditioning.
   `n = 20`). The check is still true at `n = 22` but not at `n = 23`. Absolute
   inverse widths still grow like `cond(A)` and are huge for large
   Hilbert inverses; use relative widths, or `det_ne_zero_of_solveCheck128` when you only
-  need invertibility. There is no GPU path.
+  need invertibility.
 - **Eigenvalue tightness.** The check inverts the almost-orthogonal `X`, so it is not
   limited by `cond(A)` in the same way. Residual error in binary64 eigenvectors still
   limits the smallest Hilbert eigenvalues on the binary64 path: `H₁₁` is certified
@@ -420,4 +532,9 @@ the 128-bit path when `solveCheck` or `eigIsPD` fails because of conditioning.
 - **Determinant widths.** Relative width grows like `(1+a)ⁿ/(1−a)ⁿ`: about 5e−5 for H₈ and
   0.07 for H₁₀. Use `detWithin` with loose bounds, or `det_ne_zero_of_solveCheck` when you
   only need invertibility.
-- Square systems only. There is no least-squares solver, and no GPU path.
+- Square systems only. There is no least-squares solver.
+- **GPU path.** Opt-in and Linux-only (CUDA driver + NVRTC at run time). It accelerates the
+  trusted interval products and the binary64 RN certificate products; the approximate inverse,
+  the Jacobi sweeps and the double-double certificate helpers stay on one CPU core. GB10
+  numbers are in [GPU](#gpu-opt-in); a data-centre GPU with full-rate fp64 should do much
+  better, but this has not been measured.
