@@ -1066,6 +1066,77 @@ def linTests : IO Nat := do
   fails := fails + exFails
   return fails
 
+
+def eigTests : IO Nat := do
+  let mut fails := 0
+  -- 1. mulXP C vs Lean spec, bit-exact.
+  let mut s : UInt64 := 0x1234ABCD
+  let mut nCases := 0
+  let mut bad := 0
+  for n in [0, 1, 2, 3, 5, 8, 13] do
+    for rep in [0:4] do
+      let special := rep % 2 == 1
+      let mut lo : Array Float := #[]
+      let mut hi : Array Float := #[]
+      let mut x : Array Float := #[]
+      for _ in [0:n*n] do
+        s := xorshift s; let a := randFloat s special
+        s := xorshift s; let b := randFloat s special
+        lo := lo.push (min a b); hi := hi.push (max a b)
+        s := xorshift s; x := x.push (randFloat s special)
+      let A : IMat := ⟨n, ⟨lo⟩, ⟨hi⟩⟩
+      let X := FloatArray.mk x
+      let u := Lin.mulXPOut A X
+      let v := Lin.mulXPSpec A X
+      nCases := nCases + 1
+      if u.size != v.size then bad := bad + 1
+      else for k in [0:u.size] do
+        if !sameBitsOrNaN u[k]! v[k]! then bad := bad + 1
+  IO.println s!"mulXP C vs spec: {nCases} cases, {bad} mismatches"
+  fails := fails + bad
+  -- 2. Exact eigenvalues lie in the enclosures; Hilbert 1..11 is PD; singular certs fail.
+  let mut evFails := 0
+  let A2 := IMat.ofFn 2 fun i j => ofRat (if i == j then 2 else 1 : Rat)
+  if !Lin.eigOK A2 then evFails := evFails + 1
+  let g2 := Lin.eigI A2
+  if !Lin.eigDisjoint g2 then evFails := evFails + 1
+  if !ivContains (g2.getD 0 ⟨0,0⟩) 1 then evFails := evFails + 1
+  if !ivContains (g2.getD 1 ⟨0,0⟩) 3 then evFails := evFails + 1
+  if !Lin.eigIsPD A2 then evFails := evFails + 1
+  let D := IMat.ofFn 4 fun i j => ofRat (if i == j then (i + 1 : Rat) else 0)
+  if !Lin.eigOK D then evFails := evFails + 1
+  let gD := Lin.eigI D
+  for i in [0:4] do
+    if !ivContains (gD.getD i ⟨0,0⟩) (i + 1 : Rat) then evFails := evFails + 1
+  -- I + J (all-ones): evs 1 (mult 2) and 4.
+  let AJ := IMat.ofFn 3 fun i j => ofRat (if i == j then 2 else 1 : Rat)
+  if !Lin.eigOK AJ then evFails := evFails + 1
+  let gJ := Lin.eigI AJ
+  let mut hit1 := 0; let mut hit4 := 0
+  for i in [0:3] do
+    if ivContains (gJ.getD i ⟨0,0⟩) 1 then hit1 := hit1 + 1
+    if ivContains (gJ.getD i ⟨0,0⟩) 4 then hit4 := hit4 + 1
+  if hit1 < 2 || hit4 < 1 then evFails := evFails + 1
+  let hilb := fun n => IMat.ofFn n fun i j => ofRat (1 / (i + j + 1 : Rat))
+  for n in [1:12] do
+    if !Lin.eigIsPD (hilb n) then evFails := evFails + 1
+  if !Lin.eigOK (hilb 20) then evFails := evFails + 1
+  -- a zero "eigenvector matrix" must be rejected
+  let Z := FloatArray.ofFn 4 fun _ => (0 : Float)
+  if Lin.eigCheck A2 ⟨Z, Z, Z, FloatArray.ofFn 2 fun _ => 1⟩ then evFails := evFails + 1
+  -- interval box around [[2,1],[1,2]]
+  let B := IMat.ofFn 2 fun i j =>
+    let q : Rat := if i == j then 2 else 1
+    let r : Rat := 1 / 1000000
+    ⟨(q - r : Interval64).lo, (q + r : Interval64).hi⟩
+  if !Lin.eigOK B then evFails := evFails + 1
+  let gB := Lin.eigI B
+  if !ivContains (gB.getD 0 ⟨0,0⟩) 1 then evFails := evFails + 1
+  if !ivContains (gB.getD 1 ⟨0,0⟩) 3 then evFails := evFails + 1
+  IO.println s!"eigenvalue enclosures (2x2, diagonal, I+J, Hilbert 1..11 PD, H20, rejected X=0, box): {evFails} failures"
+  fails := fails + evFails
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
   IO.println s!"C backend: {backendName}"
@@ -1262,13 +1333,14 @@ def main : IO UInt32 := do
   let nsFails ← nsTests
   IO.println "----- verified linear algebra -----"
   let linFails ← linTests
+  let eigFails ← eigTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} ckern={cFails2}"
     return 1

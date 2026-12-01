@@ -18,6 +18,7 @@ import RealFPMathlib.LinDetAlg
 import RealFPMathlib.LinDet
 import RealFPMathlib.LinEig
 import RealFPMathlib.Examples.LinSolve
+import RealFPMathlib.Examples.LinEig
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo
 import RealFPMathlib.Examples.AMGM
