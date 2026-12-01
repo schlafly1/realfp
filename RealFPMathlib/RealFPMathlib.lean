@@ -28,6 +28,7 @@ import RealFPMathlib.LinDetAlg
 import RealFPMathlib.LinDet
 import RealFPMathlib.LinEigAlg
 import RealFPMathlib.LinEig
+import RealFPMathlib.LinCountAlg
 import RealFPMathlib.LinSolve128
 import RealFPMathlib.LinEig128
 import RealFPMathlib.LinGpu
