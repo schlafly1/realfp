@@ -6,6 +6,16 @@ between minor versions.
 
 ## Unreleased
 
+- **Pure-Lean backend** ([docs/PURE_LEAN.md](docs/PURE_LEAN.md)): the library builds and runs
+  with no C compiler and no loadable library, so it works on native Windows with Smart App Control.
+  Kernels are attached with `@[iv64_by cImpl pureImpl]` (replacing `@[implemented_by]`; theorems are
+  unchanged). The lakefile picks C when a working compiler exists (WSL, Linux, macOS: unchanged, full
+  speed) and pure Lean on Windows or without a compiler; `IV64_BACKEND=pure` / `-Kbackend=pure`
+  forces it. New: `Interval64/Pure.lean` (directed `+ - × ÷ √` from round-to-nearest plus
+  error-free transformations; bit-identical to C, tested on 5 M random cases per operation),
+  `Interval64/PureKernels.lean` (untrusted helpers), `Interval64/Backend.lean`, `interval64_puretest`
+  and `interval64_purebench`. Speed: scalar ops about half of C, `linCheck` about 90× slower.
+  `RealFPMathlib`'s optional grid C checker is skipped when there is no `cc`.
 - **Verified least squares, minimum-norm solutions, rank and pseudo-inverse bounds**
   ([docs/LINALG.md](docs/LINALG.md#least-squares-minimum-norm-rank-and-σ_min)). For an `m × n`
   point or interval matrix `A` and right-hand side `b`: enclosures of the least-squares solution

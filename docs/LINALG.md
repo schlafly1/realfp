@@ -880,6 +880,11 @@ on `augMat α A`, so `linCheckGpu` can be used on that matrix directly (not benc
 
 ## Limitations
 
+- **Pure-Lean backend (no C compiler, native Windows).** Results are bit-identical to the C
+  kernels, but the checks run about 90× slower (`linCheck` on a random 200 × 200 matrix: 2.1 s
+  compiled, versus 23 ms with C; under `native_decide` in the interpreter a random 100 × 100
+  `solveCheck` takes about 40 s). Small systems (Hilbert up to `n = 12` in double-double) take
+  seconds. See [PURE_LEAN.md](PURE_LEAN.md).
 - **`native_decide` only.** There is no kernel (`decide`) path. Proofs trust the Lean
   compiler and the C kernels; examples add the `native_decide` axiom (`#print axioms`).
 - **Ill-conditioning (linear systems and determinants).** The binary64 check needs

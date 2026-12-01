@@ -60,7 +60,9 @@ cd RealFPMathlib && lake exe cache get && lake build
 the C library headers is required, even in kernel mode (Lean's bundled clang
 has no libc headers). Lake uses `$CC` if set, else the first of `cc`, `gcc`,
 `clang` it finds; gcc and clang both work. On Windows use WSL (see
-[Getting started](docs/GETTING_STARTED.md#2-choose-your-path)).
+[Getting started](docs/GETTING_STARTED.md#2-choose-your-path)); without a C compiler, and on
+native Windows, a slower **pure-Lean backend** is selected automatically
+([docs/PURE_LEAN.md](docs/PURE_LEAN.md)).
 
 - **x86-64.** The AVX-512 backend (embedded rounding) is used when the compiler
   reports AVX-512F for the host (`cc -march=native`); otherwise the portable
@@ -111,6 +113,7 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [Reference](docs/REFERENCE.md) — operations, theorems, kernels, tactics, and precision 128
 - [Comparisons](docs/COMPARISONS.md) — FloatLib, LeanCert, and two research showcases
 - [Limitations](docs/LIMITATIONS.md) — known gaps
+- [Pure-Lean backend](docs/PURE_LEAN.md) — no C compiler / native Windows, speed and tests
 - [Verified linear algebra](docs/LINALG.md) — certified solutions of `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures with spectral-radius / Hurwitz / Schur checks for nonsymmetric ones, and least-squares / minimum-norm solutions of rectangular systems with rank and `σ_min` / pseudo-inverse bounds (approximate inverse / Jacobi + interval contraction and Gershgorin, C kernels, `native_decide`)
 - [Sum-of-squares certificates](docs/SOS.md) — `realfp_sos`: exact polynomial inequalities, global or under polynomial hypotheses, with an untrusted SDP search tool (`sos/`)
 - [GPU / many-box proofs](docs/GPU.md) — opt-in `interval_grid` and the `realfp-grid` search tool (CUDA or CPU) for problems needing 10⁵–10¹⁰ boxes; when to use it, trust, showcases

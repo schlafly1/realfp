@@ -49,6 +49,8 @@ these routines need (`math.h`, `fenv.h`, …), so a normal system C compiler is
 required: `gcc` on Linux and in WSL, Apple's `clang` on macOS. This is needed even
 if you only use the default, kernel-checked mode: the tactics search for
 certificates using the C routines, and only the final check runs in Lean's kernel.
+Without a C compiler (and on native Windows) realfp automatically builds a slower
+**pure-Lean backend** instead, see [PURE_LEAN.md](PURE_LEAN.md).
 
 **Which processor?** Nothing to choose. On x86-64 processors that have AVX-512
 (for example AMD Zen 4/5, many Intel Xeons) realfp uses it; on everything else
@@ -60,18 +62,18 @@ Both give bit-identical results, and the theorems are the same either way.
 | You have | Recommended path | Tested? |
 |---|---|---|
 | Windows 11 (or 10) | **WSL** (Linux inside Windows), §3, then §6–8 | yes |
+| Windows without WSL | pure-Lean backend, [Native Windows](#native-windows-pure-lean-backend) (slower, partly tested) | partly |
 | Linux (Ubuntu, Debian, Fedora, …) | §4, then §6–8 | yes (Ubuntu 24.04) |
 | macOS (Apple Silicon or Intel) | §5, then §6–8 | **not tested** |
 | Only a web browser | GitHub Codespaces, §9 | container tested; Codespaces itself not tested |
 
-**Why not native Windows?** It does not work reliably yet. On our Windows 11 test
-machine, realfp's C code compiled natively (with
-[llvm-mingw](https://github.com/mstorsjo/llvm-mingw)), but Windows' **Smart App
-Control** blocked Lean from loading the freshly compiled library (`error loading
-library … .dll: 4551`). Smart App Control cannot be switched back on once it is
-turned off, so we do not ask you to turn it off. WSL avoids the problem entirely,
-and is also much faster for Lean (no antivirus scanning of thousands of files).
-If you try native Windows anyway, see [Native Windows](#native-windows-experimental).
+**WSL or native Windows?** WSL is the recommended path: it gives the full C speed and
+is much faster for Lean (no antivirus scanning of thousands of files). Native Windows
+now works through a slower pure-Lean backend that needs no C compiler and loads no
+library, which is what Windows' **Smart App Control** blocks (`error loading library …
+.dll: 4551` for freshly compiled libraries). Smart App Control cannot be switched back on
+once it is turned off, so we do not ask you to turn it off. See
+[Native Windows](#native-windows-pure-lean-backend) for what has been tested.
 
 ---
 
@@ -466,17 +468,31 @@ in the terminal first, then *Restart File* (∀ menu → *Server* → *Restart F
 Make sure you opened the `RealFPMathlib` folder (or your project folder), not the
 top-level `realfp` folder.
 
-### Native Windows (experimental)
+### Native Windows (pure-Lean backend)
 
-Not recommended (see §2). What we found on Windows 11: elan and Lean install
-natively (with Git for Windows), and `lake exe cache get` works. realfp's C code
-needs a MinGW C compiler; with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
-on the `PATH` (it provides `cc`) the C code compiles. Loading the compiled
-library then failed with `error loading library … .dll: 4551` because **Smart
-App Control** blocked it (Windows Security → App & browser control → Smart App
-Control). On a machine where Smart App Control is off (it is off on many
-machines, e.g. after an upgrade from Windows 10), native Windows may work; this is
-untested. Use WSL instead if you can.
+WSL (§3) is still the recommended way: full speed and a much faster Lean. If you want to stay on
+native Windows, realfp has a **pure-Lean backend** ([PURE_LEAN.md](PURE_LEAN.md)): no C compiler, no
+DLL. The lakefile selects it by itself on Windows (and whenever no C compiler works); to force it
+anywhere, set `IV64_BACKEND=pure` or build with `lake build -Kbackend=pure`. To force C instead,
+`-Kbackend=c` (this needs a MinGW compiler such as
+[llvm-mingw](https://github.com/mstorsjo/llvm-mingw), and Smart App Control may block the
+library it builds).
+
+What we tested, on one Windows 11 machine with Smart App Control enforced and Lean **v4.35.0**
+(the repository pins v4.36.0): the core library builds without any C compiler; the differential
+test executable (`lake build interval64_puretest`) links and runs with no mismatches; and
+`native_decide` on linear-algebra checks (8 × 8 Hilbert, random 50 × 50) runs in `lake env lean` in
+about 13 s with no library loaded. What did **not** work: on that machine the v4.36.0 `lake.exe` and
+`lean.exe` were blocked by Smart App Control ("An Application Control policy has blocked this
+file", error 4551), while v4.35.0 and v4.14.0 ran; this looks like Microsoft's cloud reputation check
+on a new release and may clear with time. A second test executable built the same way was also
+blocked. We did not test the Mathlib layer on native Windows (it passes in the pure no-`cc` mode on
+Linux). If Lake is blocked, use WSL.
+
+Speed: the pure backend is about 2× slower than C on scalar operations and about 90× slower on
+large linear algebra (`linCheck` n = 200: 2 s instead of 23 ms), and `native_decide` runs in the
+interpreter (a random 100 × 100 `solveCheck` takes about 40 s). Typical examples (Hilbert 12,
+polynomial and Taylor bounds) take seconds. Details in [PURE_LEAN.md](PURE_LEAN.md#speed).
 
 ### Optional: GPU many-box proofs
 
