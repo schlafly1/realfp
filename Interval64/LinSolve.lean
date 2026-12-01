@@ -256,5 +256,29 @@ def suggestBounds (A : IMat) (B : IRect) : List Bound :=
     let e := enclOf B.cols out i l
     (i, l, (Spec.bitsToRat? e.lo.toBits).getD 0, (Spec.bitsToRat? e.hi.toBits).getD 0)
 
+
+/-! ### Building interval data from rationals -/
+
+/-- `[lo, hi]` rounded outward from rationals. -/
+def ratIv (lo hi : Rat) : Interval64 := ⟨(lo : Interval64).lo, (hi : Interval64).hi⟩
+
+/-- Interval matrix with entries `[lo i j, hi i j]` (rational, rounded outward). -/
+def boxMat (n : Nat) (lo hi : Nat → Nat → Rat) : IMat := IMat.ofFn n fun i j => ratIv (lo i j) (hi i j)
+
+/-- Interval matrix with rational entries `q i j` (rounded outward). -/
+def ratMat (n : Nat) (q : Nat → Nat → Rat) : IMat := IMat.ofFn n fun i j => (q i j : Interval64)
+
+/-- Interval `rows × cols` matrix with entries `[lo i j, hi i j]`. -/
+def boxRect (r c : Nat) (lo hi : Nat → Nat → Rat) : IRect :=
+  IRect.ofFn r c fun i j => ratIv (lo i j) (hi i j)
+
+/-- Interval `rows × cols` matrix with rational entries `q i j`. -/
+def ratRect (r c : Nat) (q : Nat → Nat → Rat) : IRect := IRect.ofFn r c fun i j => (q i j : Interval64)
+
+/-- Outward rounding of the enclosure to multiples of `1 / den` (untrusted helper):
+    `(i, l, ⌊lo·den⌋/den, ⌈hi·den⌉/den)`. -/
+def roundBounds (den : Nat) (bs : List Bound) : List Bound :=
+  bs.map fun (i, l, lo, hi) => (i, l, ((lo * den).floor : Rat) / den, ((hi * den).ceil : Rat) / den)
+
 end Lin
 end Interval64

@@ -265,6 +265,13 @@ theorem mem_encl_of_linCheck {A : IMat} {B : IRect} {R Xt D : FloatArray}
   rw [this]; exact (hs i l).1
 
 
+
+/-- `solveCheck A B = true` (e.g. by `native_decide`) → every real `A' ∈ A` is invertible. -/
+theorem det_ne_zero_of_solveCheck {A : IMat} {B : IRect} (h : solveCheck A B = true)
+    {A' : Matrix (Fin A.n) (Fin A.n) ℝ} (hA : A.Mem A') {B' : Matrix (Fin A.n) (Fin B.cols) ℝ}
+    (hB : B.Mem B') : A'.det ≠ 0 :=
+  det_ne_zero_of_linCheck h hA hB
+
 /-! ### Rational bounds, vectors, inverses -/
 
 theorem bounds_of_certWithin {A : IMat} {B : IRect} {c : LinCert} {bnds : List Bound}
@@ -347,5 +354,74 @@ theorem inv_bounds_of_solveWithin {A : IMat} {bnds : List Bound}
   refine ⟨hd, fun i j lo hi hm => ?_⟩
   have := hbd i (Fin.cast (eye_cols A.n).symm j) lo hi (by simpa using hm)
   simpa using this
+
+
+/-! ### Membership for matrices built from rationals -/
+
+theorem rect_get_ofFn {r c : ℕ} {f : ℕ → ℕ → Interval64} {i j : ℕ} (hi : i < r) (hj : j < c) :
+    (IRect.ofFn r c f).get i j = f i j := by
+  simp only [IRect.get, IRect.ofFn]
+  rw [fget_ofFn (idx_lt' hi hj), fget_ofFn (idx_lt' hi hj)]
+  simp only [idx_div hj, idx_mod hj]
+
+theorem mem_ratIv {lo hi : ℚ} {x : ℝ} (h1 : (lo : ℝ) ≤ x) (h2 : x ≤ (hi : ℝ)) :
+    x ∈ ratIv lo hi := by
+  obtain ⟨⟨hl, hl'⟩, -⟩ := mem_toSet_iff_toE.1 (ratCoe_mem lo)
+  obtain ⟨-, ⟨hh, hh'⟩⟩ := mem_toSet_iff_toE.1 (ratCoe_mem hi)
+  exact mem_toSet_of_toE (I := ratIv lo hi) hl hh
+    (hl'.trans (EReal.coe_le_coe_iff.2 h1)) ((EReal.coe_le_coe_iff.2 h2).trans hh')
+
+theorem boxMat_mem {n : ℕ} {lo hi : ℕ → ℕ → ℚ} {A' : Matrix (Fin n) (Fin n) ℝ}
+    (h : ∀ i j : Fin n, (lo i j : ℝ) ≤ A' i j ∧ A' i j ≤ hi i j) : (boxMat n lo hi).Mem A' := by
+  intro i j
+  obtain ⟨i, hi⟩ := i
+  obtain ⟨j, hj⟩ := j
+  change i < n at hi
+  change j < n at hj
+  show A' ⟨i, hi⟩ ⟨j, hj⟩ ∈ (IMat.ofFn n _).get i j
+  rw [get_ofFn hi hj]
+  exact mem_ratIv (h ⟨i, hi⟩ ⟨j, hj⟩).1 (h ⟨i, hi⟩ ⟨j, hj⟩).2
+
+theorem ratMat_mem (n : ℕ) (q : ℕ → ℕ → ℚ) :
+    (ratMat n q).Mem (Matrix.of fun i j : Fin n => ((q i j : ℚ) : ℝ)) := by
+  intro i j
+  obtain ⟨i, hi⟩ := i
+  obtain ⟨j, hj⟩ := j
+  change i < n at hi
+  change j < n at hj
+  show ((q i j : ℚ) : ℝ) ∈ (IMat.ofFn n _).get i j
+  rw [get_ofFn hi hj]
+  exact ratCoe_mem _
+
+theorem boxRect_mem {r c : ℕ} {lo hi : ℕ → ℕ → ℚ} {B' : Matrix (Fin r) (Fin c) ℝ}
+    (h : ∀ (i : Fin r) (j : Fin c), (lo i j : ℝ) ≤ B' i j ∧ B' i j ≤ hi i j) :
+    (boxRect r c lo hi).Mem (n := r) B' := by
+  intro i j
+  obtain ⟨j, hj⟩ := j
+  change j < c at hj
+  show B' i ⟨j, hj⟩ ∈ (IRect.ofFn r c _).get i j
+  rw [rect_get_ofFn i.isLt hj]
+  exact mem_ratIv (h i ⟨j, hj⟩).1 (h i ⟨j, hj⟩).2
+
+theorem ratRect_mem (r c : ℕ) (q : ℕ → ℕ → ℚ) :
+    (ratRect r c q).Mem (n := r) (Matrix.of fun (i : Fin r) (j : Fin c) => ((q i j : ℚ) : ℝ)) := by
+  intro i j
+  obtain ⟨j, hj⟩ := j
+  change j < c at hj
+  show ((q i j : ℚ) : ℝ) ∈ (IRect.ofFn r c _).get i j
+  rw [rect_get_ofFn i.isLt hj]
+  exact ratCoe_mem _
+
+/-- Column vector `b` with rational entries `q i 0`: `b i ∈ (ratRect n 1 q).get i 0`. -/
+theorem ratRect_vec_mem (n : ℕ) (q : ℕ → ℕ → ℚ) (i : Fin n) :
+    ((q i 0 : ℚ) : ℝ) ∈ (ratRect n 1 q).get i 0 := by
+  rw [ratRect, rect_get_ofFn i.isLt (by omega)]
+  exact ratCoe_mem _
+
+theorem boxRect_vec_mem {n : ℕ} {lo hi : ℕ → ℕ → ℚ} {b : Fin n → ℝ}
+    (h : ∀ i : Fin n, (lo i 0 : ℝ) ≤ b i ∧ b i ≤ hi i 0) (i : Fin n) :
+    b i ∈ (boxRect n 1 lo hi).get i 0 := by
+  rw [boxRect, rect_get_ofFn i.isLt (by omega)]
+  exact mem_ratIv (h i).1 (h i).2
 
 end RealFP.Lin
