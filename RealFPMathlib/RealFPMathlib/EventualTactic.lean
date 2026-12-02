@@ -1,0 +1,638 @@
+/-
+The `eventually_bound` tactic and the `#realfp_eventually` command (`docs/EVENTUAL_BOUNDS.md`).
+-/
+import RealFPMathlib.Eventual
+import RealFPMathlib.IntervalTactic
+import RealFPMathlib.FiniteSumTactic
+
+open Lean Meta Elab Tactic Elab.Command
+open Interval64 Interval64.KF RealFP.IntervalTactic RealFP.Eventual
+
+namespace RealFP.EventualTactic
+
+set_option linter.concreteInstances false
+
+/-! ### Certificate search on a half-line (untrusted, native) -/
+
+/-- Is the upper end of the box `+∞`? -/
+def hiInf (X : KI) : Bool := X.hi == infBits
+
+/-- Split point for the half-line `[lo, +∞]`: `max (2 lo) (lo + 1)` (a float, exact). -/
+def tailSplit (X : KI) : Option Nat :=
+  let lo := toFl X.lo
+  let m := if lo < 1 then lo + 1 else 2 * lo
+  if m.isInf || m.isNaN || !(lo < m) then none else some m.toBits.toNat
+
+variable [ExtTbl]
+
+/-- Search a `DCert` for `g (e x)` on a one-variable box whose upper end may be `+∞`: on a
+half-line, try the tail directly (leaf, monotonicity towards the finite end, derivative signs),
+else split off the bounded piece `[lo, m]` (ordinary `searchD`) and continue on `[m, +∞]`. -/
+partial def searchTail (cfg : Cfg) (budget : Nat) (e : IExpr) (g : KI → Bool) (upper : Bool)
+    (tailDepth : Nat) (env : List KI) : StateM Nat (Option DCert) := do
+  let X := env.getD 0 zeroK
+  if !hiInf X then
+    return ← searchD cfg.deriv budget e g upper cfg.order true cfg.depth env
+  if let some c ← searchD cfg.deriv budget e g upper cfg.order false 0 env then return some c
+  if tailDepth == 0 || (← get) ≥ budget then return none
+  let some m := tailSplit X | return none
+  let some l ← searchD cfg.deriv budget e g upper cfg.order true cfg.depth [⟨X.lo, m⟩] | return none
+  let some r ← searchTail cfg budget e g upper (tailDepth - 1) [⟨m, X.hi⟩] | return none
+  return some (.split 0 m l r)
+
+end RealFP.EventualTactic
+
+namespace RealFP.EventualTactic
+
+/-! ### Options -/
+
+structure ECfg where
+  icfg : Cfg := {}
+  /-- Native evaluations per certificate search. -/
+  budget : Nat := 200000
+  /-- Half-line splits `[a, 2a]` before the remaining tail must be handled in one piece. -/
+  tailDepth : Nat := 64
+  /-- Cut-off for `∃ N, …` / `∀ᶠ` goals (default: searched). -/
+  cutoff : Option Nat := none
+  /-- Finitely many natural numbers checked one by one before the tail certificate. -/
+  maxPoints : Nat := 256
+  /-- Allowed strategies (`(strategy := plain|log|exp|inv|all)`). -/
+  strategy : Name := `all
+  /-- Discrete-step method for sums / factorials. -/
+  steps : Bool := true
+
+initialize registerTraceClass `eventually
+
+/-! ### Small helpers -/
+
+def ratE (q : ℚ) : Expr := toExpr q
+
+/-- `((q : ℚ) : ℝ)` as an expression. -/
+def ratRealE (q : ℚ) : MetaM Expr := mkAppOptM ``Rat.cast #[mkConst ``Real, none, ratE q]
+
+def runTacOn (ty : Expr) (tac : TacticM Unit) : TacticM Expr := do
+  let m ← mkFreshExprMVar ty
+  let saved ← getGoals
+  setGoals [m.mvarId!]
+  try tac finally pure ()
+  let rest ← getGoals
+  setGoals saved
+  unless rest.isEmpty do throwError "eventually_bound: internal error, unsolved goals {rest}"
+  instantiateMVars m
+
+/-- Try `k`; on failure restore the state and return the error message. -/
+def attempt (k : TacticM Unit) : TacticM (Option MessageData) := do
+  let s ← saveState
+  try k; return none
+  catch ex => s.restore; return some ex.toMessageData
+
+def fmtQ (q : ℚ) : String := fmtRat q
+
+/-! ### The one-variable tail prover (`∀ x, X ≤ x → A ⋈ B`) -/
+
+/-- Kind of comparison of an oriented goal `f ⋈ c`. -/
+structure Orient where
+  f : Expr
+  c : ℚ
+  upper : Bool
+  strict : Bool
+
+/-- Orient `l ⋈ r` (`⋈` is `≤` or `<`): numeral on one side, else move everything left. -/
+def orient (strict : Bool) (l r : Expr) : TacticM Orient := do
+  if let some c ← ratOf? r then return ⟨l, c, true, strict⟩
+  if let some c ← ratOf? l then return ⟨r, c, false, strict⟩
+  let lem := if strict then ``lt_of_sub else ``le_of_sub
+  let gs ← (← getMainGoal).apply (mkConst lem)
+  replaceMainGoal gs
+  return ⟨← mkAppM ``HSub.hSub #[l, r], 0, true, strict⟩
+
+def goalPred (o : Orient) : (KI → Bool) × Name :=
+  let cK := KI.ofRat o.c
+  match o.strict, o.upper with
+  | false, true => (gLe cK.lo, ``gLe)
+  | true, true => (gLt cK.lo, ``gLt)
+  | false, false => (gGe cK.hi, ``gGe)
+  | true, false => (gGt cK.hi, ``gGt)
+
+def gArg (o : Orient) : Expr :=
+  mkApp (mkConst (if o.upper then ``KI.lo else ``KI.hi)) (mkApp (mkConst ``KI.ofRat) (ratE o.c))
+
+/-- Native point check `e(p) ⋈ c` (the same Boolean the kernel checks). -/
+def ptCheck [ExtTbl] (o : Orient) (e : IExpr) (p : ℚ) : Bool :=
+  match o.strict, o.upper with
+  | false, true => ptLe e p o.c | true, true => ptLt e p o.c
+  | false, false => ptGe e p o.c | true, false => ptGt e p o.c
+
+/-- Rigorously false at `p` (the enclosure lies entirely on the wrong side). -/
+def ptFalse [ExtTbl] (o : Orient) (e : IExpr) (p : ℚ) : Bool :=
+  let F := evalF [KI.ofRat p] e
+  let c := KI.ofRat o.c
+  match o.strict, o.upper with
+  | false, true => gGt c.hi F | true, true => gGe c.hi F
+  | false, false => gLt c.lo F | true, false => gLe c.lo F
+
+def ptStr [ExtTbl] (e : IExpr) (p : ℚ) : String :=
+  let F := evalF [KI.ofRat p] e
+  s!"[{fmtFloat (toFl F.lo)}, {fmtFloat (toFl F.hi)}]"
+
+/-- A certificate for the tail: direct (`inl`) or monotone with the end point (`inr`). -/
+inductive TailCert where
+  | direct (c : DCert)
+  | mono (inc : Bool) (dc : DCert)
+
+/-- Native search for a tail certificate of `e ⋈ c` on `[X, ∞)`. -/
+def findTail [ExtTbl] (cfg : ECfg) (o : Orient) (e : IExpr) (X : ℚ) : Option TailCert × Nat :=
+  Id.run do
+  let env := [halfK X]
+  let (g, _) := goalPred o
+  let (c1, n1) := (searchTail cfg.icfg cfg.budget e g o.upper cfg.tailDepth env).run 0
+  if let some c := c1 then return (some (.direct c), n1)
+  -- monotone towards the finite end `X`, the bound checked at `X`
+  let inc := !o.upper
+  if domOK env e && ptCheck o e X then
+    let gs := if inc then gGe zeroHi else gLe zeroLo
+    let (c2, n2) := (searchTail cfg.icfg cfg.budget (e.deriv 0) gs (!inc) cfg.tailDepth env).run 0
+    if let some dc := c2 then return (some (.mono inc dc), n1 + n2)
+    return (none, n1 + n2)
+  return (none, n1)
+
+/-- `((X : ℚ) : ℝ) ≤ x` from the hypothesis `hx : X' ≤ x`. -/
+def castHyp (X : ℚ) (x hx : Expr) : TacticM Expr := do
+  let ty ← mkAppM ``LE.le #[← ratRealE X, x]
+  runTacOn ty do
+    let h := mkIdent `hx_
+    let g ← getMainGoal
+    let g ← g.assert `hx_ (← inferType hx) hx
+    let (_, g) ← g.intro1P
+    setGoals [g]
+    evalTactic (← `(tactic| first | (push_cast; linarith [$h:ident]) | (norm_num at *; linarith)))
+
+/-- Prove the current goal `∀ x, X ≤ x → l ⋈ r` (`⋈` ∈ `≤ <`, one comparison) directly with a
+half-line certificate. -/
+def coreDirect [ExtTbl] (cfg : ECfg) (refute : Bool := false) : TacticM Unit := do
+  let goal ← getMainGoal
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let .forallE nm _ _ _ := t | throwError "eventually_bound: expected `∀ x, X ≤ x → …`, got {t}"
+  let (fvs, g) ← goal.introN 2 [nm, `hx]
+  replaceMainGoal [g]
+  g.withContext do
+  let x := mkFVar fvs[0]!
+  let hx := mkFVar fvs[1]!
+  let hxTy ← whnfR (← instantiateMVars (← inferType hx))
+  let some (_, Xe, _) := hxTy.le? | throwError "eventually_bound: expected a hypothesis `X ≤ x`, got {hxTy}"
+  let some X ← ratOf? Xe | throwError "eventually_bound: the lower end {Xe} is not a rational numeral"
+  let body ← whnfR (← instantiateMVars (← g.getType))
+  let (strict, l, r) ← match body.le?, body.lt? with
+    | some (_, l, r), _ => pure (false, l, r)
+    | _, some (_, l, r) => pure (true, l, r)
+    | _, _ => throwError "eventually_bound: unsupported comparison {body}"
+  let o ← orient strict l r
+  let goal ← getMainGoal
+  goal.withContext do
+  let e ← reify #[x] o.f
+  -- refuse rigorously false claims
+  for p in [X, X + 1, 2 * X + 1, 10 * X + 10, 1000 * X + 1000] do
+    if refute && ptFalse o e p then
+      throwError "eventually_bound: the claim is false at {nm} = {fmtQ p}: the expression is in \
+        {ptStr e p}, {if o.upper then "above" else "below"} {fmtQ o.c}"
+  let (tc?, evals) := findTail cfg o e X
+  let some tc := tc? | throwError "eventually_bound: no half-line certificate on [{fmtQ X}, ∞) \
+    ({evals} evaluations); at {nm} = {fmtQ X} the expression is in {ptStr e X}"
+  withCurrHeartbeats do
+  let eE := iexprToExpr e
+  let XE := ratE X
+  let cE := ratE o.c
+  let (_, gName) := goalPred o
+  let gE := mkApp (mkConst gName) (gArg o)
+  let envE ← mkListLit (mkConst ``KI) [mkApp (mkConst ``halfK) XE]
+  let hx' ← castHyp X x hx
+  let pf ← match tc with
+    | .direct cert =>
+      trace[eventually] "direct certificate: {dLeaves cert} boxes {dStats cert}, {evals} evaluations"
+      let hM ← proveCheckD cfg.icfg.chunk eE gE (toExpr o.upper) cert envE
+      let thm := match o.strict, o.upper with
+        | false, true => ``tail_le | true, true => ``tail_lt
+        | false, false => ``tail_ge | true, false => ``tail_gt
+      pure (mkAppN (← mkC thm) #[eE, XE, cE, dcertToExpr cert, hM, x, hx'])
+    | .mono inc dc =>
+      trace[eventually] "monotone tail ({if inc then "increasing" else "decreasing"}): derivative \
+        certificate {dLeaves dc} boxes, {evals} evaluations"
+      let dE := mkAppN (mkConst ``IExpr.deriv) #[toExpr (0 : Nat), eE]
+      let (gs, gsN) := if inc then (mkApp (mkConst ``gGe) (mkConst ``zeroHi), ``gGe)
+        else (mkApp (mkConst ``gLe) (mkConst ``zeroLo), ``gLe)
+      let _ := gs; let _ := gsN
+      let hD ← proveCheckD cfg.icfg.chunk dE gs (toExpr (!inc)) dc envE
+      let domE := mkApp2 (← mkC ``domOK) envE eE
+      let hDom ← runTacOn (← mkEq domE (mkConst ``Bool.true)) RealFP.closeCheck
+      let ptN := match o.strict, o.upper with
+        | false, true => ``pt_le | true, true => ``pt_lt
+        | false, false => ``pt_ge | true, false => ``pt_gt
+      let ptApp := mkAppN (← mkC ptN) #[eE, XE, cE]
+      let .forallE _ hPtTy _ _ ← whnf (← inferType ptApp) | throwError "eventually_bound: internal"
+      let hPt ← runTacOn hPtTy RealFP.closeCheck
+      let hm := mkAppN (← mkC (if inc then ``tail_monotone else ``tail_antitone))
+        #[eE, XE, dcertToExpr dc, hDom, hD]
+      let close := match o.strict, o.upper with
+        | false, true => ``le_of_mono | true, true => ``lt_of_mono
+        | false, false => ``ge_of_mono | true, false => ``gt_of_mono
+      let fn ← withLocalDeclD `y (mkConst ``Real) fun y => do
+        mkLambdaFVars #[y] (mkApp2 (← mkC ``IExpr.denote) (← mkListLit (mkConst ``Real) [y]) eE)
+      let lem ← mkAppOptM close #[fn, none, none, hm, mkApp ptApp hPt]
+      pure (mkApp2 lem x hx')
+  let pf ← instantiateMVars pf
+  closeWith o.strict (← betaPf pf)
+where
+  betaPf (pf : Expr) : MetaM Expr := do
+    let ty ← inferType pf
+    let ty' ← Meta.transform ty (post := fun e => return .done e.headBeta)
+    mkExpectedTypeHint pf ty'
+
+end RealFP.EventualTactic
+
+namespace RealFP.EventualTactic
+
+/-! ### Closed goals (single points) -/
+
+/-- Prove a closed comparison `l ⋈ r` (no variables): `norm_num` (exact), else interval
+evaluation (`pt_le` … with no variable). -/
+def proveClosed [ExtTbl] : TacticM Unit := do
+  if (← attempt (evalTactic (← `(tactic| (norm_num [Finset.sum_range_succ, Nat.factorial]; done))))).isNone then
+    return
+  evalTactic (← `(tactic| try simp only [ge_iff_le, gt_iff_lt]))
+  let goal ← getMainGoal
+  goal.withContext do
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let (strict, l, r) ← match t.le?, t.lt? with
+    | some (_, l, r), _ => pure (false, l, r)
+    | _, some (_, l, r) => pure (true, l, r)
+    | _, _ => throwError "eventually_bound: cannot prove the closed goal {t}"
+  let o ← orient strict l r
+  let goal ← getMainGoal
+  goal.withContext do
+  let e ← reify #[] o.f
+  unless ptCheck o e 0 do
+    if ptFalse o e 0 then
+      throwError "eventually_bound: false: {o.f} is in {ptStr e 0}, {if o.upper then "above" else "below"} {fmtQ o.c}"
+    throwError "eventually_bound: cannot decide {o.f} vs {fmtQ o.c}: enclosure {ptStr e 0}"
+  let eE := iexprToExpr e
+  let ptN := match o.strict, o.upper with
+    | false, true => ``pt_le | true, true => ``pt_lt
+    | false, false => ``pt_ge | true, false => ``pt_gt
+  let ptApp := mkAppN (← mkC ptN) #[eE, ratE 0, ratE o.c]
+  let .forallE _ hPtTy _ _ ← whnf (← inferType ptApp) | throwError "eventually_bound: internal"
+  let hPt ← runTacOn hPtTy RealFP.closeCheck
+  closeWith o.strict (mkApp ptApp hPt)
+
+/-! ### Strategies for `∀ x : ℝ, X ≤ x → P x` -/
+
+def logLemmas : TacticM Unit := do
+  evalTactic (← `(tactic| try simp (disch := first | positivity | assumption) only [Real.log_mul,
+    Real.log_div, Real.log_pow, Real.log_exp, Real.log_inv, Real.log_sqrt, Real.log_rpow,
+    Real.log_one, one_div]))
+
+def expLemmas : TacticM Unit := do
+  evalTactic (← `(tactic| try simp only [Real.log_exp, RealFP.Eventual.sqrt_exp',
+    RealFP.Eventual.exp_pow', RealFP.Eventual.inv_exp', RealFP.Eventual.one_div_exp']))
+
+/-- The lower end `X` of the goal `∀ x, X ≤ x → …`. -/
+def tailLower : TacticM ℚ := do
+  let goal ← getMainGoal
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let .forallE _ _ b _ := t | throwError "eventually_bound: expected `∀ x, X ≤ x → …`"
+  let .forallE _ hTy _ _ := b | throwError "eventually_bound: expected `∀ x, X ≤ x → …`"
+  let some (_, Xe, _) := hTy.le? | throwError "eventually_bound: expected `X ≤ x`, got {hTy}"
+  let some X ← ratOf? Xe | throwError "eventually_bound: the lower end {Xe} is not a rational numeral"
+  return X
+
+/-- Under `∀ x, X ≤ x → …`: introduce, run `k` (which rewrites the body), revert. -/
+def underTail (k : TacticM Unit) (pos : Bool := true) : TacticM Unit := do
+  let X ← tailLower
+  evalTactic (← `(tactic| intro $(mkIdent `x):ident $(mkIdent `hx):ident))
+  if pos && X > 0 then
+    evalTactic (← `(tactic| have hx0 : (0 : ℝ) < $(mkIdent `x) := by
+      first | (norm_num at $(mkIdent `hx):ident ⊢; linarith) | (push_cast at $(mkIdent `hx):ident ⊢; linarith)))
+  k
+  if pos && X > 0 then evalTactic (← `(tactic| clear hx0))
+  evalTactic (← `(tactic| revert $(mkIdent `x):ident))
+
+/-- The log strategy: `f ≤ g` with `f, g > 0` on the tail becomes `log f ≤ log g`. -/
+def stratLog [ExtTbl] (cfg : ECfg) (inner : TacticM Unit) : TacticM Unit := do
+  let goal ← getMainGoal
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let .forallE _ _ b _ := t | throwError "log: shape"
+  let .forallE _ _ body _ := b | throwError "log: shape"
+  let lem := if body.isAppOf ``LT.lt then ``tail_log_lt else ``tail_log_le
+  evalTactic (← `(tactic| refine $(mkIdent lem) ?_ ?_ ?_))
+  let gs ← getGoals
+  let [g1, g2, g3] := gs | throwError "log: goals"
+  for gp in [g1, g2] do
+    setGoals [gp]
+    evalTactic (← `(tactic| beta_reduce))
+    if (← attempt (evalTactic (← `(tactic| (intro x hx; positivity))))).isSome then
+      coreDirect cfg
+  setGoals [g3]
+  evalTactic (← `(tactic| beta_reduce))
+  underTail logLemmas
+  inner
+
+/-- The `x = exp u` strategy. -/
+def stratExp [ExtTbl] (_cfg : ECfg) (inner : TacticM Unit) : TacticM Unit := do
+  let X ← tailLower
+  unless X > 0 do throwError "exp: needs a positive lower end"
+  let lx := Float.log (qToF X)
+  let U : ℚ := (((lx - 1e-6) * 1000000).floor.toInt64.toInt : ℚ) / 1000000
+  let Ue ← ratRealE U
+  let Uq := toExpr U
+  let _ := Uq
+  evalTactic (← `(tactic| refine RealFP.Eventual.of_exp_subst $(← Term.exprToSyntax Ue) ?_ ?_))
+  let gs ← getGoals
+  let [g1, g2] := gs | throwError "exp: goals"
+  setGoals [g1]
+  proveClosed
+  setGoals [g2]
+  evalTactic (← `(tactic| beta_reduce))
+  underTail expLemmas (pos := false)
+  inner
+
+/-- The `x = 1 / t` strategy: the tail becomes `t ∈ (0, 1/X]`, cleared of fractions by
+`field_simp` and proved by `interval`. -/
+def stratInv (trust : Name) : TacticM Unit := do
+  let X ← tailLower
+  unless X > 0 do throwError "inv: needs a positive lower end"
+  evalTactic (← `(tactic| refine RealFP.Eventual.of_inv_subst (by norm_num) ?_))
+  evalTactic (← `(tactic| beta_reduce))
+  evalTactic (← `(tactic| intro t ht0 ht1 htp))
+  evalTactic (← `(tactic| try simp only [one_div, inv_inv] at *))
+  evalTactic (← `(tactic| try field_simp))
+  let tr := mkIdent trust
+  if trust == `inherit then evalTactic (← `(tactic| interval))
+  else evalTactic (← `(tactic| interval (trust := $tr:ident)))
+
+/-- Split `∀ x, X ≤ x → P ∧ Q` (and `Set.Icc`). -/
+partial def splitTail (k : TacticM Unit) (nat : Bool) : TacticM Unit := do
+  evalTactic (← `(tactic| try simp only [Set.mem_Icc, Set.mem_Ico, Set.mem_Ioc, Set.mem_Ioo,
+    ge_iff_le, gt_iff_lt]))
+  let goal ← getMainGoal
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let .forallE _ _ b _ := t | throwError "eventually_bound: expected `∀ x, X ≤ x → …`, got {t}"
+  let .forallE _ _ body _ := b | throwError "eventually_bound: expected `∀ x, X ≤ x → …`, got {t}"
+  if body.isAppOf ``And then
+    let lem := mkIdent (if nat then ``nat_and else ``tail_and)
+    evalTactic (← `(tactic| refine $lem ?_ ?_))
+    let gs ← getGoals
+    for g in gs do
+      setGoals [g]
+      evalTactic (← `(tactic| beta_reduce))
+      splitTail k nat
+  else k
+
+/-- Prove `∀ x : ℝ, X ≤ x → l ⋈ r` by the strategies in turn. -/
+def proveRealAtom [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
+  let mut errs : Array MessageData := #[]
+  let all := cfg.strategy == `all
+  let plain : TacticM Unit := coreDirect cfg
+  let strats : List (Name × TacticM Unit) :=
+    [(`plain, coreDirect cfg (refute := true)),
+     (`log, stratLog cfg plain),
+     (`exp, stratExp cfg (do
+        if let some _ ← attempt plain then stratLog cfg plain)),
+     (`log, stratLog cfg (stratExp cfg plain)),
+     (`inv, stratInv trust)]
+  for (nm, s) in strats do
+    unless all || cfg.strategy == nm do continue
+    match ← attempt s with
+    | none =>
+      trace[eventually] "strategy {nm}: proved"
+      return
+    | some m =>
+      trace[eventually] "strategy {nm}: {m}"
+      -- a rigorous counterexample ends the search
+      if (toString (← m.toString)).startsWith "eventually_bound: the claim is false" then throw (.error .missing m)
+      errs := errs.push m!"• {nm}: {m}"
+  throwError "eventually_bound: could not prove the tail bound.\n{MessageData.joinSep errs.toList "\n"}"
+
+def proveRealTail [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit :=
+  splitTail (proveRealAtom cfg trust) false
+
+end RealFP.EventualTactic
+
+namespace RealFP.EventualTactic
+
+/-! ### Natural-number tails `∀ n : ℕ, N ≤ n → P n` -/
+
+/-- Subterms `a ^ n` (`a : ℝ`) whose exponent is the variable `n`. -/
+partial def varPows (n : Expr) (e : Expr) (acc : Array Expr) : Array Expr :=
+  let acc := match e.getAppFnArgs with
+    | (``HPow.hPow, #[_, _, _, _, a, k]) => if k == n && !acc.contains a then acc.push a else acc
+    | _ => acc
+  match e with
+  | .app f a => varPows n a (varPows n f acc)
+  | .lam _ t b _ | .forallE _ t b _ => varPows n b (varPows n t acc)
+  | .mdata _ b => varPows n b acc
+  | _ => acc
+
+/-- Does `n` occur in `e` other than as the real cast `(n : ℝ)`? -/
+def occursRaw (n : Expr) (e : Expr) : MetaM Bool := do
+  let e' := e.replace fun s =>
+    match s.getAppFnArgs with
+    | (``Nat.cast, #[R, _, a]) => if a == n && R.isConstOf ``Real then some (mkConst ``Real.pi) else none
+    | _ => none
+  return e'.containsFVar n.fvarId!
+
+/-- `∀ n : ℕ, N ≤ n → B n` with `n` only under `(n : ℝ)`: the real-variable statement. -/
+def toReal : TacticM Unit := do
+  let goal ← getMainGoal
+  let t ← instantiateMVars (← goal.getType)
+  let .forallE nm nTy b bi := t | throwError "eventually_bound: expected `∀ n, N ≤ n → …`"
+  let .forallE _ hTy _ _ := b | throwError "eventually_bound: expected `∀ n, N ≤ n → …`"
+  let N ← withLocalDecl nm bi nTy fun n => do
+    let some (_, Ne, _) := (hTy.instantiate1 n).le? | throwError "eventually_bound: expected `N ≤ n`"
+    let some N ← natOf? Ne | throwError "eventually_bound: the cut-off {Ne} is not a numeral"
+    return N
+  let P ← withLocalDecl nm bi nTy fun n => do
+    let body := (b.instantiate1 n).bindingBody!.instantiate1 (mkConst ``True.intro)
+    let cast ← mkAppOptM ``Nat.cast #[mkConst ``Real, none, n]
+    let abst ← kabstract body cast
+    if abst.containsFVar n.fvarId! then
+      throwError "eventually_bound: `{n}` occurs other than as `({n} : ℝ)` in {body}"
+    return Expr.lam `x (mkConst ``Real) abst .default
+  let mv ← mkFreshExprMVar (← mkForallFVars #[] (← withLocalDeclD `x (mkConst ``Real) fun x => do
+    let lo ← ratRealE (N : ℚ)
+    let hx ← mkAppM ``LE.le #[lo, x]
+    mkForallFVars #[x] (← mkArrow hx (P.beta #[x]))))
+  let pf ← mkAppOptM ``nat_of_real #[P, toExpr N, mv]
+  unless ← isDefEq (← inferType pf) t do
+    throwError "eventually_bound: internal error (nat → real)"
+  goal.assign pf
+  replaceMainGoal [mv.mvarId!]
+  evalTactic (← `(tactic| try norm_num only [Rat.cast_natCast, Nat.cast_ofNat]))
+
+/-- Tail from `N` with no single points: rewrite `a ^ n`, then the real statement. -/
+def natFrom [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
+  let goal ← getMainGoal
+  let t ← instantiateMVars (← goal.getType)
+  let .forallE nm _ _ _ := t | throwError "eventually_bound: expected `∀ n, N ≤ n → …`"
+  let (fvs, g) ← goal.introN 2 [nm, `hn]
+  replaceMainGoal [g]
+  evalTactic (← `(tactic| try push_cast))
+  let g ← getMainGoal
+  let n := mkFVar fvs[0]!
+  let pows := varPows n (← instantiateMVars (← g.getType)) #[]
+  for a in pows do
+    let aS ← g.withContext (Term.exprToSyntax a)
+    let nS ← g.withContext (Term.exprToSyntax n)
+    let ok ← attempt (evalTactic (← `(tactic|
+      rw [RealFP.Eventual.pow_eq_exp_log (a := $aS) (by positivity) $nS])))
+    if let some m := ok then
+      throwError "eventually_bound: cannot rewrite `{a} ^ {n}` as `exp ({n} * log {a})`: positivity \
+        of the base failed ({m})"
+  let g ← getMainGoal
+  if ← g.withContext (occursRaw n (← instantiateMVars (← g.getType))) then
+    throwError "eventually_bound: `{n}` occurs other than as `({n} : ℝ)` (a sum or factorial): \
+      the step method is needed"
+  evalTactic (← `(tactic| revert $(mkIdent nm):ident))
+  toReal
+  proveRealTail cfg trust
+
+/-- `∀ n, N ≤ n → n < M → P n` by `interval_cases` and closed checks. -/
+def provePoints [ExtTbl] : TacticM Unit := do
+  evalTactic (← `(tactic| intro n hn1 hn2))
+  evalTactic (← `(tactic| interval_cases n))
+  let gs ← getGoals
+  for g in gs do
+    setGoals [g]
+    proveClosed
+  setGoals []
+
+/-- `∀ n, N ≤ n → P n` (one comparison): the tail from `N`, else from `M = N + 1, N + 2, N + 4, …`
+with the points `N ≤ n < M` checked one by one. -/
+def proveNatAtom [ExtTbl] (cfg : ECfg) (trust : Name) (natStep : TacticM Unit) : TacticM Unit := do
+  let N ← do
+    let t ← instantiateMVars (← (← getMainGoal).getType)
+    let .forallE nm nTy b bi := t | throwError "eventually_bound: expected `∀ n, N ≤ n → …`"
+    withLocalDecl nm bi nTy fun n => do
+      let some (_, Ne, _) := (b.bindingDomain!.instantiate1 n).le? | throwError "expected `N ≤ n`"
+      let some N ← natOf? Ne | throwError "eventually_bound: the cut-off {Ne} is not a numeral"
+      pure N
+  let first ← attempt (do
+    if let some m ← attempt (natFrom cfg trust) then
+      if cfg.steps then
+        if let some m2 ← attempt natStep then
+          throwError "{m}\n• steps: {m2}"
+      else throw (.error .missing m))
+  let some m0 := first | return
+  if (toString (← m0.toString)).contains "the claim is false" then throw (.error .missing m0)
+  let mut k := 1
+  let mut errs := #[m0]
+  while k ≤ cfg.maxPoints do
+    let M := N + k
+    let r ← attempt (do
+      evalTactic (← `(tactic| refine RealFP.Eventual.nat_split $(Syntax.mkNumLit (toString M)) ?_ ?_))
+      let gs ← getGoals
+      let [g1, g2] := gs | throwError "internal: nat_split"
+      setGoals [g2]
+      provePoints
+      setGoals [g1]
+      if let some m ← attempt (natFrom cfg trust) then
+        if cfg.steps then natStep else throw (.error .missing m))
+    match r with
+    | none => return
+    | some m =>
+      let s := toString (← m.toString)
+      if s.contains "false:" || s.contains "the claim is false" then
+        throwError "eventually_bound: refused, the claim fails at a point: {m}"
+      errs := errs.push m
+    k := 2 * k
+  throwError "eventually_bound: no proof from n ≥ {N} (also tried cut-offs up to {N + cfg.maxPoints} \
+    with the points in between checked one by one).\nFrom {N}: {m0}"
+
+end RealFP.EventualTactic
+
+namespace RealFP.EventualTactic
+
+/-! ### Entry point -/
+
+def natStepPlaceholder : TacticM Unit := throwError "the step method does not apply"
+
+def proveNatTail [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit :=
+  splitTail (proveNatAtom cfg trust natStepPlaceholder) true
+
+/-- Is the goal `∀ v : T, …` with `T` = `ℕ` (`some true`), `ℝ` (`some false`)? -/
+def forallKind : TacticM (Option Bool) := do
+  let t ← whnfR (← instantiateMVars (← (← getMainGoal).getType))
+  match t with
+  | .forallE _ ty _ _ =>
+    if ty.isConstOf ``Nat then return some true
+    if ty.isConstOf ``Real then return some false
+    return none
+  | _ => return none
+
+/-- Cut-offs tried for `∃ N, …` / `∀ᶠ` goals. -/
+def cutoffs (cfg : ECfg) : List Nat :=
+  match cfg.cutoff with
+  | some N => [N]
+  | none => [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096, 16384, 65536, 2 ^ 20, 2 ^ 24, 2 ^ 30]
+
+partial def coreGoal [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
+  evalTactic (← `(tactic| try simp only [ge_iff_le, gt_iff_lt, Set.mem_Ici]))
+  let goal ← getMainGoal
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  if t.isAppOf ``Filter.Eventually then
+    evalTactic (← `(tactic| rw [Filter.eventually_atTop]))
+    return ← coreGoal cfg trust
+  if t.isAppOf ``Exists then
+    let mut errs : Array MessageData := #[]
+    for N in cutoffs cfg do
+      let r ← attempt (do
+        evalTactic (← `(tactic| refine ⟨$(Syntax.mkNumLit (toString N)), ?_⟩))
+        evalTactic (← `(tactic| try simp only [ge_iff_le, gt_iff_lt]))
+        match ← forallKind with
+        | some true => proveNatTail { cfg with maxPoints := 0 } trust
+        | some false => proveRealTail cfg trust
+        | none => throwError "eventually_bound: expected `∃ N, ∀ n ≥ N, …`")
+      match r with
+      | none =>
+        trace[eventually] "cut-off {N}"
+        return
+      | some m =>
+        errs := errs.push m
+        if (toString (← m.toString)).contains "the claim is false" then break
+    throwError "eventually_bound: no cut-off found (tried {cutoffs cfg}); last error: {errs.back?.getD m!""}"
+  match ← forallKind with
+  | some true => proveNatTail cfg trust
+  | some false => proveRealTail cfg trust
+  | none =>
+    throwError "eventually_bound: unsupported goal {t}; expected `∀ n : ℕ, N ≤ n → P n`, \
+      `∀ x : ℝ, X ≤ x → P x`, `∃ N, ∀ n ≥ N, P n` or `∀ᶠ n in Filter.atTop, P n`, with `P` a \
+      comparison `≤ < ≥ >`, `∈ Set.Icc a b` or a conjunction"
+
+/-- `eventually_bound`: bounds for all sufficiently large `n : ℕ` or `x : ℝ`. -/
+syntax (name := eventuallyBoundTac) "eventually_bound" (ppSpace intervalOpt)* : tactic
+
+def parseECfg (opts : Array Syntax) : TacticM (ECfg × Name) := do
+  let mut cfg : ECfg := {}
+  let mut trust : Name := `inherit
+  for o in opts do
+    let k := o[1].getId
+    let v := o[3]
+    let n := v.isNatLit?
+    if k == `trust then trust := v.getId
+    else if k == `cutoff then cfg := { cfg with cutoff := n }
+    else if k == `points then cfg := { cfg with maxPoints := n.getD cfg.maxPoints }
+    else if k == `budget then cfg := { cfg with budget := n.getD cfg.budget }
+    else if k == `depth then cfg := { cfg with icfg := { cfg.icfg with depth := n.getD cfg.icfg.depth } }
+    else if k == `order then cfg := { cfg with icfg := { cfg.icfg with order := n.getD cfg.icfg.order } }
+    else if k == `strategy then cfg := { cfg with strategy := v.getId }
+    else if k == `steps then cfg := { cfg with steps := v.getId != `false }
+    else throwErrorAt o "eventually_bound: unknown option {k} (expected trust, cutoff, points, \
+      budget, depth, order, strategy, steps)"
+  return (cfg, trust)
+
+@[tactic eventuallyBoundTac] def evalEventuallyBound : Tactic := fun stx => do
+  let (cfg, trust) ← parseECfg stx[1].getArgs
+  RealFP.requireNative
+  RealFP.withTrust trust do
+  withTheReader Core.Context (fun c => { c with maxHeartbeats := 0 }) do
+  withRegistered (coreGoal cfg trust)
+
+end RealFP.EventualTactic

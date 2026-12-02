@@ -169,13 +169,17 @@ theorem tail_monotone (e : IExpr) (X : ℚ) (dc : DCert) (hdom : domOK [halfK X]
     simpa using tail_ge (e.deriv 0) X 0 dc h t ht) x hx
   simpa using this
 
+omit [ExtTbl] [ExtSem] in
 /-- Closing step for a monotone tail: the end-point bound and the monotonicity give the bound. -/
 theorem le_of_mono {f : ℝ → ℝ} {X c : ℝ} (hm : ∀ x, X ≤ x → f x ≤ f X) (h0 : f X ≤ c) :
     ∀ x, X ≤ x → f x ≤ c := fun x hx => le_trans (hm x hx) h0
+omit [ExtTbl] [ExtSem] in
 theorem lt_of_mono {f : ℝ → ℝ} {X c : ℝ} (hm : ∀ x, X ≤ x → f x ≤ f X) (h0 : f X < c) :
     ∀ x, X ≤ x → f x < c := fun x hx => lt_of_le_of_lt (hm x hx) h0
+omit [ExtTbl] [ExtSem] in
 theorem ge_of_mono {f : ℝ → ℝ} {X c : ℝ} (hm : ∀ x, X ≤ x → f X ≤ f x) (h0 : c ≤ f X) :
     ∀ x, X ≤ x → c ≤ f x := fun x hx => le_trans h0 (hm x hx)
+omit [ExtTbl] [ExtSem] in
 theorem gt_of_mono {f : ℝ → ℝ} {X c : ℝ} (hm : ∀ x, X ≤ x → f X ≤ f x) (h0 : c < f X) :
     ∀ x, X ≤ x → c < f x := fun x hx => lt_of_lt_of_le h0 (hm x hx)
 
@@ -295,5 +299,69 @@ theorem eventually_of_tail_nat {P : ℕ → Prop} {N : ℕ} (h : ∀ n, N ≤ n 
     ∀ᶠ n in Filter.atTop, P n := Filter.eventually_atTop.2 ⟨N, h⟩
 theorem eventually_of_tail_real {P : ℝ → Prop} {X : ℝ} (h : ∀ x, X ≤ x → P x) :
     ∀ᶠ x in Filter.atTop, P x := Filter.eventually_atTop.2 ⟨X, h⟩
+
+end RealFP.Eventual
+
+/-! ### Glue lemmas for the tactic (variable changes, logarithms, cut-offs) -/
+
+namespace RealFP.Eventual
+
+theorem nat_of_real {P : ℝ → Prop} {N : ℕ} (h : ∀ x : ℝ, ((N : ℚ) : ℝ) ≤ x → P x) :
+    ∀ n : ℕ, N ≤ n → P (n : ℝ) := fun n hn => h n (by push_cast; exact_mod_cast hn)
+
+theorem real_of_rat {P : ℝ → Prop} {X : ℝ} (q : ℚ) (hq : X = (q : ℝ))
+    (h : ∀ x : ℝ, (q : ℝ) ≤ x → P x) : ∀ x : ℝ, X ≤ x → P x := fun x hx => h x (hq ▸ hx)
+
+theorem tail_and {P Q : ℝ → Prop} {X : ℝ} (h1 : ∀ x, X ≤ x → P x) (h2 : ∀ x, X ≤ x → Q x) :
+    ∀ x, X ≤ x → P x ∧ Q x := fun x hx => ⟨h1 x hx, h2 x hx⟩
+theorem nat_and {P Q : ℕ → Prop} {N : ℕ} (h1 : ∀ n, N ≤ n → P n) (h2 : ∀ n, N ≤ n → Q n) :
+    ∀ n, N ≤ n → P n ∧ Q n := fun n hn => ⟨h1 n hn, h2 n hn⟩
+
+/-- Cut-off split: a tail from `M` and the finitely many `n ∈ [N, M)`. -/
+theorem nat_split {P : ℕ → Prop} {N : ℕ} (M : ℕ) (h : ∀ n, M ≤ n → P n)
+    (hp : ∀ n, N ≤ n → n < M → P n) : ∀ n, N ≤ n → P n := fun n hn =>
+  if hm : M ≤ n then h n hm else hp n hn (Nat.lt_of_not_le hm)
+
+/-- Change of variable `x = exp u` (`U` a lower bound for `log X`). -/
+theorem of_exp_subst {P : ℝ → Prop} {X : ℝ} (U : ℝ) (hU : Real.exp U ≤ X)
+    (h : ∀ u : ℝ, U ≤ u → P (Real.exp u)) : ∀ x, X ≤ x → P x := fun x hx => by
+  have hx0 : 0 < x := lt_of_lt_of_le (Real.exp_pos U) (hU.trans hx)
+  have := h (Real.log x) (by rw [Real.le_log_iff_exp_le hx0]; linarith)
+  rwa [Real.exp_log hx0] at this
+
+/-- Change of variable `x = 1 / t`: the tail `[X, ∞)` becomes `(0, 1/X]`. -/
+theorem of_inv_subst {P : ℝ → Prop} {X : ℝ} (hX : 0 < X)
+    (h : ∀ t : ℝ, 0 ≤ t → t ≤ X⁻¹ → 0 < t → P (1 / t)) : ∀ x, X ≤ x → P x := fun x hx => by
+  have hx0 : 0 < x := lt_of_lt_of_le hX hx
+  have := h x⁻¹ (inv_nonneg.2 hx0.le) (inv_anti₀ hX hx) (inv_pos.2 hx0)
+  rwa [one_div, inv_inv] at this
+
+/-- Compare logarithms of positive sides. -/
+theorem tail_log_le {f g : ℝ → ℝ} {X : ℝ} (hf : ∀ x, X ≤ x → 0 < f x) (hg : ∀ x, X ≤ x → 0 < g x)
+    (h : ∀ x, X ≤ x → Real.log (f x) ≤ Real.log (g x)) : ∀ x, X ≤ x → f x ≤ g x := fun x hx =>
+  (Real.log_le_log_iff (hf x hx) (hg x hx)).1 (h x hx)
+theorem tail_log_lt {f g : ℝ → ℝ} {X : ℝ} (hf : ∀ x, X ≤ x → 0 < f x) (hg : ∀ x, X ≤ x → 0 < g x)
+    (h : ∀ x, X ≤ x → Real.log (f x) < Real.log (g x)) : ∀ x, X ≤ x → f x < g x := fun x hx =>
+  (Real.log_lt_log_iff (hf x hx) (hg x hx)).1 (h x hx)
+
+theorem pow_eq_exp_log {a : ℝ} (ha : 0 < a) (n : ℕ) : a ^ n = Real.exp (n * Real.log a) := by
+  rw [← Real.exp_log ha, ← Real.exp_nat_mul, Real.log_exp]
+
+theorem sqrt_exp' (u : ℝ) : Real.sqrt (Real.exp u) = Real.exp (u / 2) := by
+  rw [Real.sqrt_eq_iff_mul_self_eq (Real.exp_pos _).le (Real.exp_pos _).le, ← Real.exp_add]
+  ring_nf
+theorem exp_pow' (u : ℝ) (n : ℕ) : Real.exp u ^ n = Real.exp (n * u) := (Real.exp_nat_mul u n).symm
+theorem inv_exp' (u : ℝ) : (Real.exp u)⁻¹ = Real.exp (-u) := (Real.exp_neg u).symm
+theorem one_div_exp' (u : ℝ) : 1 / Real.exp u = Real.exp (-u) := by rw [one_div, inv_exp']
+
+/-- Point evaluation at a natural number. -/
+theorem pt_le_nat [ExtTbl] [ExtSem] (e : IExpr) (k : ℕ) (c : ℚ) (h : ptLe e (k : ℚ) c = true) :
+    e.denote [(k : ℝ)] ≤ (c : ℝ) := by simpa using pt_le e k c h
+theorem pt_lt_nat [ExtTbl] [ExtSem] (e : IExpr) (k : ℕ) (c : ℚ) (h : ptLt e (k : ℚ) c = true) :
+    e.denote [(k : ℝ)] < (c : ℝ) := by simpa using pt_lt e k c h
+theorem pt_ge_nat [ExtTbl] [ExtSem] (e : IExpr) (k : ℕ) (c : ℚ) (h : ptGe e (k : ℚ) c = true) :
+    (c : ℝ) ≤ e.denote [(k : ℝ)] := by simpa using pt_ge e k c h
+theorem pt_gt_nat [ExtTbl] [ExtSem] (e : IExpr) (k : ℕ) (c : ℚ) (h : ptGt e (k : ℚ) c = true) :
+    (c : ℝ) < e.denote [(k : ℝ)] := by simpa using pt_gt e k c h
 
 end RealFP.Eventual
