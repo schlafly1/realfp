@@ -49,10 +49,12 @@ def find_lake(explicit: Optional[PathLike] = None) -> Optional[str]:
 
 def _probe_lake(path: str) -> Tuple[bool, str]:
     """Run ``lake --version``.  A path that exists but cannot be executed (for example
-    Smart App Control blocking an elan toolchain on Windows) is not ok."""
+    Smart App Control blocking an elan toolchain on Windows) is not ok.
+    The first call in a project directory may download the toolchain, so the
+    timeout is a few minutes, not a few seconds."""
     try:
         proc = subprocess.run([path, "--version"], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=30)
+                              encoding="utf-8", errors="replace", timeout=180)
         text = (proc.stdout or "").strip() or (proc.stderr or "").strip()
         if proc.returncode == 0:
             return True, text

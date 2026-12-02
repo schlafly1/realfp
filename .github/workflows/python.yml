@@ -143,6 +143,14 @@ jobs:
           & "$env:RUNNER_TEMP\elan-init.ps1" -NoPrompt 1 -DefaultToolchain none
           "$env:USERPROFILE\.elan\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
+      - name: Install the Lean toolchain
+        shell: pwsh
+        run: |
+          # First lake invocation downloads the project's toolchain (v4.36.0).
+          # Do it here so doctor is not racing a multi-minute install inside a probe.
+          Set-Location RealFPMathlib
+          lake --version
+
       - name: realfp doctor
         shell: pwsh
         run: python -m realfp --project RealFPMathlib doctor
