@@ -15,6 +15,8 @@ and `REALFP_PROJECT=/path/to/myproject` (or run them from inside it). To use thi
 | `03_sos.py` | polynomial inequalities with an SOS certificate (needs scipy, cvxpy, clarabel) |
 | `04_sums_integrals.py` | `finite_sum` and `integral` |
 | `05_check_file.py` | judge an existing `.lean` file: axioms of every theorem |
+| `06_finite_sums.py` | `finite_sum`: harmonic, Basel partial sum with a tail bound, 10^5-term native sum |
+| `07_eventual_bounds.py` | `eventually` / `least_cutoff`: n³ ≤ 2ⁿ, log x ≤ √x, least cut-off, a refused false claim |
 
 Every script prints `r.proved`, the trust level (`kernel`: standard axioms only; `native`: also the
 `native_decide` axiom, which trusts the Lean compiler) and the axioms Lean reported.
