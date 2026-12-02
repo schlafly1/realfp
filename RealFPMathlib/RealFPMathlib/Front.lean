@@ -3,6 +3,7 @@ import RealFPMathlib.IntegralTactic
 import RealFPMathlib.RootTactic
 import RealFPMathlib.PosDefTactic
 import RealFPMathlib.OptTactic
+import RealFPMathlib.FiniteSumTactic
 
 /-!
 `realfp`: one front-door tactic for realfp's kernel-checked numerics.
@@ -20,6 +21,7 @@ It looks at the goal and routes to the matching backend:
 | `m ≤ sInf (f '' box)`, `sInf … ≤ M`, `sSup …`, `|sInf … - v| ≤ ε` | `sInf` lemmas + the above |
 | `M.PosDef` (concrete real matrix, rational entries)     | `pos_def`       |
 | anything mentioning `∫ x in a..b, f x`                  | `integral_bound`|
+| anything mentioning `∑ i ∈ Finset.range N, f i` (numeral ranges) | `sum_bound` |
 | `f ≤ g`, `f < g`, `f ≠ g`, `f ∈ Icc a b`, `∧`, `∀ x ∈ box` | `interval`   |
 
 See `RealFPMathlib/OptTactic.lean` for the optimisation forms and `#realfp_min`/`#realfp_max`.
@@ -42,13 +44,14 @@ syntax (name := realfpTac) "realfp" (ppSpace intervalOpt)* : tactic
 
 /-- Which backend `realfp` should call for the current goal. -/
 inductive Route | conj | unique | exists | witness | discover | argmin | infsup | posDef | integral
-  | interval
+  | sum | interval
 
 /-- Short name of a route, used in error messages (`interval`, `root_unique`, …). -/
 def Route.name : Route → String
   | .conj => "∧" | .unique => "root_unique" | .exists => "root_exists" | .witness => "witness"
   | .discover => "discovery" | .argmin => "argmin" | .infsup => "sInf/sSup"
-  | .posDef => "pos_def" | .integral => "integral_bound" | .interval => "interval"
+  | .posDef => "pos_def" | .integral => "integral_bound" | .sum => "sum_bound"
+  | .interval => "interval"
 
 /-- Does `t` contain an equation between reals? -/
 def hasRealEq (t : Expr) : MetaM Bool := do
@@ -75,6 +78,7 @@ def route (t : Expr) : MetaM Route := do
   if t.isAppOf ``Matrix.PosDef then return .posDef
   if (t.find? fun e => e.isConstOf ``intervalIntegral).isSome then return .integral
   if RealFP.Opt.mentionsInfSup t then return .infsup
+  if (t.find? fun e => e.isConstOf ``Finset.sum).isSome then return .sum
   return .interval
 
 partial def realfpCore (rest : Array (TSyntax `intervalOpt)) : TacticM Unit := withMainContext do
@@ -119,6 +123,7 @@ partial def realfpCore (rest : Array (TSyntax `intervalOpt)) : TacticM Unit := w
       setGoals ((← getGoals) ++ others)
     | .posDef => evalTactic (← `(tactic| pos_def $rest*))
     | .integral => evalTactic (← `(tactic| integral_bound $rest*))
+    | .sum => evalTactic (← `(tactic| sum_bound $rest*))
     | .interval => evalTactic (← `(tactic| interval $rest*))
   catch ex =>
     match r with
