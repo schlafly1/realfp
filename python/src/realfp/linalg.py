@@ -63,7 +63,10 @@ def lin_certificate(A: np.ndarray, B: np.ndarray, rad_B: Optional[np.ndarray] = 
     """
     n = A.shape[0]
     I = np.eye(n)
-    R = np.linalg.inv(A)
+    try:
+        R = np.linalg.inv(A)
+    except np.linalg.LinAlgError:       # exactly singular in floating point: nothing to certify
+        return np.zeros_like(A), np.zeros_like(B), np.zeros(B.shape[1]), float("inf")
     R = R + R @ (I - A @ R)
     Xt = R @ B
     for _ in range(2):
@@ -203,9 +206,11 @@ def solve(A, b=None, bounds="auto", tol: Optional[float] = None, digits: int = 6
     f0 = emit_solve(A, b, None, name)
     Xt, n, m = f0.meta["Xt"], f0.meta["n"], f0.meta["m"]
     if f0.meta["alpha"] >= 1:
-        r = Result(proved=False, reason=f"numpy's approximate inverse is not contractive "
-                   f"(max row sum of |I - R A| is {f0.meta['alpha']:.3g} >= 1): the matrix is too "
-                   "ill-conditioned for binary64; no certificate was tried")
+        a = f0.meta["alpha"]
+        why = ("numpy found the matrix singular" if a == float("inf") else
+               f"numpy's approximate inverse is not contractive (max row sum of |I - R A| is "
+               f"{a:.3g} >= 1): the matrix is too ill-conditioned for binary64")
+        r = Result(proved=False, reason=why + "; no certificate was tried")
         r.statement = f0.statement
         return r
     if tol is not None:
@@ -416,6 +421,13 @@ def eigenvalues(A, pd: bool = False, digits: int = 6, project: Optional[Project]
         return pass1
     ivs = [(_outward(to_fraction(float(enc[i, 0, 0])), digits, False),
             _outward(to_fraction(float(enc[i, 0, 1])), digits, True)) for i in range(n)]
+    if pd and min(lo for lo, _ in ivs) <= 0:
+        pass1.proved = False
+        pass1.reason = ("the certified eigenvalue enclosures include values <= 0 (smallest lower end "
+                        f"{float(min(lo for lo, _ in ivs)):.3g}): positive definiteness cannot be proved "
+                        "with this certificate")
+        pass1.statement = f0.statement
+        return pass1
     f = emit_eig(A, ivs, pd=pd, name=name)
     r = f.prove(proj, timeout)
     r.statement = f.statement

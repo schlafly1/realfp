@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- **Python package** ([docs/PYTHON.md](docs/PYTHON.md), `python/`, `examples/python/`): a pure-Python
+  (numpy; optional scipy/cvxpy/mpmath/sympy) package `realfp` where Python does the search and Lean
+  does the checking. `Project` runs `lake lean --json` (arg lists; Linux, macOS, WSL, native Windows
+  with the pure backend) and judges the run: `Result.proved` only if Lean exited 0, all declarations
+  compiled and the runner-appended `#print axioms` shows only the standard axioms (`native_decide` only
+  when native mode is allowed, reported as `trust == "native"`). Emitters: `bound`/`prove`/`minimize`/
+  `maximize` (strict expression translator), `finite_sum`, `integral`, `solve` (numpy inverse into
+  `linCheck`), `eigenvalues`/`pos_def`, `singular_values`, `least_squares`, `stability`, `prove_sos`
+  (cvxpy via `sos/realfp_sos.py`), refuse-only Python pre-checks, `realfp.init(dir)` scaffold
+  (Lean v4.36.0, realfp v0.1.1), CLI `python -m realfp check|bound|prove|minimize|sum|integral|sos|init|doctor`.
+  No Lean changes. Not on PyPI; not yet tested on native Windows.
 - **Finite-sum tactic** ([docs/FINITE_SUMS.md](docs/FINITE_SUMS.md)): `sum_bound` proves bounds
   `∑ i ∈ Finset.range N, f i ≤ c` / `≥` / `<` / `>` / `∈ Set.Icc a b` (also `Icc`, `Ico`, `Ioc`,
   `Ioo` over `ℕ` with numeral bounds; arithmetic and comparisons between several sums and closed

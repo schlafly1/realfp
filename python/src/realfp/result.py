@@ -25,8 +25,8 @@ NATIVE_AXIOM_RE = re.compile(r"(^Lean\.ofReduceBool$)|(\._native\.native_decide\
 
 _MSG_RE = re.compile(
     r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<sev>error|warning|info)(?:\([^)]*\))?(?:: ?(?P<msg>.*))?$")
-_AX_RE = re.compile(r"'(?P<name>[^']+)' depends on axioms: \[(?P<axs>.*?)\]", re.S)
-_NOAX_RE = re.compile(r"'(?P<name>[^']+)' does not depend on any axioms")
+_AX_RE = re.compile(r"^'(?P<name>[^\n]+?)' depends on axioms: \[(?P<axs>.*?)\]", re.S | re.M)
+_NOAX_RE = re.compile(r"^'(?P<name>[^\n]+?)' does not depend on any axioms", re.M)
 _ENCL_RE = re.compile(r"^REALFP_ENCL\s+(?P<tag>\S+)\s+(?P<body>.*)$")
 
 #: Source patterns that can make a Lean file prove something false without an axiom showing

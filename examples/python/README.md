@@ -1,0 +1,20 @@
+# Python examples
+
+Each script searches for something in Python and has Lean check it. They need a Lean project
+that depends on realfp (`realfp.init("myproject")` creates one; see [docs/PYTHON.md](../../docs/PYTHON.md))
+and `REALFP_PROJECT=/path/to/myproject` (or run them from inside it). To use this checkout's own
+`RealFPMathlib` directory: `export REALFP_PROJECT=$PWD/RealFPMathlib`.
+
+    pip install -e python[test,mpmath]
+    python examples/python/01_bounds.py
+
+| script | what it shows |
+|---|---|
+| `01_bounds.py` | `bound`, `prove`, `minimize`, a refused (false) claim, the Python pre-check |
+| `02_linear_algebra.py` | `solve` (certificate from numpy), `eigenvalues`, `pos_def`, `singular_values`, `least_squares`, `stability` |
+| `03_sos.py` | polynomial inequalities with an SOS certificate (needs scipy, cvxpy, clarabel) |
+| `04_sums_integrals.py` | `finite_sum` and `integral` |
+| `05_check_file.py` | judge an existing `.lean` file: axioms of every theorem |
+
+Every script prints `r.proved`, the trust level (`kernel`: standard axioms only; `native`: also the
+`native_decide` axiom, which trusts the Lean compiler) and the axioms Lean reported.

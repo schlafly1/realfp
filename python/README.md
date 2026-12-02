@@ -1,0 +1,35 @@
+# realfp (Python)
+
+Do the search in Python, let **Lean check it**. A pure-Python (numpy; optional scipy, cvxpy, mpmath,
+sympy) front end for the [realfp](https://github.com/schlafly1/realfp) Lean 4 interval library.
+
+Python is untrusted: it finds an approximate inverse, eigenvectors, an SOS Gram matrix or a rounded
+bound and writes a Lean file; Lean's proved checkers decide. `Result.proved` is true only if Lean
+exited 0, the declarations compiled and `#print axioms` shows only `propext`, `Classical.choice`,
+`Quot.sound` (plus the `native_decide` axiom if native mode was used; then `Result.trust == "native"`).
+
+```bash
+pip install ./python                       # from a checkout of realfp
+python -c "import realfp; realfp.init('myproject', fetch=True)"   # Lean project depending on realfp v0.1.1
+```
+
+```python
+import realfp
+realfp.set_default_project(realfp.Project("myproject"))
+
+realfp.bound("exp(x)", hi="1 + x + x**2", domain={"x": (0, 1)})   # Lean's `realfp` tactic
+realfp.solve([[4, 1], [2, 3]], [1, 2])               # numpy certificate, Lean's linCheck
+realfp.eigenvalues(A, pd=True)                       # eigCheck + positive definiteness
+realfp.prove_sos("2*x*y <= x**2 + y**2")             # cvxpy SDP, exact rational certificate, kernel check
+realfp.finite_sum("1/i**2", "i", 1, 100, lo="pi**2/6 - 1/100")
+```
+
+```bash
+python -m realfp check Foo.lean          # judge any Lean file (axioms of every theorem)
+python -m realfp bound "exp(x)" --hi "1 + x + x**2" --var x=0:1
+```
+
+You need `lake` ([elan](https://github.com/leanprover/elan)) and Lean 4.36 / Mathlib (a project from `realfp.init`).
+Full documentation: [docs/PYTHON.md](../docs/PYTHON.md). Examples: [examples/python](../examples/python).
+Tests: `pip install -e ".[test,mpmath,scipy]" && pytest` (the Lean tests are skipped without `lake`).
+Status: 0.1.x alpha, not on PyPI; not yet tested on native Windows.
