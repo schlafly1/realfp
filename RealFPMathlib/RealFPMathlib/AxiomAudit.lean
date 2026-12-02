@@ -52,6 +52,7 @@ import RealFPMathlib.Examples.ExpPi
 import RealFPMathlib.Examples.Gaussian
 import RealFPMathlib.Examples.IntegralTactic
 import RealFPMathlib.Examples.FiniteSum
+import RealFPMathlib.Examples.Eventual
 import RealFPMathlib.Examples.Jacobian
 import RealFPMathlib.Examples.Jordan
 import RealFPMathlib.Examples.LogIneq
@@ -124,6 +125,7 @@ import RealFPMathlib.Tests.KernelNativeAgree
 import RealFPMathlib.Tests.TouchTest
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.FiniteSumTest
+import RealFPMathlib.Tests.EventualTest
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc
 import RealFPMathlib.Trig
