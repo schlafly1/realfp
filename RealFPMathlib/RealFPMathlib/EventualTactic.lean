@@ -49,19 +49,23 @@ namespace RealFP.EventualTactic
 structure ECfg where
   icfg : Cfg := {}
   /-- Native evaluations per certificate search. -/
-  budget : Nat := 200000
+  budget : Nat := 4000
   /-- Half-line splits `[a, 2a]` before the remaining tail must be handled in one piece. -/
   tailDepth : Nat := 64
   /-- Cut-off for `∃ N, …` / `∀ᶠ` goals (default: searched). -/
   cutoff : Option Nat := none
   /-- Finitely many natural numbers checked one by one before the tail certificate. -/
-  maxPoints : Nat := 256
+  maxPoints : Nat := 64
   /-- Allowed strategies (`(strategy := plain|log|exp|inv|all)`). -/
   strategy : Name := `all
   /-- Discrete-step method for sums / factorials. -/
   steps : Bool := true
   /-- Heartbeat budget per strategy (thousands, as `maxHeartbeats`). -/
   heartbeats : Nat := 2000000
+  /-- Wall-clock budget for the whole tactic, in seconds (`(timeout := 0)`: none). -/
+  timeout : Nat := 120
+  /-- Internal: the deadline (`IO.monoMsNow`), set by the tactic from `timeout`. -/
+  deadline : Nat := 0
 
 initialize registerTraceClass `eventually
 
@@ -92,6 +96,12 @@ def attempt (k : TacticM Unit) : TacticM (Option MessageData) := do
 def attemptHB (hb : Nat) (k : TacticM Unit) : TacticM (Option MessageData) :=
   attempt (withTheReader Core.Context (fun c => { c with maxHeartbeats := hb * 1000 })
     (withCurrHeartbeats k))
+
+/-- Fail once the wall-clock budget is spent. -/
+def checkTime (cfg : ECfg) : TacticM Unit := do
+  if cfg.deadline > 0 && (← IO.monoMsNow) > cfg.deadline then
+    throwError "eventually_bound: time budget exhausted (timeout := {cfg.timeout} s); raise it \
+      with `(timeout := …)`, or pick a strategy / cut-off by hand"
 
 def fmtQ (q : ℚ) : String := fmtRat q
 
@@ -456,6 +466,28 @@ partial def splitTail (k : TacticM Unit) (nat : Bool) : TacticM Unit := do
       splitTail k nat
   else k
 
+/-- The polynomial strategy (rational functions, tight at infinity): `x = X + z²`, clear the
+denominators, expand; every coefficient of the difference nonnegative closes it by `positivity`. -/
+def stratPoly : TacticM Unit := do
+  let X ← tailLower
+  let Xs : Term ← if X.den == 1 then
+      (if X.num ≥ 0 then `(($(Syntax.mkNumLit (toString X.num)) : ℝ))
+       else `((-$(Syntax.mkNumLit (toString (-X.num))) : ℝ)))
+    else if X.num ≥ 0 then
+      `(($(Syntax.mkNumLit (toString X.num)) / $(Syntax.mkNumLit (toString X.den)) : ℝ))
+    else `((-$(Syntax.mkNumLit (toString (-X.num))) / $(Syntax.mkNumLit (toString X.den)) : ℝ))
+  let x := mkIdent `x
+  let hx := mkIdent `hx
+  let z := mkIdent `z
+  evalTactic (← `(tactic| intro $x:ident $hx:ident))
+  evalTactic (← `(tactic| try norm_num at $hx:ident))
+  evalTactic (← `(tactic| obtain ⟨$z:ident, rfl⟩ : ∃ $z:ident : ℝ, $x:ident = $Xs + $z:ident ^ 2 :=
+    ⟨Real.sqrt ($x:ident - $Xs), by rw [Real.sq_sqrt (by linarith)]; ring⟩))
+  evalTactic (← `(tactic| first | rw [← sub_nonneg] | rw [← sub_pos]))
+  evalTactic (← `(tactic| try field_simp))
+  evalTactic (← `(tactic| try ring_nf))
+  evalTactic (← `(tactic| positivity))
+
 /-- Prove `∀ x : ℝ, X ≤ x → l ⋈ r` by the strategies in turn. -/
 def proveRealAtom [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
   -- `a ^ (y : ℝ)` with `a > 0` becomes `exp (log a * y)`
@@ -466,7 +498,8 @@ def proveRealAtom [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
   let all := cfg.strategy == `all
   let plain : TacticM Unit := coreDirect cfg
   let strats : List (Name × TacticM Unit) :=
-    [(`plain, coreDirect cfg (refute := true)),
+    [(`poly, stratPoly),
+     (`plain, coreDirect cfg (refute := true)),
      (`log, stratLog cfg plain),
      (`exp, stratExp cfg (do
         if let some _ ← attempt plain then stratLog cfg plain)),
@@ -475,6 +508,7 @@ def proveRealAtom [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
      (`log, stratLog cfg (stratInv trust))]
   for (nm, s) in strats do
     unless all || cfg.strategy == nm do continue
+    checkTime cfg
     let t0 ← IO.monoMsNow
     let r ← attemptHB cfg.heartbeats s
     trace[eventually] "strategy {nm}: {(← IO.monoMsNow) - t0} ms"
@@ -603,6 +637,7 @@ def proveNatAtom [ExtTbl] (cfg : ECfg) (trust : Name) (natStep : TacticM Unit) :
   let mut k := 1
   let mut errs := #[m0]
   while k ≤ cfg.maxPoints && k > 0 do
+    checkTime cfg
     let M := N + k
     let r ← attempt (do
       evalTactic (← `(tactic| refine RealFP.Eventual.nat_split $(Syntax.mkNumLit (toString M)) ?_ ?_))
@@ -630,10 +665,95 @@ namespace RealFP.EventualTactic
 
 /-! ### Entry point -/
 
-def natStepPlaceholder : TacticM Unit := throwError "the step method does not apply"
+/-! ### Step method: induction from `N` (sums, products, factorials) -/
+
+/-- Apply a step lemma `{f g : ℕ → ℝ} {N : ℕ} (hyps…) : ∀ n, N ≤ n → f n ⋈ g n` to the goal with
+`f`, `g` built explicitly; returns the hypothesis goals (beta-reduced). -/
+def applyStep (lem : Name) : TacticM (List MVarId) := do
+  let goal ← getMainGoal
+  let t ← instantiateMVars (← goal.getType)
+  let .forallE nm nTy b _ := t | throwError "step: shape"
+  let .forallE _ hTy body _ := b | throwError "step: shape"
+  let some (_, Ne, _) := hTy.le? | throwError "step: shape"
+  if Ne.hasLooseBVars then throwError "step: shape"
+  let body := body.lowerLooseBVars 1 1
+  let (l, r) ← match body.le?, body.lt? with
+    | some (_, l, r), _ => pure (l, r)
+    | _, some (_, l, r) => pure (l, r)
+    | _, _ => throwError "step: not a comparison"
+  let f := Expr.lam nm nTy l .default
+  let g := Expr.lam nm nTy r .default
+  let app := mkAppN (← mkConstWithFreshMVarLevels lem) #[f, g, Ne]
+  let appTy ← inferType app
+  let (mvs, _, concl) ← forallMetaTelescopeReducing appTy (some (appTy.getForallArity - 2))
+  unless ← isDefEq concl t do throwError "step: internal (type) {concl} =?= {t}"
+  goal.assign (mkAppN app mvs)
+  mvs.toList.mapM fun mv => do
+    let g := mv.mvarId!
+    g.replaceTargetDefEq (← Core.betaReduce (← instantiateMVars (← g.getType)))
+
+/-- Base case: a closed comparison at `n = N` (sums and factorials unfolded). -/
+def proveBase [ExtTbl] : TacticM Unit := do
+  evalTactic (← `(tactic| try simp only [Finset.sum_range_succ, Finset.sum_range_zero,
+    Finset.prod_range_succ, Finset.prod_range_zero, Nat.factorial, Finset.sum_Icc_succ_top,
+    Nat.succ_eq_add_one, Nat.reduceAdd, Nat.reduceMul, Finset.Icc_self, Finset.sum_singleton]))
+  evalTactic (← `(tactic| try push_cast))
+  proveClosed
+
+/-- The step goal `∀ n, N ≤ n → Q n`: unfold one step, simplify, then the real-variable layer. -/
+def proveStepGoal [ExtTbl] (cfg : ECfg) (trust : Name) (simpK : TacticM Unit) : TacticM Unit := do
+  let n := mkIdent `n
+  let hn := mkIdent `hn
+  evalTactic (← `(tactic| intro $n:ident $hn:ident))
+  simpK
+  evalTactic (← `(tactic| revert $n:ident $hn:ident))
+  natFrom cfg trust
+
+/-- Increments: `f (n+1) - f n ≤ g (n+1) - g n` after one step of every sum. -/
+def stepIncr [ExtTbl] (cfg : ECfg) (trust : Name) (strict : Bool) : TacticM Unit := do
+  let gs ← applyStep (if strict then ``lt_of_step_incr else ``le_of_step_incr)
+  let [g0, gs'] := gs | throwError "step: internal"
+  setGoals [g0]; proveBase
+  setGoals [gs']
+  proveStepGoal cfg trust do
+    evalTactic (← `(tactic| simp (disch := omega) only [Finset.sum_range_succ,
+      Finset.sum_Icc_succ_top, Finset.prod_range_succ, add_sub_cancel_left, Nat.cast_add,
+      Nat.cast_one, Nat.cast_ofNat]))
+    evalTactic (← `(tactic| try push_cast))
+    evalTactic (← `(tactic| try ring_nf))
+
+/-- Ratios: `f (n+1) / f n ≤ g (n+1) / g n` for positive products, powers and factorials. -/
+def stepRatio [ExtTbl] (cfg : ECfg) (trust : Name) (strict : Bool) : TacticM Unit := do
+  let gs ← applyStep (if strict then ``lt_of_step_ratio else ``le_of_step_ratio)
+  let [g0, gf, gg, gs'] := gs | throwError "step: internal"
+  setGoals [g0]; proveBase
+  for gp in [gf, gg] do
+    setGoals [gp]
+    evalTactic (← `(tactic| (intro n hn; positivity)))
+  setGoals [gs']
+  proveStepGoal cfg trust do
+    evalTactic (← `(tactic| simp only [Nat.factorial_succ, pow_succ, Finset.prod_range_succ,
+      Nat.cast_mul, Nat.cast_add, Nat.cast_one, Nat.cast_ofNat, Nat.cast_pow]))
+    evalTactic (← `(tactic| try simp (disch := positivity) only [mul_div_cancel_left₀,
+      mul_div_cancel_right₀, div_self, mul_div_assoc]))
+    evalTactic (← `(tactic| try push_cast))
+
+/-- The step method: increments (sums), then ratios (products, powers, factorials). -/
+def natStep [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let strict := match t with
+    | .forallE _ _ (.forallE _ _ body _) _ => body.isAppOf ``LT.lt
+    | _ => false
+  let mut errs : Array MessageData := #[]
+  for (nm, k) in [("increments", stepIncr cfg trust strict), ("ratios", stepRatio cfg trust strict)] do
+    checkTime cfg
+    match ← attempt k with
+    | none => trace[eventually] "step method ({nm}): proved"; return
+    | some m => errs := errs.push m!"{nm}: {m}"
+  throwError "step method failed: {MessageData.joinSep errs.toList "; "}"
 
 def proveNatTail [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit :=
-  splitTail (proveNatAtom cfg trust natStepPlaceholder) true
+  splitTail (proveNatAtom cfg trust (natStep cfg trust)) true
 
 /-- Is the goal `∀ v : T, …` with `T` = `ℕ` (`some true`), `ℝ` (`some false`)? -/
 def forallKind : TacticM (Option Bool) := do
@@ -661,6 +781,7 @@ partial def coreGoal [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
   if t.isAppOf ``Exists then
     let mut errs : Array MessageData := #[]
     for N in cutoffs cfg do
+      checkTime cfg
       let r ← attempt (do
         evalTactic (← `(tactic| refine ⟨$(Syntax.mkNumLit (toString N)), ?_⟩))
         evalTactic (← `(tactic| try simp only [ge_iff_le, gt_iff_lt]))
@@ -674,7 +795,6 @@ partial def coreGoal [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
         return
       | some m =>
         errs := errs.push m
-        if (toString (← m.toString)).contains "the claim is false" then break
     throwError "eventually_bound: no cut-off found (tried {cutoffs cfg}); last error: {errs.back?.getD m!""}"
   match ← forallKind with
   | some true => proveNatTail cfg trust
@@ -701,16 +821,100 @@ def parseECfg (opts : Array Syntax) : TacticM (ECfg × Name) := do
     else if k == `depth then cfg := { cfg with icfg := { cfg.icfg with depth := n.getD cfg.icfg.depth } }
     else if k == `order then cfg := { cfg with icfg := { cfg.icfg with order := n.getD cfg.icfg.order } }
     else if k == `strategy then cfg := { cfg with strategy := v.getId }
+    else if k == `timeout then cfg := { cfg with timeout := n.getD cfg.timeout }
     else if k == `steps then cfg := { cfg with steps := v.getId != `false }
     else throwErrorAt o "eventually_bound: unknown option {k} (expected trust, cutoff, points, \
-      budget, depth, order, strategy, steps)"
+      budget, depth, order, strategy, steps, timeout)"
   return (cfg, trust)
 
 @[tactic eventuallyBoundTac] def evalEventuallyBound : Tactic := fun stx => do
   let (cfg, trust) ← parseECfg stx[1].getArgs
+  let now ← IO.monoMsNow
+  let cfg := if cfg.timeout == 0 then cfg else { cfg with deadline := now + 1000 * cfg.timeout }
   RealFP.requireNative
   RealFP.withTrust trust do
   withTheReader Core.Context (fun c => { c with maxHeartbeats := 0 }) do
   withRegistered (coreGoal cfg trust)
+
+/-! ### `#realfp_eventually` -/
+
+/-- `#realfp_eventually (opts)* fun n : ℕ => P n` reports the least `N` for which
+`∀ n ≥ N, P n` is certified: a cut-off `N₀` is found by doubling (`eventually_bound` from
+`N₀`), then the points below `N₀` are decided one by one downwards (`norm_num`, else an interval
+point check) until one fails; that point is the evidence for `N - 1`. The statement at the
+reported `N` is then proved again by `eventually_bound` (with the points in between). Options as
+for `eventually_bound`, plus `(max := m)` for the largest doubling cut-off (default `2 ^ 20`). -/
+syntax (name := realfpEventuallyCmd) "#realfp_eventually " (intervalOpt)* term : command
+
+/-- `∀ n : ℕ, N ≤ n → P n`. -/
+def tailGoal (P : Expr) (N : Nat) : MetaM Expr :=
+  withLocalDeclD `n (mkConst ``Nat) fun n => do
+    let h ← mkAppM ``LE.le #[toExpr N, n]
+    mkForallFVars #[n] (← mkArrow h (← Core.betaReduce (mkApp P n)))
+
+/-- Run a tactic on a fresh goal; `none` on success, else the error. -/
+def tryProve (ty : Expr) (tac : TacticM Unit) : TermElabM (Option MessageData) := do
+  let mv ← mkFreshExprMVar ty
+  let s ← saveState
+  try
+    let gs ← Tactic.run mv.mvarId! tac
+    s.restore
+    if gs.isEmpty then return none else return some m!"unsolved goals"
+  catch ex =>
+    s.restore
+    return some ex.toMessageData
+
+@[command_elab realfpEventuallyCmd] def elabRealfpEventually : CommandElab := fun stx => do
+  let opts := stx[1].getArgs
+  let mut maxN : Nat := 2 ^ 20
+  let mut rest : Array Syntax := #[]
+  for o in opts do
+    if o[1].getId == `max then maxN := o[3].isNatLit?.getD maxN else rest := rest.push o
+  let tacOpts : Array (TSyntax `intervalOpt) := rest.map (⟨·⟩)
+  runTermElabM fun _ => do
+    let P ← Term.elabTerm stx[2] none
+    Term.synthesizeSyntheticMVarsNoPostponing
+    let P ← instantiateMVars P
+    let ty ← whnf (← inferType P)
+    unless ty.isForall && ty.bindingDomain!.isConstOf ``Nat do
+      throwError "#realfp_eventually: expected a predicate `fun n : ℕ => P n`, got {P} : {ty}"
+    let t0 ← IO.monoMsNow
+    let tac ← `(tactic| eventually_bound $tacOpts*)
+    let run (N : Nat) : TermElabM (Option MessageData) := do
+      tryProve (← tailGoal P N) (evalTactic tac)
+    -- 1. a cut-off by doubling
+    let mut N0? : Option Nat := none
+    let mut N := 0
+    let mut lastErr : MessageData := m!""
+    while N ≤ maxN do
+      match ← run N with
+      | none => N0? := some N; break
+      | some m => lastErr := m
+      N := if N == 0 then 1 else 2 * N
+    let some N0 := N0? | throwError "#realfp_eventually: no cut-off up to {maxN} could be \
+      certified (the claim may be false, or beyond the strategies).\nLast attempt: {lastErr}"
+    -- 2. points below `N0`, downwards
+    let mut least := N0
+    let mut evidence : MessageData := m!"n = 0 is the smallest natural number"
+    while least > 0 do
+      let k := least - 1
+      let goalK ← Core.betaReduce (mkApp P (toExpr k))
+      match ← tryProve goalK (withRegistered proveClosed) with
+      | none => least := k
+      | some m =>
+        let refuted := (← tryProve (mkNot goalK) (evalTactic (← `(tactic| norm_num)))).isNone
+        evidence := if refuted then m!"at n = {k} the claim is false (refuted by norm_num)"
+          else m!"at n = {k} it is not certified: {m}"
+        break
+    -- 3. the reported statement, proved again
+    let final ← run least
+    let ms := (← IO.monoMsNow) - t0
+    match final with
+    | none =>
+      logInfo m!"least certified N = {least}: ∀ n ≥ {least}, {← Core.betaReduce (mkApp P (mkFVar ⟨`n⟩))} \
+        is proved by `eventually_bound` (doubling found N₀ = {N0}); {evidence}. ({ms} ms)"
+    | some m =>
+      logInfo m!"certified N = {N0} (the points down to {least} hold, but `eventually_bound` from \
+        {least} failed: {m}); {evidence}. ({ms} ms)"
 
 end RealFP.EventualTactic

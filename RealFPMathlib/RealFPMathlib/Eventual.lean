@@ -364,4 +364,49 @@ theorem pt_ge_nat [ExtTbl] [ExtSem] (e : IExpr) (k : ℕ) (c : ℚ) (h : ptGe e 
 theorem pt_gt_nat [ExtTbl] [ExtSem] (e : IExpr) (k : ℕ) (c : ℚ) (h : ptGt e (k : ℚ) c = true) :
     (c : ℝ) < e.denote [(k : ℝ)] := by simpa using pt_gt e k c h
 
+/-! ### Step method (sums, products, factorials): induction from `N` -/
+
+/-- Increments: `f N ≤ g N` and `f (n+1) - f n ≤ g (n+1) - g n` from `N` on. -/
+theorem le_of_step_incr {f g : ℕ → ℝ} {N : ℕ} (h0 : f N ≤ g N)
+    (h : ∀ n, N ≤ n → f (n + 1) - f n ≤ g (n + 1) - g n) : ∀ n, N ≤ n → f n ≤ g n := by
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base => exact h0
+  | succ k hk ih => have := h k hk; linarith
+theorem lt_of_step_incr {f g : ℕ → ℝ} {N : ℕ} (h0 : f N < g N)
+    (h : ∀ n, N ≤ n → f (n + 1) - f n ≤ g (n + 1) - g n) : ∀ n, N ≤ n → f n < g n := by
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base => exact h0
+  | succ k hk ih => have := h k hk; linarith
+
+/-- Ratios: positive `f, g`, `f N ≤ g N` and `f (n+1) / f n ≤ g (n+1) / g n` from `N` on. -/
+theorem le_of_step_ratio {f g : ℕ → ℝ} {N : ℕ} (h0 : f N ≤ g N) (hf : ∀ n, N ≤ n → 0 < f n)
+    (hg : ∀ n, N ≤ n → 0 < g n) (h : ∀ n, N ≤ n → f (n + 1) / f n ≤ g (n + 1) / g n) :
+    ∀ n, N ≤ n → f n ≤ g n := by
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base => exact h0
+  | succ k hk ih =>
+    have hfk := hf k hk
+    have hgk := hg k hk
+    have e1 : f (k + 1) = f k * (f (k + 1) / f k) := by field_simp
+    have e2 : g (k + 1) = g k * (g (k + 1) / g k) := by field_simp
+    rw [e1, e2]
+    exact mul_le_mul ih (h k hk) (div_pos (hf (k + 1) (by omega)) hfk).le hgk.le
+theorem lt_of_step_ratio {f g : ℕ → ℝ} {N : ℕ} (h0 : f N < g N) (hf : ∀ n, N ≤ n → 0 < f n)
+    (hg : ∀ n, N ≤ n → 0 < g n) (h : ∀ n, N ≤ n → f (n + 1) / f n ≤ g (n + 1) / g n) :
+    ∀ n, N ≤ n → f n < g n := by
+  intro n hn
+  induction n, hn using Nat.le_induction with
+  | base => exact h0
+  | succ k hk ih =>
+    have hfk := hf k hk
+    have hgk := hg k hk
+    have e1 : f (k + 1) = f k * (f (k + 1) / f k) := by field_simp
+    have e2 : g (k + 1) = g k * (g (k + 1) / g k) := by field_simp
+    rw [e1, e2]
+    exact lt_of_le_of_lt (mul_le_mul_of_nonneg_left (h k hk) hfk.le)
+      (mul_lt_mul_of_pos_right ih (div_pos (hg (k + 1) (by omega)) hgk))
+
 end RealFP.Eventual
