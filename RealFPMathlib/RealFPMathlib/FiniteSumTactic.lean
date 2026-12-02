@@ -218,7 +218,7 @@ def proveVal (term : Expr) (spec : SumSpec) : TacticM Expr := do
       evalTactic (← `(tactic| (ext x
                                simp only [Finset.mem_range, Finset.mem_Ico, Finset.mem_Icc,
                                  Finset.mem_Ioc, Finset.mem_Ioo]
-                               omega)))
+                               all_goals omega)))
       setGoals [g2]
       evalTactic (← `(tactic| (intro i _
                                simp only [$args,*]
