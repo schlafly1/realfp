@@ -61,6 +61,7 @@ class Result:
         enclosures: ``{tag: text}`` for ``REALFP_ENCL`` lines the emitter asked Lean to print.
             Display only: never evidence of a proof.
         info: other plain output lines (``#eval`` / ``#realfp_min`` output).
+        statement: the statement that was claimed (set by the emitters).
         stdout, stderr, seconds, source, path, command: raw material, for debugging.
     """
     proved: bool
@@ -80,6 +81,7 @@ class Result:
     path: str = ""
     command: List[str] = field(default_factory=list)
     timed_out: bool = False
+    statement: Optional[str] = None
 
     @property
     def native(self) -> bool:

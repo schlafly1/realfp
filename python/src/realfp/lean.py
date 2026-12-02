@@ -32,6 +32,8 @@ def to_fraction(x) -> Fraction:
         return Fraction(f)  # exact binary value
     if isinstance(x, str):
         return Fraction(x.strip())
+    if hasattr(x, "p") and hasattr(x, "q"):          # sympy Rational / Integer
+        return Fraction(int(x.p), int(x.q))
     raise TypeError(f"cannot convert {type(x).__name__} to an exact rational")
 
 
