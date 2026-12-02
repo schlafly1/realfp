@@ -119,16 +119,25 @@ by the kernel's `Lean.reduceBool`.
 | kernel, `1/(i+1)` | about 17–20 ms per term (N = 100: 2 s per check, N = 1000: 19 s) | same (the kernel does not run the kernels) |
 | kernel, `exp(-i/10)` | about 0.5 s per term | same |
 | kernel, `sin(i/10)` | seconds per term (use `native`) | same |
-| native, `1/(i+1)`, N = 10⁶ | 0.75 s for the evaluation | PURE_1E6 |
-| native, `1/(i+1)`, N = 10⁵ | PURE_C1E5 | PURE_1E5 |
-| native, `exp(-i/10⁴)`, N = 10⁶ | 0.76 s | |
-| native, `1/(i+1)²`, N = 10⁶ | 1.06 s | |
-| native, `(-1)^i`, N = 10⁶ | 4.9 s | |
-| native, `sin i`, N = 10⁶ | 16.7 s | |
+| native evaluation, `1/(i+1)`, N = 10⁵ | 51 ms | 0.93 s |
+| native evaluation, `1/(i+1)`, N = 10⁶ | 0.51 s | 9.1 s |
+| native evaluation, `exp(-i/10⁴)`, N = 10⁵ | 71 ms | 99 s |
+| native evaluation, `exp(-i/10⁴)`, N = 10⁶ | 0.70 s | (about 17 min, not run) |
+| native evaluation, `sin i`, N = 10⁵ | 1.6 s | 212 s |
+| native evaluation, `sin i`, N = 10⁶ | 17 s | (about 35 min, not run) |
+| `sum_bound (trust := native)` end to end, `H_{10⁶}` | about 4 s | about 84 s |
+| `sum_bound (trust := native)` end to end, `H_{10⁵}` | under 1 s | about 16 s |
+
+(The "evaluation" rows time `SumSpec.encI` once; the tactic evaluates each conjunct about three
+times. End-to-end times exclude the 5–7 s of loading Mathlib.) The enclosures of the two backends
+are bit-identical. The pure-Lean backend has no C kernels, so `exp`/`sin` are about 1–2 ms per
+term (against 0.7–17 µs): fine for a few thousand terms, use the C backend for 10⁵ or more. In the
+pure backend the interpreter's allocations count as heartbeats: put `set_option maxHeartbeats 0 in`
+before a native `sum_bound` with `N ≥ 10⁵` (the examples and tests do).
 
 So the kernel is practical up to a few hundred terms of rational summands and tens of terms of
 transcendental ones; use `(trust := native)` for thousands to millions of terms
-(`H_{10⁶} ∈ [14.39272672286, 14.39272672287]` in under 3 s end to end).
+(`H_{10⁶} ∈ [14.39272672286, 14.39272672287]` in about 4 s end to end).
 
 ## Block size and tight bounds
 
