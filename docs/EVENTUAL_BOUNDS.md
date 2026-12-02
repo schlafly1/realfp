@@ -94,6 +94,18 @@ tail from `N + 1, N + 4, N + 16, N + 64` is tried with the points in between pro
 `Finset.sum_Icc_succ_top`, `Nat.factorial_succ`, `pow_succ`), cancels, and proves the resulting
 real-variable bound by the strategies above; the base case at `N` is a closed check.
 
+## Speed (Linux x86-64, one `lean` process, December 2026)
+
+| | C backend (AVX-512) | pure Lean (`IV64_BACKEND=pure`) |
+|---|---|---|
+| `Tests/EventualTest.lean` (15 goals, kernel unless marked) | 37 s | 60 s |
+| `Examples/Eventual.lean` (11 theorems, 2 `#realfp_eventually`) | 25 s | 45 s |
+
+Single goals (C backend, `lake lean`, including ≈3.5 s of imports): `2ⁿ ≤ n!` 4.3 s, Basel
+partial sums 4.0 s, `n³ ≤ 2ⁿ` 7.2 s, `1 − n/(n+1) ≤ 1/n` 4.2 s, `x³ ≤ eˣ` 4.4 s, `log x ≤ √x`
+10.4 s, `1/x² ≤ 1/100` 10.1 s, false claims refused in 4–9 s, `#realfp_eventually` for `n³ ≤ 2ⁿ`
+7.3 s.
+
 ## Limits (honest)
 
 * **Speed of transcendental tails.** The search evaluates the kernel functions (pure Lean,
