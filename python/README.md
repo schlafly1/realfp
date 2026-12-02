@@ -31,5 +31,6 @@ python -m realfp bound "exp(x)" --hi "1 + x + x**2" --var x=0:1
 
 You need `lake` ([elan](https://github.com/leanprover/elan)) and Lean 4.36 / Mathlib (a project from `realfp.init`).
 Full documentation: [docs/PYTHON.md](../docs/PYTHON.md). Examples: [examples/python](../examples/python).
-Tests: `pip install -e ".[test,mpmath,scipy]" && pytest` (the Lean tests are skipped without `lake`).
-Status: 0.1.x alpha, not on PyPI; not yet tested on native Windows.
+Tests: `python -m pip install -e ".[test,mpmath,scipy]" && python -m pytest` (the Lean tests are skipped without a runnable `lake`). CI: `.github/workflows/python.yml` (Linux offline + Lean tests, Windows offline + doctor).
+On native Windows with Smart App Control, use `python -m pip`, `python -m pytest` and `python -m realfp`: venv `Scripts\\*.exe` entry points are unsigned and may be blocked. The pinned Lean v4.36.0 toolchain may also be blocked; WSL is the fast path. See [docs/PYTHON.md](../docs/PYTHON.md#windows-and-the-pure-lean-backend).
+Status: 0.1.x alpha, not on PyPI.

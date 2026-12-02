@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from ._version import LEAN_TOOLCHAIN, REALFP_REV, REALFP_URL
 from .result import Result, judge, parse_json_output, parse_output
@@ -45,6 +45,20 @@ def find_lake(explicit: Optional[PathLike] = None) -> Optional[str]:
         if q.is_file():
             return str(q)
     return None
+
+
+def _probe_lake(path: str) -> Tuple[bool, str]:
+    """Run ``lake --version``.  A path that exists but cannot be executed (for example
+    Smart App Control blocking an elan toolchain on Windows) is not ok."""
+    try:
+        proc = subprocess.run([path, "--version"], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=30)
+        text = (proc.stdout or "").strip() or (proc.stderr or "").strip()
+        if proc.returncode == 0:
+            return True, text
+        return False, text or f"exit {proc.returncode}"
+    except Exception as e:
+        return False, f"error: {e}"
 
 
 def _read(p: Path) -> str:
@@ -202,6 +216,7 @@ class Project:
             raise RealfpError(f"{self.path} has no lakefile.lean / lakefile.toml")
         self.kind = _depends_on_realfp(self.path)
         self.lake = find_lake(lake)
+        self.lake_ok, self.lake_version = _probe_lake(self.lake) if self.lake else (False, "")
         self.gen_dir = gen_dir
         self.env = dict(env or {})
         self.timeout = timeout
@@ -226,8 +241,8 @@ class Project:
         return cls(p, **kw)
 
     def available(self) -> bool:
-        """``lake`` found and the project depends on realfp."""
-        return self.lake is not None and self.kind is not None
+        """``lake`` found, runnable (``lake --version`` exits 0), and the project depends on realfp."""
+        return bool(self.lake and self.kind and self.lake_ok)
 
     def info(self) -> Dict[str, object]:
         """Facts about the setup (for diagnostics; not used for any proof decision)."""
@@ -238,14 +253,10 @@ class Project:
             "toolchain_matches": tc == LEAN_TOOLCHAIN,
             "platform": sys.platform,
             "backend_env": os.environ.get("IV64_BACKEND") or self.env.get("IV64_BACKEND"),
+            "lake_ok": self.lake_ok,
         }
         if self.lake:
-            try:
-                p = subprocess.run([self.lake, "--version"], cwd=self.path, capture_output=True,
-                                   text=True, timeout=120)
-                d["lake_version"] = p.stdout.strip() or p.stderr.strip()
-            except Exception as e:  # pragma: no cover
-                d["lake_version"] = f"error: {e}"
+            d["lake_version"] = self.lake_version
         return d
 
     # ---- running Lean ----------------------------------------------------------------------

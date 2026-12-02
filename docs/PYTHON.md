@@ -201,21 +201,42 @@ Exit status 0 = proved by Lean, 1 = not proved, 2 = setup/usage error.
 Nothing assumes WSL: `lake` is found in `PATH` or `%USERPROFILE%\.elan\bin`, paths are handled with
 `pathlib`, processes are started with argument lists. On native Windows the realfp lakefile selects the
 [pure-Lean backend](PURE_LEAN.md) by itself (no C compiler, no DLL, so Smart App Control does not
-interfere); the Python package does not care which backend is active. The linear-algebra proofs use
-`native_decide`, which in the pure backend is the slower interpreted evaluation
+interfere with the kernels); the Python package does not care which backend is active. The linear-algebra
+proofs use `native_decide`, which in the pure backend is the slower interpreted evaluation
 ([PURE_LEAN](PURE_LEAN.md): `linCheck` about 90× slower than C; `n = 100` about 40 s). Large `n` or many
-terms are better on WSL/Linux. **The Python package has not yet been run on native Windows**
-(it was developed on Linux; see the report in the CHANGELOG entry).
+terms are better on WSL/Linux.
+
+Native Windows notes, from a machine with Smart App Control enforced (Python 3.13):
+
+* Use `python -m pip`, `python -m pytest` and `python -m realfp`. The unsigned
+  `Scripts\\pip.exe`, `Scripts\\pytest.exe` and `Scripts\\realfp.exe` that pip writes into a
+  venv were blocked (os error 4551). The venv's `python.exe` ran.
+* `Project.available()` and `realfp doctor` require a working `lake --version`. If the elan shim is
+  found but the pinned toolchain is blocked, doctor exits 2 and prints the error; Lean-backed tests
+  are skipped rather than failed.
+* The pinned Lean **v4.36.0** `lake.exe` / `lean.exe` were blocked by Smart App Control. **v4.35.0**
+  ran (`REALFP_LAKE` pointing at that toolchain's `lake.exe`). A `solve` through the pure backend was
+  not run with 4.35: the sources and existing Mathlib oleans are pinned to / built with 4.36, and a
+  rebuild with a different Lean in the checkout was not started. WSL (or a signed 4.36 toolchain) is
+  the way to run Lean-backed proofs on this kind of machine.
+* Offline tests (56, including UTF-8 reads of Lean sources) passed in well under a second after
+  fixing `Path.read_text()` in the tests to use `encoding="utf-8"` (the Windows locale default is
+  cp1252, and `lakefile.lean` is not ASCII).
+
+GitHub Actions (`python.yml`) runs the offline tests on `windows-latest` (no Smart App Control; the
+pinned 4.36 toolchain is installed only for `realfp doctor`, not a Mathlib `solve`) and the Lean-backed
+tests on Linux.
 
 ## Tests and verified runs
 
 `python/tests/test_offline.py` (no Lean: translator, literals, result judging including spoofed or
 missing axioms, scaffold consistency with the repository's pinned versions, emitted text, pre-checks)
-and `python/tests/test_lean.py` (marker `lean`: really runs Lean; skipped without `lake` or a realfp
-project with Mathlib; uses `$REALFP_PROJECT` or this checkout's `RealFPMathlib/`):
+and `python/tests/test_lean.py` (marker `lean`: really runs Lean; skipped without a *runnable* `lake`
+or a realfp project with Mathlib; uses `$REALFP_PROJECT` or this checkout's `RealFPMathlib/`).
+CI is `.github/workflows/python.yml` (Linux offline + Lean tests, Windows offline + doctor):
 
 ```bash
-cd python && pip install -e ".[test,mpmath,scipy]" && pytest
+cd python && python -m pip install -e ".[test,mpmath,scipy]" && python -m pytest
 ```
 
 The integration tests cover: good/`sorry`/extra-axiom/error/`native_decide` files, kernel-bypass
@@ -237,7 +258,7 @@ stability, and SOS (needs scipy, cvxpy, clarabel).
 * The expression translator is deliberately small (see above); `integral` needs one variable.
 * Not yet: Python wrappers for `interval_grid`, root finding (`root_exists`/`root_unique`), eventual
   bounds, Taylor models.
-* Not on PyPI; not tested on native Windows or macOS.
+* Not on PyPI; native Windows is tested for the offline suite and `realfp doctor` (see [Windows](#windows-and-the-pure-lean-backend)); not tested on macOS.
 
 ## Examples
 

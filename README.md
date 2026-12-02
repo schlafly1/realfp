@@ -1,6 +1,7 @@
 # realfp
 
 [![CI](https://github.com/schlafly1/realfp/actions/workflows/ci.yml/badge.svg)](https://github.com/schlafly1/realfp/actions/workflows/ci.yml)
+[![Python](https://github.com/schlafly1/realfp/actions/workflows/python.yml/badge.svg)](https://github.com/schlafly1/realfp/actions/workflows/python.yml)
 
 **realfp** is a Lean 4 library for proving facts about real numbers with interval
 arithmetic. It uses hardware directed rounding (IEEE 754 binary64), so bounds

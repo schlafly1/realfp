@@ -16,7 +16,17 @@ between minor versions.
   `linCheck`), `eigenvalues`/`pos_def`, `singular_values`, `least_squares`, `stability`, `prove_sos`
   (cvxpy via `sos/realfp_sos.py`), refuse-only Python pre-checks, `realfp.init(dir)` scaffold
   (Lean v4.36.0, realfp v0.1.1), CLI `python -m realfp check|bound|prove|minimize|sum|integral|sos|init|doctor`.
-  No Lean changes. Not on PyPI; not yet tested on native Windows.
+  No Lean changes. Not on PyPI.
+- **Python CI and native Windows**: `.github/workflows/python.yml` runs offline tests on Linux and
+  Windows, Lean-backed tests (including SOS) on Linux with the same elan/Lake/Mathlib cache keys as
+  `ci.yml` (60 min cap; not `workflow_dispatch`-only), and `realfp doctor` after installing elan on
+  Windows. A Mathlib `solve` is not part of the Windows job (existing Windows CI only builds the core
+  library). Native Windows (Python 3.13, Smart App Control): 56 offline tests pass after reading Lean
+  sources as UTF-8; `Project.available()` / `realfp doctor` now require a working `lake --version`
+  (exit 2 and skip Lean tests when the elan shim or pinned v4.36.0 toolchain is blocked; v4.35.0
+  runs). Use `python -m realfp` / `python -m pytest` / `python -m pip` (venv `Scripts\\*.exe` entry
+  points were blocked). A `solve` was not run natively: the pinned 4.36 toolchain is blocked and a
+  4.35 rebuild in the checkout was not started. WSL remains the fast path.
 - **Finite-sum tactic** ([docs/FINITE_SUMS.md](docs/FINITE_SUMS.md)): `sum_bound` proves bounds
   `∑ i ∈ Finset.range N, f i ≤ c` / `≥` / `<` / `>` / `∈ Set.Icc a b` (also `Icc`, `Ico`, `Ioc`,
   `Ioo` over `ℕ` with numeral bounds; arithmetic and comparisons between several sums and closed

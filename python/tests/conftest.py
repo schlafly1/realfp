@@ -33,6 +33,8 @@ def project():
     if p is None:
         pytest.skip("no realfp project with Mathlib (set REALFP_PROJECT)")
     proj = realfp.Project(p)
+    if not proj.available():
+        pytest.skip(f"lake not runnable: {proj.lake_version}")
     realfp.set_default_project(proj)
     return proj
 

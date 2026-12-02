@@ -42,7 +42,7 @@ def test_check_file_good_and_bad(project, tmp_path):
     assert not r.proved and "native" in r.reason
     r = project.check_file(nat, allow_native=True)
     assert r.proved and r.native
-    assert good.read_text().startswith("theorem good")      # the user's file is untouched
+    assert good.read_text(encoding="utf-8").startswith("theorem good")      # the user's file is untouched
 
 
 def test_kernel_bypass_refused(project, tmp_path):

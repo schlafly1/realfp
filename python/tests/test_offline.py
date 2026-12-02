@@ -1,5 +1,7 @@
 """Tests that do not run Lean."""
 import json
+import os
+import stat
 from fractions import Fraction
 from pathlib import Path
 
@@ -203,12 +205,12 @@ def test_name_examples():
 
 def test_init_scaffold(tmp_path):
     p = realfp.init(tmp_path / "proj", name="my proj")
-    tc = (tmp_path / "proj" / "lean-toolchain").read_text().strip()
+    tc = (tmp_path / "proj" / "lean-toolchain").read_text(encoding="utf-8").strip()
     assert tc == realfp.LEAN_TOOLCHAIN
     # consistent with the repository's pinned versions
-    assert (REPO / "lean-toolchain").read_text().strip() == realfp.LEAN_TOOLCHAIN
-    assert (REPO / "RealFPMathlib" / "lean-toolchain").read_text().strip() == realfp.LEAN_TOOLCHAIN
-    lf = (tmp_path / "proj" / "lakefile.toml").read_text()
+    assert (REPO / "lean-toolchain").read_text(encoding="utf-8").strip() == realfp.LEAN_TOOLCHAIN
+    assert (REPO / "RealFPMathlib" / "lean-toolchain").read_text(encoding="utf-8").strip() == realfp.LEAN_TOOLCHAIN
+    lf = (tmp_path / "proj" / "lakefile.toml").read_text(encoding="utf-8")
     assert 'name = "realfp_mathlib"' in lf and f'rev = "{realfp.REALFP_REV}"' in lf
     assert 'subDir = "RealFPMathlib"' in lf and 'name = "my_proj"' in lf
     assert p.kind == "mathlib"
@@ -219,7 +221,7 @@ def test_init_scaffold(tmp_path):
 
 def test_init_local_path(tmp_path):
     p = realfp.init(tmp_path / "p2", realfp_path=REPO)
-    lf = (tmp_path / "p2" / "lakefile.toml").read_text()
+    lf = (tmp_path / "p2" / "lakefile.toml").read_text(encoding="utf-8")
     assert "path = " in lf and "RealFPMathlib" in lf and "git" not in lf
     with pytest.raises(realfp.RealfpError):
         realfp.init(tmp_path / "p3", realfp_path=tmp_path)
@@ -227,8 +229,8 @@ def test_init_local_path(tmp_path):
 
 def test_versions_match_repo():
     import re
-    pp = (REPO / "python" / "pyproject.toml").read_text()
-    lake = (REPO / "lakefile.lean").read_text()
+    pp = (REPO / "python" / "pyproject.toml").read_text(encoding="utf-8")
+    lake = (REPO / "lakefile.lean").read_text(encoding="utf-8")
     v = re.search(r'version := v!"([^"]+)"', lake).group(1)
     assert f'version = "{v}"' in pp and realfp.__version__ == v and realfp.REALFP_REV == "v" + v
 
@@ -346,6 +348,26 @@ def test_cli_doctor_and_errors(capsys, tmp_path):
     assert cli.main(["init", str(tmp_path / "x")]) == 0
     assert (tmp_path / "x" / "lakefile.toml").exists()
     assert cli.main(["--project", str(tmp_path / "x"), "bound", "x**y", "--hi", "1", "--var", "x=0:1"]) == 2
+
+
+def test_unrunnable_lake_not_available(tmp_path):
+    # A path that exists but cannot run (exit 1) is not Project.available().
+    # On native Windows this is the Smart App Control case: the elan shim is
+    # found, then lake --version fails because the toolchain is blocked.
+    realfp.init(tmp_path / "proj")
+    if os.name == "nt":
+        fake = tmp_path / "lake.bat"
+        fake.write_text("@echo off\r\nexit /b 1\r\n", encoding="utf-8")
+    else:
+        fake = tmp_path / "lake"
+        fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    proj = realfp.Project(tmp_path / "proj", lake=str(fake))
+    assert proj.lake is not None
+    assert proj.lake_ok is False
+    assert not proj.available()
+    info = proj.info()
+    assert info["lake_ok"] is False and info.get("lake_version")
 
 
 def test_primed_declaration_names():
