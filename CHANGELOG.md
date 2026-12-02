@@ -6,6 +6,20 @@ between minor versions.
 
 ## Unreleased
 
+- **Eventual bounds** ([docs/EVENTUAL_BOUNDS.md](docs/EVENTUAL_BOUNDS.md)): `eventually_bound` proves
+  `∀ n : ℕ, N ≤ n → P n`, `∀ x : ℝ, X ≤ x → P x`, `∀ᶠ n in Filter.atTop, P n` and `∃ N, ∀ n ≥ N, P n`
+  (`P` a comparison, `Set.Icc` or conjunction), kernel by default or `(trust := native)`.
+  Soundness (`RealFPMathlib/Eventual.lean`, standard axioms): derivative certificates on the
+  half-line box `[X, +∞]`, monotone tails with an exact endpoint, substitution/log/cut-off glue
+  lemmas and induction lemmas (increments, ratios). Untrusted search
+  (`RealFPMathlib/EventualTactic.lean`): `poly` (`x = X + z²`, `field_simp`, `positivity`), `plain`,
+  `log`, `exp`, `1/t` strategies; `(n : ℝ)` abstraction, `a ^ n = exp (n log a)`, points below a
+  later tail by `interval_cases`; a step method for `Finset.range`/`Icc` sums, factorials and powers.
+  False claims are refused with a rigorously evaluated counterexample point.
+  `#realfp_eventually fun n => P n` reports the least certified `N` and the evidence at `N − 1`.
+  Tests `RealFPMathlib/Tests/EventualTest.lean`, examples `RealFPMathlib/Examples/Eventual.lean`.
+  Limits: transcendental tails are slow (≈35 ms per interval evaluation in the search), bounds
+  tight at infinity (`arctan x ≤ π/2`, `(1 + 1/n)^n ≤ e`, `H_n ≥ log (n+1)`) are not proved.
 - **Python package** ([docs/PYTHON.md](docs/PYTHON.md), `python/`, `examples/python/`): a pure-Python
   (numpy; optional scipy/cvxpy/mpmath/sympy) package `realfp` where Python does the search and Lean
   does the checking. `Project` runs `lake lean --json` (arg lists; Linux, macOS, WSL, native Windows

@@ -119,6 +119,7 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [Sum-of-squares certificates](docs/SOS.md) — `realfp_sos`: exact polynomial inequalities, global or under polynomial hypotheses, with an untrusted SDP search tool (`sos/`)
 - [Python package](docs/PYTHON.md) — search for certificates in Python (numpy, cvxpy), have Lean check them: `realfp.bound`, `solve`, `eigenvalues`, `prove_sos`, `python -m realfp check` (source in [`python/`](python/), not on PyPI yet)
 - [Finite sums](docs/FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: rigorous bounds on `∑ i ∈ Finset.range N, f i` (and `Icc`/`Ico`/`Ioc`/`Ioo`) for concrete `N`, kernel-checked up to hundreds of terms, `(trust := native)` up to millions, with harmonic, Basel and `exp`/`sin` examples
+- [Eventual bounds](docs/EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: bounds for all large `n : ℕ` or `x : ℝ` (`∀ n ≥ N`, `∀ᶠ … in atTop`, `∃ N`), via half-line interval certificates, substitutions and an induction step for sums and factorials; least certified cut-off with evidence; refuses false claims
 - [GPU / many-box proofs](docs/GPU.md) — opt-in `interval_grid` and the `realfp-grid` search tool (CUDA or CPU) for problems needing 10⁵–10¹⁰ boxes; when to use it, trust, showcases
 - [Taylor-model leaves for `interval_grid`](docs/TAYLOR.md) — `(taylor := true)` centred-form (first-order) and `(taylor := 2)` second-order Taylor-model leaves, 10²–10⁵× fewer boxes on small-margin bounds
 - [Soundness](docs/SOUNDNESS.md) — what kernel and native mode trust, and how it is checked

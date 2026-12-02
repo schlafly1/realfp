@@ -654,6 +654,7 @@ an approximate root or a counterexample, using your variable names) with a sugge
 | `∃ p, box ∧ F p = 0` (systems) | `root_exists` | Newton (multi-start) finds an approximate root, Krawczyk on a small box around it |
 | `M.PosDef`, `M : Matrix (Fin n) (Fin n) ℝ` with rational entries | `pos_def` | binary64 congruence certificate (Rump/Gershgorin) → `posDef_of_ratMat` |
 | anything containing `∑ i ∈ Finset.range/Ico/Icc/Ioc/Ioo …` with numeral bounds | `sum_bound` | pairwise-tree interval sum, kernel or native ([FINITE_SUMS.md](FINITE_SUMS.md)) |
+| `∀ n : ℕ, N ≤ n → …`, `∀ x : ℝ, X ≤ x → …`, `∀ᶠ n in atTop, …`, `∃ N, ∀ n ≥ N, …` | `eventually_bound` (not routed by `realfp`) | half-line `[X, +∞]` derivative certificates, `poly`/`log`/`exp`/`1/t` strategies, induction step for sums and factorials; `#realfp_eventually` reports the least `N` ([EVENTUAL_BOUNDS.md](EVENTUAL_BOUNDS.md)) |
 | anything containing `∫ x in a..b, f x` with numeral bounds | `integral_bound` | adaptive Taylor quadrature (orders 2–8) |
 | `∃ m, ∀ …`, `sInf`/`sSup`, witnesses, argmin | optimisation (below) | branch-and-bound + multivariate centred forms |
 | `≤ < ≥ > ≠`, `∈ Set.Icc`, `∧`, `∀ x ∈ box` | `interval` | bisection + derivative certificates; `≠` via `f - g < 0 ∨ f - g > 0` boxwise |
