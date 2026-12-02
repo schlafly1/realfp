@@ -1,6 +1,6 @@
 """Bounds on real functions: ``prove``, ``bound``, ``minimize``/``maximize``, ``integral``,
-``sum``.  Python only translates the expression (see :mod:`realfp.expr`) and writes the claim
-into a Lean file; Lean's ``realfp`` / ``integral_bound`` / ``sum_bound`` tactics produce and
+``sum``, ``eventually``.  Python only translates the expression (see :mod:`realfp.expr`) and writes the claim
+into a Lean file; Lean's ``realfp`` / ``integral_bound`` / ``sum_bound`` / ``eventually_bound`` tactics produce and
 check the proof.  The claim is never "trusted" because Python computed it: it is just a Lean
 statement that either gets proved or does not.
 """
@@ -23,19 +23,38 @@ Domain = Mapping[str, Tuple[object, object]]
 _OPTS = {"depth": "num", "maxBoxes": "num", "order": "num", "chunk": "num", "precision": "num",
          "deriv": "bool", "block": "num"}
 
+# eventually_bound / #realfp_eventually. `tactic_timeout` becomes Lean `(timeout := N)`
+# so it does not clash with the Python process `timeout=` argument.
+_EVENTUAL_STRATS = ("poly", "plain", "log", "exp", "inv", "all")
+_EVENTUAL_OPTS = {"points": "num", "budget": "num", "depth": "num", "order": "num",
+                  "strategy": "ident", "steps": "bool", "tactic_timeout": "timeout",
+                  "max": "num", "cutoff": "num"}
+_NAT_NAMES = {"n", "i", "k", "m", "N"}
+_REAL_NAMES = {"x", "t", "y", "u", "z"}
 
-def _options(trust: str, opts: Mapping[str, object]) -> str:
+
+def _options(trust: str, opts: Mapping[str, object], allowed: Optional[Mapping[str, str]] = None) -> str:
     if trust not in ("kernel", "native"):
         raise ValueError("trust must be 'kernel' or 'native'")
+    table = dict(allowed or _OPTS)
     s = " (trust := native)" if trust == "native" else ""
     for k, v in opts.items():
-        kind = _OPTS.get(k)
+        kind = table.get(k)
         if kind is None:
-            raise ValueError(f"unknown option {k!r}; allowed: {', '.join(sorted(_OPTS))}")
+            raise ValueError(f"unknown option {k!r}; allowed: {', '.join(sorted(table))}")
         if kind == "num":
-            if not isinstance(v, int) or v < 0:
+            if not isinstance(v, int) or isinstance(v, bool) or v < 0:
                 raise ValueError(f"option {k} must be a non-negative integer")
             s += f" ({k} := {v})"
+        elif kind == "timeout":
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+                raise ValueError(f"option {k} must be a non-negative number of seconds")
+            n = int(v) if float(v) == int(v) else v
+            s += f" (timeout := {n})"
+        elif kind == "ident":
+            if not isinstance(v, str) or v not in _EVENTUAL_STRATS:
+                raise ValueError(f"strategy must be one of {', '.join(_EVENTUAL_STRATS)}")
+            s += f" (strategy := {v})"
         else:
             s += f" ({k} := {'true' if v else 'false'})"
     return s
@@ -343,3 +362,234 @@ def finite_sum(expr, var: str, start: int, stop: int, lo=None, hi=None, kind: st
 
 
 sum = finite_sum   # noqa: A001  (module-level alias: realfp.bound.sum)
+
+
+# ---------------------------------------------------------------------------------------------
+# Eventual bounds (`eventually_bound`, `#realfp_eventually`)
+_LEAST_RE = re.compile(r"least certified N = (\d+)")
+_CERTN_RE = re.compile(r"(?:^|\n)certified N = (\d+)")
+_N0_RE = re.compile(r"N[₀0] = (\d+)")
+_EVID_RE = re.compile(r"(at n = .*?)(?:\.\s*\(\d+ ms\)|\.\s*$)")
+_MS_RE = re.compile(r"\((\d+) ms\)")
+
+
+def _nat_cutoff(cutoff) -> int:
+    if isinstance(cutoff, bool):
+        raise ValueError("nat cutoff must be a non-negative integer")
+    if isinstance(cutoff, int):
+        if cutoff < 0:
+            raise ValueError("nat cutoff must be a non-negative integer")
+        return cutoff
+    q = to_fraction(cutoff)
+    if q.denominator != 1 or q.numerator < 0:
+        raise ValueError("nat cutoff must be a non-negative integer")
+    return q.numerator
+
+
+def _infer_var_kind(claim, var: Optional[str], kind: Optional[str]) -> Tuple[str, str]:
+    """Return ``(var, kind)`` with ``kind`` in ``{'nat', 'real'}``."""
+    from .expr import free_variables
+    names = free_variables(claim)
+    if var is None:
+        if len(names) != 1:
+            raise ValueError("pass var= (could not infer a single variable from the claim; "
+                             f"found {names or 'none'})")
+        var = names[0]
+    elif names and var not in names:
+        # still allow: the variable might only appear after index translation, or the user
+        # may have passed a superset; unknown *other* names are refused by the translator
+        pass
+    if kind is None:
+        if var in _NAT_NAMES:
+            kind = "nat"
+        elif var in _REAL_NAMES:
+            kind = "real"
+        else:
+            raise ValueError(f"cannot infer kind for variable {var!r}: pass kind='nat' or kind='real'")
+    if kind not in ("nat", "real"):
+        raise ValueError("kind must be 'nat' or 'real'")
+    return var, kind
+
+
+def _eventual_prop(claim, var: str, kind: str):
+    vs = [var]
+    if kind == "nat":
+        prop, seen, *_ = translate_relation(claim, vs, index=var)
+    else:
+        prop, seen, *_ = translate_relation(claim, vs)
+    missing = [v for v in seen if v != var]
+    if missing:
+        raise ValueError(f"unexpected free variable(s) {missing}; eventual bounds are univariate")
+    return prop
+
+
+def _eventual_statement(prop: str, var: str, kind: str, cutoff, form: str) -> Tuple[str, str]:
+    """Return ``(lean_proposition, human)``."""
+    v = lean_var(var)
+    ty = "ℕ" if kind == "nat" else "ℝ"
+    if form == "forall":
+        if cutoff is None:
+            raise ValueError("form='forall' needs a cutoff")
+        if kind == "nat":
+            N = _nat_cutoff(cutoff)
+            st = f"∀ {v} : ℕ, {N} ≤ {v} → {prop}"
+            human = f"for all naturals {var} >= {N}: {prop}"
+        else:
+            X = real(to_fraction(cutoff))
+            st = f"∀ {v} : ℝ, {X} ≤ {v} → {prop}"
+            human = f"for all reals {var} >= {cutoff}: {prop}"
+        return st, human
+    if form == "exists":
+        # avoid clashing with the bound variable when the user called it N
+        binder = "N_" if v == "N" else "N"
+        st = f"∃ {binder} : ℕ, ∀ {v} ≥ {binder}, {prop}"
+        human = f"there exists a cut-off N such that for all {var} >= N: {prop}"
+        return st, human
+    if form == "atTop":
+        st = f"∀ᶠ {v} : {ty} in Filter.atTop, {prop}"
+        human = f"eventually in atTop, {var}: {prop}"
+        return st, human
+    raise ValueError("form must be 'forall', 'exists' or 'atTop'")
+
+
+def emit_eventually(claim, cutoff=None, var: Optional[str] = None, kind: Optional[str] = None,
+                    form: Optional[str] = None, name: str = "eventually", trust: str = "kernel",
+                    **opts) -> LeanFile:
+    """File proving an eventual bound with ``eventually_bound``.
+
+    With a ``cutoff``, the default goal is ``∀ n, N ≤ n → P`` (``form='forall'``).
+    With ``cutoff=None``, the default is ``∃ N, ∀ n ≥ N, P`` (``form='exists'``);
+    ``form='atTop'`` emits ``∀ᶠ n in Filter.atTop, P``.  A cutoff together with
+    ``form='exists'`` is passed to the tactic as ``(cutoff := N)``.
+    """
+    var, kind = _infer_var_kind(claim, var, kind)
+    if form is None:
+        form = "forall" if cutoff is not None else "exists"
+    # If the user gave a cutoff and asked for exists, it is a tactic option, not the goal shape.
+    tac_opts = dict(opts)
+    if form == "exists" and cutoff is not None and "cutoff" not in tac_opts:
+        tac_opts["cutoff"] = _nat_cutoff(cutoff)
+        cutoff_for_goal = None
+    else:
+        cutoff_for_goal = cutoff
+    prop = _eventual_prop(claim, var, kind)
+    st, human = _eventual_statement(prop, var, kind, cutoff_for_goal, form)
+    tac = "eventually_bound" + _options(trust, tac_opts, _EVENTUAL_OPTS)
+    return _file(name, [Claim("holds", st, tac, human=human)], trust == "native")
+
+
+def eventually(claim, cutoff=None, var: Optional[str] = None, kind: Optional[str] = None,
+               form: Optional[str] = None, trust: str = "kernel",
+               project: Optional[Project] = None, name: str = "eventually",
+               timeout: Optional[float] = None, **opts) -> Result:
+    """Prove that ``claim`` (e.g. ``"n**3 <= 2**n"``, ``"1/x**2 <= 1/100"``) holds for all
+    sufficiently large ``var``.
+
+    ``kind`` is ``"nat"`` (default when the variable is called ``n``, ``i``, ``k``, ``m``)
+    or ``"real"`` (default for ``x``, ``t``, ``y``, ``u``, ``z``).  With ``cutoff=N`` the
+    goal is ``∀ n : ℕ, N ≤ n → P`` (or the real analogue).  With ``cutoff=None`` the goal
+    is ``∃ N, ∀ n ≥ N, P``, or ``∀ᶠ n in Filter.atTop, P`` if ``form="atTop"``.
+
+    Tactic options: ``strategy`` (``poly``, ``plain``, ``log``, ``exp``, ``inv``, ``all``),
+    ``points``, ``steps``, ``budget``, ``depth``, ``order``, ``tactic_timeout`` (Lean's
+    ``(timeout := …)``, in seconds).  ``timeout`` is the Lean *process* wall clock.
+    ``trust`` is ``"kernel"`` (default) or ``"native"``.
+    """
+    return _run(emit_eventually(claim, cutoff, var, kind, form, name, trust, **opts),
+                project, timeout)
+
+
+@dataclass
+class Cutoff:
+    """Display-only report from :func:`least_cutoff` (``#realfp_eventually``).
+
+    The command certifies a cut-off internally, but it does not produce a declaration
+    that ``#print axioms`` can judge, so this is **not** a proof: use :func:`eventually`
+    with ``cutoff=N`` for a ``Result`` under the usual ``proved`` rule.  ``cutoff`` is
+    the least N the command reported (or the doubling ``n0`` if the least could not be
+    re-proved); ``None`` if Lean failed or nothing was parsed.
+    """
+    cutoff: Optional[int]
+    n0: Optional[int] = None
+    evidence: str = ""
+    milliseconds: Optional[int] = None
+    result: Optional[Result] = None
+    statement: str = ""
+
+    @property
+    def found(self) -> bool:
+        return self.cutoff is not None
+
+    def __str__(self) -> str:
+        if self.cutoff is None:
+            why = self.result.reason if self.result and self.result.reason else "no cut-off reported"
+            return f"no certified cut-off: {why}"
+        ev = f"; {self.evidence}" if self.evidence else ""
+        n0 = f", doubling N0 = {self.n0}" if self.n0 is not None else ""
+        ms = f", {self.milliseconds} ms" if self.milliseconds is not None else ""
+        return f"least certified N = {self.cutoff}{n0}{ev}{ms} (display only; not a judged proof)"
+
+
+def _parse_cutoff(text: str) -> Tuple[Optional[int], Optional[int], str, Optional[int]]:
+    """Parse ``#realfp_eventually`` info text → (least_or_certified, n0, evidence, ms)."""
+    least = None
+    m = _LEAST_RE.search(text)
+    if m:
+        least = int(m.group(1))
+    else:
+        m = _CERTN_RE.search(text)
+        if m:
+            least = int(m.group(1))
+    n0 = None
+    m = _N0_RE.search(text)
+    if m:
+        n0 = int(m.group(1))
+    elif least is not None:
+        n0 = least
+    ev = ""
+    m = _EVID_RE.search(text)
+    if m:
+        ev = m.group(1).strip()
+    ms = None
+    m = _MS_RE.search(text)
+    if m:
+        ms = int(m.group(1))
+    return least, n0, ev, ms
+
+
+def emit_least_cutoff(claim, var: Optional[str] = None, kind: Optional[str] = None,
+                      name: str = "least_cutoff", trust: str = "kernel", **opts) -> LeanFile:
+    """File containing ``#realfp_eventually fun n : ℕ => P n``.  Nat claims only."""
+    var, kind = _infer_var_kind(claim, var, kind)
+    if kind != "nat":
+        raise ValueError("#realfp_eventually only accepts a predicate on ℕ; pass kind='nat' "
+                         "(a real cut-off is a rational you already choose, via eventually(..., cutoff=X))")
+    prop = _eventual_prop(claim, var, kind)
+    v = lean_var(var)
+    bits = _options(trust, opts, _EVENTUAL_OPTS).strip()
+    cmd = "#realfp_eventually " + (bits + " " if bits else "") + f"fun {v} : ℕ => {prop}"
+    src = f"import RealFPMathlib\n\n{cmd}\n"
+    return LeanFile(name=f"Cutoff_{ident(name)}", source=src, declarations=[], native=trust == "native",
+                    statement=f"least cut-off for {prop}")
+
+
+def least_cutoff(claim, var: Optional[str] = None, kind: Optional[str] = None,
+                 trust: str = "kernel", project: Optional[Project] = None,
+                 name: str = "least_cutoff", timeout: Optional[float] = None, **opts) -> Cutoff:
+    """Run ``#realfp_eventually`` and parse the least certified ``N`` (**display only**).
+
+    The N is in ``Cutoff.cutoff`` (and ``Result.info``).  This is not a judged proof:
+    call :func:`eventually` with that cut-off to get a ``Result`` under the usual
+    ``proved`` rule.  Only natural-number claims are accepted (the Lean command is
+    ``fun n : ℕ => P n``).
+    """
+    f = emit_least_cutoff(claim, var, kind, name, trust, **opts)
+    proj = project or default_project()
+    need_mathlib(proj)
+    # The command produces no declaration, so `proved` will be False ("nothing was checked").
+    # That is intentional: this report is for display.
+    r = proj.check(f.source, [], name=f.name, allow_native=f.native, timeout=timeout)
+    r.statement = f.statement
+    text = "\n".join(r.info) + "\n" + r.stdout + "\n" + r.stderr
+    N, n0, ev, ms = _parse_cutoff(text)
+    return Cutoff(cutoff=N, n0=n0, evidence=ev, milliseconds=ms, result=r, statement=f.statement)

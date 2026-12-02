@@ -69,10 +69,16 @@ def test_translate_polynomial_mode_refuses_functions():
 def test_translate_relation():
     p, vs, lhs, op, rhs = expr.translate_relation("x**2 - x >= -1/4")
     assert op == "≥" and vs == ["x"]
+    p, vs, *_ = expr.translate_relation("x^2 - x >= -1/4")
+    assert op == "≥" and "x ^ 2" in p
+    p, vs, *_ = expr.translate_relation("n**3 <= 2**n", ["n"], index="n")
+    assert vs == ["n"] and "(n : ℝ) ^ 3" in p and "^ n" in p
     with pytest.raises(expr.TranslationError):
         expr.translate_relation("x == 1")
     with pytest.raises(expr.TranslationError):
         expr.translate_relation("x + 1")
+    assert expr.free_variables("n**3 <= 2**n") == ["n"]
+    assert expr.free_variables("math.sqrt(x) <= log(x)") == ["x"]
 
 
 def test_translate_sum_index():
@@ -309,6 +315,10 @@ def test_emit_sum_and_integral():
     assert "Finset.Icc (1 : ℕ) 100" in f.source and "sum_bound" in f.source
     f = bounds.emit_sum("1/(i+1)", "i", 0, 100, hi=6, kind="range")
     assert "Finset.range 100" in f.source
+    f = bounds.emit_sum("1/i**2", "i", 1, 100, lo=1, kind="Icc", trust="native", block=8)
+    assert "(trust := native) (block := 8)" in f.source and f.native
+    for kind in ("Ico", "Ioc", "Ioo"):
+        assert f"Finset.{kind}" in bounds.emit_sum("1/i", "i", 1, 10, hi=10, kind=kind).source
     f = bounds.emit_integral("exp(-x**2)", 0, 1, lo=0.74)
     assert "∫ x in (0 : ℝ)..(1 : ℝ)" in f.source and "integral_bound" in f.source
     with pytest.raises(ValueError):
@@ -373,3 +383,64 @@ def test_unrunnable_lake_not_available(tmp_path):
 def test_primed_declaration_names():
     (ok, _, _), ax, _ = _run([_msg("information", "'add_comm'' does not depend on any axioms", line=3)])
     assert ax == {"add_comm'": []}
+
+
+# ---------------------------------------------------------------- eventual bounds
+def test_emit_eventually():
+    from realfp import bounds
+    f = bounds.emit_eventually("n**3 <= 2**n", cutoff=10)
+    assert "∀ n : ℕ, 10 ≤ n →" in f.source and "eventually_bound" in f.source
+    assert "(n : ℝ) ^ 3" in f.source and "^ n" in f.source
+    f = bounds.emit_eventually("1/x**2 <= 1/100", cutoff=10)
+    assert "∀ x : ℝ, (10 : ℝ) ≤ x →" in f.source
+    f = bounds.emit_eventually("100*n <= n**2")
+    assert "∃ N : ℕ, ∀ n ≥ N," in f.source
+    f = bounds.emit_eventually("n**2 <= 2**n", form="atTop")
+    assert "∀ᶠ n : ℕ in Filter.atTop," in f.source
+    f = bounds.emit_eventually("n**3 <= 2**n", cutoff=10, trust="native", strategy="poly",
+                               tactic_timeout=30)
+    assert "(trust := native) (strategy := poly) (timeout := 30)" in f.source and f.native
+    f = bounds.emit_eventually("100*n <= n**2", cutoff=16, form="exists")
+    assert "∃ N : ℕ" in f.source and "(cutoff := 16)" in f.source
+    f = bounds.emit_least_cutoff("n**3 <= 2**n")
+    assert "#realfp_eventually fun n : ℕ =>" in f.source and f.declarations == []
+
+
+def test_emit_eventually_refuses():
+    from realfp import bounds
+    with pytest.raises(expr.TranslationError):
+        bounds.emit_eventually("n**y <= 2**n", cutoff=10, var="n", kind="nat")
+    with pytest.raises(expr.TranslationError):
+        bounds.emit_eventually("foo(n) <= 1", cutoff=10, var="n", kind="nat")
+    with pytest.raises(ValueError):
+        bounds.emit_eventually("n**3 <= 2**n", cutoff=10, strategy="nope")
+    with pytest.raises(ValueError):
+        bounds.emit_eventually("n**3 <= 2**n", form="forall")
+    with pytest.raises(ValueError):
+        bounds.emit_least_cutoff("1/x**2 <= 1/100")
+    with pytest.raises(ValueError):
+        bounds.emit_eventually("w**2 <= 2**w", cutoff=10)  # unknown name, no kind
+
+
+def test_parse_cutoff_message():
+    from realfp import bounds
+    sample = ("least certified N = 10 for fun n => ...: `∀ n ≥ 10, P n` "
+              "is proved by `eventually_bound` (doubling found N₀ = 10); "
+              "at n = 9 the claim is false (refuted by norm_num). (7300 ms)")
+    N, n0, ev, ms = bounds._parse_cutoff(sample)
+    assert N == 10 and n0 == 10 and ms == 7300
+    assert "at n = 9" in ev and "refuted by norm_num" in ev
+    sample2 = ("certified N = 16 (the points down to 10 hold, but `eventually_bound` from "
+               "10 failed: timeout); at n = 9 it is not certified: err. (1200 ms)")
+    N, n0, ev, ms = bounds._parse_cutoff(sample2)
+    assert N == 16 and ev.startswith("at n = 9") and ms == 1200
+    assert bounds._parse_cutoff("nothing here") == (None, None, "", None)
+
+
+def test_cli_eventually_translation_error(capsys, tmp_path):
+    from realfp import cli
+    assert cli.main(["init", str(tmp_path / "p")]) == 0
+    rc = cli.main(["--project", str(tmp_path / "p"), "eventually", "n**y <= 2**n", "--cutoff", "10"])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "realfp:" in err

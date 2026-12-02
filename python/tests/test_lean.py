@@ -161,3 +161,24 @@ def test_sos(project):
     assert r.proved
     r = realfp.prove_sos("x**2 + y**2 < 0", name="false1")
     assert not r.proved
+
+
+
+# ------------------------------------------------------------------ eventual bounds
+def test_eventually_nat_and_real(project):
+    r = realfp.eventually("n**3 <= 2**n", cutoff=10)
+    assert r.proved and r.trust == "kernel"
+    assert all(set(a) <= STD for a in r.axioms.values())
+    r = realfp.eventually("1/x**2 <= 1/100", cutoff=10)
+    assert r.proved and r.trust == "kernel"
+
+
+def test_eventually_false_claim_rejected(project):
+    r = realfp.eventually("n**3 <= 2**n", cutoff=1)
+    assert not r.proved and r.errors
+
+
+def test_least_cutoff(project):
+    c = realfp.least_cutoff("n**3 <= 2**n")
+    assert c.found and c.cutoff == 10
+    assert c.evidence and "n = 9" in c.evidence

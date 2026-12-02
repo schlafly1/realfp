@@ -195,18 +195,47 @@ def translate(expr, variables: Optional[Sequence[str]] = None, polynomial: bool 
 _REL = {ast.LtE: "≤", ast.Lt: "<", ast.GtE: "≥", ast.Gt: ">"}
 
 
-def translate_relation(rel: str, variables: Optional[Sequence[str]] = None, polynomial: bool = False
-                       ) -> Tuple[str, List[str], str, str, str]:
-    """Translate ``"lhs <= rhs"`` (also ``< >= >``).  Returns ``(lean_prop, vars, lhs, op, rhs)``."""
-    text = rel.strip()
+def _parse_expr(expr) -> ast.AST:
+    """Parse ``expr`` (str or sympy) as a Python expression, accepting ``^`` for ``**``."""
+    text = _as_text(expr)
+    if isinstance(expr, str):
+        text = text.replace("^", "**")
     try:
-        tree = ast.parse(text, mode="eval")
+        return ast.parse(text.strip(), mode="eval")
     except SyntaxError as e:
         raise TranslationError(f"cannot parse {text!r}: {e.msg}") from None
+
+
+def free_variables(expr) -> List[str]:
+    """Variable names in ``expr``, in order of first appearance (not functions or ``pi``)."""
+    tree = _parse_expr(expr)
+    skip = set(_FUNCS) | set(_SPECIAL) | set(_PREFIXES) | set(_CONSTS) | {"factorial", "e"}
+    # function names in calls (sin, foo, math.sqrt) are not variables
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name):
+                skip.add(f.id)
+            elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+                skip.add(f.value.id)
+    seen: List[str] = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and n.id not in skip and n.id not in seen:
+            seen.append(n.id)
+    return seen
+
+
+def translate_relation(rel, variables: Optional[Sequence[str]] = None, polynomial: bool = False,
+                       index: Optional[str] = None) -> Tuple[str, List[str], str, str, str]:
+    """Translate ``"lhs <= rhs"`` (also ``< >= >``).  Returns ``(lean_prop, vars, lhs, op, rhs)``.
+
+    ``index``, if set, is a natural-number variable: it is rendered as ``(n : ℝ)``, may appear
+    as the exponent of a rational constant (``2**n``), and ``factorial(n)`` is accepted."""
+    tree = _parse_expr(rel if not isinstance(rel, str) else rel)
     b = tree.body
     if not (isinstance(b, ast.Compare) and len(b.ops) == 1 and type(b.ops[0]) in _REL):
         raise TranslationError("expected a single comparison  a <= b  (also <, >=, >)")
-    t = _Tr(variables, polynomial)
+    t = _Tr(variables, polynomial, index)
     lhs, rhs = t.go(b.left), t.go(b.comparators[0])
     op = _REL[type(b.ops[0])]
     return f"{lhs} {op} {rhs}", t.seen, lhs, op, rhs

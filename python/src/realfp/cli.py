@@ -97,6 +97,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     s.add_argument("--lo")
     s.add_argument("--hi")
     s.add_argument("--native", action="store_true")
+    s.add_argument("--block", type=int, help="leaf block size of the summation tree")
+    s.add_argument("--precheck", action="store_true", help="Python sum first (can only refuse)")
 
     i = sub.add_parser("integral", help="prove a bound on an integral with integral_bound")
     i.add_argument("expr")
@@ -106,6 +108,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     i.add_argument("--hi")
     i.add_argument("--var")
     i.add_argument("--native", action="store_true")
+
+    ev = sub.add_parser("eventually", help="prove a bound for all large n (ℕ) or x (ℝ) with eventually_bound")
+    ev.add_argument("claim", help='comparison, e.g. "n**3 <= 2**n" or "1/x**2 <= 1/100"')
+    ev.add_argument("--var", help="variable name (inferred if the claim has exactly one)")
+    ev.add_argument("--kind", choices=["nat", "real"], help="ℕ or ℝ (inferred from the variable name)")
+    ev.add_argument("--cutoff", help="cut-off N or X (default: prove ∃ N, ∀ n ≥ N, P)")
+    ev.add_argument("--exists", action="store_true", help="prove ∃ N, ∀ n ≥ N, P (default when no --cutoff)")
+    ev.add_argument("--at-top", action="store_true", dest="at_top", help="prove ∀ᶠ var in atTop, P")
+    ev.add_argument("--least", action="store_true",
+                    help="run #realfp_eventually and print the least certified N (display only, ℕ only)")
+    ev.add_argument("--native", action="store_true")
+    ev.add_argument("--strategy", choices=["poly", "plain", "log", "exp", "inv", "all"])
+    ev.add_argument("--tactic-timeout", type=float, dest="tactic_timeout",
+                    help="Lean tactic timeout in seconds (not the process timeout)")
 
     so = sub.add_parser("sos", help="prove a polynomial inequality with an SOS certificate")
     so.add_argument("goal")
@@ -152,8 +168,36 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(e)
             return 0 if e.proved else 1
         elif args.cmd == "sum":
+            skw = dict(kw)
+            if args.block is not None:
+                skw["block"] = args.block
             r = B.finite_sum(args.expr, args.index, args.start, args.stop, args.lo, args.hi,
-                             kind=args.kind, trust=trust, **kw)
+                             kind=args.kind, trust=trust, precheck=args.precheck, **skw)
+        elif args.cmd == "eventually":
+            eopts = {}
+            if args.strategy:
+                eopts["strategy"] = args.strategy
+            if args.tactic_timeout is not None:
+                eopts["tactic_timeout"] = args.tactic_timeout
+            form = "atTop" if args.at_top else ("exists" if args.exists else None)
+            if args.least:
+                c = B.least_cutoff(args.claim, var=args.var, kind=args.kind, trust=trust, **kw, **eopts)
+                if getattr(args, "json", False):
+                    print(json.dumps({
+                        "cutoff": c.cutoff, "n0": c.n0, "evidence": c.evidence,
+                        "milliseconds": c.milliseconds, "found": c.found,
+                        "statement": c.statement,
+                        "returncode": None if c.result is None else c.result.returncode,
+                    }, indent=2))
+                else:
+                    print(c)
+                    if c.statement:
+                        print("statement:", c.statement)
+                    if getattr(args, "show_source", False) and c.result is not None:
+                        print("\n" + c.result.source)
+                return 0 if c.found else 1
+            r = B.eventually(args.claim, cutoff=args.cutoff, var=args.var, kind=args.kind,
+                             form=form, trust=trust, **kw, **eopts)
         elif args.cmd == "integral":
             r = B.integral(args.expr, args.a, args.b, args.lo, args.hi, args.var, trust=trust, **kw)
         elif args.cmd == "sos":
