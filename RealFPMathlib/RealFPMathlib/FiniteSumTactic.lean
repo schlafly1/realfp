@@ -44,13 +44,13 @@ structure SCfg where
 
 def satomToExpr : SAtom → Expr
   | .idx => mkConst ``SAtom.idx
-  | .qpow q => mkApp (mkConst ``SAtom.qpow) (toExpr q)
+  | .qpow j => mkApp (mkConst ``SAtom.qpow) (toExpr j)
   | .fact => mkConst ``SAtom.fact
 
 def specToExpr (s : SumSpec) : MetaM Expr := do
   return mkAppN (mkConst ``SumSpec.mk)
-    #[iexprToExpr s.e, ← mkListLit (mkConst ``SAtom) (s.atoms.map satomToExpr), toExpr s.lo,
-      toExpr s.n, toExpr s.blk]
+    #[iexprToExpr s.e, ← mkListLit (mkConst ``Rat) (s.consts.map toExpr),
+      ← mkListLit (mkConst ``SAtom) (s.atoms.map satomToExpr), toExpr s.lo, toExpr s.n, toExpr s.blk]
 
 /-! ### Finding and reifying sums -/
 
@@ -86,22 +86,23 @@ def parseRange (S : Expr) : MetaM (Nat × Nat) := do
   | _ => throwError "sum_bound: unsupported index set {S}; expected `Finset.range N`, \
       `Finset.Ico a b`, `Finset.Icc a b`, `Finset.Ioc a b` or `Finset.Ioo a b` with numeral bounds"
 
-/-- Is `e` an atom of the summand in the index `i`: `↑i`, `↑(i !)`, `q ^ i`? -/
-def atomOf? (i e : Expr) : MetaM (Option SAtom) := do
+/-- Is `e` an atom of the summand in the index `i`: `↑i`, `↑(i !)`, `q ^ i`? `qpow` carries the base here; `reifySum` replaces it by the index of the constant. -/
+def atomOf? (i e : Expr) : MetaM (Option (SAtom × Option Rat)) := do
   match e.getAppFnArgs with
   | (``Nat.cast, #[ty, _, j]) =>
     unless ← isDefEq ty (mkConst ``Real) do return none
-    if j == i then return some .idx
+    if j == i then return some (.idx, none)
     match j.getAppFnArgs with
-    | (``Nat.factorial, #[k]) => return if k == i then some .fact else none
+    | (``Nat.factorial, #[k]) => return if k == i then some (.fact, none) else none
     | _ => return none
   | (``HPow.hPow, #[_, nT, _, _, a, n]) =>
     if n == i && (← isDefEq nT (mkConst ``Nat)) then
-      if let some q ← ratOf? a then return some (.qpow q)
+      if let some q ← ratOf? a then return some (.qpow 0, some q)
     return none
   | _ => return none
 
-partial def collectAtoms (i e : Expr) (acc : Array (Expr × SAtom)) : MetaM (Array (Expr × SAtom)) := do
+partial def collectAtoms (i e : Expr) (acc : Array (Expr × SAtom × Option Rat)) :
+    MetaM (Array (Expr × SAtom × Option Rat)) := do
   if let some a ← atomOf? i e then
     return if acc.any (·.1 == e) then acc else acc.push (e, a)
   match e with
@@ -109,20 +110,72 @@ partial def collectAtoms (i e : Expr) (acc : Array (Expr × SAtom)) : MetaM (Arr
   | .mdata _ b => collectAtoms i b acc
   | _ => return acc
 
-/-- The summand as an `IExpr` in its atoms; the atoms (`↑i` is always atom 0). -/
+/-- Rebuild an expression, replacing variables by `fv` and rational constants by `fr`. -/
+partial def mapLeaves (fv : Nat → IExpr) (fr : Rat → IExpr) : IExpr → IExpr
+  | .var i => fv i
+  | .rat q => fr q
+  | .add a b => .add (mapLeaves fv fr a) (mapLeaves fv fr b)
+  | .sub a b => .sub (mapLeaves fv fr a) (mapLeaves fv fr b)
+  | .mul a b => .mul (mapLeaves fv fr a) (mapLeaves fv fr b)
+  | .div a b => .div (mapLeaves fv fr a) (mapLeaves fv fr b)
+  | .neg a => .neg (mapLeaves fv fr a)
+  | .inv a => .inv (mapLeaves fv fr a)
+  | .sqrt a => .sqrt (mapLeaves fv fr a)
+  | .abs a => .abs (mapLeaves fv fr a)
+  | .pow a n => .pow (mapLeaves fv fr a) n
+  | .exp a => .exp (mapLeaves fv fr a)
+  | .log a => .log (mapLeaves fv fr a)
+  | .sin a => .sin (mapLeaves fv fr a)
+  | .cos a => .cos (mapLeaves fv fr a)
+  | .pi => .pi
+  | .atan a => .atan (mapLeaves fv fr a)
+  | .atan2 a b => .atan2 (mapLeaves fv fr a) (mapLeaves fv fr b)
+  | .sinh a => .sinh (mapLeaves fv fr a)
+  | .cosh a => .cosh (mapLeaves fv fr a)
+  | .tanh a => .tanh (mapLeaves fv fr a)
+  | .log2 a => .log2 (mapLeaves fv fr a)
+  | .log10 a => .log10 (mapLeaves fv fr a)
+  | .tan a => .tan (mapLeaves fv fr a)
+  | .asin a => .asin (mapLeaves fv fr a)
+  | .acos a => .acos (mapLeaves fv fr a)
+  | .ext k d a => .ext k d (mapLeaves fv fr a)
+
+/-- The rational constants of `e`, in order of occurrence. -/
+partial def ratsOf : IExpr → Array Rat → Array Rat
+  | .rat q, acc => if acc.contains q then acc else acc.push q
+  | .add a b, acc | .sub a b, acc | .mul a b, acc | .div a b, acc | .atan2 a b, acc =>
+    ratsOf b (ratsOf a acc)
+  | .neg a, acc | .inv a, acc | .sqrt a, acc | .abs a, acc | .pow a _, acc | .exp a, acc
+  | .log a, acc | .sin a, acc | .cos a, acc | .atan a, acc | .sinh a, acc | .cosh a, acc
+  | .tanh a, acc | .log2 a, acc | .log10 a, acc | .tan a, acc | .asin a, acc | .acos a, acc
+  | .ext _ _ a, acc => ratsOf a acc
+  | _, acc => acc
+
+/-- The summand as an `IExpr` in its constants and atoms; `↑i` is always the first atom, and the
+rational constants (also the bases of `q ^ i`) are hoisted into `SumSpec.consts` (enclosed once). -/
 def reifySum (cfg : SCfg) (term : Expr) : MetaM SumSpec := do
   let (``Finset.sum, #[_, _, _, S, f]) := term.getAppFnArgs | throwError "sum_bound: not a sum {term}"
   let (lo, n) ← parseRange S
   withLocalDeclD `i (mkConst ``Nat) fun i => do
     let body := (f.beta #[i]).headBeta
     let found ← collectAtoms i body #[]
-    let idxE ← match found.find? (·.2 == .idx) with
+    let idxE ← match found.find? (·.2.1 == .idx) with
       | some (e, _) => pure e
       | none => mkAppOptM ``Nat.cast #[mkConst ``Real, none, i]
-    let others := found.filter (·.2 != .idx)
+    let others := found.filter (·.2.1 != .idx)
     let vars := #[idxE] ++ others.map (·.1)
-    let e ← reify vars body
-    return { e, atoms := .idx :: others.toList.map (·.2), lo, n, blk := cfg.blk }
+    let e0 ← reify vars body
+    let consts := others.foldl (fun acc (_, _, q) => match q with
+      | some q => if acc.contains q then acc else acc.push q
+      | none => acc) (ratsOf e0 #[])
+    let m := consts.size
+    let ix (q : Rat) : Nat := (consts.findIdx? (· == q)).getD 0
+    let e := mapLeaves (fun j => .var (j + m)) (fun q => .var (ix q)) e0
+    let atoms := SAtom.idx :: others.toList.map fun (_, a, q) =>
+      match a, q with
+      | .qpow _, some q => .qpow (ix q)
+      | a, _ => a
+    return { e, consts := consts.toList, atoms, lo, n, blk := cfg.blk }
 
 /-- Reify expressions built from the sums `terms` (variable `j` = sum `j`): the sums are replaced by
 fresh local variables first, so that `norm_num` (inside `reify`) cannot evaluate them. -/
@@ -154,7 +207,7 @@ def proveVal (term : Expr) (spec : SumSpec) : TacticM Expr := do
   let ty ← mkEq term (mkApp valC (← specToExpr spec))
   let ids ← (← extSimpLemmas).mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
   let base : Array (TSyntax ``Lean.Parser.Tactic.simpLemma) ← #[``IExpr.denote, ``List.map, ``SAtom.real,
-    ``List.getD_cons_zero, ``List.getD_cons_succ].mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
+    ``SumSpec.rs, ``List.cons_append, ``List.nil_append, ``List.getD_cons_zero, ``List.getD_cons_succ].mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
   let args := base ++ ids
   runTac ty do
     evalTactic (← `(tactic| refine Finset.sum_congr ?_ ?_))
@@ -288,7 +341,8 @@ def parseCfg (opts : Array Syntax) : TacticM (SCfg × Name) := do
   RealFP.withTrust trust do
   evalTactic (← `(tactic| try simp only [Set.mem_Icc, ge_iff_le, gt_iff_lt]))
   evalTactic (← `(tactic| try push_cast))
-  withRegistered (core cfg)
+  -- long evaluations (`native_decide` over 10^6 terms, big kernel checks): no heartbeat limit
+  withTheReader Core.Context (fun c => { c with maxHeartbeats := 0 }) (withRegistered (core cfg))
 
 /-! ### `#realfp_sum` -/
 

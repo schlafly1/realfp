@@ -17,12 +17,13 @@ import Interval64.Kernel.Reflect
 
 namespace Interval64.KF
 
-/-- What `var j` of a summand stands for at index `i`. -/
+/-- Atoms of a summand at the index `i`. They are the variables of the summand after the
+constants (`SumSpec.consts`). -/
 inductive SAtom where
   /-- the index `i` (as a real) -/
   | idx
-  /-- `q ^ i` for a rational `q` -/
-  | qpow (q : Rat)
+  /-- `c ^ i`, `c` = constant number `j` of the summand -/
+  | qpow (j : Nat)
   /-- `i !` -/
   | fact
   deriving Repr, Inhabited, DecidableEq
@@ -31,19 +32,34 @@ def natFact : Nat → Nat
   | 0 => 1
   | n + 1 => (n + 1) * natFact n
 
-def SAtom.encK : SAtom → Nat → KI
+/-- Kernel enclosure of the atom (`cs` = the enclosures of the constants). -/
+def SAtom.encK (cs : List KI) : SAtom → Nat → KI
   | .idx, i => KI.ofRat (i : Rat)
-  | .qpow q, i => KI.pown (KI.ofRat q) i
+  | .qpow j, i => KI.pown (cs.getD j zeroK) i
   | .fact, i => KI.ofRat (natFact i : Rat)
 
-def SAtom.encI : SAtom → Nat → Interval64
+/-- `Interval64` enclosure of the atom (the specification). -/
+def SAtom.encI (cs : List Interval64) : SAtom → Nat → Interval64
   | .idx, i => ofRat (i : Rat)
-  | .qpow q, i => pown (ofRat q) i
+  | .qpow j, i => pown (cs.getD j zeroI) i
   | .fact, i => ofRat (natFact i : Rat)
 
-/-- `∑ i ∈ Ico lo (lo + n), e(atoms i)`, summed in blocks of at most `blk` terms. -/
+/-- Compiled version of `SAtom.encI`: the index `i < 2 ^ 53` is converted by `Nat.toFloat` (exact)
+instead of rounding the rational `i`. Only `native_decide` trusts this (the kernel and the
+soundness proofs use `SAtom.encI`). -/
+def SAtom.encIFast (cs : List Interval64) : SAtom → Nat → Interval64
+  | .idx, i => bif Nat.blt i 9007199254740992 then ⟨i.toFloat, i.toFloat⟩ else ofRat (i : Rat)
+  | .qpow j, i => pown (cs.getD j zeroI) i
+  | .fact, i => ofRat (natFact i : Rat)
+
+attribute [implemented_by SAtom.encIFast] SAtom.encI
+
+/-- `∑ i ∈ Ico lo (lo + n), e(env i)`, summed in blocks of at most `blk` terms. The summand `e` has
+the variables `consts ++ atoms`: first the rational constants (enclosed once), then the atoms at
+`i`. -/
 structure SumSpec where
   e : IExpr
+  consts : List Rat
   atoms : List SAtom
   lo : Nat
   n : Nat
@@ -65,13 +81,20 @@ def treeG {α} (add : α → α → α) (zero : α) (f : Nat → α) : Nat → N
 
 variable [ExtTbl]
 
-def SumSpec.termK (s : SumSpec) (i : Nat) : KI := evalK (s.atoms.map (·.encK i)) s.e
-def SumSpec.termI (s : SumSpec) (i : Nat) : Interval64 := evalI (s.atoms.map (·.encI i)) s.e
+/-- The summand at `i` (`cs` = enclosures of the constants). -/
+def SumSpec.termK (s : SumSpec) (cs : List KI) (i : Nat) : KI :=
+  evalK (cs ++ s.atoms.map (·.encK cs i)) s.e
+def SumSpec.termI (s : SumSpec) (cs : List Interval64) (i : Nat) : Interval64 :=
+  evalI (cs ++ s.atoms.map (·.encI cs i)) s.e
 
 /-- Kernel enclosure of the sum. -/
-def SumSpec.encK (s : SumSpec) : KI := treeG KI.add zeroK s.termK 64 s.blk s.lo s.n
-/-- Native (`Interval64`) enclosure of the sum. -/
-def SumSpec.encI (s : SumSpec) : Interval64 := treeG (· + ·) zeroI s.termI 64 s.blk s.lo s.n
+def SumSpec.encK (s : SumSpec) : KI :=
+  let cs := s.consts.map KI.ofRat
+  treeG KI.add zeroK (s.termK cs) 64 s.blk s.lo s.n
+/-- Native (`Interval64`) enclosure of the sum. The constants are enclosed once. -/
+def SumSpec.encI (s : SumSpec) : Interval64 :=
+  let cs := s.consts.map ofRat
+  treeG (· + ·) zeroI (s.termI cs) 64 s.blk s.lo s.n
 
 /-- Enclosures of the sums, then of the outer expression in them (`var j` = sum `j`). -/
 def sumsK (ss : List SumSpec) : List KI := ss.map SumSpec.encK

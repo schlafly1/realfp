@@ -21,34 +21,52 @@ noncomputable section
 
 namespace RealFP.FiniteSum
 
-/-- The real value of an atom at the index `i`. -/
-def _root_.Interval64.KF.SAtom.real : SAtom → ℕ → ℝ
+/-- The real value of an atom at the index `i` (`rs` = the constants as reals). -/
+def _root_.Interval64.KF.SAtom.real (rs : List ℝ) : SAtom → ℕ → ℝ
   | .idx, i => (i : ℝ)
-  | .qpow q, i => (q : ℝ) ^ i
+  | .qpow j, i => (rs.getD j 0) ^ i
   | .fact, i => (i.factorial : ℝ)
 
 theorem natFact_eq : ∀ n, natFact n = n.factorial
   | 0 => rfl
   | n + 1 => by rw [natFact, Nat.factorial_succ, natFact_eq n]
 
-theorem atom_mem (a : SAtom) (i : ℕ) : a.real i ∈ (a.encI i).toSet := by
+theorem consts_mem (cs : List ℚ) :
+    List.Forall₂ (fun x X => x ∈ X.toSet) (cs.map fun q => (q : ℝ)) (cs.map ofRat) := by
+  induction cs with
+  | nil => exact List.Forall₂.nil
+  | cons q t ih => exact List.Forall₂.cons (mem_toSet_ofRat q) ih
+
+theorem consts_wf (cs : List ℚ) : ∀ X ∈ cs.map KI.ofRat, WF X := by
+  intro X hX
+  obtain ⟨q, -, rfl⟩ := List.mem_map.1 hX
+  exact (ofRat_toI q).2
+
+theorem consts_toI (cs : List ℚ) : (cs.map KI.ofRat).map toI = cs.map ofRat := by
+  induction cs with
+  | nil => rfl
+  | cons q t ih => simp only [List.map_cons] at ih ⊢; rw [(ofRat_toI q).1, ih]
+
+theorem atom_mem {rs : List ℝ} {cI : List Interval64}
+    (hm : List.Forall₂ (fun x X => x ∈ X.toSet) rs cI) (a : SAtom) (i : ℕ) :
+    a.real rs i ∈ (a.encI cI i).toSet := by
   cases a with
   | idx =>
     have := mem_toSet_ofRat (i : ℚ)
     simpa [SAtom.real, SAtom.encI] using this
-  | qpow q => exact mem_pown (mem_toSet_ofRat q) i
+  | qpow j => exact mem_pown (getD_mem hm j) i
   | fact =>
     have := mem_toSet_ofRat ((natFact i : ℕ) : ℚ)
     rw [natFact_eq] at this
     simpa [SAtom.real, SAtom.encI, natFact_eq] using this
 
-theorem atom_toI (a : SAtom) (i : ℕ) : toI (a.encK i) = a.encI i ∧ WF (a.encK i) := by
+theorem atom_toI {cK : List KI} (hwf : ∀ X ∈ cK, WF X) (a : SAtom) (i : ℕ) :
+    toI (a.encK cK i) = a.encI (cK.map toI) i ∧ WF (a.encK cK i) := by
   cases a with
   | idx => exact ofRat_toI _
-  | qpow q =>
-    obtain ⟨h1, h2⟩ := ofRat_toI q
-    obtain ⟨h3, h4⟩ := pown_toI h2 i
-    exact ⟨by simp only [SAtom.encK, SAtom.encI]; rw [h3, h1], h4⟩
+  | qpow j =>
+    obtain ⟨h3, h4⟩ := pown_toI (getD_wf hwf j) i
+    exact ⟨by simp only [SAtom.encK, SAtom.encI]; rw [h3, getD_toI], h4⟩
   | fact => exact ofRat_toI _
 
 /-! ### Generic leaf and tree sums -/
@@ -111,54 +129,76 @@ set_option linter.concreteInstances false
 set_option linter.unusedSectionVars false
 variable [ExtTbl] [ExtSem]
 
+/-- The constants of the sum as reals. -/
+def _root_.Interval64.KF.SumSpec.rs (s : SumSpec) : List ℝ := s.consts.map fun q => (q : ℝ)
+
 /-- The real value of the sum. -/
 def _root_.Interval64.KF.SumSpec.val (s : SumSpec) : ℝ :=
-  ∑ i ∈ Finset.Ico s.lo (s.lo + s.n), s.e.denote (s.atoms.map fun a => a.real i)
+  ∑ i ∈ Finset.Ico s.lo (s.lo + s.n), s.e.denote (s.rs ++ s.atoms.map fun a => a.real s.rs i)
 
 omit [ExtTbl] [ExtSem] in
-theorem atoms_mem (as : List SAtom) (i : ℕ) :
-    List.Forall₂ (fun x X => x ∈ X.toSet) (as.map fun a => a.real i) (as.map fun a => a.encI i) := by
+theorem forall2_append {α β : Type} {R : α → β → Prop} {l₁ l₂ : List α} {m₁ m₂ : List β}
+    (h₁ : List.Forall₂ R l₁ m₁) (h₂ : List.Forall₂ R l₂ m₂) : List.Forall₂ R (l₁ ++ l₂) (m₁ ++ m₂) := by
+  induction h₁ with
+  | nil => simpa using h₂
+  | cons h _ ih => exact List.Forall₂.cons h ih
+
+omit [ExtTbl] [ExtSem] in
+theorem atoms_mem {rs : List ℝ} {cI : List Interval64}
+    (hm : List.Forall₂ (fun x X => x ∈ X.toSet) rs cI) (as : List SAtom) (i : ℕ) :
+    List.Forall₂ (fun x X => x ∈ X.toSet) (as.map fun a => a.real rs i) (as.map fun a => a.encI cI i) := by
   induction as with
   | nil => exact List.Forall₂.nil
-  | cons a t ih => exact List.Forall₂.cons (atom_mem a i) ih
+  | cons a t ih => exact List.Forall₂.cons (atom_mem hm a i) ih
 
 omit [ExtTbl] [ExtSem] in
-theorem atoms_wf (as : List SAtom) (i : ℕ) : ∀ X ∈ as.map (fun a => a.encK i), WF X := by
+theorem atoms_wf {cK : List KI} (hwf : ∀ X ∈ cK, WF X) (as : List SAtom) (i : ℕ) :
+    ∀ X ∈ cK ++ as.map (fun a => a.encK cK i), WF X := by
   intro X hX
-  obtain ⟨a, -, rfl⟩ := List.mem_map.1 hX
-  exact (atom_toI a i).2
+  rcases List.mem_append.1 hX with h | h
+  · exact hwf X h
+  · obtain ⟨a, -, rfl⟩ := List.mem_map.1 h
+    exact (atom_toI hwf a i).2
 
 omit [ExtTbl] [ExtSem] in
-theorem atoms_toI (as : List SAtom) (i : ℕ) :
-    (as.map fun a => a.encK i).map toI = as.map fun a => a.encI i := by
+theorem atoms_toI {cK : List KI} (hwf : ∀ X ∈ cK, WF X) (as : List SAtom) (i : ℕ) :
+    (cK ++ as.map fun a => a.encK cK i).map toI = cK.map toI ++ as.map fun a => a.encI (cK.map toI) i := by
+  rw [List.map_append]
+  congr 1
   induction as with
   | nil => rfl
-  | cons a t ih => simp only [List.map_cons]; rw [(atom_toI a i).1, ih]
+  | cons a t ih => simp only [List.map_cons]; rw [(atom_toI hwf a i).1, ih]
 
 theorem term_mem (s : SumSpec) (i : ℕ) :
-    s.e.denote (s.atoms.map fun a => a.real i) ∈ (s.termI i).toSet :=
-  eval_sound (atoms_mem s.atoms i) s.e
+    s.e.denote (s.rs ++ s.atoms.map fun a => a.real s.rs i) ∈
+      (s.termI (s.consts.map ofRat) i).toSet :=
+  eval_sound (forall2_append (consts_mem s.consts) (atoms_mem (consts_mem s.consts) s.atoms i)) s.e
 
 omit [ExtSem] in
-theorem termK_toI (s : SumSpec) (i : ℕ) : toI (s.termK i) = s.termI i ∧ WF (s.termK i) := by
-  have := evalK_toI (atoms_wf s.atoms i) s.e
-  rw [atoms_toI] at this
+theorem termK_toI (s : SumSpec) (i : ℕ) :
+    toI (s.termK (s.consts.map KI.ofRat) i) = s.termI (s.consts.map ofRat) i ∧
+      WF (s.termK (s.consts.map KI.ofRat) i) := by
+  have := evalK_toI (atoms_wf (consts_wf s.consts) s.atoms i) s.e
+  rw [atoms_toI (consts_wf s.consts), consts_toI] at this
   exact this
 
 /-- The native enclosure contains the sum. -/
 theorem val_mem_encI (s : SumSpec) : s.val ∈ s.encI.toSet := by
   have := treeG_rel (fun (x : ℝ) (X : Interval64) => x ∈ X.toSet) (· + ·) (· + ·)
     (fun _ _ _ _ hx hy => add_mem_toSet hx hy)
-    (fun i => s.e.denote (s.atoms.map fun a => a.real i)) s.termI (term_mem s) 0 zeroI
+    (fun i => s.e.denote (s.rs ++ s.atoms.map fun a => a.real s.rs i))
+    (s.termI (s.consts.map ofRat)) (term_mem s) 0 zeroI
     zero_mem_zeroI 64 s.blk s.lo s.n
   rw [treeG_sum] at this
   exact this
 
+omit [ExtSem] in
 /-- The kernel enclosure is the native one. -/
 theorem encK_toI (s : SumSpec) : toI s.encK = s.encI ∧ WF s.encK := by
   have := treeG_rel (fun (X : Interval64) (Y : KI) => toI Y = X ∧ WF Y) (· + ·) KI.add
     (fun _ X _ Y hX hY => ⟨by rw [add_toI hX.2 hY.2, hX.1, hY.1], add_wf hX.2 hY.2⟩)
-    s.termI s.termK (fun i => (termK_toI s i)) zeroI zeroK ⟨toI_zeroK, wf_zeroK⟩ 64 s.blk s.lo s.n
+    (s.termI (s.consts.map ofRat)) (s.termK (s.consts.map KI.ofRat))
+    (fun i => termK_toI s i) zeroI zeroK ⟨toI_zeroK, wf_zeroK⟩ 64 s.blk s.lo s.n
   exact this
 
 /-- The values `xs` are the sums `ss` (lists of equal length). -/
