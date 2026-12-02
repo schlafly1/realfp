@@ -24,7 +24,7 @@ STANDARD_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 NATIVE_AXIOM_RE = re.compile(r"(^Lean\.ofReduceBool$)|(\._native\.native_decide\.ax_)|(^Lean\.trustCompiler$)")
 
 _MSG_RE = re.compile(
-    r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<sev>error|warning|info)(?:: ?(?P<msg>.*))?$")
+    r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<sev>error|warning|info)(?:\([^)]*\))?(?:: ?(?P<msg>.*))?$")
 _AX_RE = re.compile(r"'(?P<name>[^']+)' depends on axioms: \[(?P<axs>.*?)\]", re.S)
 _NOAX_RE = re.compile(r"'(?P<name>[^']+)' does not depend on any axioms")
 _ENCL_RE = re.compile(r"^REALFP_ENCL\s+(?P<tag>\S+)\s+(?P<body>.*)$")
