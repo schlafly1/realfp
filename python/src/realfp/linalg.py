@@ -420,3 +420,65 @@ def eigenvalues(A, pd: bool = False, digits: int = 6, project: Optional[Project]
     r = f.prove(proj, timeout)
     r.statement = f.statement
     return r
+
+
+# ---------------------------------------------------------------------------------------------
+# Positive definiteness with the exact `pos_def` tactic (rational LDLᵀ congruence)
+# ---------------------------------------------------------------------------------------------
+def exact_ldl_pivots(A) -> Optional[List[Fraction]]:
+    """Pivots of the exact ``LDLᵀ`` factorisation of the symmetric rational matrix ``A`` (no
+    pivoting), or ``None`` if a pivot is ``<= 0`` (so ``A`` is not positive definite).  Python-side
+    pre-check only: the proof is Lean's ``pos_def``."""
+    M = [row[:] for row in frac_matrix(A)]
+    n = len(M)
+    piv: List[Fraction] = []
+    for k in range(n):
+        d = M[k][k]
+        if d <= 0:
+            return None
+        piv.append(d)
+        for i in range(k + 1, n):
+            f = M[i][k] / d
+            if f:
+                for j in range(k + 1, n):
+                    M[i][j] -= f * M[k][j]
+    return piv
+
+
+def emit_pos_def(A, name: str = "pd", trust: str = "kernel", precision: int = 64) -> LeanFile:
+    """Lean file proving ``Matrix.PosDef`` for the exact rational symmetric matrix ``A`` with the
+    ``pos_def`` tactic (kernel check of a rational congruence; standard axioms only)."""
+    from .bound import _options
+    Af = frac_matrix(A)
+    n = _check_square(Af)
+    for i in range(n):
+        for j in range(i):
+            if Af[i][j] != Af[j][i]:
+                raise ValueError("A is not exactly symmetric")
+    from .lean import real
+    rows = "; ".join(", ".join(real(v) for v in row) for row in Af)
+    ns = ident(name)
+    opts = _options(trust, {"precision": precision} if precision != 64 else {})
+    src = (f"import RealFPMathlib\n\nnamespace RealfpGen.{ns}\n\n"
+           f"/-- The exact rational matrix is positive definite. -/\n"
+           f"theorem pd : (!![{rows}] : Matrix (Fin {n}) (Fin {n}) ℝ).PosDef := by\n"
+           f"  pos_def{opts}\n\nend RealfpGen.{ns}\n")
+    return LeanFile(name=f"PosDef_{ns}", source=src, declarations=[f"RealfpGen.{ns}.pd"],
+                    native=(trust == "native"), statement=f"the exact {n}x{n} rational matrix is positive definite")
+
+
+def pos_def(A, trust: str = "kernel", precision: int = 64, project: Optional[Project] = None,
+            name: str = "pd", timeout: Optional[float] = None) -> Result:
+    """Prove that the symmetric rational matrix ``A`` is positive definite (``pos_def`` tactic;
+    kernel-checked by default).  If an exact Python ``LDLᵀ`` finds a non-positive pivot the matrix
+    is not positive definite and no Lean run is made."""
+    proj = project or default_project()
+    need_mathlib(proj)
+    if exact_ldl_pivots(A) is None:
+        r = Result(proved=False, reason="exact LDL^T found a pivot <= 0 in Python: the matrix is not "
+                   "positive definite (Python-side observation, not a Lean refutation)")
+        return r
+    f = emit_pos_def(A, name, trust, precision)
+    r = f.prove(proj, timeout)
+    r.statement = f.statement
+    return r

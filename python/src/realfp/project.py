@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Union
 
 from ._version import LEAN_TOOLCHAIN, REALFP_REV, REALFP_URL
-from .result import Result, judge, parse_output
+from .result import Result, judge, parse_json_output, parse_output
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -274,7 +274,9 @@ class Project:
     def _judge(self, stdout, stderr, rc, path, source, declarations, allow_native, secs, cmd,
                timed_out=False) -> Result:
         text = stdout + ("\n" + stderr if stderr else "")
-        msgs, axioms, encl, info = parse_output(text, str(path))
+        axiom_line = source.count("\n") - len(declarations) + 1 if source else None
+        parsed = parse_json_output(text, str(path), axiom_line)
+        msgs, axioms, encl, info = parsed if parsed is not None else parse_output(text, str(path))
         if timed_out:
             proved, reason, trust = False, "timed out", "none"
         else:
@@ -292,7 +294,7 @@ class Project:
         """Run ``lake lean path`` and judge the output (the file must already end with the
         ``#print axioms`` lines for ``declarations``; :meth:`check` does that for you)."""
         lake = self._need_lake()
-        cmd = [lake, "lean", str(path)]
+        cmd = [lake, "lean", str(path), "--", "--json"]
         t0 = time.time()
         proc = subprocess.Popen(cmd, cwd=self.path, env=self._environ(), stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
@@ -316,7 +318,7 @@ class Project:
         full = self._with_axioms(source, declarations)
         p = self.write(name, full)
         log = p.with_suffix(".log")
-        cmd = [lake, "lean", str(p)]
+        cmd = [lake, "lean", str(p), "--", "--json"]
         with open(log, "w", encoding="utf-8") as fh:
             proc = subprocess.Popen(cmd, cwd=self.path, env=self._environ(), stdout=fh,
                                     stderr=subprocess.STDOUT, text=True,

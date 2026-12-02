@@ -62,6 +62,7 @@ class Result:
             Display only: never evidence of a proof.
         info: other plain output lines (``#eval`` / ``#realfp_min`` output).
         statement: the statement that was claimed (set by the emitters).
+        extra: emitter-specific untrusted by-products (e.g. the SOS certificate text).
         stdout, stderr, seconds, source, path, command: raw material, for debugging.
     """
     proved: bool
@@ -82,6 +83,7 @@ class Result:
     command: List[str] = field(default_factory=list)
     timed_out: bool = False
     statement: Optional[str] = None
+    extra: Dict[str, object] = field(default_factory=dict)
 
     @property
     def native(self) -> bool:
@@ -105,6 +107,64 @@ class Result:
         for e in self.errors[:5]:
             lines.append("  " + str(e).replace("\n", "\n    "))
         return "\n".join(lines)
+
+
+def _axioms_from(joined: str) -> Dict[str, List[str]]:
+    axioms: Dict[str, List[str]] = {}
+    for am in _AX_RE.finditer(joined):
+        axioms[am.group("name")] = [a.strip() for a in re.split(
+            r",\s*", am.group("axs").replace("\n", " ")) if a.strip()]
+    for nm in _NOAX_RE.finditer(joined):
+        axioms[nm.group("name")] = []
+    return axioms
+
+
+def parse_json_output(text: str, path: str, axiom_line: Optional[int] = None):
+    """Parse ``lean --json`` output (one JSON object per message; other lines, such as Lake's
+    progress, are ignored).  Returns ``None`` if there is no JSON message at all.
+
+    ``#print axioms`` results are accepted only from messages at or after ``axiom_line`` (the
+    lines the runner appended itself), so output printed by the checked source cannot spoof them."""
+    import json
+    base = path.replace("\\", "/").rsplit("/", 1)[-1]
+    any_json = False
+    msgs: List[Message] = []
+    info: List[str] = []
+    encl: Dict[str, str] = {}
+    ax_text: List[str] = []
+    for raw in text.splitlines():
+        if not raw.startswith("{"):
+            continue
+        try:
+            o = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(o, dict) or "severity" not in o or "data" not in o:
+            continue
+        any_json = True
+        f = str(o.get("fileName", ""))
+        if f.replace("\\", "/").rsplit("/", 1)[-1] != base:
+            continue                       # a message about a library module (replayed warnings)
+        sev = {"information": "info"}.get(o["severity"], o["severity"])
+        pos = o.get("pos") or {}
+        line, col = int(pos.get("line", 0)), int(pos.get("column", 0))
+        data = str(o["data"])
+        if sev == "info":
+            if axiom_line is not None and line >= axiom_line and (
+                    _AX_RE.search(data) or _NOAX_RE.search(data)):
+                ax_text.append(data)
+                continue
+            for ln in data.splitlines():
+                em = _ENCL_RE.match(ln)
+                if em:
+                    encl[em.group("tag")] = em.group("body").strip()
+                else:
+                    info.append(ln)
+            continue
+        msgs.append(Message(f, line, col, sev, data))
+    if not any_json:
+        return None
+    return msgs, _axioms_from("\n".join(ax_text)), encl, info
 
 
 def parse_output(text: str, path: str):
@@ -143,18 +203,15 @@ def parse_output(text: str, path: str):
                 ("Hint:", "Note:", "[apply]"))):
             continue
         other_cur = False
+        if raw.startswith(("⚠ [", "✔ [", "✖ [", "Build completed", "Some required builds")):
+            continue                      # lake progress lines
         em = _ENCL_RE.match(raw)
         if em:
             encl[em.group("tag")] = em.group("body").strip()
         else:
             info.append(raw)
     # `#print axioms` output is plain text, possibly spanning several lines.
-    joined = "\n".join(info)
-    axioms: Dict[str, List[str]] = {}
-    for am in _AX_RE.finditer(joined):
-        axioms[am.group("name")] = [a.strip() for a in re.split(r",\s*", am.group("axs").replace("\n", " ")) if a.strip()]
-    for nm in _NOAX_RE.finditer(joined):
-        axioms[nm.group("name")] = []
+    axioms = _axioms_from("\n".join(info))
     return msgs, axioms, encl, info
 
 
