@@ -165,7 +165,7 @@ rules above. This is how you check certificates produced by any other tool.
 
 ## Expression translator
 
-`realfp.translate("exp(-x**2) + 0.1*sin(y)")` gives Lean `ℝ` text. Accepted: exact numbers (`0.1`
+`realfp.translate("exp(-x**2) + 0.1*sin(y)")` returns `(lean_text, variables)`, the Lean `ℝ` term and the names it uses. Accepted: exact numbers (`0.1`
 means 1/10), names, `+ - * /`, `**` with a non-negative integer literal, unary `-`, `exp log sqrt sin cos
 tan atan asin acos sinh cosh tanh abs log2 log10`, `pi`, with an optional `math.`/`np.` prefix, and
 comparisons `<= < >= >` for goals. In sums also `q**i` (constant `q`) and `factorial(i)`.
