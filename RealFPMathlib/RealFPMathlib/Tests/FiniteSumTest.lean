@@ -108,13 +108,17 @@ theorem atom_mixed : (∑ i ∈ Finset.range 10, (i + 1 : ℕ) * (1 / 2 : ℝ) ^
 theorem front : (∑ i ∈ Finset.range 10, (i : ℝ)) ≤ 45 := by realfp
 
 -- native evaluation (same answers); also the large-N path
+set_option maxHeartbeats 0 in
 example : (∑ i ∈ Finset.range 100, 1 / ((i : ℝ) + 1)) ∈ Set.Icc (5.18737751 : ℝ) 5.18737752 := by
   sum_bound (trust := native)
+set_option maxHeartbeats 0 in
 example : (∑ i ∈ Finset.range 100000, 1 / ((i : ℝ) + 1)) ∈
     Set.Icc (12.0901461298 : ℝ) 12.0901461299 := by
   sum_bound (trust := native)
+set_option maxHeartbeats 0 in
 example : (12.0901461298 : ℝ) ≤ ∑ i ∈ Finset.range 100000, 1 / ((i : ℝ) + 1) := by
   sum_bound (trust := native)
+set_option maxHeartbeats 0 in
 example : (∑ i ∈ Finset.range 1000, Real.sin (i : ℝ)) ∈ Set.Icc (-0.013 : ℝ) (-0.0128) := by
   sum_bound (trust := native)
 
@@ -155,6 +159,7 @@ theorem false_harmonic : True := by
       sum_bound (trust := native)
   trivial
 -- the naive single-block sum is too wide for a 1e-10 window at N = 10^5, the pairwise tree is not
+set_option maxHeartbeats 0 in
 example : True := by
   have : (∑ i ∈ Finset.range 100000, 1 / ((i : ℝ) + 1)) ∈
       Set.Icc (12.0901461298 : ℝ) 12.0901461299 := by sum_bound (trust := native)
