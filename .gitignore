@@ -6,3 +6,4 @@ experimental/gpu/build/
 grid/build/
 RealFPMathlib/RealFPGridShowcase/problems/*.cert
 RealfpGen/
+__pycache__/
