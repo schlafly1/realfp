@@ -1,0 +1,436 @@
+"""Locate a Lean project that depends on realfp, write generated Lean files, run Lean, parse
+the outcome.  Nothing in this module is trusted: it only runs ``lake lean`` and reads what Lean
+prints; see :mod:`realfp.result` for the rule that decides ``Result.proved``."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Union
+
+from ._version import LEAN_TOOLCHAIN, REALFP_REV, REALFP_URL
+from .result import Result, judge, parse_output
+
+PathLike = Union[str, "os.PathLike[str]"]
+
+_LAKEFILES = ("lakefile.lean", "lakefile.toml")
+_REALFP_PKGS = ("realfp_mathlib", "interval64")
+
+
+class RealfpError(RuntimeError):
+    """Setup problem (no lake, no project, ...). Never raised for a failed proof."""
+
+
+def find_lake(explicit: Optional[PathLike] = None) -> Optional[str]:
+    """Path of the ``lake`` executable: ``explicit``, ``$REALFP_LAKE``, ``PATH``, then elan's
+    default install directory (``~/.elan/bin``; ``%USERPROFILE%\\.elan\\bin`` on Windows)."""
+    cands: List[Optional[str]] = [str(explicit) if explicit else None, os.environ.get("REALFP_LAKE")]
+    for c in cands:
+        if c:
+            p = shutil.which(c) or (c if os.path.isfile(c) else None)
+            if p:
+                return p
+    p = shutil.which("lake")
+    if p:
+        return p
+    home = Path(os.path.expanduser("~"))
+    for name in ("lake", "lake.exe"):
+        q = home / ".elan" / "bin" / name
+        if q.is_file():
+            return str(q)
+    return None
+
+
+def _read(p: Path) -> str:
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _is_lake_dir(d: Path) -> bool:
+    return any((d / f).is_file() for f in _LAKEFILES)
+
+
+def _depends_on_realfp(d: Path) -> Optional[str]:
+    """``"mathlib"`` if the project can import ``RealFPMathlib``, ``"core"`` if only
+    ``Interval64``, else None."""
+    text = "\n".join(_read(d / f) for f in _LAKEFILES) + "\n" + _read(d / "lake-manifest.json")
+    if "realfp_mathlib" in text:
+        return "mathlib"
+    if "interval64" in text:
+        return "core"
+    return None
+
+
+_DECL_RE = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)*(?:private\s+|protected\s+|noncomputable\s+|nonrec\s+)*"
+    r"(?:theorem|lemma)\s+(?P<name>[^\s:({\[⦃]+)")
+_NS_RE = re.compile(r"^(namespace|section|end)\b\s*(?P<n>[^\s]*)")
+
+
+def find_theorems(source: str) -> List[str]:
+    """Fully qualified names of top-level ``theorem``/``lemma`` declarations (tracks
+    ``namespace``/``section``/``end``).  ``private`` declarations are skipped (their mangled
+    names cannot be printed)."""
+    stack: List[str] = []   # entries: namespace name or "" for a section
+    names: List[str] = []
+    for line in source.splitlines():
+        m = _NS_RE.match(line)
+        if m:
+            kw, n = m.group(1), m.group("n")
+            if kw == "namespace":
+                stack.extend(n.split("."))
+                # remember how many components to pop
+                stack.append(f"\0{len(n.split('.'))}")
+            elif kw == "section":
+                stack.append("\0s")
+            elif kw == "end":
+                if stack:
+                    top = stack.pop()
+                    if top.startswith("\0") and top[1:].isdigit():
+                        for _ in range(int(top[1:])):
+                            stack.pop()
+            continue
+        d = _DECL_RE.match(line)
+        if d and "private" not in line.split("theorem")[0].split("lemma")[0]:
+            n = d.group("name")
+            ns = [s for s in stack if not s.startswith("\0")]
+            if n.startswith("_root_."):
+                names.append(n[len("_root_."):])
+            else:
+                names.append(".".join(ns + [n]))
+    return names
+
+
+_EXAMPLE_RE = re.compile(r"^((?:@\[[^\]]*\]\s*)*)example\b", re.M)
+
+
+def name_examples(source: str) -> (str, List[str]):
+    """Turn each top-level ``example`` into ``theorem realfpExample<k>`` so that its axioms can be
+    printed.  (An ``example`` whose type is not a proposition will then fail: pass
+    ``examples=False`` to ``check_file`` in that case.)"""
+    names: List[str] = []
+
+    def sub(m):
+        k = len(names) + 1
+        nm = f"realfpExample{k}"
+        names.append(nm)
+        return f"{m.group(1)}theorem {nm}"
+    return _EXAMPLE_RE.sub(sub, source), names
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    try:
+        if os.name == "posix":
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        else:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           capture_output=True, check=False)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+class Job:
+    """A Lean run started by :meth:`Project.submit`, detached from the calling thread (output
+    goes to a log file, so long checks can be polled or resumed)."""
+
+    def __init__(self, project: "Project", proc: subprocess.Popen, path: Path, log: Path,
+                 source: str, declarations: List[str], allow_native: bool, cmd: List[str]):
+        self.project, self.proc, self.path, self.log = project, proc, path, log
+        self.source, self.declarations, self.allow_native, self.cmd = source, declarations, allow_native, cmd
+        self.t0 = time.time()
+        self._result: Optional[Result] = None
+
+    def poll(self) -> Optional[Result]:
+        if self._result is None and self.proc.poll() is not None:
+            self._result = self._finish(False)
+        return self._result
+
+    def wait(self, timeout: Optional[float] = None) -> Result:
+        if self._result is None:
+            try:
+                self.proc.wait(timeout=timeout)
+                self._result = self._finish(False)
+            except subprocess.TimeoutExpired:
+                _kill_tree(self.proc)
+                self.proc.wait()
+                self._result = self._finish(True)
+        return self._result
+
+    def _finish(self, timed_out: bool) -> Result:
+        out = _read(self.log)
+        return self.project._judge(out, "", self.proc.returncode if not timed_out else -9, self.path,
+                                   self.source, self.declarations, self.allow_native,
+                                   time.time() - self.t0, self.cmd, timed_out)
+
+
+class Project:
+    """A Lean project in which ``import RealFPMathlib`` (or ``import Interval64``) works.
+
+    Args:
+        path: project directory (contains ``lakefile.lean``/``lakefile.toml``).  ``None``: use
+            ``$REALFP_PROJECT``, else search upwards from the current directory.
+        lake: path of ``lake`` (default: ``$REALFP_LAKE``, ``PATH``, ``~/.elan/bin``).
+        gen_dir: sub-directory for generated ``.lean`` files (created on demand).
+        env: extra environment variables for Lean (e.g. ``{"IV64_BACKEND": "pure"}``).
+
+    Lean is run as ``lake lean <file>`` with an argument list (no shell), so the same code works
+    on Linux, macOS, WSL and native Windows.  ``lake lean`` (not ``lake env lean``) is used on
+    purpose: it also loads the compiled realfp kernels in the C-backend build.
+    """
+
+    def __init__(self, path: Optional[PathLike] = None, lake: Optional[PathLike] = None,
+                 gen_dir: str = "RealfpGen", env: Optional[Dict[str, str]] = None,
+                 timeout: Optional[float] = None):
+        if path is None:
+            path = os.environ.get("REALFP_PROJECT") or self._search_up(Path.cwd())
+            if path is None:
+                raise RealfpError("no Lean project found: pass Project(path), set $REALFP_PROJECT, "
+                                  "or create one with realfp.init(dir)")
+        self.path = Path(path).resolve()
+        if not _is_lake_dir(self.path):
+            raise RealfpError(f"{self.path} has no lakefile.lean / lakefile.toml")
+        self.kind = _depends_on_realfp(self.path)
+        self.lake = find_lake(lake)
+        self.gen_dir = gen_dir
+        self.env = dict(env or {})
+        self.timeout = timeout
+
+    # ---- discovery -------------------------------------------------------------------------
+    @staticmethod
+    def _search_up(start: Path) -> Optional[Path]:
+        for d in [start, *start.parents]:
+            if _is_lake_dir(d) and _depends_on_realfp(d):
+                return d
+        return None
+
+    @classmethod
+    def find(cls, start: Optional[PathLike] = None, **kw) -> "Project":
+        """Project containing ``start`` (default: the current directory) or ``$REALFP_PROJECT``."""
+        if start is None and os.environ.get("REALFP_PROJECT"):
+            return cls(os.environ["REALFP_PROJECT"], **kw)
+        p = cls._search_up(Path(start or Path.cwd()).resolve())
+        if p is None:
+            raise RealfpError("no Lean project with a realfp dependency found above "
+                              f"{start or Path.cwd()}")
+        return cls(p, **kw)
+
+    def available(self) -> bool:
+        """``lake`` found and the project depends on realfp."""
+        return self.lake is not None and self.kind is not None
+
+    def info(self) -> Dict[str, object]:
+        """Facts about the setup (for diagnostics; not used for any proof decision)."""
+        tc = _read(self.path / "lean-toolchain").strip()
+        d: Dict[str, object] = {
+            "project": str(self.path), "lake": self.lake, "realfp_dependency": self.kind,
+            "lean_toolchain": tc, "expected_toolchain": LEAN_TOOLCHAIN,
+            "toolchain_matches": tc == LEAN_TOOLCHAIN,
+            "platform": sys.platform,
+            "backend_env": os.environ.get("IV64_BACKEND") or self.env.get("IV64_BACKEND"),
+        }
+        if self.lake:
+            try:
+                p = subprocess.run([self.lake, "--version"], cwd=self.path, capture_output=True,
+                                   text=True, timeout=120)
+                d["lake_version"] = p.stdout.strip() or p.stderr.strip()
+            except Exception as e:  # pragma: no cover
+                d["lake_version"] = f"error: {e}"
+        return d
+
+    # ---- running Lean ----------------------------------------------------------------------
+    def _need_lake(self) -> str:
+        if not self.lake:
+            raise RealfpError("`lake` not found: install elan (https://github.com/leanprover/elan) "
+                              "or set $REALFP_LAKE")
+        return self.lake
+
+    def _environ(self) -> Dict[str, str]:
+        e = dict(os.environ)
+        e.update(self.env)
+        return e
+
+    def write(self, name: str, source: str) -> Path:
+        """Write ``source`` to ``<project>/<gen_dir>/<name>.lean`` and return the path."""
+        d = self.path / self.gen_dir
+        d.mkdir(parents=True, exist_ok=True)
+        stem = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+        if stem.endswith(".lean"):
+            stem = stem[:-5]
+        p = d / f"{stem}.lean"
+        p.write_text(source, encoding="utf-8", newline="\n")
+        return p
+
+    def _judge(self, stdout, stderr, rc, path, source, declarations, allow_native, secs, cmd,
+               timed_out=False) -> Result:
+        text = stdout + ("\n" + stderr if stderr else "")
+        msgs, axioms, encl, info = parse_output(text, str(path))
+        if timed_out:
+            proved, reason, trust = False, "timed out", "none"
+        else:
+            proved, reason, trust = judge(rc, msgs, axioms, declarations, source, allow_native)
+        return Result(
+            proved=proved, reason=reason, returncode=rc,
+            errors=[m for m in msgs if m.severity == "error"],
+            warnings=[m for m in msgs if m.severity == "warning"],
+            axioms={k: v for k, v in axioms.items()}, trust=trust, enclosures=encl, info=info,
+            declarations=list(declarations), stdout=stdout, stderr=stderr, seconds=secs,
+            source=source, path=str(path), command=list(cmd), timed_out=timed_out)
+
+    def run_file(self, path: PathLike, source: str = "", declarations: Sequence[str] = (),
+                 allow_native: bool = False, timeout: Optional[float] = None) -> Result:
+        """Run ``lake lean path`` and judge the output (the file must already end with the
+        ``#print axioms`` lines for ``declarations``; :meth:`check` does that for you)."""
+        lake = self._need_lake()
+        cmd = [lake, "lean", str(path)]
+        t0 = time.time()
+        proc = subprocess.Popen(cmd, cwd=self.path, env=self._environ(), stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                start_new_session=(os.name == "posix"))
+        to = timeout if timeout is not None else self.timeout
+        timed_out = False
+        try:
+            out, err = proc.communicate(timeout=to)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            out, err = proc.communicate()
+            timed_out = True
+        return self._judge(out or "", err or "", proc.returncode, path, source,
+                           list(declarations), allow_native, time.time() - t0, cmd, timed_out)
+
+    def submit(self, name: str, source: str, declarations: Sequence[str] = (),
+               allow_native: bool = False) -> Job:
+        """Start the check in the background (output in ``<gen_dir>/<name>.log``), for runs that
+        take minutes.  Returns a :class:`Job`; ``job.wait()`` gives the :class:`Result`."""
+        lake = self._need_lake()
+        full = self._with_axioms(source, declarations)
+        p = self.write(name, full)
+        log = p.with_suffix(".log")
+        cmd = [lake, "lean", str(p)]
+        with open(log, "w", encoding="utf-8") as fh:
+            proc = subprocess.Popen(cmd, cwd=self.path, env=self._environ(), stdout=fh,
+                                    stderr=subprocess.STDOUT, text=True,
+                                    start_new_session=(os.name == "posix"))
+        return Job(self, proc, p, log, full, list(declarations), allow_native, cmd)
+
+    @staticmethod
+    def _with_axioms(source: str, declarations: Sequence[str]) -> str:
+        s = source if source.endswith("\n") else source + "\n"
+        return s + "".join(f"#print axioms {d}\n" for d in declarations)
+
+    def check(self, source: str, declarations: Sequence[str] = (), name: str = "Check",
+              allow_native: bool = False, timeout: Optional[float] = None) -> Result:
+        """Write ``source`` (plus ``#print axioms`` for each declaration), run Lean, judge.
+
+        ``proved`` is True only if Lean succeeded and every declaration in ``declarations``
+        depends on standard axioms only (the ``native_decide`` axiom is accepted when
+        ``allow_native``).  With no ``declarations`` nothing can be proved."""
+        full = self._with_axioms(source, declarations)
+        p = self.write(name, full)
+        return self.run_file(p, full, declarations, allow_native, timeout)
+
+    def check_file(self, path: PathLike, declarations: Optional[Sequence[str]] = None,
+                   allow_native: bool = False, examples: bool = True,
+                   timeout: Optional[float] = None) -> Result:
+        """Check an existing ``.lean`` file without modifying it.
+
+        A copy with ``#print axioms`` appended is run.  ``declarations`` defaults to every
+        top-level ``theorem``/``lemma`` and, if ``examples`` is true, to every top-level
+        ``example`` (renamed ``realfpExample<k>`` in the copy so its axioms can be printed)."""
+        src = Path(path).read_text(encoding="utf-8")
+        decls: List[str]
+        if declarations is None:
+            decls = find_theorems(src)
+            if examples:
+                src, ex = name_examples(src)
+                decls += ex
+        else:
+            decls = list(declarations)
+        stem = Path(path).stem
+        return self.check(src, decls, name=f"_checked_{stem}", allow_native=allow_native,
+                          timeout=timeout)
+
+    def build(self, target: Optional[str] = None, timeout: Optional[float] = None) -> Result:
+        """``lake build [target]``: ``proved`` is not meaningful for a build, only ``returncode``."""
+        lake = self._need_lake()
+        cmd = [lake, "build"] + ([target] if target else [])
+        t0 = time.time()
+        p = subprocess.run(cmd, cwd=self.path, env=self._environ(), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace",
+                           timeout=timeout if timeout is not None else self.timeout)
+        return self._judge(p.stdout, p.stderr, p.returncode, self.path / "build", "", [], False,
+                           time.time() - t0, cmd)
+
+    def update(self, timeout: Optional[float] = None) -> subprocess.CompletedProcess:
+        """``lake update`` (fetches realfp and Mathlib; needs the network, slow the first time)."""
+        return subprocess.run([self._need_lake(), "update"], cwd=self.path, env=self._environ(),
+                              text=True, capture_output=True, timeout=timeout)
+
+    def cache_get(self, timeout: Optional[float] = None) -> subprocess.CompletedProcess:
+        """``lake exe cache get`` (download prebuilt Mathlib)."""
+        return subprocess.run([self._need_lake(), "exe", "cache", "get"], cwd=self.path,
+                              env=self._environ(), text=True, capture_output=True, timeout=timeout)
+
+
+#: Alias: a "session" is a project plus its run settings.
+Session = Project
+
+
+def _toml_path(p: str) -> str:
+    return p.replace("\\", "/")
+
+
+def init(directory: PathLike, name: str = "realfp_project", realfp_path: Optional[PathLike] = None,
+         rev: Optional[str] = None, overwrite: bool = False, fetch: bool = False) -> Project:
+    """Scaffold a minimal Lean project that depends on realfp, and return it as a Project.
+
+    Writes ``lean-toolchain`` (the toolchain realfp is pinned to), ``lakefile.toml`` (the
+    snippet from the realfp README / GETTING_STARTED: ``realfp_mathlib`` from git at ``rev``
+    (default ``v0.1.1``) or, if ``realfp_path`` is given, from that local checkout), and a
+    ``RealfpGen/`` directory.  Existing files are never overwritten unless ``overwrite=True``.
+    Mathlib comes with ``realfp_mathlib``: do not require it yourself.
+
+    With ``fetch=True`` also runs ``lake update`` and ``lake exe cache get`` (network, slow).
+    """
+    d = Path(directory)
+    d.mkdir(parents=True, exist_ok=True)
+    tc = d / "lean-toolchain"
+    lf = d / "lakefile.toml"
+    for f in (tc, lf):
+        if f.exists() and not overwrite:
+            raise RealfpError(f"{f} exists; pass overwrite=True to replace it")
+    if realfp_path is not None:
+        rp = Path(realfp_path)
+        if (rp / "RealFPMathlib" / "lakefile.lean").is_file():
+            rp = rp / "RealFPMathlib"
+        if not (rp / "lakefile.lean").is_file():
+            raise RealfpError(f"{rp} is not a realfp checkout (no RealFPMathlib/lakefile.lean)")
+        rel = os.path.relpath(rp.resolve(), d.resolve()) if _same_drive(rp, d) else str(rp.resolve())
+        req = f'name = "realfp_mathlib"\npath = "{_toml_path(rel)}"\n'
+    else:
+        req = (f'name = "realfp_mathlib"\ngit = "{REALFP_URL}"\nrev = "{rev or REALFP_REV}"\n'
+               'subDir = "RealFPMathlib"\n')
+    safe = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    tc.write_text(LEAN_TOOLCHAIN + "\n", encoding="utf-8", newline="\n")
+    lf.write_text(f'name = "{safe}"\ndefaultTargets = ["RealfpGen"]\n\n[[require]]\n{req}\n'
+                  '[[lean_lib]]\nname = "RealfpGen"\n', encoding="utf-8", newline="\n")
+    (d / "RealfpGen").mkdir(exist_ok=True)
+    proj = Project(d)
+    if fetch:
+        proj.update()
+        proj.cache_get()
+    return proj
+
+
+def _same_drive(a: PathLike, b: PathLike) -> bool:
+    return os.path.splitdrive(str(Path(a).resolve()))[0] == os.path.splitdrive(str(Path(b).resolve()))[0]
