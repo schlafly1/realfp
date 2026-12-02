@@ -1,0 +1,148 @@
+# Python package CI (docs/PYTHON.md).
+# `offline-linux`: no Lean; translator, literals, result judging, scaffold, pre-checks.
+# `lean-linux`: install elan, reuse the same Lake/Mathlib cache keys as ci.yml, build
+# RealFPMathlib with the portable RN+err backend, then run the Lean-backed tests
+# (including SOS). Capped at 60 minutes; first compile is the long part, the tests
+# themselves are a few minutes once the library is built. This is a regular job
+# (not workflow_dispatch-only) because the existing CI already installs elan,
+# caches Lake, and fetches the Mathlib cache.
+# `offline-windows`: offline tests, install elan, and `realfp doctor`. A full
+# Mathlib build plus a `solve` smoke test is not done on windows-latest: existing
+# Windows CI (pure.yml) only builds the core library, and a Mathlib build would
+# not fit a reasonable cap. Native Windows `solve` is run on a development machine.
+name: Python
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'python/**'
+      - '.github/workflows/python.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'python/**'
+      - '.github/workflows/python.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: python-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and test extras
+        run: |
+          python -m pip install -U pip
+          pip install -e "python[test,mpmath,scipy]"
+
+      - name: Offline tests
+        run: pytest python/tests/test_offline.py -q
+
+  lean-linux:
+    runs-on: ubuntu-latest
+    env:
+      # Same portable backend as ci.yml (GitHub-hosted x86 runners may lack AVX-512).
+      IV64_BACKEND: rnerr
+      REALFP_PROJECT: ${{ github.workspace }}/RealFPMathlib
+      REALFP_REPO: ${{ github.workspace }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache elan
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain') }}
+
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Cache core Lake build
+        uses: actions/cache@v4
+        with:
+          path: .lake
+          key: lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
+
+      - name: Cache RealFPMathlib build artifacts
+        uses: actions/cache@v4
+        with:
+          path: RealFPMathlib/.lake/build
+          key: lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and test extras
+        run: |
+          python -m pip install -U pip
+          pip install -e "python[test,mpmath,scipy,sos]"
+
+      - name: Build core library
+        run: lake -R -Kbackend=rnerr build Interval64 Interval128 Interval64Proofs
+
+      - name: Get Mathlib cache
+        working-directory: RealFPMathlib
+        run: lake -R -Kbackend=rnerr exe cache get
+
+      - name: Build RealFPMathlib
+        working-directory: RealFPMathlib
+        run: lake -R -Kbackend=rnerr build RealFPMathlib
+
+      - name: Lean-backed tests
+        run: pytest python/tests -q --durations=20
+
+      - name: realfp doctor
+        run: python -m realfp --project RealFPMathlib doctor
+
+  offline-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and test extras
+        shell: pwsh
+        run: |
+          python -m pip install -U pip
+          pip install -e "python[test,mpmath,scipy]"
+
+      - name: Offline tests
+        shell: pwsh
+        run: pytest python/tests/test_offline.py -q
+
+      - name: Install elan
+        shell: pwsh
+        run: |
+          curl.exe -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.ps1 -o "$env:RUNNER_TEMP\elan-init.ps1"
+          & "$env:RUNNER_TEMP\elan-init.ps1" -NoPrompt 1 -DefaultToolchain none
+          "$env:USERPROFILE\.elan\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: realfp doctor
+        shell: pwsh
+        run: python -m realfp --project RealFPMathlib doctor
