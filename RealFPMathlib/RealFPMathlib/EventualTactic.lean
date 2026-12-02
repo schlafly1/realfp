@@ -911,7 +911,7 @@ def tryProve (ty : Expr) (tac : TacticM Unit) : TermElabM (Option MessageData) :
     let ms := (← IO.monoMsNow) - t0
     match final with
     | none =>
-      logInfo m!"least certified N = {least}: ∀ n ≥ {least}, {← Core.betaReduce (mkApp P (mkFVar ⟨`n⟩))} \
+      logInfo m!"least certified N = {least} for {P}: `∀ n ≥ {least}, P n` \
         is proved by `eventually_bound` (doubling found N₀ = {N0}); {evidence}. ({ms} ms)"
     | some m =>
       logInfo m!"certified N = {N0} (the points down to {least} hold, but `eventually_bound` from \
