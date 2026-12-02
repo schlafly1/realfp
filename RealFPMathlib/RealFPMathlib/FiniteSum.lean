@@ -108,6 +108,7 @@ theorem treeG_sum (g : ℕ → ℝ) : ∀ (fuel blk a n : ℕ),
 /-! ### The sums -/
 
 set_option linter.concreteInstances false
+set_option linter.unusedSectionVars false
 variable [ExtTbl] [ExtSem]
 
 /-- The real value of the sum. -/
@@ -160,14 +161,18 @@ theorem encK_toI (s : SumSpec) : toI s.encK = s.encI ∧ WF s.encK := by
     s.termI s.termK (fun i => (termK_toI s i)) zeroI zeroK ⟨toI_zeroK, wf_zeroK⟩ 64 s.blk s.lo s.n
   exact this
 
-/-- The sums as values. -/
-def Vals (xs : List ℝ) (ss : List SumSpec) : Prop := List.Forall₂ (fun x s => x = s.val) xs ss
+/-- The values `xs` are the sums `ss` (lists of equal length). -/
+def Vals : List ℝ → List SumSpec → Prop
+  | [], [] => True
+  | x :: xs, s :: ss => x = s.val ∧ Vals xs ss
+  | _, _ => False
 
-theorem sumsI_mem {xs : List ℝ} {ss : List SumSpec} (h : Vals xs ss) :
-    List.Forall₂ (fun x X => x ∈ X.toSet) xs (sumsI ss) := by
-  induction h with
-  | nil => exact List.Forall₂.nil
-  | cons hx _ ih => exact List.Forall₂.cons (hx ▸ val_mem_encI _) ih
+theorem sumsI_mem : ∀ {xs : List ℝ} {ss : List SumSpec}, Vals xs ss →
+    List.Forall₂ (fun x X => x ∈ X.toSet) xs (sumsI ss)
+  | [], [], _ => List.Forall₂.nil
+  | x :: xs, s :: ss, h => List.Forall₂.cons (h.1 ▸ val_mem_encI s) (sumsI_mem h.2)
+  | [], _ :: _, h => absurd h id
+  | _ :: _, [], h => absurd h id
 
 theorem sumsK_wf (ss : List SumSpec) : ∀ X ∈ sumsK ss, WF X := by
   intro X hX
