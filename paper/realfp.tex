@@ -75,7 +75,8 @@ are IEEE~754 binary64 numbers; every directed-rounding operation is a
 computable Lean definition proved correct against Mathlib's real numbers, and
 compiled code runs the same operations through a small C runtime that uses
 hardware directed rounding (AVX-512 embedded rounding on x86-64, or a portable
-round-to-nearest plus exact-error-term method elsewhere). A proof tactic
+round-to-nearest plus exact-error-term method elsewhere, or, with no C
+compiler, a pure-Lean emulation that also runs on native Windows). A proof tactic
 splits each goal into an untrusted native search for a certificate and a
 verified Boolean checker. By default the checker is evaluated by Lean's
 kernel, so the resulting theorems depend only on Lean's three standard axioms
@@ -141,6 +142,10 @@ Both theorems are checked by the Lean kernel and depend only on
   multivariate centred forms, Krawczyk systems, Taylor-model integration,
   exact positive-definiteness, optimization, and touching-point
   certificates; and a 128-bit dyadic mode for all of them (\cref{sec:tactics}).
+\item A pure-Lean backend with emulated directed rounding (TwoSum and
+  Dekker TwoProduct), selected automatically when no C compiler is available
+  and on native Windows, bit-identical to the C kernels and to the
+  specification on $5\cdot10^6$ random cases per operation (\cref{sec:pure}).
 \item An assurance story aimed at users: no \lean{sorry}, a build-time axiom
   audit of every theorem, bit-for-bit differential tests of the C runtime,
   and continuous integration (\cref{sec:assurance}).
@@ -163,8 +168,8 @@ Both theorems are checked by the Lean kernel and depend only on
 This paper describes version~0.1.1, which adds the touching-point
 features and build portability to the first release~0.1.0, together with
 subsequent unreleased work in the repository: elementary functions in the
-grid module, Taylor-model leaves, sum-of-squares certificates and verified
-linear algebra. The library is licensed under
+grid module, Taylor-model leaves, sum-of-squares certificates, verified
+linear algebra and the pure-Lean backend. The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -221,7 +226,8 @@ while the kernel sees only the Lean definition. There are two C backends:
 \end{itemize}
 Both backends are required to agree bit for bit with the Lean
 specification, and they are tested to do so (\cref{sec:assurance}). The
-theorems never depend on which backend is used.
+theorems never depend on which backend is used. A third, pure-Lean backend
+that needs no C compiler at all is described in \cref{sec:pure}.
 
 Elementary functions ($\exp,\log,\log_2,\log_{10},\sin,\cos,\tan,\arctan,
 \arcsin,\arccos,\sinh,\cosh,\tanh$, $\pi$, real powers) have a Lean
@@ -229,6 +235,74 @@ specification given by rational enclosures with explicit error terms,
 refined by a Ziv loop until the directed rounding of both ends agrees. At
 run time they use the correctly rounded CORE-MATH functions~\cite{coremath}
 executed under $\RD$ or $\RU$ hardware rounding.
+
+\subsection{A pure-Lean backend}\label{sec:pure}
+
+On native Windows, where Smart App Control may refuse to load a freshly
+built native library, and on machines with no C compiler, \realfp{} can
+run without any C code. Each kernel is attached with an attribute
+\lean{@[iv64\_by cImpl pureImpl]}, which expands to
+\lean{implemented\_by} with \lean{cImpl} in a C build and \lean{pureImpl}
+(or the specification body itself, if none is given) in a pure build. The
+logical definitions are untouched, so every theorem is identical in both
+modes. The Lake file selects the backend when it is evaluated: C
+(AVX-512 or portable) on Linux, macOS and WSL when a working compiler is
+found; pure Lean on native Windows, or when no compiler works; and
+\lean{IV64\_BACKEND=pure} or \lean{-Kbackend=pure} force it.
+\lean{backendId} reports the choice at run time (0 for AVX-512, 1 for
+RN+error, 2 for pure Lean).
+
+The scalar operations $+,-,\times,\div,\sqrt{\cdot}$ use ordinary
+round-to-nearest \lean{Float} arithmetic with error-free transformations:
+Knuth's TwoSum for addition, Dekker--Veltkamp TwoProduct (no \lean{fma}
+is assumed) for multiplication, and the exact residual for division and
+square root. The sign of the error decides whether the result is moved
+one ulp, on the bit pattern. Outside the exponent range where the
+transformations are exact, and on overflow, the code falls back to the
+bit-level specification. Vector and matrix kernels simply run the
+specification; the untrusted helpers that only produce certificates
+(approximate inverses, eigensolvers, double-double refinement) are Lean
+ports. The GPU entry points report that no GPU is available, and
+\lean{interval\_grid}, whose checker is C, is unavailable without a
+compiler.
+
+\paragraph{Correctness and trust.} The pure kernels are tested, not
+proved: a proof would need the TwoSum and Dekker correctness theorems over
+the \lean{Float} model, which we have not formalized. A test
+executable compares them with the specification and, in C builds, with the
+C kernels on $5\cdot10^{6}$ random operand pairs per operation and direction
+(over all exponents), on 900 special pairs (signed zeros, infinities, NaN,
+subnormals, near-maximal values) and on six exponent ranges; the latest run
+had no mismatch. The large run found one bug during development, in TwoSum
+for $|s|\ge2^{1020}$, which now takes the specification path. The
+axiom audit prints the same output in both modes, so
+\cref{cor:trust} is unchanged for kernel mode; in native mode a pure build
+trusts the compiled pure kernels, on the strength of these tests, in the
+place of the C kernels.
+
+\paragraph{Speed.} On an AVX-512 machine, scalar directed operations run at
+about 70\,M/s in C and 30--40\,M/s in the compiled pure backend (the
+specification alone: 0.1--0.5\,M/s). The pure
+backend is much slower on vectorized work: a \lean{linCheck} on a
+random $n\times n$ integer matrix takes 0.4, 3.1 and 23\,ms in C and 34,
+271 and 2140\,ms in pure Lean for $n=50,100,200$, about $90\times$,
+mostly structural (the C kernel does eight interval lanes per instruction
+with hardware rounding; the pure kernel needs about ten flops per rounded
+operation). The repository's complete test suite takes 7\,min\,12\,s in C
+and 80\,min\,35\,s pure. Under \lean{native\_decide} in a pure build
+(interpreted, no library loaded) scalar operations run at 0.4--1\,M/s and a
+50$\times$50 \lean{solveCheck} takes about 5\,s, a $100\times100$ one
+about 40\,s. Heavy searches are best done under WSL or Linux.
+
+\paragraph{Windows.} On one Windows~11 machine with Smart App Control
+enforced we built and ran the test executable with Lean v4.35.0 (no
+mismatch) and elaborated a file with \lean{native\_decide}
+linear-algebra checks in 13\,s with no library loaded. We have \emph{not}
+tested the pinned v4.36.0 toolchain on native Windows (its \lean{lake.exe}
+was blocked by Smart App Control on that machine), nor the complete Mathlib
+layer there; the latter was built in the pure, no-compiler mode on Linux,
+and the continuous-integration workflow below builds and tests the core on
+\lean{windows-latest}.
 
 \subsection{Interval semantics}
 
@@ -347,6 +421,8 @@ Lean and C compilers, the agreement of each C kernel with its Lean
 specification, CORE-MATH's correct rounding under directed modes, and the
 default floating-point environment (no flush-to-zero).
 \end{corollary}
+In a pure-Lean build (\cref{sec:pure}) the compiled pure kernels take the
+place of the C kernels in this list.
 The corollary is not a Lean theorem but a statement about what
 \lean{\#print axioms} reports; it is enforced mechanically by the axiom audit
 described in \cref{sec:assurance}. The opt-in grid module of
@@ -1135,7 +1211,7 @@ axiom other than \lean{propext}, \lean{Classical.choice} and
 \lean{Quot.sound}; \lean{sorryAx} is never allowed. Only theorems in the
 \lean{RealFP.Demo} and \lean{RealFP.Examples} namespaces may use
 \lean{native\_decide}, and the audit counts them. At the time of writing the
-full audit covers 2051 theorems; a script performs the same check for the
+full audit covers 2861 theorems; a script performs the same check for the
 Mathlib-free core.
 
 \paragraph{Differential testing.} The C runtime is a trust assumption only
@@ -1154,11 +1230,16 @@ the core library and proofs, runs the tests and both axiom audits, and
 compiles every tutorial snippet (about 11--16 minutes on GitHub-hosted
 runners, using the portable backend), on x86-64 and on aarch64; both jobs also
 build the grid module and a CPU-only search tool; the slow example files and
-the full audit run weekly.
+the full audit run weekly. A separate workflow tests the pure-Lean
+backend: on Linux (forced) it builds the core and proofs, runs a shortened
+differential test ($2\cdot10^5$ cases) and the core axiom audit; on
+\lean{windows-latest}, where pure is the default, it builds the core and
+runs a $10^5$-case differential test.
 
-\paragraph{Size.} The library consists of about 73{,}000 lines of Lean in
-about 340 files and about 5{,}300 lines of C, plus the unmodified CORE-MATH
-sources, counting the opt-in modules of
+\paragraph{Size.} The library consists of about 69{,}000 lines of Lean in
+280 files (the core, proofs, Mathlib layer, tests and examples, but not
+\texttt{experimental/}) and about 5{,}700 lines of C and CUDA, plus the
+unmodified CORE-MATH sources, counting the opt-in modules of
 \cref{sec:grid,sec:taylor,sec:sos,sec:lin}.
 
 \section{Related work}\label{sec:related}
@@ -1267,10 +1348,14 @@ repository.
   small; there are no special functions beyond $\operatorname{erf}$ and the
   registered examples, and no complex interval arithmetic.
 \item \emph{Toolchain.} The library is pinned to Lean and Mathlib
-  \lean{v4.36.0}. On x86-64 the default backend needs AVX-512F and gcc;
-  other machines use the portable backend.
-\item \emph{Native mode and the GPU.} In native mode the C runtime is
-  trusted on the strength of testing, not proof. The same holds for the
+  \lean{v4.36.0}. On x86-64 the default backend needs AVX-512F and a C
+  compiler; other machines use the portable backend, and machines without a
+  compiler (including native Windows) the pure-Lean backend, which is about
+  $90\times$ slower on linear-algebra kernels, has no GPU or grid support,
+  and has only been run on native Windows with a different Lean version
+  (\cref{sec:pure}).
+\item \emph{Native mode and the GPU.} In native mode the C runtime (or, in a pure build, the pure
+  kernels) is trusted on the strength of testing, not proof. The same holds for the
   grid checker and for the linear-algebra kernels. The grid's CUDA
   \emph{search} is never trusted. The linear-algebra GPU path, by contrast,
   implements the trusted check and is trusted under \lean{native\_decide};
@@ -1294,7 +1379,10 @@ require realfp_mathlib from git
   "https://github.com/schlafly1/realfp" @ "v0.1.1" / "RealFPMathlib"
 \end{lstlisting}
 to its lakefile and using the same Lean and Mathlib versions
-(\lean{v4.36.0}). The repository contains a tutorial in which every snippet
+(\lean{v4.36.0}). The pin is the latest release (\lean{v0.1.1}); the
+unreleased work listed in the introduction (including the pure-Lean
+backend of \cref{sec:pure}) is on the \lean{main} branch only, so a project that
+wants it must pin a commit of \lean{main} instead. The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in
 \cref{cor:trust}, the benchmark scripts and logs behind \cref{sec:bench},
 and a list of known limitations.
