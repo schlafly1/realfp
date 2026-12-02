@@ -8,6 +8,7 @@
 - [Limitations](LIMITATIONS.md) — known gaps (not soundness bugs), including the limits of precision 128
 - [Verified linear algebra](LINALG.md) — certified `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures (Gershgorin, spectral radius, Hurwitz, Schur) for nonsymmetric ones; benchmarks against interval Gaussian elimination and naive Gershgorin
 - [Sum-of-squares certificates](SOS.md) — `realfp_sos`: exact rational SOS / Positivstellensatz certificates for polynomial inequalities; the `sos/` search tool
+- [Finite sums](FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: bounds on `∑ i ∈ Finset.range N, f i` for concrete `N`, kernel or native, pairwise-tree enclosures, harmonic/Basel/`exp`/`sin` examples
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI
 - [Philosophy](PHILOSOPHY.md) — design rationale

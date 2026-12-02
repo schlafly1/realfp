@@ -21,6 +21,10 @@ import RealFPMathlib.Examples.Bernstein
 import RealFPMathlib.Examples.Quad2
 import RealFPMathlib.Examples.Taylor2
 import RealFPMathlib.Examples.IntegralTactic
+import RealFPMathlib.FiniteSum
+import RealFPMathlib.FiniteSumTactic
+import RealFPMathlib.Examples.FiniteSum
+import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.IntervalTest
 
 #print axioms RealFP.loR_rat
@@ -1062,3 +1066,87 @@ import RealFPMathlib.Tests.IntervalTest
 #print axioms RealFP.Examples.Taylor2.cert2
 #print axioms RealFP.Examples.Taylor2.gauss2_bounds
 #print axioms RealFP.Examples.Taylor2.gauss2_rect_bounds
+
+-- finite sums (sum_bound): soundness, examples (native_decide allowed), tests
+#print axioms RealFP.FiniteSum.treeG_rel
+#print axioms RealFP.FiniteSum.treeG_sum
+#print axioms RealFP.FiniteSum.leafG_rel
+#print axioms RealFP.FiniteSum.leafG_sum
+#print axioms RealFP.FiniteSum.natFact_eq
+#print axioms RealFP.FiniteSum.termK_toI
+#print axioms RealFP.FiniteSum.atoms_toI
+#print axioms RealFP.FiniteSum.val_mem_encI
+#print axioms RealFP.FiniteSum.encK_toI
+#print axioms RealFP.FiniteSum.sumsI_mem
+#print axioms RealFP.FiniteSum.sumsK_toI
+#print axioms RealFP.FiniteSum.outer_mem_K
+#print axioms RealFP.FiniteSum.outer_mem_I
+#print axioms RealFP.FiniteSum.sum_le_K
+#print axioms RealFP.FiniteSum.sum_le_I
+#print axioms RealFP.FiniteSum.sum_lt_K
+#print axioms RealFP.FiniteSum.sum_lt_I
+#print axioms RealFP.FiniteSum.sum_ge_K
+#print axioms RealFP.FiniteSum.sum_ge_I
+#print axioms RealFP.FiniteSum.sum_gt_K
+#print axioms RealFP.FiniteSum.sum_gt_I
+#print axioms RealFP.Examples.FiniteSum.harmonic_100
+#print axioms RealFP.Examples.FiniteSum.harmonic_100_Icc
+#print axioms RealFP.Examples.FiniteSum.harmonic_gt_log
+#print axioms RealFP.Examples.FiniteSum.harmonic_million
+#print axioms RealFP.Examples.FiniteSum.basel_100
+#print axioms RealFP.Examples.FiniteSum.basel_tail_lower
+#print axioms RealFP.Examples.FiniteSum.basel_tail_upper
+#print axioms RealFP.Examples.FiniteSum.basel_tail_100000
+#print axioms RealFP.Examples.FiniteSum.zeta3_partial
+#print axioms RealFP.Examples.FiniteSum.exp_series
+#print axioms RealFP.Examples.FiniteSum.geometric_exp
+#print axioms RealFP.Examples.FiniteSum.sin_sum
+#print axioms RealFP.Examples.FiniteSum.sin_sum_100
+#print axioms RealFP.Examples.FiniteSum.cos_sq_sum
+#print axioms RealFP.Examples.FiniteSum.arctan_sum
+#print axioms RealFP.Examples.FiniteSum.log_factorial
+#print axioms RealFP.Examples.FiniteSum.sqrt_sum
+#print axioms RealFP.Examples.FiniteSum.leibniz
+#print axioms RealFP.Examples.FiniteSum.leibniz_1000
+#print axioms RealFP.Examples.FiniteSum.geometric
+#print axioms RealFP.Examples.FiniteSum.sum_squares_Ico
+#print axioms RealFP.Examples.FiniteSum.two_sums
+#print axioms RealFP.Examples.FiniteSum.via_realfp
+#print axioms RealFP.Examples.FiniteSum.tight_blocks
+#print axioms RealFP.FiniteSumTests.le_ge
+#print axioms RealFP.FiniteSumTests.lt_gt
+#print axioms RealFP.FiniteSumTests.gt_form
+#print axioms RealFP.FiniteSumTests.ge_form
+#print axioms RealFP.FiniteSumTests.mem_icc
+#print axioms RealFP.FiniteSumTests.conj
+#print axioms RealFP.FiniteSumTests.idx_range
+#print axioms RealFP.FiniteSumTests.idx_Ico
+#print axioms RealFP.FiniteSumTests.idx_Icc
+#print axioms RealFP.FiniteSumTests.idx_Ioc
+#print axioms RealFP.FiniteSumTests.idx_Ioo
+#print axioms RealFP.FiniteSumTests.idx_offset
+#print axioms RealFP.FiniteSumTests.empty_range
+#print axioms RealFP.FiniteSumTests.empty_Ico
+#print axioms RealFP.FiniteSumTests.empty_Ioo
+#print axioms RealFP.FiniteSumTests.single_term
+#print axioms RealFP.FiniteSumTests.scaled
+#print axioms RealFP.FiniteSumTests.two_sums
+#print axioms RealFP.FiniteSumTests.compare_sums
+#print axioms RealFP.FiniteSumTests.with_constant
+#print axioms RealFP.FiniteSumTests.block_1
+#print axioms RealFP.FiniteSumTests.block_big
+#print axioms RealFP.FiniteSumTests.atom_fact
+#print axioms RealFP.FiniteSumTests.atom_qpow
+#print axioms RealFP.FiniteSumTests.atom_mixed
+#print axioms RealFP.FiniteSumTests.front
+#print axioms RealFP.FiniteSumTests.false_hi_k
+#print axioms RealFP.FiniteSumTests.false_lo_k
+#print axioms RealFP.FiniteSumTests.false_strict_k
+#print axioms RealFP.FiniteSumTests.false_hi_n
+#print axioms RealFP.FiniteSumTests.false_lo_n
+#print axioms RealFP.FiniteSumTests.false_conj_k
+#print axioms RealFP.FiniteSumTests.false_harmonic
+#print axioms RealFP.FiniteSumTests.zero_division
+#print axioms RealFP.FiniteSumTests.var_bound
+#print axioms RealFP.FiniteSumTests.nested
+#print axioms RealFP.FiniteSumTests.free_var

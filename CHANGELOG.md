@@ -6,6 +6,19 @@ between minor versions.
 
 ## Unreleased
 
+- **Finite-sum tactic** ([docs/FINITE_SUMS.md](docs/FINITE_SUMS.md)): `sum_bound` proves bounds
+  `∑ i ∈ Finset.range N, f i ≤ c` / `≥` / `<` / `>` / `∈ Set.Icc a b` (also `Icc`, `Ico`, `Ioc`,
+  `Ioo` over `ℕ` with numeral bounds; arithmetic and comparisons between several sums and closed
+  constants such as `π`), with `decide +kernel` (standard axioms only) or `(trust := native)` for
+  large `N` (10⁶ terms of `1/(i+1)` in under a second of evaluation). `#realfp_sum e` prints a
+  rigorous enclosure; `realfp` routes sum goals to `sum_bound`; `(block := b)` sets the leaf size
+  of the pairwise summation tree. New: `Interval64/Kernel/Sum.lean` (Mathlib-free `SumSpec`
+  evaluator, kernel and compiled), `RealFPMathlib/FiniteSum.lean` (soundness: `treeG_rel`,
+  `treeG_sum`, `val_mem_encI`, `encK_toI`, `sum_le_K` … `sum_gt_I`, reusing `eval_sound` /
+  `evalK_toI`), `FiniteSumTactic.lean`, `Examples/FiniteSum.lean` (harmonic, Basel with tail
+  bound, `exp`/`sin`/`arctan`, Leibniz, `∑ 1/i!`), `Tests/FiniteSumTest.lean`, axiom-audit entries.
+  The only new trusted code (native mode only) is `SAtom.encIFast`, a compiled index conversion
+  tested against its specification. Works in the C and pure-Lean backends.
 - **Pure-Lean backend** ([docs/PURE_LEAN.md](docs/PURE_LEAN.md)): the library builds and runs
   with no C compiler and no loadable library, so it works on native Windows with Smart App Control.
   Kernels are attached with `@[iv64_by cImpl pureImpl]` (replacing `@[implemented_by]`; theorems are
