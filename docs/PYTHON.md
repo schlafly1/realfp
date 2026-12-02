@@ -2,17 +2,55 @@
 
 A pure-Python package (numpy only; scipy, cvxpy, mpmath, sympy optional) that lets you do the
 *search* in Python and have **Lean check it**. It lives in [`python/`](../python/).
+**It is not on PyPI.** Install it from a GitHub checkout, as in the Quickstart below
+(see [PYPI.md](PYPI.md) for how a future release would work).
+
+## Quickstart
+
+You need [elan](https://github.com/leanprover/elan) (`lake` on `PATH`) and Python 3.9+.
+
+```bash
+git clone https://github.com/schlafly1/realfp.git
+cd realfp
+pip install "./python[mpmath]"          # numpy; add ,scipy or use "./python[sos]" for SOS
+python -c "import realfp; realfp.init('myproject')"
+cd myproject && lake update && lake exe cache get
+```
+
+`realfp.init` writes a Lean 4.36 project that depends on realfp v0.1.1. `lake update` fetches
+Mathlib; `lake exe cache get` downloads the prebuilt oleans (several minutes the first time).
+You can also install the Python side directly from GitHub, without a prior clone of the
+repository (you still need elan, and you still run `realfp.init` to make a Lean project):
+
+```bash
+pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
+```
+
+Then, from the directory that contains `myproject` (or with `REALFP_PROJECT` set to it):
 
 ```python
 import realfp
-realfp.set_default_project(realfp.Project("myproject"))     # a Lean project that depends on realfp
-
+realfp.set_default_project(realfp.Project("myproject"))
 r = realfp.bound("exp(x)", hi="1 + x + x**2", domain={"x": (0, 1)})
-r.proved, r.trust, r.axioms    # (True, 'kernel', {'<decl>': ['propext', 'Classical.choice', 'Quot.sound']})
+print(r.proved, r.trust)
+# True kernel
+print(r)
+# PROVED (standard axioms only); 1 declaration(s), 4.5s
+#   RealfpGen.bound.upper: axioms [propext, Classical.choice, Quot.sound]
 ```
 
+`Result.proved` is True only when Lean accepted the file and `#print axioms` shows the
+standard three axioms (`propext`, `Classical.choice`, `Quot.sound`). `trust == "native"`
+means the proof also uses `native_decide` and trusts the Lean compiler; that is reported,
+never hidden. The exact statement is in `r.statement` and `r.source`. More on the rule:
+[Soundness](#soundness-what-proved-means).
+
+A local checkout can be passed to `init` so the Lean project uses that tree instead of the
+GitHub tag: `realfp.init("myproject", realfp_path="~/realfp")`.
+
 Contents: [Soundness](#soundness-what-proved-means) · [Install](#install) · [Project](#projects-and-running-lean) ·
-[API](#api) · [Expressions](#expression-translator) · [Pre-checks](#python-pre-checks-not-proofs) ·
+[API](#api) · [Finite sums](#finite-sums) · [Eventual bounds](#eventual-bounds) ·
+[Expressions](#expression-translator) · [Pre-checks](#python-pre-checks-not-proofs) ·
 [CLI](#command-line) · [Windows](#windows-and-the-pure-lean-backend) · [Tests](#tests-and-verified-runs) ·
 [Limits](#limits) · [Examples](#examples)
 
@@ -20,7 +58,7 @@ Contents: [Soundness](#soundness-what-proved-means) · [Install](#install) · [P
 
 Python has **no trusted role**. It searches (an approximate inverse, eigenvectors, a Gram matrix, a
 rounded bound) and writes a Lean file. Lean's checkers (`linCheck`, `eigCheck`,
-the `realfp` / `sum_bound` / `integral_bound` tactics) decide, and their soundness is the
+the `realfp` / `sum_bound` / `integral_bound` / `eventually_bound` tactics) decide, and their soundness is the
 theorems of this repository (`linCheck_sound`, `eigCheck_sound`, `realfp_sos`'s certificate check, …).
 
 `Result.proved` is `True` only if **all** of these hold, computed from Lean's own output
@@ -57,9 +95,11 @@ pip install "./python[mpmath,scipy]" # pre-checks, scipy
 pip install "./python[sos]"          # scipy cvxpy clarabel sympy: the SOS search tool
 ```
 
-The package is not on PyPI (see the [recommendation](../CHANGELOG.md)). You also need
+The package is **not on PyPI**. Install from a checkout (`pip install ./python`) or from
+GitHub (`pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"`).
+See [PYPI.md](PYPI.md) for what a PyPI release would involve. You also need
 [elan](https://github.com/leanprover/elan) (`lake` on `PATH`, or `$REALFP_LAKE`, or `~/.elan/bin`)
-and a Lean project that depends on realfp.
+and a Lean project that depends on realfp (the [Quickstart](#quickstart) scaffolds one).
 
 **Scaffold a project** (same toolchain and snippet as the README / GETTING_STARTED):
 
@@ -98,7 +138,7 @@ All functions take `project=` (default: `set_default_project` / `$REALFP_PROJECT
 and `timeout=`, and return a [`Result`](../python/src/realfp/result.py): `proved`, `reason`, `trust`
 (`"kernel"`/`"native"`), `axioms`, `errors`, `enclosures`, `statement`, `source`, `seconds`, `stdout`.
 
-### Bounds, minima, sums, integrals ([REFERENCE](REFERENCE.md), [FINITE_SUMS](FINITE_SUMS.md))
+### Bounds, minima, integrals ([REFERENCE](REFERENCE.md))
 
 ```python
 realfp.bound("exp(x)", lo="1 + x", hi="1 + x + x**2", domain={"x": (0, 1)})
@@ -107,15 +147,51 @@ realfp.bound("x*y", hi=1, domain={"x": (0, 1), "y": (0, 1)}, trust="native", dep
 e = realfp.minimize("4*x**2 - 2.1*x**4 + x**6/3 + x*y - 4*y**2 + 4*y**4",
                     {"x": (-2, 2), "y": (-1, 1)}, digits=5)        # estimate (untrusted) + PROVED bounds
 e.lower_claim, e.upper_claim, e.proved, e.proved_lower.axioms
-realfp.finite_sum("1/i**2", "i", 1, 100, lo="pi**2/6 - 1/100")      # sum_bound
-realfp.finite_sum("1/(i+1)", "i", 0, 10**5, lo="12.0901", hi="12.0902", kind="range", trust="native")
 realfp.integral("exp(-x**2)", 0, 1, lo=0.74, hi=0.75)               # integral_bound
 ```
 
 `minimize` / `maximize` run Lean's untrusted `#realfp_min`, then prove `min ≥ lower` (a `realfp`
 bound) and `min ≤ upper` (a witness point), with the estimate rounded outward to `digits`
-decimals. Options (`trust`, `depth`, `maxBoxes`, `order`, `chunk`, `precision`, `deriv`, `block`) are
+decimals. Options (`trust`, `depth`, `maxBoxes`, `order`, `chunk`, `precision`, `deriv`) are
 passed to the tactic.
+
+### Finite sums ([FINITE_SUMS](FINITE_SUMS.md))
+
+`finite_sum` proves `lo <= ∑ expr <= hi` with Lean's `sum_bound`. `kind` is the index set:
+`Icc` (default, inclusive), `Ico`, `Ioc`, `Ioo`, or `range` (`Finset.range stop`; `start` is
+ignored). `block` is the leaf size of the pairwise summation tree (default 4). `trust="kernel"`
+(default) uses `decide +kernel`; `trust="native"` uses compiled evaluation for large `N`.
+`lo` / `hi` may be numbers or constant expressions such as `"pi**2/6 - 1/100"`.
+
+```python
+realfp.finite_sum("1/i**2", "i", 1, 100, lo="pi**2/6 - 1/100")      # Icc, kernel
+realfp.finite_sum("1/(i+1)", "i", 0, 10**5, lo="12.0901", hi="12.0902",
+                  kind="range", trust="native", block=4)
+```
+
+### Eventual bounds ([EVENTUAL_BOUNDS](EVENTUAL_BOUNDS.md))
+
+`eventually` proves that a comparison holds for all sufficiently large `n : ℕ` or `x : ℝ`,
+with Lean's `eventually_bound`. `kind` is `"nat"` (default when the variable is called
+`n`, `i`, `k`, `m`) or `"real"` (default for `x`, `t`, `y`, `u`, `z`). With `cutoff=N` the
+goal is `∀ n, N ≤ n → P` (or the real analogue). With `cutoff=None` the goal is
+`∃ N, ∀ n ≥ N, P`, or `∀ᶠ n in Filter.atTop, P` if `form="atTop"`.
+Tactic options: `strategy` (`poly`, `plain`, `log`, `exp`, `inv`, `all`), `points`,
+`steps`, `budget`, `depth`, `order`, `tactic_timeout` (Lean's `(timeout := …)`). The
+Python argument `timeout=` is the Lean *process* wall clock.
+
+`least_cutoff` runs `#realfp_eventually` and parses the least certified `N` **for display
+only** (the command produces no declaration that `#print axioms` can judge). Call
+`eventually(..., cutoff=N)` for a `Result` under the usual `proved` rule. The command
+accepts natural-number claims only.
+
+```python
+r = realfp.eventually("n**3 <= 2**n", cutoff=10)          # ∀ n : ℕ, 10 ≤ n → n^3 ≤ 2^n
+r = realfp.eventually("log(x) <= sqrt(x)", cutoff=1)      # ∀ x : ℝ, 1 ≤ x → log x ≤ √x
+r = realfp.eventually("100*n <= n**2")                    # ∃ N, ∀ n ≥ N, …
+c = realfp.least_cutoff("n**3 <= 2**n")                   # display: c.cutoff == 10
+r = realfp.eventually("n**3 <= 2**n", cutoff=c.cutoff)    # judged proof at that N
+```
 
 ### Linear algebra ([LINALG](LINALG.md))
 
@@ -190,7 +266,10 @@ python -m realfp [--project DIR] [--json] [--show-source] [--timeout S] COMMAND
   check FILE [--allow-native] [--decl NAME] [--no-examples]
   bound EXPR [--lo L] [--hi H] --var x=0:1 [--native] [--precheck]
   prove RELATION --var x=0:1        minimize EXPR --var x=0:1 [--max] [--digits 6]
-  sum EXPR --index i --from 1 --to 100 --lo … --hi …     integral EXPR A B --lo … --hi …
+  sum EXPR --index i --from 1 --to 100 --kind Icc --lo … --hi … [--native] [--block B] [--precheck]
+  integral EXPR A B --lo … --hi …
+  eventually "n**3 <= 2**n" [--var n] [--kind nat|real] [--cutoff N] [--exists] [--at-top]
+             [--least] [--native] [--strategy poly|plain|log|exp|inv|all]
   sos GOAL [--hyp "x >= 0"]...      doctor      init DIR [--realfp-path P]
 ```
 
@@ -219,7 +298,7 @@ Native Windows notes, from a machine with Smart App Control enforced (Python 3.1
   not run with 4.35: the sources and existing Mathlib oleans are pinned to / built with 4.36, and a
   rebuild with a different Lean in the checkout was not started. WSL (or a signed 4.36 toolchain) is
   the way to run Lean-backed proofs on this kind of machine.
-* Offline tests (56, including UTF-8 reads of Lean sources) passed in well under a second after
+* Offline tests (including UTF-8 reads of Lean sources) passed in well under a second after
   fixing `Path.read_text()` in the tests to use `encoding="utf-8"` (the Windows locale default is
   cp1252, and `lakefile.lean` is not ASCII).
 
@@ -240,7 +319,8 @@ cd python && python -m pip install -e ".[test,mpmath,scipy]" && python -m pytest
 ```
 
 The integration tests cover: good/`sorry`/extra-axiom/error/`native_decide` files, kernel-bypass
-refusal, true and false bounds, `minimize`, sums, integrals, `solve` (including a tampered certificate,
+refusal, true and false bounds, `minimize`, sums, integrals, eventual bounds (`n³ ≤ 2ⁿ`,
+`1/x² ≤ 1/100`, a false cut-off, `least_cutoff`), `solve` (including a tampered certificate,
 a singular and an ill-conditioned matrix), `eigenvalues`, `pos_def`, singular values, least squares,
 stability, and SOS (needs scipy, cvxpy, clarabel).
 
@@ -256,10 +336,18 @@ stability, and SOS (needs scipy, cvxpy, clarabel).
 * The SOS driver reuses `sos/realfp_sos.py` (cvxpy needed, same limits as [SOS](SOS.md)); the Gram matrix
   search is not reimplemented in Python.
 * The expression translator is deliberately small (see above); `integral` needs one variable.
-* Not yet: Python wrappers for `interval_grid`, root finding (`root_exists`/`root_unique`), eventual
-  bounds, Taylor models.
-* Not on PyPI; native Windows is tested for the offline suite and `realfp doctor` (see [Windows](#windows-and-the-pure-lean-backend)); not tested on macOS.
+* Not yet: Python wrappers for `interval_grid`, root finding (`root_exists`/`root_unique`),
+  Taylor models.
+* **Not on PyPI** (install from GitHub; see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
+  Native Windows is tested for the offline suite and `realfp doctor` (see [Windows](#windows-and-the-pure-lean-backend)); not tested on macOS.
 
 ## Examples
 
-[`examples/python/`](../examples/python/): bounds, linear algebra, SOS, sums and integrals, checking a file.
+[`examples/python/`](../examples/python/): bounds, linear algebra, SOS, sums and integrals, checking a file,
+finite sums (`06_finite_sums.py`), eventual bounds (`07_eventual_bounds.py`).
+
+Timed on Linux x86-64 with the C backend (2 December 2026): `06_finite_sums.py` 21.6 s
+(harmonic 100 terms 7.4 s, Basel 9.3 s, 10^5-term native harmonic 4.7 s);
+`07_eventual_bounds.py` 29.9 s (`n³ ≤ 2ⁿ` 6.2 s, `log x ≤ √x` 9.4 s, least cut-off 6.3 s,
+false claim refused). All kernel proofs used only the standard three axioms; the 10^5-term
+sum is `trust == "native"`.

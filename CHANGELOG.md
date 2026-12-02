@@ -29,8 +29,14 @@ between minor versions.
   `maximize` (strict expression translator), `finite_sum`, `integral`, `solve` (numpy inverse into
   `linCheck`), `eigenvalues`/`pos_def`, `singular_values`, `least_squares`, `stability`, `prove_sos`
   (cvxpy via `sos/realfp_sos.py`), refuse-only Python pre-checks, `realfp.init(dir)` scaffold
-  (Lean v4.36.0, realfp v0.1.1), CLI `python -m realfp check|bound|prove|minimize|sum|integral|sos|init|doctor`.
-  No Lean changes. Not on PyPI.
+  (Lean v4.36.0, realfp v0.1.1), CLI `python -m realfp check|bound|prove|minimize|sum|integral|eventually|sos|init|doctor`.
+  No Lean changes. **Not on PyPI**: install from a checkout or
+  `pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"`
+  ([docs/PYTHON.md](docs/PYTHON.md) Quickstart; [docs/PYPI.md](docs/PYPI.md)).
+  `finite_sum` exposes `kind` (`Icc`/`Ico`/`Ioc`/`Ioo`/`range`), `block` and `trust` (CLI: `--kind`, `--block`, `--native`, `--precheck`).
+  `eventually` / `least_cutoff` wrap `eventually_bound` / `#realfp_eventually` (`n : ℕ` or `x : ℝ`,
+  `cutoff`, `form`, `trust`, `strategy`, `tactic_timeout`); `least_cutoff` is display-only.
+  Examples `examples/python/06_finite_sums.py`, `07_eventual_bounds.py`.
 - **Python CI and native Windows**: `.github/workflows/python.yml` runs offline tests on Linux and
   Windows, Lean-backed tests (including SOS) on Linux with the same elan/Lake/Mathlib cache keys as
   `ci.yml` (60 min cap; not `workflow_dispatch`-only), and `realfp doctor` after installing elan on
