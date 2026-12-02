@@ -64,6 +64,8 @@ class _Ev:
         self.pi = m.pi if m else math.pi
 
     def num(self, x):
+        if isinstance(x, Fraction):
+            return (self.mp.mpf(x.numerator) / x.denominator) if self.mp else x.numerator / x.denominator
         return self.mp.mpf(x) if self.mp else float(x)
 
     def go(self, n, env):
@@ -181,7 +183,8 @@ def precheck_integral(expr, a, b, lo=None, hi=None, var: Optional[str] = None, p
         raise RuntimeError("mpmath is needed for precheck_integral")
     ev = _Ev(prec)
     te = _parse(expr)
-    names = sorted({n.id for n in ast.walk(te) if isinstance(n, ast.Name) and n.id != "pi"})
+    funcs = {n.func.id for n in ast.walk(te) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    names = sorted({n.id for n in ast.walk(te) if isinstance(n, ast.Name) and n.id != "pi"} - funcs)
     v = var or (names[0] if len(names) == 1 else None)
     if v is None:
         raise ValueError("pass var=")

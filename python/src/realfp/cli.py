@@ -1,0 +1,170 @@
+"""Command line: ``python -m realfp ...`` / ``realfp ...``.
+
+Exit status: 0 proved, 1 not proved, 2 setup or usage error.  The CLI prints what Lean said;
+it never turns a Python-side observation into a proof.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Dict, List, Optional, Tuple
+
+from . import __version__
+from .project import Project, RealfpError, init as init_project
+
+
+def _domain(items: Optional[List[str]]) -> Dict[str, Tuple[str, str]]:
+    d: Dict[str, Tuple[str, str]] = {}
+    for it in items or []:
+        try:
+            name, rng = it.split("=", 1)
+            lo, hi = rng.split(":", 1)
+        except ValueError:
+            raise SystemExit(f"realfp: bad --var {it!r}; expected NAME=LO:HI, e.g. x=0:1") from None
+        d[name.strip()] = (lo.strip(), hi.strip())
+    return d
+
+
+def _proj(args) -> Project:
+    try:
+        return Project(args.project) if args.project else Project.find()
+    except RealfpError as e:
+        print(f"realfp: {e}", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def _report(r, args) -> int:
+    if getattr(args, "json", False):
+        print(json.dumps({"proved": r.proved, "trust": r.trust, "reason": r.reason,
+                          "axioms": r.axioms, "statement": r.statement, "seconds": r.seconds,
+                          "errors": [str(e) for e in r.errors][:5]}, indent=2))
+    else:
+        print(r)
+        if r.statement:
+            print("statement:", r.statement)
+        if r.proved and r.native:
+            print("note: this proof uses native_decide, i.e. it trusts the Lean compiler "
+                  "(axiom shown above).")
+        if getattr(args, "show_source", False):
+            print("\n" + r.source)
+    return 0 if r.proved else 1
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(prog="realfp", description=(
+        "Python front end for realfp. Python searches; Lean checks. Exit 0 = proved by Lean "
+        "(standard axioms; native_decide reported), 1 = not proved, 2 = setup error."))
+    ap.add_argument("--version", action="version", version=f"realfp {__version__}")
+    ap.add_argument("--project", help="Lean project directory (default: $REALFP_PROJECT or search upwards)")
+    ap.add_argument("--json", action="store_true", help="machine readable output")
+    ap.add_argument("--show-source", action="store_true", help="print the generated Lean file")
+    ap.add_argument("--timeout", type=float, default=None, help="seconds per Lean run")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("check", help="run Lean on a .lean file and judge it (axioms of every theorem/example)")
+    c.add_argument("file")
+    c.add_argument("--allow-native", action="store_true",
+                   help="accept the native_decide axiom (trusts the Lean compiler); reported")
+    c.add_argument("--decl", action="append", help="declaration to judge (default: all top-level theorems/examples)")
+    c.add_argument("--no-examples", action="store_true", help="do not rename/judge `example`s")
+
+    b = sub.add_parser("bound", help="prove LO <= EXPR <= HI on a box with the realfp tactic")
+    b.add_argument("expr")
+    b.add_argument("--lo")
+    b.add_argument("--hi")
+    b.add_argument("--var", action="append", help="NAME=LO:HI (repeat for several variables)")
+    b.add_argument("--native", action="store_true", help="trust := native")
+    b.add_argument("--precheck", action="store_true", help="Python sampling first (can only refuse)")
+
+    pr = sub.add_parser("prove", help='prove a relation on a box, e.g. "sin(x) <= x + 1/1000"')
+    pr.add_argument("relation")
+    pr.add_argument("--var", action="append")
+    pr.add_argument("--native", action="store_true")
+
+    mn = sub.add_parser("minimize", help="estimate (untrusted) and prove outward-rounded min bounds")
+    mn.add_argument("expr")
+    mn.add_argument("--var", action="append")
+    mn.add_argument("--max", action="store_true", help="maximise instead")
+    mn.add_argument("--digits", type=int, default=6)
+
+    s = sub.add_parser("sum", help="prove a bound on a finite sum with sum_bound")
+    s.add_argument("expr")
+    s.add_argument("--index", default="i")
+    s.add_argument("--from", dest="start", type=int, default=1)
+    s.add_argument("--to", dest="stop", type=int, required=True)
+    s.add_argument("--kind", default="Icc", choices=["Icc", "Ico", "Ioc", "Ioo", "range"])
+    s.add_argument("--lo")
+    s.add_argument("--hi")
+    s.add_argument("--native", action="store_true")
+
+    i = sub.add_parser("integral", help="prove a bound on an integral with integral_bound")
+    i.add_argument("expr")
+    i.add_argument("a")
+    i.add_argument("b")
+    i.add_argument("--lo")
+    i.add_argument("--hi")
+    i.add_argument("--var")
+    i.add_argument("--native", action="store_true")
+
+    so = sub.add_parser("sos", help="prove a polynomial inequality with an SOS certificate")
+    so.add_argument("goal")
+    so.add_argument("--hyp", action="append", default=[])
+    so.add_argument("--native", action="store_true")
+    so.add_argument("--args", default="", help="options for the search tool, e.g. '--mult 1'")
+
+    d = sub.add_parser("doctor", help="show what was found (lake, project, toolchain)")
+    n = sub.add_parser("init", help="scaffold a Lean project that depends on realfp")
+    n.add_argument("directory")
+    n.add_argument("--realfp-path", help="local realfp checkout (default: the GitHub tag)")
+    n.add_argument("--rev")
+    n.add_argument("--overwrite", action="store_true")
+    n.add_argument("--fetch", action="store_true", help="also run `lake update` and `lake exe cache get`")
+
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "init":
+            p = init_project(args.directory, realfp_path=args.realfp_path, rev=args.rev,
+                             overwrite=args.overwrite, fetch=args.fetch)
+            print(f"created project in {p.path}; next: cd there, `lake update && lake exe cache get`")
+            return 0
+        proj = _proj(args)
+        if args.cmd == "doctor":
+            for k, v in proj.info().items():
+                print(f"{k}: {v}")
+            return 0 if proj.available() else 2
+        if args.cmd == "check":
+            r = proj.check_file(args.file, args.decl, allow_native=args.allow_native,
+                                examples=not args.no_examples, timeout=args.timeout)
+            return _report(r, args)
+        from . import bounds as B
+        from . import sos as S
+        trust = "native" if getattr(args, "native", False) else "kernel"
+        kw = dict(project=proj, timeout=args.timeout)
+        if args.cmd == "bound":
+            r = B.bound(args.expr, args.lo, args.hi, _domain(args.var), trust=trust,
+                        precheck=args.precheck, **kw)
+        elif args.cmd == "prove":
+            r = B.prove(args.relation, _domain(args.var), trust=trust, **kw)
+        elif args.cmd == "minimize":
+            e = (B.maximize if args.max else B.minimize)(args.expr, _domain(args.var),
+                                                         digits=args.digits, **kw)
+            print(e)
+            return 0 if e.proved else 1
+        elif args.cmd == "sum":
+            r = B.finite_sum(args.expr, args.index, args.start, args.stop, args.lo, args.hi,
+                             kind=args.kind, trust=trust, **kw)
+        elif args.cmd == "integral":
+            r = B.integral(args.expr, args.a, args.b, args.lo, args.hi, args.var, trust=trust, **kw)
+        elif args.cmd == "sos":
+            r = S.sos(args.goal, args.hyp, native=args.native, args=args.args, **kw)
+        else:  # pragma: no cover
+            return 2
+        return _report(r, args)
+    except (RealfpError, ValueError) as e:
+        print(f"realfp: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

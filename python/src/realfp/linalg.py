@@ -448,7 +448,7 @@ def exact_ldl_pivots(A) -> Optional[List[Fraction]]:
 def emit_pos_def(A, name: str = "pd", trust: str = "kernel", precision: int = 64) -> LeanFile:
     """Lean file proving ``Matrix.PosDef`` for the exact rational symmetric matrix ``A`` with the
     ``pos_def`` tactic (kernel check of a rational congruence; standard axioms only)."""
-    from .bound import _options
+    from .bounds import _options
     Af = frac_matrix(A)
     n = _check_square(Af)
     for i in range(n):
@@ -482,3 +482,251 @@ def pos_def(A, trust: str = "kernel", precision: int = 64, project: Optional[Pro
     r = f.prove(proj, timeout)
     r.statement = f.statement
     return r
+
+
+# ---------------------------------------------------------------------------------------------
+# Singular values / 2-norm / condition number (Lean produces its own certificate; Python picks
+# the claimed thresholds from numpy's SVD)
+# ---------------------------------------------------------------------------------------------
+_SV_BODY = """\
+def sUp : ℚ := {sup}
+def sLo : ℚ := {slo}
+"""
+
+_SV_UP = """
+theorem upper_check : svMaxLt (ratMat {n} aq) sUp = true := by native_decide
+
+/-- **`‖A v‖₂ ≤ sUp ‖v‖₂` for all `v`** (so `σ_max(A) < sUp`). -/
+theorem norm_upper (v : Fin {n} → ℝ) :
+    ((Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ)) *ᵥ v) ⬝ᵥ
+      ((Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ)) *ᵥ v) ≤ (sUp : ℝ) ^ 2 * (v ⬝ᵥ v) :=
+  svMaxLt_sound upper_check (ratMat_mem {n} aq) v
+"""
+
+_SV_LO = """
+theorem lower_check : svMinGt (ratMat {n} aq) sLo = true := by native_decide
+
+/-- **`sLo ‖v‖₂ ≤ ‖A v‖₂` for all `v`** (so `σ_min(A) > sLo > 0`, and `A` is invertible). -/
+theorem norm_lower (v : Fin {n} → ℝ) :
+    (sLo : ℝ) ^ 2 * (v ⬝ᵥ v) ≤
+    ((Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ)) *ᵥ v) ⬝ᵥ
+      ((Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ)) *ᵥ v) :=
+  svMinGt_sound lower_check (ratMat_mem {n} aq) v
+
+theorem invertible : (Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ)).det ≠ 0 :=
+  det_ne_zero_of_svMinGt lower_check (ratMat_mem {n} aq)
+"""
+
+
+def emit_singular_values(A, upper=None, lower=None, name: str = "sv") -> LeanFile:
+    """Lean file proving ``σ_max(A) < upper`` and/or ``σ_min(A) > lower`` (both rationals) for the
+    exact square rational matrix ``A``, as the norm inequalities ``‖A v‖ ≤ upper‖v‖`` and
+    ``lower‖v‖ ≤ ‖A v‖`` (Jordan-Wielandt eigenvalue counts, ``svMaxLt`` / ``svMinGt``)."""
+    Af = frac_matrix(A)
+    n = _check_square(Af)
+    if upper is None and lower is None:
+        raise ValueError("give upper and/or lower")
+    ns = ident(name)
+    body = [
+        "import RealFPMathlib.LinSV", "",
+        "open Interval64 Interval64.Mat Interval64.Lin RealFP.Lin Matrix", "",
+        f"namespace RealfpGen.{ns}", "", rat_matrix_def("aq", Af),
+        _SV_BODY.format(sup=rat(upper) if upper is not None else "1", slo=rat(lower) if lower is not None else "0")]
+    decls, parts = [], []
+    if upper is not None:
+        body.append(_SV_UP.format(n=n))
+        decls.append(f"RealfpGen.{ns}.norm_upper")
+        parts.append(f"||A v|| <= {float(to_fraction(upper)):.6g} ||v||")
+    if lower is not None:
+        body.append(_SV_LO.format(n=n))
+        decls += [f"RealfpGen.{ns}.norm_lower", f"RealfpGen.{ns}.invertible"]
+        parts.append(f"||A v|| >= {float(to_fraction(lower)):.6g} ||v||")
+    body.append(f"\nend RealfpGen.{ns}\n")
+    return LeanFile(name=f"SV_{ns}", source="\n".join(body), declarations=decls, native=True,
+                    statement="for all v: " + "; ".join(parts))
+
+
+def singular_values(A, upper=None, lower=None, margins=(1e-8, 1e-6, 1e-4, 1e-2),
+                    project: Optional[Project] = None, name: str = "sv",
+                    timeout: Optional[float] = None) -> Result:
+    """Prove bounds on the singular values of a square rational matrix.
+
+    With ``upper``/``lower`` omitted, Python takes ``σ_max(1 + m)`` / ``σ_min(1 - m)`` from numpy's
+    SVD for the first margin ``m`` in ``margins`` that Lean accepts (each try is one Lean run).
+    ``upper``/``lower`` given explicitly are checked as they are.  Result: the exact thresholds are
+    in ``result.statement`` (``result.extra['upper'|'lower']``)."""
+    proj = project or default_project()
+    need_mathlib(proj)
+    F = float_matrix(frac_matrix(A))
+    sv = np.linalg.svd(F, compute_uv=False)
+    auto = upper is None and lower is None
+    want_up = upper is not None or auto
+    want_lo = lower is not None or auto
+    last: Optional[Result] = None
+    tries = margins if auto else (None,)
+    for m in tries:
+        up = upper if upper is not None else (to_fraction(float(sv[0] * (1 + m))) if (auto and want_up) else None)
+        lo = lower if lower is not None else (to_fraction(float(sv[-1] * (1 - m))) if (auto and want_lo) else None)
+        f = emit_singular_values(A, up, lo, name)
+        last = f.prove(proj, timeout)
+        last.statement = f.statement
+        last.extra.update({"upper": up, "lower": lo, "margin": m, "numpy_svd": (float(sv[0]), float(sv[-1]))})
+        if last.proved:
+            return last
+    return last
+
+
+# ---------------------------------------------------------------------------------------------
+# Least squares (full column rank; Lean computes its own certificate on the augmented system)
+# ---------------------------------------------------------------------------------------------
+def emit_lsq(A, b, sol, eps, name: str = "lsq") -> LeanFile:
+    """Lean file proving that the ``m x n`` rational matrix ``A`` has full column rank, and that
+    every least-squares solution ``x`` of ``A x ≈ b`` satisfies ``|x_j - sol_j| <= eps``."""
+    Af = frac_matrix(A)
+    m, n = len(Af), len(Af[0])
+    bb = [to_fraction(v) for v in (b.tolist() if hasattr(b, "tolist") else b)]
+    if len(bb) != m:
+        raise ValueError("b must have one entry per row of A")
+    sols = [to_fraction(s) for s in sol]
+    if len(sols) != n:
+        raise ValueError("sol must have one entry per column of A")
+    ns = ident(name)
+    ysrc = "[" + ", ".join(rat(v) for v in bb) + "]"
+    ssrc = "[" + ", ".join(rat(v) for v in sols) + "]"
+    src = f"""import RealFPMathlib.LinLsq
+
+open Interval64 Interval64.Lin RealFP.Lin RealFP.Lsq Matrix
+
+namespace RealfpGen.{ns}
+
+{rat_matrix_def('aq', Af)}
+def yL : List ℚ := {ysrc}
+def y (i : ℕ) : ℚ := yL.getD i 0
+def solL : List ℚ := {ssrc}
+def sol (j : ℕ) : ℚ := solL.getD j 0
+def eps : ℚ := {rat(eps)}
+
+theorem check : lsqWithin (ratRect {m} {n} aq) (ratRect {m} 1 fun i _ => y i)
+    ((List.range {n}).map fun j => (j, 0, sol j - eps, sol j + eps)) = true := by
+  native_decide
+
+/-- **`A` has full column rank, and every least-squares solution is within `eps` of `sol`.** -/
+theorem fit :
+    (∀ z : Fin {n} → ℝ, (Matrix.of fun (i : Fin {m}) (j : Fin {n}) => ((aq i j : ℚ) : ℝ)) *ᵥ z = 0 →
+        z = 0) ∧
+    ∀ x : Fin {n} → ℝ, IsLSQ (Matrix.of fun (i : Fin {m}) (j : Fin {n}) => ((aq i j : ℚ) : ℝ))
+        (fun i => ((y i : ℚ) : ℝ)) x → ∀ j : Fin {n}, |x j - (sol j : ℝ)| ≤ (eps : ℝ) := by
+  obtain ⟨hr, -, hb⟩ := lsq_ratFit (ε := eps) check
+  exact ⟨hr, fun x hx j => by simpa using hb x hx j⟩
+
+end RealfpGen.{ns}
+"""
+    return LeanFile(name=f"Lsq_{ns}", source=src, declarations=[f"RealfpGen.{ns}.fit"], native=True,
+                    statement=f"A ({m}x{n}) has full column rank; every least-squares solution is within "
+                              f"{float(to_fraction(eps)):.3g} of the {n} listed values")
+
+
+def least_squares(A, b, eps=None, digits: int = 6, project: Optional[Project] = None,
+                  name: str = "lsq", timeout: Optional[float] = None) -> Result:
+    """Prove full column rank and a bound ``|x_j - sol_j| <= eps`` on every least-squares solution of
+    ``A x ≈ b`` (exact rational data).  ``sol`` is numpy's ``lstsq`` solution (exact float value).
+
+    ``eps=None`` (default): ``eps`` is ``10^-digits`` times ``1 + max |sol_j|``, enlarged by 10 up to
+    four times if Lean rejects it.  Give ``eps`` to claim a specific tolerance."""
+    proj = project or default_project()
+    need_mathlib(proj)
+    Af = frac_matrix(A)
+    F = float_matrix(Af)
+    bf = np.array([float(to_fraction(v)) for v in (b.tolist() if hasattr(b, "tolist") else b)])
+    sol = np.linalg.lstsq(F, bf, rcond=None)[0]
+    solq = [to_fraction(float(s)) for s in sol]
+    base = Fraction(10) ** -digits * (1 + Fraction(float(np.max(np.abs(sol)))))
+    tries = [to_fraction(eps)] if eps is not None else [base * 10 ** k for k in range(5)]
+    last = None
+    for e in tries:
+        f = emit_lsq(A, b, solq, e, name)
+        last = f.prove(proj, timeout)
+        last.statement = f.statement
+        last.extra.update({"sol": sol, "eps": e})
+        if last.proved:
+            break
+    return last
+
+
+# ---------------------------------------------------------------------------------------------
+# Nonsymmetric matrices: complex eigenvalues, spectral radius, Hurwitz / Schur stability
+# ---------------------------------------------------------------------------------------------
+_NS = {
+    "hurwitz": ("hurwitzCheck (ratMat {n} aq) = true", "hurwitz_sound",
+                "μ.re < 0", "every complex eigenvalue has negative real part (Hurwitz stable)"),
+    "schur": ("schurCheck (ratMat {n} aq) = true", "schur_sound",
+              "‖μ‖ < 1", "every complex eigenvalue has modulus < 1 (Schur stable)"),
+    "rho": ("rhoLe (ratMat {n} aq) sB = true", "rhoLe_sound",
+            "‖μ‖ ≤ (sB : ℝ)", "every complex eigenvalue has modulus <= {s}"),
+    "re": ("reLe (ratMat {n} aq) sB = true", "reLe_sound",
+           "μ.re ≤ (sB : ℝ)", "every complex eigenvalue has real part <= {s}"),
+}
+
+
+def emit_nonsym(A, kind: str, s=None, name: str = "ns") -> LeanFile:
+    """Lean file for a statement about the complex eigenvalues of the exact rational matrix ``A``:
+    ``kind`` = ``"hurwitz"`` (all ``Re λ < 0``), ``"schur"`` (all ``|λ| < 1``), ``"rho"`` (all
+    ``|λ| <= s``) or ``"re"`` (all ``Re λ <= s``).  Lean computes its own (untrusted) complex
+    Hessenberg/QR certificate and verifies it with Gershgorin disks (``docs/LINALG.md``)."""
+    if kind not in _NS:
+        raise ValueError(f"kind must be one of {sorted(_NS)}")
+    if kind in ("rho", "re") and s is None:
+        raise ValueError("this kind needs the bound s")
+    Af = frac_matrix(A)
+    n = _check_square(Af)
+    chk, lem, concl, human = _NS[kind]
+    ns = ident(name)
+    sdef = f"def sB : ℚ := {rat(s)}\n" if kind in ("rho", "re") else ""
+    src = f"""import RealFPMathlib.LinEigNs
+
+open Interval64 Interval64.Mat Interval64.Lin RealFP.Lin Matrix
+
+namespace RealfpGen.{ns}
+
+{rat_matrix_def('aq', Af)}
+{sdef}
+theorem check : {chk.format(n=n)} := by native_decide
+
+/-- {human.format(s=float(to_fraction(s)) if s is not None else '')}. -/
+theorem eigenvalues_ok {{μ : ℂ}}
+    (hμ : Module.End.HasEigenvalue (Matrix.toLin'
+      ((Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ)).map Complex.ofReal)) μ) :
+    {concl} :=
+  {lem} check (ratMat_mem {n} aq) hμ
+
+end RealfpGen.{ns}
+"""
+    return LeanFile(name=f"NS_{ns}", source=src, declarations=[f"RealfpGen.{ns}.eigenvalues_ok"],
+                    native=True, statement=human.format(s=float(to_fraction(s)) if s is not None else ""))
+
+
+def stability(A, kind: str = "hurwitz", s=None, margins=(1e-8, 1e-6, 1e-4, 1e-2),
+              project: Optional[Project] = None, name: str = "ns",
+              timeout: Optional[float] = None) -> Result:
+    """Prove ``kind`` (``"hurwitz"``, ``"schur"``, ``"rho"``, ``"re"``) for the real rational matrix
+    ``A``.  For ``"rho"``/``"re"`` without ``s``, Python takes the largest ``|λ|`` / ``Re λ`` from
+    ``numpy.linalg.eigvals`` enlarged by the first margin that Lean accepts."""
+    proj = project or default_project()
+    need_mathlib(proj)
+    if kind in ("hurwitz", "schur") or s is not None:
+        f = emit_nonsym(A, kind, s, name)
+        r = f.prove(proj, timeout)
+        r.statement = f.statement
+        return r
+    ev = np.linalg.eigvals(float_matrix(frac_matrix(A)))
+    base = float(np.max(np.abs(ev))) if kind == "rho" else float(np.max(ev.real))
+    last = None
+    for m in margins:
+        bound_ = base + m * max(abs(base), 1e-3)
+        f = emit_nonsym(A, kind, to_fraction(bound_), name)
+        last = f.prove(proj, timeout)
+        last.statement = f.statement
+        last.extra.update({"s": bound_, "numpy_value": base})
+        if last.proved:
+            break
+    return last

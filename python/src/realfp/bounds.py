@@ -132,14 +132,32 @@ def emit_bound(expr, lo=None, hi=None, domain: Optional[Domain] = None, name: st
     return _file(name, claims, trust == "native")
 
 
+def _refuse(pc, what: str) -> Result:
+    r = Result(proved=False, reason=f"Python pre-check found a counterexample, so Lean was not run: "
+               f"{pc.detail} (heuristic evaluation; pass precheck=False to ask Lean anyway)")
+    r.extra["precheck"] = pc
+    r.statement = what
+    return r
+
+
 def bound(expr, lo=None, hi=None, domain: Optional[Domain] = None, trust: str = "kernel",
           strict: bool = False, project: Optional[Project] = None, name: str = "bound",
-          timeout: Optional[float] = None, **opts) -> Result:
+          timeout: Optional[float] = None, precheck: bool = False, **opts) -> Result:
     """Prove ``lo <= expr <= hi`` for every point of the box ``domain``.
 
     ``expr`` is a string (or sympy expression); ``lo``/``hi`` are numbers or expression strings.
-    Example: ``bound("exp(x)", hi="1 + x + x**2", domain={"x": (0, 1)})``."""
-    return _run(emit_bound(expr, lo, hi, domain, name, trust, strict, **opts), project, timeout)
+    Example: ``bound("exp(x)", hi="1 + x + x**2", domain={"x": (0, 1)})``.
+
+    ``precheck=True`` first evaluates the claim at sample points in Python (mpmath) and, if a
+    point violates it, returns a not-proved ``Result`` without running Lean.  The pre-check can
+    only *refuse*; it is never evidence that the claim holds."""
+    f = emit_bound(expr, lo, hi, domain, name, trust, strict, **opts)
+    if precheck:
+        from .precheck import precheck_bound
+        pc = precheck_bound(expr, lo, hi, domain)
+        if pc.counterexample is not None:
+            return _refuse(pc, f.statement)
+    return _run(f, project, timeout)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -272,9 +290,16 @@ def emit_integral(expr, a, b, lo=None, hi=None, var: Optional[str] = None, name:
 
 def integral(expr, a, b, lo=None, hi=None, var: Optional[str] = None, trust: str = "kernel",
              project: Optional[Project] = None, name: str = "integral",
-             timeout: Optional[float] = None, **opts) -> Result:
-    """Prove ``lo <= ∫_a^b expr dx <= hi`` with ``integral_bound`` (rational ``a``, ``b``)."""
-    return _run(emit_integral(expr, a, b, lo, hi, var, name, trust, **opts), project, timeout)
+             timeout: Optional[float] = None, precheck: bool = False, **opts) -> Result:
+    """Prove ``lo <= ∫_a^b expr dx <= hi`` with ``integral_bound`` (rational ``a``, ``b``).
+    ``precheck=True``: refuse (without running Lean) if mpmath quadrature violates the claim."""
+    f = emit_integral(expr, a, b, lo, hi, var, name, trust, **opts)
+    if precheck:
+        from .precheck import precheck_integral
+        pc = precheck_integral(expr, a, b, lo, hi, var)
+        if not pc.looks_true:
+            return _refuse(pc, f.statement)
+    return _run(f, project, timeout)
 
 
 def emit_sum(expr, var: str, start: int, stop: int, lo=None, hi=None, kind: str = "Icc",
@@ -300,9 +325,21 @@ def emit_sum(expr, var: str, start: int, stop: int, lo=None, hi=None, kind: str 
     return _file(name, cl, trust == "native")
 
 
-def sum(expr, var: str, start: int, stop: int, lo=None, hi=None, kind: str = "Icc",  # noqa: A001
-        trust: str = "kernel", project: Optional[Project] = None, name: str = "sum",
-        timeout: Optional[float] = None, **opts) -> Result:
+def finite_sum(expr, var: str, start: int, stop: int, lo=None, hi=None, kind: str = "Icc",
+               trust: str = "kernel", project: Optional[Project] = None, name: str = "sum",
+               timeout: Optional[float] = None, precheck: bool = False, **opts) -> Result:
     """Prove ``lo <= ∑_{var=start}^{stop} expr <= hi`` with ``sum_bound``.  ``lo``/``hi`` may be
-    numbers or constant expressions such as ``"pi**2/6 - 1/100"``."""
-    return _run(emit_sum(expr, var, start, stop, lo, hi, kind, name, trust, **opts), project, timeout)
+    numbers or constant expressions such as ``"pi**2/6 - 1/100"``.
+    ``precheck=True``: refuse (without running Lean) if a high-precision Python sum violates it."""
+    f = emit_sum(expr, var, start, stop, lo, hi, kind, name, trust, **opts)
+    if precheck:
+        from .precheck import precheck_sum
+        a, b = (0, stop - 1) if kind == "range" else (
+            start + (kind in ("Ioc", "Ioo")), stop - (kind in ("Ico", "Ioo")))
+        pc = precheck_sum(expr, var, a, b, lo, hi)
+        if not pc.looks_true:
+            return _refuse(pc, f.statement)
+    return _run(f, project, timeout)
+
+
+sum = finite_sum   # noqa: A001  (module-level alias: realfp.bound.sum)
