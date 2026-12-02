@@ -60,6 +60,8 @@ structure ECfg where
   strategy : Name := `all
   /-- Discrete-step method for sums / factorials. -/
   steps : Bool := true
+  /-- Heartbeat budget per strategy (thousands, as `maxHeartbeats`). -/
+  heartbeats : Nat := 2000000
 
 initialize registerTraceClass `eventually
 
@@ -83,8 +85,13 @@ def runTacOn (ty : Expr) (tac : TacticM Unit) : TacticM Expr := do
 /-- Try `k`; on failure restore the state and return the error message. -/
 def attempt (k : TacticM Unit) : TacticM (Option MessageData) := do
   let s ← saveState
-  try k; return none
-  catch ex => s.restore; return some ex.toMessageData
+  tryCatchRuntimeEx (do k; return none)
+    (fun ex => do s.restore; return some ex.toMessageData)
+
+/-- `attempt` with a heartbeat budget (in thousands, as `maxHeartbeats`). -/
+def attemptHB (hb : Nat) (k : TacticM Unit) : TacticM (Option MessageData) :=
+  attempt (withTheReader Core.Context (fun c => { c with maxHeartbeats := hb * 1000 })
+    (withCurrHeartbeats k))
 
 def fmtQ (q : ℚ) : String := fmtRat q
 
@@ -319,21 +326,42 @@ def underTail (k : TacticM Unit) (pos : Bool := true) : TacticM Unit := do
 def stratLog [ExtTbl] (cfg : ECfg) (inner : TacticM Unit) : TacticM Unit := do
   let goal ← getMainGoal
   let t ← whnfR (← instantiateMVars (← goal.getType))
-  let .forallE _ _ b _ := t | throwError "log: shape"
-  let .forallE _ _ body _ := b | throwError "log: shape"
-  let lem := if body.isAppOf ``LT.lt then ``tail_log_lt else ``tail_log_le
-  evalTactic (← `(tactic| refine $(mkIdent lem) ?_ ?_ ?_))
-  let gs ← getGoals
-  let [g1, g2, g3] := gs | throwError "log: goals"
-  for gp in [g1, g2] do
+  let .forallE nm xTy b _ := t | throwError "log: shape"
+  let .forallE _ hTy body _ := b | throwError "log: shape"
+  let some (_, Xe, _) := hTy.le? | throwError "log: shape"
+  let body := body.lowerLooseBVars 1 1
+  let strict := body.isAppOf ``LT.lt
+  let (l, r) ← match body.le?, body.lt? with
+    | some (_, l, r), _ => pure (l, r)
+    | _, some (_, l, r) => pure (l, r)
+    | _, _ => throwError "log: not a comparison"
+  let f := Expr.lam nm xTy l .default
+  let g := Expr.lam nm xTy r .default
+  let lem := if strict then ``tail_log_lt else ``tail_log_le
+  let m1 ← mkFreshExprSyntheticOpaqueMVar (← positivityTy f Xe)
+  let m2 ← mkFreshExprSyntheticOpaqueMVar (← positivityTy g Xe)
+  let m3 ← mkFreshExprSyntheticOpaqueMVar (← logTy strict f g Xe)
+  let pf ← mkAppOptM lem #[f, g, Xe, m1, m2, m3]
+  unless ← isDefEq (← inferType pf) t do throwError "log: internal (type)"
+  goal.assign pf
+  for gp in [m1.mvarId!, m2.mvarId!] do
     setGoals [gp]
-    evalTactic (← `(tactic| beta_reduce))
     if (← attempt (evalTactic (← `(tactic| (intro x hx; positivity))))).isSome then
       coreDirect cfg
-  setGoals [g3]
-  evalTactic (← `(tactic| beta_reduce))
+  setGoals [m3.mvarId!]
   underTail logLemmas
   inner
+where
+  positivityTy (f Xe : Expr) : MetaM Expr :=
+    withLocalDeclD `x (mkConst ``Real) fun x => do
+      let h ← mkAppM ``LE.le #[Xe, x]
+      mkForallFVars #[x] (← mkArrow h (← mkAppM ``LT.lt #[← mkNumeral (mkConst ``Real) 0, f.beta #[x]]))
+  logTy (strict : Bool) (f g Xe : Expr) : MetaM Expr :=
+    withLocalDeclD `x (mkConst ``Real) fun x => do
+      let h ← mkAppM ``LE.le #[Xe, x]
+      let a ← mkAppM ``Real.log #[f.beta #[x]]
+      let b ← mkAppM ``Real.log #[g.beta #[x]]
+      mkForallFVars #[x] (← mkArrow h (← mkAppM (if strict then ``LT.lt else ``LE.le) #[a, b]))
 
 /-- The `x = exp u` strategy. -/
 def stratExp [ExtTbl] (_cfg : ECfg) (inner : TacticM Unit) : TacticM Unit := do
@@ -344,13 +372,26 @@ def stratExp [ExtTbl] (_cfg : ECfg) (inner : TacticM Unit) : TacticM Unit := do
   let Ue ← ratRealE U
   let Uq := toExpr U
   let _ := Uq
-  evalTactic (← `(tactic| refine RealFP.Eventual.of_exp_subst $(← Term.exprToSyntax Ue) ?_ ?_))
-  let gs ← getGoals
-  let [g1, g2] := gs | throwError "exp: goals"
+  let goal ← getMainGoal
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let .forallE nm xTy b _ := t | throwError "exp: shape"
+  let .forallE _ hTy body _ := b | throwError "exp: shape"
+  let some (_, Xe, _) := hTy.le? | throwError "exp: shape"
+  let body := body.lowerLooseBVars 1 1
+  let P := Expr.lam nm xTy body .default
+  let m1 ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LE.le #[← mkAppM ``Real.exp #[Ue], Xe])
+  let m2ty ← withLocalDeclD `u (mkConst ``Real) fun u => do
+    let h ← mkAppM ``LE.le #[Ue, u]
+    mkForallFVars #[u] (← mkArrow h (P.beta #[← mkAppM ``Real.exp #[u]]))
+  let m2 ← mkFreshExprSyntheticOpaqueMVar m2ty
+  let pf ← mkAppOptM ``of_exp_subst #[P, Xe, Ue, m1, m2]
+  unless ← isDefEq (← inferType pf) t do throwError "exp: internal (type)"
+  goal.assign pf
+  let g1 := m1.mvarId!
+  let g2 := m2.mvarId!
   setGoals [g1]
   proveClosed
   setGoals [g2]
-  evalTactic (← `(tactic| beta_reduce))
   underTail expLemmas (pos := false)
   inner
 
@@ -359,14 +400,43 @@ def stratExp [ExtTbl] (_cfg : ECfg) (inner : TacticM Unit) : TacticM Unit := do
 def stratInv (trust : Name) : TacticM Unit := do
   let X ← tailLower
   unless X > 0 do throwError "inv: needs a positive lower end"
-  evalTactic (← `(tactic| refine RealFP.Eventual.of_inv_subst (by norm_num) ?_))
-  evalTactic (← `(tactic| beta_reduce))
+  let goal ← getMainGoal
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let .forallE nm xTy b _ := t | throwError "inv: shape"
+  let .forallE _ hTy body _ := b | throwError "inv: shape"
+  let some (_, Xe, _) := hTy.le? | throwError "inv: shape"
+  let body := body.lowerLooseBVars 1 1
+  let P := Expr.lam nm xTy body .default
+  let m1 ← mkFreshExprSyntheticOpaqueMVar (← mkAppM ``LT.lt #[← mkNumeral (mkConst ``Real) 0, Xe])
+  let m2ty ← withLocalDeclD `t (mkConst ``Real) fun tv => do
+    let z ← mkNumeral (mkConst ``Real) 0
+    let h0 ← mkAppM ``LE.le #[z, tv]
+    let h1 ← mkAppM ``LE.le #[tv, ← mkAppM ``Inv.inv #[Xe]]
+    let h2 ← mkAppM ``LT.lt #[z, tv]
+    let one ← mkNumeral (mkConst ``Real) 1
+    mkForallFVars #[tv] (← mkArrow h0 (← mkArrow h1 (← mkArrow h2
+      (P.beta #[← mkAppM ``HDiv.hDiv #[one, tv]]))))
+  let m2 ← mkFreshExprSyntheticOpaqueMVar m2ty
+  let pf ← mkAppOptM ``of_inv_subst #[P, Xe, m1, m2]
+  unless ← isDefEq (← inferType pf) t do throwError "inv: internal (type)"
+  goal.assign pf
+  setGoals [m1.mvarId!]
+  evalTactic (← `(tactic| norm_num))
+  setGoals [m2.mvarId!]
   evalTactic (← `(tactic| intro t ht0 ht1 htp))
   evalTactic (← `(tactic| try simp only [one_div, inv_inv] at *))
   evalTactic (← `(tactic| try field_simp))
   let tr := mkIdent trust
-  if trust == `inherit then evalTactic (← `(tactic| interval))
-  else evalTactic (← `(tactic| interval (trust := $tr:ident)))
+  let mb := mkIdent `maxBoxes
+  let tk := mkIdent `trust
+  if trust == `inherit then evalTactic (← `(tactic| interval ($mb:ident := 5000)))
+  else evalTactic (← `(tactic| interval ($mb:ident := 5000) ($tk:ident := $tr:ident)))
+
+def containsRpow : TacticM Bool := do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  return (t.find? fun s => match s.getAppFnArgs with
+    | (``HPow.hPow, #[_, ty, _, _, _, _]) => ty.isConstOf ``Real
+    | _ => false).isSome
 
 /-- Split `∀ x, X ≤ x → P ∧ Q` (and `Set.Icc`). -/
 partial def splitTail (k : TacticM Unit) (nat : Bool) : TacticM Unit := do
@@ -388,6 +458,10 @@ partial def splitTail (k : TacticM Unit) (nat : Bool) : TacticM Unit := do
 
 /-- Prove `∀ x : ℝ, X ≤ x → l ⋈ r` by the strategies in turn. -/
 def proveRealAtom [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
+  -- `a ^ (y : ℝ)` with `a > 0` becomes `exp (log a * y)`
+  if ← containsRpow then
+    underTail (evalTactic (← `(tactic| simp (disch := first | positivity | assumption) only
+      [Real.rpow_def_of_pos])))
   let mut errs : Array MessageData := #[]
   let all := cfg.strategy == `all
   let plain : TacticM Unit := coreDirect cfg
@@ -397,10 +471,14 @@ def proveRealAtom [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit := do
      (`exp, stratExp cfg (do
         if let some _ ← attempt plain then stratLog cfg plain)),
      (`log, stratLog cfg (stratExp cfg plain)),
-     (`inv, stratInv trust)]
+     (`inv, stratInv trust),
+     (`log, stratLog cfg (stratInv trust))]
   for (nm, s) in strats do
     unless all || cfg.strategy == nm do continue
-    match ← attempt s with
+    let t0 ← IO.monoMsNow
+    let r ← attemptHB cfg.heartbeats s
+    trace[eventually] "strategy {nm}: {(← IO.monoMsNow) - t0} ms"
+    match r with
     | none =>
       trace[eventually] "strategy {nm}: proved"
       return
@@ -524,7 +602,7 @@ def proveNatAtom [ExtTbl] (cfg : ECfg) (trust : Name) (natStep : TacticM Unit) :
   if (toString (← m0.toString)).contains "the claim is false" then throw (.error .missing m0)
   let mut k := 1
   let mut errs := #[m0]
-  while k ≤ cfg.maxPoints do
+  while k ≤ cfg.maxPoints && k > 0 do
     let M := N + k
     let r ← attempt (do
       evalTactic (← `(tactic| refine RealFP.Eventual.nat_split $(Syntax.mkNumLit (toString M)) ?_ ?_))
@@ -542,7 +620,7 @@ def proveNatAtom [ExtTbl] (cfg : ECfg) (trust : Name) (natStep : TacticM Unit) :
       if s.contains "false:" || s.contains "the claim is false" then
         throwError "eventually_bound: refused, the claim fails at a point: {m}"
       errs := errs.push m
-    k := 2 * k
+    k := 4 * k
   throwError "eventually_bound: no proof from n ≥ {N} (also tried cut-offs up to {N + cfg.maxPoints} \
     with the points in between checked one by one).\nFrom {N}: {m0}"
 
