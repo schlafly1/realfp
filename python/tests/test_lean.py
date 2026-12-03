@@ -182,3 +182,60 @@ def test_least_cutoff(project):
     c = realfp.least_cutoff("n**3 <= 2**n")
     assert c.found and c.cutoff == 10
     assert c.evidence and "n = 9" in c.evidence
+
+
+# ------------------------------------------------------------------ 128-bit path and roots
+def test_root_one_variable(project):
+    r = realfp.root("x**2 - 2", (1, 2))
+    assert r.proved and r.trust == "kernel" and not r.native
+    assert all(set(a) <= STD for a in r.axioms.values()) and len(r.axioms) == 1
+    # a box that misses the root, and one with two roots for "exactly one"
+    assert not realfp.root("x**2 - 2", (2, 3)).proved
+    assert not realfp.root("x**2 - 1/4", (-1, 1)).proved
+    assert realfp.root("x**2 - 1/4", (-1, 1), unique=False).proved
+
+
+def test_root_128_bits(project):
+    r = realfp.root("cos(x) == x", (0, 1), digits=19)           # Dottie number, 19 digits
+    assert r.proved and r.trust == "kernel"
+    assert all(set(a) <= STD for a in r.axioms.values())
+    a, b = r.extra["box"]
+    assert b - a == Fraction(1, 10 ** 19) and "(precision := 128)" in r.source
+    # the same box at precision 64 is out of reach, so the 128-bit path is really being used
+    f64 = realfp.roots.emit_root("cos(x) == x", r.extra["box"], precision=64)
+    assert not f64.prove(project).proved
+    r = realfp.root("exp(x) == 3", (0, 2), unique=False, digits=22)
+    assert r.proved
+
+
+def test_root_system(project):
+    r = realfp.root_system(["x**2 + y == 2", "x + y**2 == 2"], {"x": (0.9, 1.1), "y": (0.9, 1.1)})
+    assert r.proved and r.trust == "kernel" and all(set(a) <= STD for a in r.axioms.values())
+    r = realfp.root_system(["x**2 + y**2 == 4", "x*y == 1"], {"x": (1, 2), "y": (0.2, 1)}, digits=28)
+    assert r.proved and "(precision := 128)" in r.source          # Krawczyk at 128 bits
+    # a box with no solution is not proved
+    assert not realfp.root_system(["x**2 + y == 2", "x + y**2 == 2"], {"x": (3, 4), "y": (3, 4)}).proved
+
+
+def test_no_root(project):
+    assert realfp.no_root("exp(x) - 2*x", {"x": (0, 1)}).proved
+    assert not realfp.no_root("x**2 - 1/4", {"x": (0, 1)}).proved
+    r = realfp.no_root("sin(x)", {"x": ("3.1415926535897932384626433833", "3.1415926535897932384626433834")},
+                       precision=128)
+    assert r.proved                                                    # pi is 5e-30 above the box
+
+
+def test_bound_128_decimal_literals_are_exact(project):
+    lo, hi = "1.4142135623730950488", "1.4142135623730950489"
+    r = realfp.bound("sqrt(2)", lo=lo, hi=hi, domain={"x": (0, 1)}, precision=128)
+    assert r.proved and all(set(a) <= STD for a in r.axioms.values()) and len(r.axioms) == 2
+    assert not realfp.bound("sqrt(2)", lo=lo, hi=hi, domain={"x": (0, 1)}).proved       # 64-bit: too wide
+    # 1.4142135623730950489 is above sqrt 2 = 1.41421356237309504880168..., so this lower bound is false
+    assert not realfp.bound("sqrt(2)", lo=hi, domain={"x": (0, 1)}, precision=128).proved
+
+
+def test_minimize_128(project):
+    e = realfp.minimize("x**4 - x", {"x": (0, 1)}, digits=25, precision=128)
+    assert e.proved and e.precision == 128
+    assert e.lower_claim <= Fraction(-472470393710577436787703977729, 10 ** 30) <= e.upper_claim
+    assert e.upper_claim - e.lower_claim <= Fraction(3, 10 ** 25)

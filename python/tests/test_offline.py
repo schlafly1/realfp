@@ -444,3 +444,110 @@ def test_cli_eventually_translation_error(capsys, tmp_path):
     assert rc == 2
     err = capsys.readouterr().err
     assert "realfp:" in err
+
+
+# ---------------------------------------------------------------- 128-bit path and roots
+def test_decimal_literals_are_exact_beyond_17_digits():
+    t, _ = expr.translate("x + 1.4142135623730950488 - 1e-30")
+    assert "1767766952966368811 : ℝ) / 1250000000000000000" in t     # 1.4142135623730950488
+    assert "(1 : ℝ) / 1000000000000000000000000000000" in t          # 1e-30
+    prop = expr.translate_relation("x <= 1.4142135623730950489")[0]
+    assert "14142135623730950489 : ℝ) / 10000000000000000000" in prop
+    from realfp import bounds
+    f = bounds.emit_bound("x", lo="0.12345678901234567890123", domain={"x": (0, 1)}, precision=128)
+    assert "12345678901234567890123 : ℝ) / 100000000000000000000000" in f.source
+    assert "realfp (precision := 128)" in f.source
+
+
+def test_emit_root_one_variable():
+    from realfp import roots
+    f = roots.emit_root("x**2 - 2", (1, 2))
+    assert "∃! x : ℝ, x ∈ Set.Icc (1 : ℝ) (2 : ℝ) ∧ ((x ^ 2) - (2 : ℝ)) = (0 : ℝ)" in f.source
+    assert "root_unique\n" in f.source and "precision" not in f.source
+    f = roots.emit_root("cos(x) == x", ("0.7390851332151606416", "0.7390851332151606417"),
+                        unique=False, precision=128)
+    assert "∃ x : ℝ" in f.source and "(Real.cos x) = x" in f.source
+    assert "root_exists (precision := 128)" in f.source
+    assert f.declarations == ["RealfpGen.root.has_root"] and not f.native
+    f = roots.emit_root("x**2 - 2", (1, 2), trust="native", depth=40, precision=64)
+    assert "root_unique (trust := native) (depth := 40)" in f.source and f.native
+
+
+def test_emit_root_refuses():
+    from realfp import roots
+    with pytest.raises(ValueError):
+        roots.emit_root("x*y - 1", (0, 1))                       # two variables
+    with pytest.raises(ValueError):
+        roots.emit_root("x - 1", (2, 1))                         # empty interval
+    with pytest.raises(ValueError):
+        roots.emit_root("x - 1", (0, 2), precision=96)
+    with pytest.raises(ValueError):
+        roots.emit_root("x - 1", (0, 2), bogus=1)
+    with pytest.raises(expr.TranslationError):
+        roots.emit_root("foo(x) - 1", (0, 2))
+    with pytest.raises(expr.TranslationError):
+        roots.emit_root("x == 1 == 2", (0, 2))
+
+
+def test_emit_root_system_shapes():
+    from realfp import roots
+    box2 = {"x": (0.9, 1.1), "y": (0.9, 1.1)}
+    f = roots.emit_root_system(["x**2 + y == 2", "x + y**2 == 2"], box2)
+    assert "∃! p : ℝ × ℝ," in f.source and "(p.1) ^ 2" in f.source and "(p.2) ^ 2" in f.source
+    assert "root_unique\n" in f.source
+    box3 = {"x": (1, 2), "y": (1, 2), "z": (1, 2)}
+    f = roots.emit_root_system(["x + y - 3", "y + z - 3", "x*z - 2"], box3, unique=False,
+                               precision=128)
+    assert "∃ p : Fin 3 → ℝ," in f.source and "(p 0)" in f.source and "(p 2)" in f.source
+    assert "root_exists (precision := 128)" in f.source
+    with pytest.raises(ValueError):
+        roots.emit_root_system(["x - 1"], {"x": (0, 2)})
+    with pytest.raises(ValueError):
+        roots.emit_root_system(["x - y"], {"x": (0, 2), "y": (0, 2)})   # not square
+    with pytest.raises(expr.TranslationError):
+        roots.emit_root_system(["x - w", "y"], box2)                   # unknown variable
+
+
+def test_emit_no_root():
+    from realfp import roots
+    f = roots.emit_no_root("exp(x) - 2*x", {"x": (0, 1)})
+    assert "∀ x ∈ Set.Icc (0 : ℝ) (1 : ℝ), ((Real.exp x) - ((2 : ℝ) * x)) ≠ (0 : ℝ)" in f.source
+    f = roots.emit_no_root("sin(x)", {"x": (3, 4)}, value="1/100", precision=128)
+    assert "realfp (precision := 128)" in f.source and "≠ ((1 : ℝ) / (100 : ℝ))" in f.source
+
+
+def test_root_search_boxes_are_untrusted_data():
+    pytest.importorskip("mpmath")
+    from realfp import roots
+    a, b = roots.find_root("x**2 - 2", (1, 2), digits=25)
+    assert b - a == Fraction(1, 10 ** 25) and a < Fraction(14142135623730950488016887242097, 10 ** 31) < b
+    a, b = roots.find_root("cos(x) == x", (0, 1), digits=19)
+    assert Fraction("0.7390851332151606416") < (a + b) / 2 < Fraction("0.7390851332151606417")
+    box = roots.find_root_system(["x**2 + y**2 == 4", "x*y == 1"], {"x": (1, 2), "y": (0.2, 1)}, digits=20)
+    assert set(box) == {"x", "y"} and all(b - a == Fraction(1, 10 ** 20) for a, b in box.values())
+    with pytest.raises(ValueError):
+        roots.find_root("x**2 + 1", (0, 1), digits=10)           # no real root: the search must not invent one
+
+
+def test_root_precision_default_switches_at_13_digits():
+    from realfp import roots
+    assert roots._resolve_precision(None, 12, {}) == {}
+    assert roots._resolve_precision(None, 13, {}) == {"precision": 128}
+    assert roots._resolve_precision(64, 30, {}) == {"precision": 64}
+
+
+def test_extremum_precision_text():
+    from realfp import bounds
+    assert bounds._decimal(Fraction(-7, 4), 36) == "-1.75"
+    assert bounds._decimal(Fraction(1, 3), 5) == "0.33333"
+    e = bounds.Extremum("minimum", (Fraction(-1, 3), Fraction(-1, 4)), {}, None, precision=128)
+    assert e._num(Fraction(-1, 3)).startswith("-0.3333333333333333333333333333333333")
+
+
+def test_cli_root_and_system_translation_errors(capsys, tmp_path):
+    from realfp import cli
+    assert cli.main(["init", str(tmp_path / "p")]) == 0
+    pj = str(tmp_path / "p")
+    assert cli.main(["--project", pj, "root", "foo(x)", "--in=0:1"]) == 2
+    assert cli.main(["--project", pj, "system", "x - 1", "--var", "x=0:2"]) == 2
+    assert cli.main(["--project", pj, "exclude", "x**y", "--var", "x=0:1"]) == 2

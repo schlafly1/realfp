@@ -197,6 +197,12 @@ class Extremum:
     proved_lower: Optional[Result] = None
     proved_upper: Optional[Result] = None
     estimated: bool = True
+    precision: int = 64
+
+    def _num(self, q: Fraction) -> str:
+        if self.precision == 128:
+            return _decimal(q, 36)
+        return repr(float(q))
 
     @property
     def proved(self) -> bool:
@@ -205,13 +211,21 @@ class Extremum:
                     and self.proved_upper and self.proved_upper.proved)
 
     def __str__(self) -> str:
-        s = f"{self.kind} in [{float(self.enclosure[0])!r}, {float(self.enclosure[1])!r}] (ESTIMATE: untrusted)"
+        s = f"{self.kind} in [{self._num(self.enclosure[0])}, {self._num(self.enclosure[1])}] (ESTIMATE: untrusted)"
         if self.lower_claim is not None:
-            s += (f"\n  proved: {self.kind} >= {float(self.lower_claim)!r}: "
+            s += (f"\n  proved: {self.kind} >= {self._num(self.lower_claim)}: "
                   f"{self.proved_lower.proved if self.proved_lower else None}"
-                  f"; {self.kind} <= {float(self.upper_claim)!r}: "
+                  f"; {self.kind} <= {self._num(self.upper_claim)}: "
                   f"{self.proved_upper.proved if self.proved_upper else None}")
         return s
+
+
+def _decimal(q: Fraction, nd: int) -> str:
+    """``q`` as a decimal with ``nd`` digits after the point (rounded toward zero)."""
+    sign = "-" if q < 0 else ""
+    v = abs(q) * 10 ** nd
+    ip, fp = divmod(int(v), 10 ** nd)
+    return f"{sign}{ip}.{str(fp).zfill(nd)}".rstrip("0").rstrip(".") if nd else f"{sign}{ip}"
 
 
 _EXT_RE = re.compile(r"(minimum|maximum) ∈ \[(\S+), (\S+)\]")
@@ -235,7 +249,11 @@ def _extremum(expr, domain: Domain, maximize: bool, prove: bool, digits: int, tr
     binders = " ".join(f"({lean_var(v)} ∈ Set.Icc {real(to_fraction(a))} {real(to_fraction(b))})"
                        for v, (a, b) in domain.items())
     word = "#realfp_max" if maximize else "#realfp_min"
-    src = f"import RealFPMathlib\n\n{word} {binders}, {f}\n"
+    prec = opts.get("precision")
+    if prec not in (None, 64, 128):
+        raise ValueError("precision must be 64 or 128")
+    popt = " (precision := 128)" if prec == 128 else ""
+    src = f"import RealFPMathlib\n\n{word}{popt} {binders}, {f}\n"
     r = proj.check(src, [], name=f"Est_{ident(name)}", timeout=timeout)
     text = "\n".join(r.info)
     m = _EXT_RE.search(text)
@@ -247,17 +265,21 @@ def _extremum(expr, domain: Domain, maximize: bool, prove: bool, digits: int, tr
     if pm:
         for v, val in re.findall(r"(\w+) ≈ (-?[\d.eE+-]+)", pm.group(1)):
             pt[v] = float(val)
-    ext = Extremum("maximum" if maximize else "minimum", (lo, hi), pt, r)
+    ext = Extremum("maximum" if maximize else "minimum", (lo, hi), pt, r, precision=prec or 64)
     if prove:
         down, up = _outward(lo, digits, False), _outward(hi, digits, True)
-        tac = "realfp" + _options(trust, opts)
+        popts = dict(opts)
+        if prec == 128:
+            # a smooth extremum needs deep bisection for margins of 1e-20 and below
+            popts.setdefault("depth", 60)
+        tac = "realfp" + _options(trust, popts)
         all_, ex_ = _box(domain, "∀"), _box(domain, "∃")
         if maximize:
-            c1 = Claim("upper", f"{all_} {f} ≤ {real(up)}", tac, human=f"max <= {float(up)}")
-            c2 = Claim("witness", f"{ex_} {real(down)} ≤ {f}", tac, human=f"max >= {float(down)}")
+            c1 = Claim("upper", f"{all_} {f} ≤ {real(up)}", tac, human=f"max <= {_decimal(up, digits)}")
+            c2 = Claim("witness", f"{ex_} {real(down)} ≤ {f}", tac, human=f"max >= {_decimal(down, digits)}")
         else:
-            c1 = Claim("lower", f"{all_} {real(down)} ≤ {f}", tac, human=f"min >= {float(down)}")
-            c2 = Claim("witness", f"{ex_} {f} ≤ {real(up)}", tac, human=f"min <= {float(up)}")
+            c1 = Claim("lower", f"{all_} {real(down)} ≤ {f}", tac, human=f"min >= {_decimal(down, digits)}")
+            c2 = Claim("witness", f"{ex_} {f} ≤ {real(up)}", tac, human=f"min <= {_decimal(up, digits)}")
         ext.lower_claim, ext.upper_claim = down, up
         rr = [_run(_file(f"{name}_{c.theorem}", [c], trust == "native"), proj, timeout)
               for c in (c1, c2)]

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
 
 from . import __version__
@@ -76,17 +77,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     b.add_argument("--var", action="append", help="NAME=LO:HI (repeat for several variables)")
     b.add_argument("--native", action="store_true", help="trust := native")
     b.add_argument("--precheck", action="store_true", help="Python sampling first (can only refuse)")
+    b.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
 
     pr = sub.add_parser("prove", help='prove a relation on a box, e.g. "sin(x) <= x + 1/1000"')
     pr.add_argument("relation")
     pr.add_argument("--var", action="append")
     pr.add_argument("--native", action="store_true")
+    pr.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
 
     mn = sub.add_parser("minimize", help="estimate (untrusted) and prove outward-rounded min bounds")
     mn.add_argument("expr")
     mn.add_argument("--var", action="append")
     mn.add_argument("--max", action="store_true", help="maximise instead")
     mn.add_argument("--digits", type=int, default=6)
+    mn.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
 
     s = sub.add_parser("sum", help="prove a bound on a finite sum with sum_bound")
     s.add_argument("expr")
@@ -108,6 +112,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     i.add_argument("--hi")
     i.add_argument("--var")
     i.add_argument("--native", action="store_true")
+    i.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
 
     ev = sub.add_parser("eventually", help="prove a bound for all large n (ℕ) or x (ℝ) with eventually_bound")
     ev.add_argument("claim", help='comparison, e.g. "n**3 <= 2**n" or "1/x**2 <= 1/100"')
@@ -122,6 +127,35 @@ def main(argv: Optional[List[str]] = None) -> int:
     ev.add_argument("--strategy", choices=["poly", "plain", "log", "exp", "inv", "all"])
     ev.add_argument("--tactic-timeout", type=float, dest="tactic_timeout",
                     help="Lean tactic timeout in seconds (not the process timeout)")
+
+    rt = sub.add_parser("root", help="prove a root (exactly one unless --exists) of one equation in an interval "
+                                     "with root_unique / root_exists")
+    rt.add_argument("equation", help='"x**2 - 2" (= 0) or "cos(x) == x"')
+    rt.add_argument("--in", dest="interval", required=True, metavar="LO:HI",
+                    help="the interval (with --digits: where to search)")
+    rt.add_argument("--var")
+    rt.add_argument("--exists", action="store_true", help="existence only (default: exactly one root)")
+    rt.add_argument("--digits", type=int, help="search the root with mpmath (untrusted) and prove it in a "
+                                               "decimal box of width 10^-DIGITS (> 12 uses 128 bits)")
+    rt.add_argument("--native", action="store_true")
+    rt.add_argument("--precision", type=int, choices=[64, 128])
+
+    sy = sub.add_parser("system", help="prove a solution (exactly one unless --exists) of a square system "
+                                       "in a box (Krawczyk)")
+    sy.add_argument("equations", nargs="+", help='one per variable, e.g. "x**2 + y == 2"')
+    sy.add_argument("--var", action="append", required=True, help="NAME=LO:HI, once per variable")
+    sy.add_argument("--exists", action="store_true")
+    sy.add_argument("--digits", type=int, help="Newton search (untrusted), then a box of width 10^-DIGITS")
+    sy.add_argument("--start", action="append", help="NAME=VALUE starting point of the search")
+    sy.add_argument("--native", action="store_true")
+    sy.add_argument("--precision", type=int, choices=[64, 128])
+
+    ex = sub.add_parser("exclude", help="prove EXPR != VALUE (default 0) at every point of a box")
+    ex.add_argument("expr")
+    ex.add_argument("--var", action="append")
+    ex.add_argument("--value", default="0")
+    ex.add_argument("--native", action="store_true")
+    ex.add_argument("--precision", type=int, choices=[64, 128])
 
     so = sub.add_parser("sos", help="prove a polynomial inequality with an SOS certificate")
     so.add_argument("goal")
@@ -157,14 +191,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         from . import sos as S
         trust = "native" if getattr(args, "native", False) else "kernel"
         kw = dict(project=proj, timeout=args.timeout)
+        popt = {"precision": args.precision} if getattr(args, "precision", None) else {}
         if args.cmd == "bound":
             r = B.bound(args.expr, args.lo, args.hi, _domain(args.var), trust=trust,
-                        precheck=args.precheck, **kw)
+                        precheck=args.precheck, **popt, **kw)
         elif args.cmd == "prove":
-            r = B.prove(args.relation, _domain(args.var), trust=trust, **kw)
+            r = B.prove(args.relation, _domain(args.var), trust=trust, **popt, **kw)
         elif args.cmd == "minimize":
             e = (B.maximize if args.max else B.minimize)(args.expr, _domain(args.var),
-                                                         digits=args.digits, **kw)
+                                                         digits=args.digits, **popt, **kw)
             print(e)
             return 0 if e.proved else 1
         elif args.cmd == "sum":
@@ -199,7 +234,35 @@ def main(argv: Optional[List[str]] = None) -> int:
             r = B.eventually(args.claim, cutoff=args.cutoff, var=args.var, kind=args.kind,
                              form=form, trust=trust, **kw, **eopts)
         elif args.cmd == "integral":
-            r = B.integral(args.expr, args.a, args.b, args.lo, args.hi, args.var, trust=trust, **kw)
+            r = B.integral(args.expr, args.a, args.b, args.lo, args.hi, args.var, trust=trust, **popt, **kw)
+        elif args.cmd == "root":
+            from . import roots as R
+            try:
+                lo, hi = args.interval.split(":", 1)
+            except ValueError:
+                raise SystemExit(f"realfp: bad --in {args.interval!r}; expected LO:HI") from None
+            r = R.root(args.equation, (lo.strip(), hi.strip()), var=args.var, unique=not args.exists,
+                       digits=args.digits, trust=trust, **popt, **kw)
+            if "box" in r.extra and not getattr(args, "json", False):
+                a, b = r.extra["box"]
+                print(f"box: [{R._dec(a)}, {R._dec(b)}]")
+        elif args.cmd == "system":
+            from . import roots as R
+            st = {}
+            for it in args.start or []:
+                try:
+                    k, v = it.split("=", 1)
+                except ValueError:
+                    raise SystemExit(f"realfp: bad --start {it!r}; expected NAME=VALUE") from None
+                st[k.strip()] = v.strip()
+            r = R.root_system(args.equations, _domain(args.var), unique=not args.exists,
+                              digits=args.digits, start=st or None, trust=trust, **popt, **kw)
+            if "box" in r.extra and not getattr(args, "json", False):
+                for v, (a, b) in r.extra["box"].items():
+                    print(f"box {v}: [{R._dec(Fraction(a))}, {R._dec(Fraction(b))}]")
+        elif args.cmd == "exclude":
+            from . import roots as R
+            r = R.no_root(args.expr, _domain(args.var), args.value, trust=trust, **popt, **kw)
         elif args.cmd == "sos":
             r = S.sos(args.goal, args.hyp, native=args.native, args=args.args, **kw)
         else:  # pragma: no cover
