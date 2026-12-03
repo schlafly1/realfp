@@ -96,7 +96,7 @@ Taylor-model leaves. Exact rational sum-of-squares certificates prove
 polynomial inequalities, including bounds that are attained and goals on
 unbounded sets. A verified linear-algebra layer certifies linear systems,
 eigenvalues, singular values and least squares, with an optional GPU path
-for the trusted matrix products. Further tactics prove bounds on finite
+and multithreaded CPU kernels for the trusted matrix products. Further tactics prove bounds on finite
 sums with up to $10^6$ terms by a pairwise-tree evaluation, and
 inequalities that hold for all sufficiently large $x$ or $n$ by
 half-line certificates; a Python package lets numerical search happen in
@@ -164,8 +164,9 @@ Both theorems are checked by the Lean kernel and depend only on
   (\cref{sec:sos}).
 \item Verified linear algebra: a Rump/Krawczyk solver, determinants,
   symmetric and complex eigenvalues, singular values and least squares,
-  with a double-double residual path and an optional GPU implementation of
-  the trusted matrix products (\cref{sec:lin}).
+  with a double-double residual path, an optional GPU implementation of
+  the trusted matrix products, and multithreaded CPU kernels for the same
+  products (\cref{sec:lin}).
 \item Finite sums with up to $10^6$ terms by a pairwise-tree evaluation
   with a proved soundness theorem, in the kernel or natively
   (\cref{sec:sums}).
@@ -185,7 +186,8 @@ This paper describes version~0.1.1, which adds the touching-point
 features and build portability to the first release~0.1.0, together with
 subsequent unreleased work in the repository: elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
-linear algebra, the pure-Lean backend, finite sums, eventual bounds and the Python package. The library is licensed under
+linear algebra (including multithreaded CPU kernels for the trusted
+matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package. The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -1189,12 +1191,24 @@ NVRTC and the driver---the same kind of trust as any other
 \lean{@[implemented\_by]} kernel. Setting \lean{REALFP\_NO\_GPU=1}, or using
 the CPU names, keeps the GPU out of the proof; because the bits agree, the
 CPU check succeeds exactly when the GPU check did.
+Against one core, \cref{tab:gpulin} shows GPU speedups of $28$--$42\times$
+in binary64 and $61$--$160\times$ in double-double (the aarch64 core uses
+the portable backend). The CPU columns of that table are one thread. The
+trusted C kernels themselves are now multithreaded, as described next, and
+against all 20 Spark cores the binary64 lead shrinks to about
+$2$--$5\times$. End to end, the untrusted Gauss--Jordan inverse and the
+Jacobi eigensolver stay on one CPU core, so \lean{eigIsPDGpu} gains only
+$8$--$10\times$. The GB10 is weak at binary64 throughput; a data-centre GPU
+with full-rate fp64 has not been measured.
+
+\clearpage
 \begin{table}[ht]
 \centering\small
 \caption{Trusted residual check (\lean{linCheck}, $m=n$ right-hand sides),
-seconds, one CPU core versus the GB10 of \cref{tab:grid}. GPU times include
-transfers and exclude a one-time $0.21$\,s NVRTC setup. Measured with
-\texttt{tests/gpulin}.}
+seconds. The CPU columns are one thread; see the text for multithreaded CPU
+timings of comparable checks. GPU times, on the GB10 of \cref{tab:grid},
+include transfers and exclude a one-time $0.21$\,s NVRTC setup. Measured
+with \texttt{tests/gpulin}.}
 \label{tab:gpulin}
 \begin{tabular}{@{}l r r r r@{}}
 \toprule
@@ -1209,14 +1223,37 @@ double-double & 2000 & ---  & ---  & 15.7 \\
 \bottomrule
 \end{tabular}
 \end{table}
-Against one core, \cref{tab:gpulin} shows GPU speedups of $28$--$42\times$
-in binary64 and $61$--$160\times$ in double-double (the aarch64 core uses
-the portable backend). Two caveats: the C kernels are single-threaded, so
-against all 20 Spark cores the binary64 lead would shrink to about
-$2$--$5\times$ (not measured); and end to end, the untrusted Gauss--Jordan
-inverse and the Jacobi eigensolver stay on one CPU core, so
-\lean{eigIsPDGpu} gains only $8$--$10\times$. The GB10 is weak at binary64
-throughput; a data-centre GPU with full-rate fp64 has not been measured.
+
+\paragraph{Multithreaded CPU kernels.} The same $O(n^3)$ trusted kernels
+(\lean{linCheck}, \lean{linCheck128}, \lean{mulXP}, \lean{mulXP128},
+\lean{pdMargins}, \lean{detRho}) also run on several CPU threads when the
+matrix is large enough. This path uses only the CPU and does not invoke the GPU: each
+kernel is split into row-range helpers; the single-thread driver runs a
+helper over all rows, and the multithreaded driver runs the same helper
+over disjoint blocks of rows, one phase after another, with a join between
+phases. An output entry is computed by the same directed-rounding
+operations in the same order; no sum is reordered. When a GPU entry point
+falls back to the CPU, it uses these same drivers.
+
+The trusted C kernels are unchanged; only the scheduling code
+(\texttt{c/iv64\_threads.h}) is new and unproved. A bug there could omit
+or mis-assign a row, which the tests would detect, but cannot produce a
+result the single-thread kernel would not. The environment variable
+\lean{IV64\_THREADS} caps the thread count ($1$ turns threading off);
+kernels below a size threshold (default $2^{19}$ interval multiply-adds)
+stay on one thread. Native Windows and the pure-Lean backend remain
+single-threaded.
+
+A differential test compared one thread against $2,3,5,8,13$ and the
+default, on $4536$ cases and $60.4$ million output entries, with $0$
+mismatches. On an 8-core Xeon (AVX-512) the speedup for $n\ge200$ is
+about $6$--$7\times$; on the Spark's $20$ Arm cores it is about
+$13$--$15\times$ (those cores are $10$ fast and $10$ slower, so $20$ is
+not a clean multiple). A separate measurement of comparable \lean{linCheck} calls (not the
+harness of \cref{tab:gpulin}) gives, for $n=1000$, $13.6$\,s versus
+$2.08$\,s on the 8-core box and $22.8$\,s versus $1.68$\,s on the Spark;
+the double-double residual takes $109$\,s versus $15.7$\,s and $332$\,s
+versus $24.1$\,s.
 
 \section{Finite sums}\label{sec:sums}
 
@@ -1634,7 +1671,10 @@ repository.
   Binary64 residuals certify Hilbert invertibility and positive
   definiteness through $n=11$; the double-double path reaches $n=21$.
   Nonsymmetric eigenvalue disks are a union enclosure, with no per-disk
-  count, and can be wide for sensitive spectra.
+  count, and can be wide for sensitive spectra. The trusted matrix
+  products are multithreaded on POSIX C builds; native Windows and the
+  pure-Lean backend stay single-threaded, as do the untrusted inverse and
+  eigensolver. The new scheduling code is trusted on tests, not proof.
 \end{itemize}
 
 
