@@ -7,7 +7,8 @@ symmetric matrix (or of every symmetric member of an interval box), eigenvalue c
 in intervals, eigenvector enclosures, and bounds on singular values, the 2-norm and the
 2-norm condition number, least-squares and minimum-norm solutions of rectangular
 systems with rank and pseudo-inverse bounds, and, for general real matrices, an enclosure of all complex
-eigenvalues with spectral-radius / Hurwitz / Schur checks. `A` and `b` may be
+eigenvalues with spectral-radius / Hurwitz / Schur checks, and enclosures of the matrix
+exponential `exp A` ([Matrix exponential](#matrix-exponential), unreleased). `A` and `b` may be
 point matrices (for example rationals) or interval boxes. Box results hold for **every**
 real matrix in the box (every real eigenvalue of every matrix in the box, and, when
 symmetry is assumed, every eigenvalue).
@@ -989,6 +990,69 @@ narrow; wide boxes fail once `cond(A)·rad(A) ≳ 1`. The binary64 check is limi
 `cond(A) < 10¹⁵`; double-double reaches Hilbert-like `30 × 14`. `sigMinGt` squares the
 condition number (Gram route). The GPU path is not wired up separately: `lsqCheck` is `linCheck`
 on `augMat α A`, so `linCheckGpu` can be used on that matrix directly (not benchmarked).
+
+## Matrix exponential
+
+`expm?` / `expmWithin` enclose `exp A'` (Mathlib's `NormedSpace.exp`, the matrix exponential)
+for a real square point matrix or for **every** real matrix in an interval box. Not in a
+release yet (branch `wip-matrix`).
+
+- Lean (computation): `Interval64/LinExpm.lean` (namespace `Interval64.Lin`, no Mathlib).
+- C kernel: `iv64_mul_ii` (interval × interval product, `c/iv64_matrix.c`; row-parallel,
+  bit-identical to `mulIISpec`).
+- Proofs: `RealFPMathlib/RealFPMathlib/LinExpm.lean`: `exp_tail_le`, `expm_mem`, `expm?_mem`,
+  `bounds_of_expmWithin` (standard axioms only). Examples: `Examples/LinExpm.lean`
+  (`exp_rot`, `exp_stiff`, `exp_box`). Tests: `expmTests` in `Interval64Test.lean`.
+- Python: `realfp.expm(A, digits=6, A_hi=None)` (proves outward-rounded entry bounds;
+  `A_hi` gives a box).
+
+**Method.** Scaling and squaring with a Taylor polynomial whose tail is proved:
+
+1. `B = A · 2⁻ˢ` (exact point interval `ofRat (1/2^s)`).
+2. Taylor terms `T₀ = I`, `T_{k+1} = (T_k B) · [1/(k+1)]` and `S = Σ_{k<N} T_k`, all in
+   interval arithmetic (`mulII`).
+3. The check `expmCheck A s N q`: every absolute row sum of `B` is `≤ q` (`hiLe`, exact
+   rational comparison), `q ≤ 1`, `N > 0`, and the radius `r ≥ τ = q^N (N+1)/(N! N)` is
+   finite. Then `‖B'‖_∞ ≤ q` and `‖exp B' − Σ_{k<N} B'^k/k!‖_∞ ≤ τ` (`exp_tail_le`, from
+   `Real.exp_bound`), so `exp B' ∈ S + [−r, r]` entrywise.
+4. `s` interval squarings, since `exp A' = (exp (2⁻ˢ A'))^(2^s)` (`Matrix.exp_nsmul`).
+
+`s`, `N`, `q` are untrusted (`expmParams`: smallest `s` with `‖A‖_∞ 2⁻ˢ ≤ 0.9` by a float
+estimate, `N = 20`, `q = 1`, so `τ ≈ 4·10⁻¹⁹`); `expm?` tries `s`, `s+1`, `s+2`.
+
+```lean
+-- Lean
+theorem exp_box {A' : Matrix (Fin 2) (Fin 2) ℝ}
+    (hA : ∀ i j : Fin 2, (boxLo i j : ℝ) ≤ A' i j ∧ A' i j ≤ boxHi i j) :
+    ∀ (i j : Fin 2) (lo hi : ℚ), ((i : ℕ), (j : ℕ), lo, hi) ∈ boxB →
+      (lo : ℝ) ≤ exp A' i j ∧ exp A' i j ≤ (hi : ℝ) :=
+  bounds_of_expmWithin box_check (boxMat_mem hA)
+```
+
+```python
+# Python
+r = realfp.expm([[0, -1], [1, 0]], digits=10)   # cos 1, ∓ sin 1
+r.proved, r.extra["bounds"]
+```
+
+**Tests and timings (box, 8 cores).** 92 matrices (random `n ≤ 200` with `‖A‖` up to about 30,
+interval boxes of radius `10⁻¹²…10⁻⁴`, nilpotent, diagonal, rotations up to angle 100, stiff
+`diag(−1, −100, −10⁴)` and `[[−1, 1], [0, −1000]]`, non-normal Jordan-like and triangular
+matrices with off-diagonal `10⁴`, Hilbert): 0 containment failures in 21 813 entries against
+mpmath (60 digits; corners and random points of each box). Relative widths
+(max width / max |entry|): about `4·10⁻¹⁵` for `‖A‖ ≲ 1`, `10⁻¹³` at `‖A‖ ≈ 5`,
+`10⁻¹¹`–`10⁻¹⁰` at `‖A‖ ≈ 30` and for the stiff cases (`s = 11…14` squarings). Time:
+under 1 ms for `n ≤ 10`, 7 ms at `n = 20`, 35 ms at `n = 40`, 0.2 s at `n = 100`, 1 s at
+`n = 200` (C kernel, interpreted driver). scipy's `expm` agrees with the enclosure midpoint to
+`≲ 3·10⁻¹³` relative; 11 of 21 813 scipy entries fall just outside the (very narrow)
+enclosures, which are scipy rounding errors (mpmath agrees with the enclosures).
+
+**Limits.** Interval squaring has no cancellation, so widths grow roughly like
+`2ˢ · ‖|exp(B)|‖`-style overestimation: fine for `‖A‖` up to a few hundred and for the stiff
+examples above, but for a large-norm matrix whose `exp` is much smaller than `exp ‖A‖`
+(strongly non-normal, oscillatory with large norm) the enclosure can become wide; boxes widen
+it further (`exp` of the whole box). Only entrywise bounds are exported (no norm-wise
+statement). There is no double-double variant and no `decide` (kernel) path.
 
 ## Limitations
 

@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **Matrix exponential** (branch `wip-matrix`): `Interval64.Lin.expm?` / `expmCheck` /
+  `expmEncl` / `expmWithin` enclose `exp A'` for a point or interval matrix by scaling and
+  squaring with a Taylor polynomial and a proved tail bound; new C kernel `iv64_mul_ii`
+  (interval × interval product, row-parallel, bit-identical). Soundness `RealFP.Lin.expm_mem`,
+  `bounds_of_expmWithin` about Mathlib's `NormedSpace.exp` (standard axioms); examples
+  `Examples/LinExpm.lean`; Python `realfp.expm`. Tests: `expmTests` (mulII C vs spec, exact
+  cases) and an mpmath comparison on 92 matrices (0 failures). See
+  [docs/LINALG.md](docs/LINALG.md#matrix-exponential).
 - Docs: the README, Python docs and `docs/PYPI.md` now say the Python package is on PyPI
   (`pip install realfp==0.2.0`) and describe how releases are made.
 

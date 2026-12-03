@@ -1825,6 +1825,67 @@ def lsqTests : IO Nat := do
   fails := fails + badS
   return fails
 
+def expmTests : IO Nat := do
+  let mut fails := 0
+  -- 1. mulII (interval × interval product): C vs Lean spec, bit-exact, incl. size mismatch.
+  let mut s : UInt64 := 0xE59E59
+  let mut nCases := 0
+  let mut bad := 0
+  for n in [0, 1, 2, 3, 5, 8, 13, 31, 150] do
+    for rep in [0:(if n > 100 then 1 else 4)] do
+      let special := rep % 2 == 1
+      let qn := if rep == 2 then n + 1 else if rep == 3 && n > 0 then n - 1 else n
+      let mk (m : Nat) (s0 : UInt64) : IMat × UInt64 := Id.run do
+        let mut s := s0
+        let mut lo : Array Float := #[]
+        let mut hi : Array Float := #[]
+        for _ in [0:m*m] do
+          s := xorshift s; let a := randFloat s special
+          s := xorshift s; let b := randFloat s special
+          lo := lo.push (min a b); hi := hi.push (max a b)
+        return (⟨m, ⟨lo⟩, ⟨hi⟩⟩, s)
+      let (P, s1) := mk n s
+      let (Q, s2) := mk qn s1
+      s := s2
+      let u := Lin.mulIIOut P Q
+      let v := Lin.mulIISpec P Q
+      nCases := nCases + 1
+      if u.size != v.size then bad := bad + 1
+      else for k in [0:u.size] do
+        if !sameBitsOrNaN u[k]! v[k]! then bad := bad + 1
+  IO.println s!"mulII C vs spec: {nCases} cases, {bad} mismatches"
+  fails := fails + bad
+  -- 2. exact cases: exp 0 = I; nilpotent N: exp N = I + N + N²/2; box containing N.
+  let mut ex := 0
+  let Z := IMat.ofFn 3 fun _ _ => ⟨0, 0⟩
+  match Lin.expm? Z with
+  | some (_, _, _, E) =>
+    for i in [0:3] do for j in [0:3] do
+      let e := E.get i j
+      let v : Rat := if i == j then 1 else 0
+      if !(e.loGe v && e.hiLe v) then ex := ex + 1
+  | none => ex := ex + 1
+  let nq : List (List Rat) := [[0, 1, 2], [0, 0, 3], [0, 0, 0]]
+  let ev : List (List Rat) := [[1, 1, 7/2], [0, 1, 3], [0, 0, 1]]
+  let N := Lin.ratMat 3 fun i j => (nq.getD i []).getD j 0
+  let NB := Lin.boxMat 3 (fun i j => (nq.getD i []).getD j 0 - 1/1000)
+    (fun i j => (nq.getD i []).getD j 0 + 1/1000)
+  for M in [N, NB] do
+    match Lin.expm? M with
+    | some (_, _, _, E) =>
+      for i in [0:3] do for j in [0:3] do
+        let e := E.get i j
+        let v := (ev.getD i []).getD j 0
+        if !(e.loGe v && e.hiLe v) then ex := ex + 1
+    | none => ex := ex + 1
+  -- 3. the check rejects a too-small norm bound and N = 0.
+  if Lin.expmCheck N 0 20 (1/100) then ex := ex + 1
+  if Lin.expmCheck N 5 0 1 then ex := ex + 1
+  if !Lin.expmCheck N 5 20 1 then ex := ex + 1
+  IO.println s!"expm exact / rejection cases: {ex} failures"
+  fails := fails + ex
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
   IO.println s!"C backend: {backendName}"
@@ -2027,15 +2088,16 @@ def main : IO UInt32 := do
   let lin128Fails ← linTests128
   let eig128Fails ← eigTests128
   let lsqFails ← lsqTests
+  let expmFails ← expmTests
   IO.println "----- opt-in GPU path -----"
   let gpuFails ← gpuTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + lsqFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + lsqFails + expmFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} gpu={gpuFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} expm={expmFails} gpu={gpuFails} ckern={cFails2}"
     return 1
