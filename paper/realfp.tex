@@ -1469,11 +1469,10 @@ use \lean{native\_decide} and are labelled \lean{trust == "native"}, whereas
 \lean{pos\_def} and the bound, sum and eventual tactics are
 kernel-checked by default.
 
-\paragraph{Evidence and status.} The package has 78 tests: 60 offline tests
-(translator, literals, judging of spoofed or missing axioms, scaffold
-consistency, pre-checks) that run in under a second, and 18 that run Lean.
-On the machine used for this paper 76 passed and 2 were skipped (an optional
-dependency was missing) in 196\,s. Two example scripts timed on
+\paragraph{Evidence and status.} The package has 93 tests: 69 offline tests
+(translator, exact decimal literals, judging of spoofed or missing axioms, scaffold
+consistency, pre-checks) that need no Lean, and 24 that run Lean.
+On the release branch all 93 passed in 279\,s (with scipy and cvxpy installed). Two example scripts timed on
 2~December 2026 are the finite-sum script (21.6\,s, of which a
 100-term harmonic sum takes 7.4\,s and the Basel bound 9.3\,s in the
 kernel, and a $10^5$-term sum 4.7\,s natively) and the eventual-bounds
