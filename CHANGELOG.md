@@ -234,7 +234,7 @@ change since 0.1.1 in detail; the summary:
   - Benchmark `scripts/LinBench.lean`. A random 800 × 800 system is verified in 3.4 s. Naive
     interval Gaussian elimination fails beyond n ≈ 50.
 
-- **Split format-3 certificates** ([docs/TAYLOR.md](docs/TAYLOR.md#split-format-3-certificates)):
+- **Split format-3 certificates** ([docs/TAYLOR.md](docs/TAYLOR.md#split-format-3-certificates-experimental)):
   `grid/gen_lean.py` / `showcase.sh` accept version-3 problems (`Top.toCertQ`, `Job.checkQ`,
   `Top.soundQ`, `TopQ`, `proveTopQ_le/ge`, `proveTopQ2_le/ge`). Showcases `LSE6Q2`
   (4.1·10⁵ leaves, 40 s total) and `M6Q2` (M6 ≥ −1/32, 8.0·10⁷ leaves, 114 s on the Spark);

@@ -16,6 +16,24 @@ dyadic arithmetic (about 38 digits, still kernel-checked). The core library
 (`interval64`) has no Mathlib dependency. The Mathlib layer (`realfp_mathlib`)
 supplies theorems about `ℝ` and the tactics.
 
+**What is in v0.2.0** ([CHANGELOG](CHANGELOG.md)):
+
+- **Pure-Lean backend** ([docs/PURE_LEAN.md](docs/PURE_LEAN.md)): builds and runs with no C compiler,
+  so native Windows works without WSL. When a C compiler is available the fast C kernels are used.
+- **Finite sums**: `sum_bound` / `#realfp_sum` for `∑ i ∈ Finset.range N, f i` and `Icc`/`Ico`/`Ioc`/`Ioo`
+  ([docs/FINITE_SUMS.md](docs/FINITE_SUMS.md)).
+- **Eventual bounds**: `eventually_bound` / `#realfp_eventually` for `∀ n ≥ N`, `∀ x ≥ X`, `∀ᶠ … atTop`
+  and `∃ N` ([docs/EVENTUAL_BOUNDS.md](docs/EVENTUAL_BOUNDS.md)).
+- **Python package** ([docs/PYTHON.md](docs/PYTHON.md)): Python searches for the certificate and Lean
+  checks it. It covers bounds, `minimize`, `integral`, finite sums, eventual bounds, linear algebra
+  and SOS, plus **roots** (`root`, `root_system`, `no_root`) and the **128-bit** path
+  (`precision=128`). Install it from GitHub; it is [not on PyPI](docs/PYPI.md).
+- **Multithreaded CPU kernels** for the verified linear algebra (`linCheck`, `mulXP`, `pdMargins`,
+  `detRho`): 6–7× on 8 cores, bit-identical to the single-thread kernels
+  ([docs/LINALG.md](docs/LINALG.md#multithreaded-cpu-kernels)).
+- Verified linear algebra (solve, eigenvalues, singular values, least squares, nonsymmetric),
+  sum-of-squares certificates and the opt-in GPU / many-box tools, which were added since v0.1.1.
+
 > **New to Lean?** Start with **[Getting started](docs/GETTING_STARTED.md)**: a
 > step-by-step guide for Windows 11, Linux and macOS, from nothing installed to
 > running the examples and proving your first theorem.
@@ -57,13 +75,14 @@ lake exe interval64_tests
 cd RealFPMathlib && lake exe cache get && lake build
 ```
 
-**C compiler.** The core compiles small C kernels, so a system C compiler with
-the C library headers is required, even in kernel mode (Lean's bundled clang
-has no libc headers). Lake uses `$CC` if set, else the first of `cc`, `gcc`,
-`clang` it finds; gcc and clang both work. On Windows use WSL (see
-[Getting started](docs/GETTING_STARTED.md#2-choose-your-path)); without a C compiler, and on
-native Windows, a slower **pure-Lean backend** is selected automatically
-([docs/PURE_LEAN.md](docs/PURE_LEAN.md)).
+**C compiler.** For full speed the core compiles small C kernels, so a system C
+compiler with the C library headers is needed, even in kernel mode (Lean's bundled
+clang has no libc headers). Without one the pure-Lean backend is used instead. Lake uses `$CC` if set, else the first of `cc`, `gcc`,
+`clang` it finds; gcc and clang both work. On Windows, WSL
+gives the C speed (see [Getting started](docs/GETTING_STARTED.md#2-choose-your-path)); native
+Windows, or any machine without a C compiler, selects the slower **pure-Lean backend**
+automatically (`IV64_BACKEND=pure` forces it, `-Kbackend=c` forces C;
+[docs/PURE_LEAN.md](docs/PURE_LEAN.md)).
 
 - **x86-64.** The AVX-512 backend (embedded rounding) is used when the compiler
   reports AVX-512F for the host (`cc -march=native`); otherwise the portable
@@ -83,6 +102,16 @@ Run Lean through the editor, `lake build`, or `lake lean File.lean`. Plain
 `--load-dynlib` and `--plugin`; the tactics print those flags if they are
 missing. Do not set `precompileModules` in your own Mathlib project: the
 core package already precompiles its modules.
+
+### Python
+
+```bash
+pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"   # not on PyPI
+python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.2.0
+```
+
+You still need [elan](https://github.com/leanprover/elan); see [docs/PYTHON.md](docs/PYTHON.md) for the
+Quickstart and [docs/PYPI.md](docs/PYPI.md) for why it is not on PyPI.
 
 ## Usage
 

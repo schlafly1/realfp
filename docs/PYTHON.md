@@ -57,7 +57,7 @@ A local checkout can be passed to `init` so the Lean project uses that tree inst
 GitHub tag: `realfp.init("myproject", realfp_path="~/realfp")`.
 
 Contents: [Soundness](#soundness-what-proved-means) · [Install](#install) · [Project](#projects-and-running-lean) ·
-[API](#api) · [Finite sums](#finite-sums) · [Eventual bounds](#eventual-bounds) ·
+[API](#api) · [Finite sums](#finite-sums-finite_sums) · [Eventual bounds](#eventual-bounds-eventual_bounds) ·
 [Expressions](#expression-translator) · [Pre-checks](#python-pre-checks-not-proofs) ·
 [CLI](#command-line) · [Windows](#windows-and-the-pure-lean-backend) · [Tests](#tests-and-verified-runs) ·
 [Limits](#limits) · [Examples](#examples)

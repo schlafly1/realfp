@@ -6,12 +6,14 @@
 - [Reference](REFERENCE.md) — operations, theorem names, kernels, backends, tactics, and [Precision 128](REFERENCE.md#precision-128-precision--128)
 - [Comparisons](COMPARISONS.md) — measured comparisons with FloatLib, LeanCert, and two research showcases
 - [Limitations](LIMITATIONS.md) — known gaps (not soundness bugs), including the limits of precision 128
-- [Verified linear algebra](LINALG.md) — certified `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures (Gershgorin, spectral radius, Hurwitz, Schur) for nonsymmetric ones; benchmarks against interval Gaussian elimination and naive Gershgorin
+- [Verified linear algebra](LINALG.md) — certified `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures (Gershgorin, spectral radius, Hurwitz, Schur) for nonsymmetric ones; multithreaded CPU kernels; benchmarks against interval Gaussian elimination and naive Gershgorin
 - [Sum-of-squares certificates](SOS.md) — `realfp_sos`: exact rational SOS / Positivstellensatz certificates for polynomial inequalities; the `sos/` search tool
 - [Finite sums](FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: bounds on `∑ i ∈ Finset.range N, f i` for concrete `N`, kernel or native, pairwise-tree enclosures, harmonic/Basel/`exp`/`sin` examples
 - [Eventual bounds](EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: `∀ n ≥ N`, `∀ x ≥ X`, `∀ᶠ`, `∃ N` bounds; half-line certificates, `log`/`exp`/`1/t` substitutions, step method for sums and factorials, least cut-off; limits and LeanCert comparison
-- [Python package](PYTHON.md) — install `realfp` for Python from GitHub (not on PyPI): numpy/cvxpy find the certificate, Lean checks it; bounds, linear algebra, SOS, sums, integrals, eventual bounds, CLI; what `proved` means. [How a PyPI release would work](PYPI.md)
+- [Python package](PYTHON.md) — install `realfp` for Python from GitHub (not on PyPI): numpy/cvxpy find the certificate, Lean checks it; bounds, roots and 128-bit, linear algebra, SOS, sums, integrals, eventual bounds, CLI; what `proved` means. [How a PyPI release would work](PYPI.md)
+- [Taylor-model leaves](TAYLOR.md) — centred-form and second-order Taylor-model leaves for `interval_grid`
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
+- [Pure-Lean backend](PURE_LEAN.md) — build and run without a C compiler (native Windows); emulated directed rounding, speed, tests, trust
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI
 - [Philosophy](PHILOSOPHY.md) — design rationale
 - [API reference](#api-reference-doc-gen4) — how to generate the browsable doc-gen4 HTML locally
