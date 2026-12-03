@@ -6,6 +6,36 @@ between minor versions.
 
 ## Unreleased
 
+## [0.2.0] — 2026-12-02
+
+Lean `leanprover/lean4:v4.36.0`, Mathlib `v4.36.0` (unchanged). The sections below list every
+change since 0.1.1 in detail; the summary:
+
+- **Pure-Lean backend** ([docs/PURE_LEAN.md](docs/PURE_LEAN.md)): realfp builds and runs with no C
+  compiler (native Windows without WSL). The C kernels are still used whenever a working C compiler
+  is found (`-Kbackend=c` forces them, `IV64_BACKEND=pure` / `-Kbackend=pure` forces pure Lean).
+- **Finite sums**: `sum_bound` and `#realfp_sum` ([docs/FINITE_SUMS.md](docs/FINITE_SUMS.md)).
+- **Eventual bounds**: `eventually_bound` and `#realfp_eventually` ([docs/EVENTUAL_BOUNDS.md](docs/EVENTUAL_BOUNDS.md)).
+- **Python package** (`python/`, [docs/PYTHON.md](docs/PYTHON.md)): untrusted search in Python, proved
+  checking in Lean; installed from GitHub (not on PyPI, [docs/PYPI.md](docs/PYPI.md)). Includes the
+  roots and 128-bit API (`root`, `root_system`, `no_root`, `precision=128`).
+- **Bug fix (Python)**: the expression translator rounded decimal literals through a Python float
+  (`1.4142135623730950488` became `1.4142135623730951`); literals are now read exactly.
+- **Multithreaded CPU linear-algebra kernels** ([docs/LINALG.md](docs/LINALG.md#multithreaded-cpu-kernels)),
+  bit-identical to the single-thread kernels; `IV64_THREADS=1` disables.
+- **Verified linear algebra** (solve, eigenvalues and eigenvectors, singular values, least squares,
+  nonsymmetric matrices, double-double residuals), **sum-of-squares certificates**, **grid / Taylor
+  leaves** and the opt-in **GPU / many-box** paths ([docs/LINALG.md](docs/LINALG.md),
+  [docs/SOS.md](docs/SOS.md), [docs/TAYLOR.md](docs/TAYLOR.md), [docs/GPU.md](docs/GPU.md)).
+- **Breaking (experimental code only)**: the split format-3 certificate code
+  (`Top.toCertQ`, `Job.checkQ`, `TopQ`, `proveTopQ*`, the `LSE6Q2` / `M6Q2` showcases) moved to
+  `experimental/grid-split-q2` (library `RealFPGridSplitQ2`, not built by default). Anything that
+  imported it from the main libraries must now depend on that library.
+- Axioms are unchanged: only `propext`, `Classical.choice` and `Quot.sound` in the library
+  (`native_decide` only in Demo/Examples/tests, or explicit `trust := native`).
+
+### Detailed changes since 0.1.1
+
 - **Multithreaded CPU linear-algebra kernels** ([docs/LINALG.md](docs/LINALG.md#multithreaded-cpu-kernels)):
   `linCheck`/`linOut` (binary64 and double-double), `mulXP`/`mulXP128`, `pdMargins` and `detRho`
   run their `O(n³)` row loops on several pthreads (`c/iv64_threads.h`, `c/iv64_matrix_mt.h`; the
@@ -422,5 +452,6 @@ Licensed under Apache-2.0.
 - The prototype benchmarks, the `native_decide` demo and the GPU prototype
   moved to `experimental/`.
 
+[0.2.0]: https://github.com/schlafly1/realfp/releases/tag/v0.2.0
 [0.1.1]: https://github.com/schlafly1/realfp/releases/tag/v0.1.1
 [0.1.0]: https://github.com/schlafly1/realfp/releases/tag/v0.1.0

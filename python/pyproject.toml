@@ -4,14 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "realfp"
-version = "0.1.1"
+version = "0.2.0"
 description = "Python front end for realfp: untrusted certificate search in Python, proved checking in Lean 4"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Roger Schlafly" }]
 dependencies = ["numpy>=1.22"]
-keywords = ["lean4", "interval arithmetic", "formal verification", "certificates"]
+keywords = ["lean4", "interval arithmetic", "formal verification", "certificates", "rigorous numerics", "mathlib"]
 classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: Mathematics",
@@ -30,6 +33,10 @@ realfp = "realfp.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/schlafly1/realfp"
+Repository = "https://github.com/schlafly1/realfp"
+Issues = "https://github.com/schlafly1/realfp/issues"
+Documentation = "https://github.com/schlafly1/realfp/blob/main/docs/PYTHON.md"
+Changelog = "https://github.com/schlafly1/realfp/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -313,11 +313,11 @@ Alternatively, without a local copy, let Lake download realfp from GitHub:
 [[require]]
 name = "realfp_mathlib"
 git = "https://github.com/schlafly1/realfp"
-rev = "v0.1.1"
+rev = "v0.2.0"
 subDir = "RealFPMathlib"
 ```
 
-`rev = "v0.1.1"` pins the release v0.1.1; use a newer release tag to upgrade, or
+`rev = "v0.2.0"` pins the release v0.1.1; use a newer release tag to upgrade, or
 `"main"` for the latest development version.
 
 **8.3 Write your first theorem** in a new file `MyFirst.lean` in the same folder:

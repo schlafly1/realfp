@@ -182,9 +182,9 @@ Both theorems are checked by the Lean kernel and depend only on
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
 \end{itemize}
-This paper describes version~0.1.1, which adds the touching-point
-features and build portability to the first release~0.1.0, together with
-subsequent unreleased work in the repository: elementary functions in the
+This paper describes version~0.2.0, which adds to the earlier
+releases (0.1.0, and 0.1.1 with the touching-point features and build
+portability) elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
 linear algebra (including multithreaded CPU kernels for the trusted
 matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package. The library is licensed under
@@ -819,7 +819,7 @@ attained, or nearly attained, on curves or surfaces, there are several
 variables, and the margin is small. Derivative tests then remove few boxes,
 and a proof needs $10^5$ to $10^{10}$ boxes of plain bisection, each running
 the same few operations. This is work a GPU does well. The opt-in module
-\lean{RealFP.Grid} (unreleased at the time of writing; documented in
+\lean{RealFP.Grid} (opt-in, not part of the default build; documented in
 \texttt{docs/GPU.md}) provides it without adding the GPU to the trusted base.
 Nothing in it is part of the default build, and a file that does not import
 \lean{RealFPGrid} cannot depend on it.
@@ -1459,7 +1459,7 @@ theorem that was proved.
 (inequalities), \lean{minimize}, \lean{maximize}, \lean{integral},
 \lean{finite\_sum}, \lean{eventually} and \lean{least\_cutoff} (the latter
 displays the least cut-off and does not itself prove it),
-\lean{solve}, \lean{eigenvalues}, \lean{pos\_def}, \lean{singular\_values},
+\lean{root}, \lean{root\_system} and \lean{no\_root}, \lean{solve}, \lean{eigenvalues}, \lean{pos\_def}, \lean{singular\_values},
 \lean{least\_squares}, \lean{stability} and \lean{prove\_sos}, a
 \lean{Project.check\_file} that judges a file by the rule above, and a
 command-line program. The linear-algebra certificates (\cref{sec:lin}) are
@@ -1483,14 +1483,13 @@ pre-checks can only refuse to run Lean; ``no counterexample found'' is never
 used as evidence. The package is \emph{not} on PyPI; it installs from a checkout or
 from GitHub (\lean{pip install "git+https://github.com/schlafly1/realfp.git\#subdirectory=python"}), and
 \lean{realfp.init} scaffolds a Lean project. The scaffold depends on the
-tag \lean{v0.1.1}, which does not contain the sum, eventual-bound or
-linear-algebra checkers, so those functions need a project that depends on a
-current checkout of \lean{main} (\lean{init} accepts a local path). The
+tag \lean{v0.2.0}, which contains every checker the package wraps
+(\lean{init} also accepts another revision or a local path). The
 offline tests also run in continuous integration on \lean{windows-latest}.
 We have not run the Lean-backed functions on native Windows, because the
-pinned toolchain was blocked there (\cref{sec:pure}). Not yet wrapped are
-\lean{interval\_grid}, root finding, Taylor-model integration and 128-bit
-intervals.
+pinned toolchain was blocked there (\cref{sec:pure}). Root finding (\lean{root}, \lean{root\_system}, \lean{no\_root}) and the
+128-bit path (\lean{precision=128}) are wrapped; \lean{interval\_grid} and
+Taylor-model integration are not yet.
 
 \section{Assurance}\label{sec:assurance}
 
@@ -1665,7 +1664,7 @@ repository.
   infinity, such as $\arctan x\le\pi/2$ or $(1+1/n)^n\le e$
   (\cref{sec:sums,sec:eventual}).
 \item \emph{Python.} The package is not on PyPI, its scaffold pins the
-  release \lean{v0.1.1}, and its Lean-backed functions have not been run on
+  release \lean{v0.2.0}, and its Lean-backed functions have not been run on
   native Windows (\cref{sec:python}).
 \item \emph{Linear algebra.} Checks are \lean{native\_decide} only.
   Binary64 residuals certify Hilbert invertibility and positive
@@ -1684,13 +1683,12 @@ repository.
 the Apache-2.0 license. A project uses it by adding
 \begin{lstlisting}
 require realfp_mathlib from git
-  "https://github.com/schlafly1/realfp" @ "v0.1.1" / "RealFPMathlib"
+  "https://github.com/schlafly1/realfp" @ "v0.2.0" / "RealFPMathlib"
 \end{lstlisting}
 to its lakefile and using the same Lean and Mathlib versions
-(\lean{v4.36.0}). The pin is the latest release (\lean{v0.1.1}); the
-unreleased work listed in the introduction (including the pure-Lean
-backend of \cref{sec:pure}) is on the \lean{main} branch only, so a project that
-wants it must pin a commit of \lean{main} instead. The repository contains a tutorial in which every snippet
+(\lean{v4.36.0}). The pin is the latest release (\lean{v0.2.0}), which includes all the
+work listed in the introduction (including the pure-Lean
+backend of \cref{sec:pure}). The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in
 \cref{cor:trust}, the benchmark scripts and logs behind \cref{sec:bench},
 and a list of known limitations.

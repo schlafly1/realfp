@@ -76,20 +76,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     b.add_argument("--var", action="append", help="NAME=LO:HI (repeat for several variables)")
     b.add_argument("--native", action="store_true", help="trust := native")
     b.add_argument("--precheck", action="store_true", help="Python sampling first (can only refuse)")
-    b.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
+    b.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints")
 
     pr = sub.add_parser("prove", help='prove a relation on a box, e.g. "sin(x) <= x + 1/1000"')
     pr.add_argument("relation")
     pr.add_argument("--var", action="append")
     pr.add_argument("--native", action="store_true")
-    pr.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
+    pr.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints")
 
     mn = sub.add_parser("minimize", help="estimate (untrusted) and prove outward-rounded min bounds")
     mn.add_argument("expr")
     mn.add_argument("--var", action="append")
     mn.add_argument("--max", action="store_true", help="maximise instead")
     mn.add_argument("--digits", type=int, default=6)
-    mn.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
+    mn.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints")
 
     s = sub.add_parser("sum", help="prove a bound on a finite sum with sum_bound")
     s.add_argument("expr")
@@ -111,7 +111,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     i.add_argument("--hi")
     i.add_argument("--var")
     i.add_argument("--native", action="store_true")
-    i.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints (unreleased realfp: init(rev=\"main\"))")
+    i.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints")
 
     ev = sub.add_parser("eventually", help="prove a bound for all large n (ℕ) or x (ℝ) with eventually_bound")
     ev.add_argument("claim", help='comparison, e.g. "n**3 <= 2**n" or "1/x**2 <= 1/100"')

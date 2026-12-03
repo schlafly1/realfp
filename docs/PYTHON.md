@@ -17,20 +17,21 @@ python -c "import realfp; realfp.init('myproject')"
 cd myproject && lake update && lake exe cache get
 ```
 
-`realfp.init` writes a Lean 4.36 project that depends on realfp v0.1.1. `lake update` fetches
+`realfp.init` writes a Lean 4.36 project that depends on realfp v0.2.0. `lake update` fetches
 Mathlib; `lake exe cache get` downloads the prebuilt oleans (several minutes the first time).
 
-**v0.1.1 predates much of what this package wraps.** The release does not contain `sum_bound`,
-`eventually_bound`, the linear-algebra checks (`solve`, `eigenvalues`, `singular_values`,
-`least_squares`, …), `realfp_sos`, nor the pure-Lean backend; with the default scaffold only the
-bound, `prove`, `minimize` and `integral` functions of that release are available. For the
-rest, scaffold against `main` (or a commit): `realfp.init("myproject", rev="main")`, or use a
-local checkout with `realfp_path=` (below).
+The default scaffold has everything this package wraps: `sum_bound`, `eventually_bound`, the
+linear-algebra checks, `realfp_sos`, the roots and 128-bit tactics and the pure-Lean backend.
+(Releases before v0.2.0 lack most of it; pass `rev="main"` or a commit to follow development, or use a
+local checkout with `realfp_path=` (below).)
 You can also install the Python side directly from GitHub, without a prior clone of the
 repository (you still need elan, and you still run `realfp.init` to make a Lean project):
 
 ```bash
 pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
+
+# or pin the release:
+pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"
 ```
 
 Then, from the directory that contains `myproject` (or with `REALFP_PROJECT` set to it):
@@ -111,7 +112,7 @@ and a Lean project that depends on realfp (the [Quickstart](#quickstart) scaffol
 **Scaffold a project** (same toolchain and snippet as the README / GETTING_STARTED):
 
 ```python
-realfp.init("myproject")                                   # realfp v0.1.1 from GitHub
+realfp.init("myproject")                                   # realfp v0.2.0 from GitHub
 realfp.init("myproject", realfp_path="~/realfp")           # a local checkout instead
 ```
 
@@ -214,8 +215,8 @@ its digits. (Earlier it went through a Python `float` and silently kept 17 digit
 harmless below 17 digits and wrong for 128-bit claims.) Strings are the safe way to pass
 long decimals; a Python `float` argument is its exact binary value, as before.
 
-`realfp.root` and the 128-bit options are in **v0.1.1**: they work with the default
-`realfp.init` scaffold (`init(rev="main")` is not needed for them).
+`realfp.root` and the 128-bit options need realfp v0.1.1 or later; they work with the default
+`realfp.init` scaffold (v0.2.0).
 
 ### Finite sums ([FINITE_SUMS](FINITE_SUMS.md))
 

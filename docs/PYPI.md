@@ -57,21 +57,21 @@ distribution still exposes that package).
      The project must already exist on PyPI (the first upload is still done by
      hand, or with a first-time trusted-publisher setup as documented by PyPI).
 
-## Metadata in `python/pyproject.toml` (current, v0.1.1)
+## Metadata in `python/pyproject.toml` (current, v0.2.0)
 
-Reviewed in place; nothing was uploaded and the version was not bumped.
+Reviewed in place; nothing has been uploaded to PyPI.
 
 | field | value | notes |
 |---|---|---|
 | `name` | `realfp` | must stay free, or be changed, before a first upload |
-| `version` | `0.1.1` | must be unique on PyPI for each upload |
+| `version` | `0.2.0` | must be unique on PyPI for each upload |
 | `license` | Apache-2.0 | matches the repository |
 | `readme` | `README.md` (under `python/`) | becomes the PyPI long description |
 | `requires-python` | `>=3.9` | |
 | `dependencies` | `numpy>=1.22` | extras: `scipy`, `sos`, `mpmath`, `sympy`, `all`, `test` |
-| `urls` | Homepage only | before a release, add Documentation, Repository, Issues |
-| `classifiers` | License, Python 3, Topic | could add Development Status, more Python versions, Intended Audience |
-| authors / license files | not set | optional; the repo LICENSE is Apache-2.0 |
+| `urls` | Homepage, Repository, Issues, Documentation, Changelog | all on GitHub |
+| `classifiers` | Beta, Science/Research, License, Python 3, Topic | more Python-version classifiers could be added |
+| `authors` | Roger Schlafly | as in the repository NOTICE; no e-mail address given |
 | package data | none | the package is pure Python; Lean is not included, which is intended |
 
 ## Manual commands (do not run the upload until asked)
@@ -90,7 +90,7 @@ cd /path/to/realfp/python
 
 # optional: install the wheel in a *second* fresh venv and run doctor
 python -m venv /tmp/realfp-wheel
-/tmp/realfp-wheel/bin/python -m pip install dist/realfp-0.1.1-py3-none-any.whl
+/tmp/realfp-wheel/bin/python -m pip install dist/realfp-0.2.0-py3-none-any.whl
 /tmp/realfp-wheel/bin/python -m realfp doctor
 # doctor will exit 2 unless lake and a Lean project are available; that is expected
 # for a bare venv. `import realfp` and `python -m realfp --help` should work.

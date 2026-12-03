@@ -411,7 +411,7 @@ def init(directory: PathLike, name: str = "realfp_project", realfp_path: Optiona
 
     Writes ``lean-toolchain`` (the toolchain realfp is pinned to), ``lakefile.toml`` (the
     snippet from the realfp README / GETTING_STARTED: ``realfp_mathlib`` from git at ``rev``
-    (default ``v0.1.1``) or, if ``realfp_path`` is given, from that local checkout), and a
+    (default ``v0.2.0``) or, if ``realfp_path`` is given, from that local checkout), and a
     ``RealfpGen/`` directory.  Existing files are never overwritten unless ``overwrite=True``.
     Mathlib comes with ``realfp_mathlib``: do not require it yourself.
 

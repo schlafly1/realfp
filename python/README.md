@@ -18,6 +18,9 @@ and a Lean project from `realfp.init`):
 
 ```bash
 pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
+
+# or pin the release:
+pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"
 ```
 
 Python is untrusted: it finds an approximate inverse, eigenvectors, an SOS Gram matrix or a rounded
