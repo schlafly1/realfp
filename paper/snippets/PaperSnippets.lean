@@ -90,6 +90,19 @@ example : (∑ i ∈ Finset.range 1000000, 1 / ((i : ℝ) + 1)) ∈
     Set.Icc (14.39272672286 : ℝ) 14.39272672287 := by
   sum_bound (trust := native)
 
+-- Eventual bounds
+example : ∀ x : ℝ, 10 ≤ x → 1 / x ^ 2 ≤ 1 / 100 := by eventually_bound
+
+example : ∀ x : ℝ, 1 ≤ x → Real.log x ≤ Real.sqrt x := by eventually_bound
+
+example : ∀ n : ℕ, 10 ≤ n → (n : ℝ) ^ 3 ≤ 2 ^ n := by eventually_bound
+
+example : ∀ n : ℕ, 4 ≤ n → (2 : ℝ) ^ n ≤ (n.factorial : ℝ) := by eventually_bound
+
+example : ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ 2 ≤ 2 ^ n := by eventually_bound
+
+#realfp_eventually fun n : ℕ => (n : ℝ) ^ 3 ≤ 2 ^ n
+
 end PaperSnippets
 
 #print axioms PaperSnippets.motzkin_quadrant

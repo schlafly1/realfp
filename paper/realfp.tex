@@ -54,7 +54,7 @@
     {∀}{{$\forall$}}1 {∃}{{$\exists$}}1 {∈}{{$\in$}}1 {ℝ}{{$\mathbb{R}$}}1
     {ℚ}{{$\mathbb{Q}$}}1 {ℕ}{{$\mathbb{N}$}}1 {≤}{{$\le$}}1 {≥}{{$\ge$}}1
     {∫}{{$\textstyle\int$}}1 {∧}{{$\wedge$}}1 {×}{{$\times$}}1 {→}{{$\to$}}1
-    {≠}{{$\ne$}}1 {ˢ}{{$^{s}$}}1 {π}{{$\pi$}}1 {√}{{$\surd$}}1 {∑}{{$\textstyle\sum$}}1
+    {≠}{{$\ne$}}1 {ˢ}{{$^{s}$}}1 {π}{{$\pi$}}1 {√}{{$\surd$}}1 {∑}{{$\textstyle\sum$}}1 {ᶠ}{{$^{\mathrm f}$}}1
     {²}{{$^2$}}1 {⁻}{{$^{-}$}}1 {¹}{{$^1$}}1,
 }
 
@@ -165,6 +165,10 @@ Both theorems are checked by the Lean kernel and depend only on
 \item Finite sums with up to $10^6$ terms by a pairwise-tree evaluation
   with a proved soundness theorem, in the kernel or natively
   (\cref{sec:sums}).
+\item Eventual bounds, for all $x\ge X$ or $n\ge N$, by interval
+  certificates on a half-line, monotone tails, substitutions and induction
+  steps, with false claims refused and the least cut-off reported
+  (\cref{sec:eventual}); the goals it cannot prove are listed.
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
 \end{itemize}
@@ -172,7 +176,7 @@ This paper describes version~0.1.1, which adds the touching-point
 features and build portability to the first release~0.1.0, together with
 subsequent unreleased work in the repository: elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
-linear algebra, the pure-Lean backend and finite sums. The library is licensed under
+linear algebra, the pure-Lean backend, finite sums and eventual bounds. The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -1299,6 +1303,84 @@ above the accumulated rounding ($\approx10^{-13}$ at $N=10^6$). A term
 $1/i$ at $i=0$ gives the enclosure $[-\infty,\infty]$, so such sums must
 start at $1$. Only binary64 is supported.
 
+\section{Eventual bounds}\label{sec:eventual}
+
+Asymptotic statements (``for all sufficiently large $n$'') are the
+natural next step after finite sums, and the one that interval arithmetic
+handles worst, because the box is unbounded. The tactic
+\lean{eventually\_bound} proves inequalities for all $x\ge X$ (real) or
+$n\ge N$ (natural), and the command \lean{\#realfp\_eventually} reports the
+least $N$ for which a claim is certified:
+\begin{lstlisting}
+example : ∀ x : ℝ, 10 ≤ x → 1 / x ^ 2 ≤ 1 / 100 := by eventually_bound
+example : ∀ x : ℝ, 1 ≤ x → Real.log x ≤ Real.sqrt x := by eventually_bound
+example : ∀ n : ℕ, 10 ≤ n → (n : ℝ) ^ 3 ≤ 2 ^ n := by eventually_bound
+example : ∀ n : ℕ, 4 ≤ n → (2 : ℝ) ^ n ≤ (n.factorial : ℝ) := by
+  eventually_bound
+example : ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ 2 ≤ 2 ^ n := by eventually_bound
+#realfp_eventually fun n : ℕ => (n : ℝ) ^ 3 ≤ 2 ^ n
+\end{lstlisting}
+The accepted goals are $\forall x\ge X$, $\forall n\ge N$,
+$\forall^{\mathrm f}n$ \lean{in atTop} and $\exists N$, with $\le,<,\ge,>$,
+\lean{Set.Icc} and conjunctions; $n$ may occur as $(n:\R)$, as the
+exponent of $a^n$, or in \lean{Finset.range}/\lean{Icc} sums and factorials.
+
+\paragraph{Certificates.} \realfp{} intervals may have infinite endpoints,
+so the derivative certificate of \cref{sec:theorems} applies unchanged on
+the one-variable box $[X,+\infty]$; this proves $e(x)\le c$ for all
+$x\ge X$ (\lean{tail\_le} and relatives), with no new checker. When $e$
+approaches $c$ at the left end (for example $1/x^2\le1/100$ at $x=10$), a
+certificate that $e'\le0$ on $[X,+\infty]$ plus an exact check at $X$
+gives the bound (\lean{tail\_antitone}, \lean{le\_of\_mono}). Further
+lemmas, all proved once in Lean with only the standard axioms, support the
+untrusted strategies: a real tail gives the natural-number tail
+(\lean{nat\_of\_real}), finitely many points plus a later tail
+(\lean{nat\_split}), the substitutions $x=e^u$ and $x=1/t$, comparison of
+logarithms of positive sides, and an induction step method
+(\lean{le\_of\_step\_incr}: $f(N)\le g(N)$ and
+$f(n{+}1)-f(n)\le g(n{+}1)-g(n)$; \lean{le\_of\_step\_ratio}, for
+positive $f,g$) for sums, factorials and $a^n$.
+
+\paragraph{Strategies.} The search is untrusted glue that tries, in order:
+(i)~\emph{polynomial/rational}: substitute $x=X+z^2$, clear denominators
+with \lean{field\_simp}, expand, and close by \lean{positivity}, which also
+handles goals tight at infinity; (ii)~\emph{plain}: a half-line
+certificate after splitting $[a,2a]$ pieces off the half-line; (iii)~the
+\emph{logarithm}; (iv)~the \emph{exponential} substitution (polynomial against
+exponential growth becomes linear against exponential);
+(v)~$\log\circ\exp$, \emph{inverse} and $\log\circ$inverse variants. For
+$n\in\mathbb N$ with exponentials $a^n$ are rewritten as
+$\exp(n\log a)$ and $(n:\R)$ becomes a real variable $\ge N$; if the tail
+from $N$ fails, a tail from $N+1,N+4,N+16,N+64$ is tried, proving the points
+in between one by one. A false claim is \emph{refused}: the \emph{plain}
+strategy evaluates the claim rigorously at $X$, $X+1$, $2X+1$,
+$10X+10$ and $1000X+1000$ and reports a point where it fails.
+
+\paragraph{Results.} On the examples above the times from a cold process
+(including about 3.5\,s of imports; C backend) are $4.3$\,s for
+$2^n\le n!$, $7.2$\,s for $n^3\le2^n$, $10.4$\,s for $\log x\le\sqrt x$ and
+$10.1$\,s for $1/x^2\le1/100$; the Basel bound
+$\sum_{i<n}1/(i+1)^2\le2-1/n$ takes $4.0$\,s, $x^3\le e^x$ takes $4.4$\,s, false
+claims are refused in 4--9\,s and \lean{\#realfp\_eventually} for $n^3\le2^n$
+reports the least cut-off $N=10$ (and refutes $n=9$) in $7.3$\,s. The
+repository's test file (15 goals) takes 37\,s in C and 60\,s in the pure
+backend. Evaluations during the search run in the interpreter at about
+4\,ms for rational expressions and 35\,ms when $\exp$ or $\log$ occur, so a
+failing search with the default budget can last a minute or more.
+
+\paragraph{What is not proved.} Interval arithmetic on $[X,+\infty]$
+cannot prove bounds whose two sides have the same limit unless the
+monotonicity or polynomial strategy applies. The following goals are
+\emph{not} proved by the tactic (they time out or fail at the default budget):
+$\arctan x\le\pi/2$; $\log(1+1/n)\le1/n$ and $1/(n+1)\le\log(1+1/n)$;
+$H_n\ge\log(n+1)$ (its induction step is tight at infinity);
+$(1+1/n)^n\le e$; and $n^{1/n}\le3/2$. Nested sums, products with
+irregular factors and sums of factorials are outside the step method, and
+$\exists N$ and $\forall^{\mathrm f}$ goals use the first doubling cut-off that works,
+not the least (use \lean{\#realfp\_eventually} for that). Large
+exponential and logarithmic certificates are slow in the kernel (about
+0.5\,s per transcendental term) and need \lean{(trust := native)}.
+
 \section{Assurance}\label{sec:assurance}
 
 \paragraph{No \lean{sorry}; axiom audit.} The default build of the Mathlib
@@ -1391,7 +1473,13 @@ automatic differentiation, global optimization, root existence and
 Krawczyk systems, integration, finite sums, natural-number tails and a
 Python SDK. It is broader than \realfp{} in goal shapes and tooling; its
 default trust mode is \lean{native\_decide} with a kernel option. \realfp{}
-is narrower but faster on the goals both handle (\cref{sec:bench}).
+is narrower but faster on the goals both handle (\cref{sec:bench}). For
+asymptotic goals, LeanCert's \lean{eventual\_bound} (as of the revision we
+examined) handles upper bounds $q/n^k\le c$ over $\mathbb N$ by an exact
+rational check; \realfp{}'s \lean{eventually\_bound}
+(\cref{sec:eventual}) accepts a wider family of expressions over
+$\mathbb N$ and $\mathbb R$ but is a heuristic search, and refuses or fails
+on the tight-at-infinity goals listed there.
 
 \paragraph{Sums of squares.} Rational SOS certificates obtained by
 rounding a numerical SDP, in the style of Peyrl and Parrilo and of
