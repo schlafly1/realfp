@@ -54,7 +54,7 @@
     {∀}{{$\forall$}}1 {∃}{{$\exists$}}1 {∈}{{$\in$}}1 {ℝ}{{$\mathbb{R}$}}1
     {ℚ}{{$\mathbb{Q}$}}1 {ℕ}{{$\mathbb{N}$}}1 {≤}{{$\le$}}1 {≥}{{$\ge$}}1
     {∫}{{$\textstyle\int$}}1 {∧}{{$\wedge$}}1 {×}{{$\times$}}1 {→}{{$\to$}}1
-    {≠}{{$\ne$}}1 {ˢ}{{$^{s}$}}1 {π}{{$\pi$}}1 {√}{{$\surd$}}1
+    {≠}{{$\ne$}}1 {ˢ}{{$^{s}$}}1 {π}{{$\pi$}}1 {√}{{$\surd$}}1 {∑}{{$\textstyle\sum$}}1
     {²}{{$^2$}}1 {⁻}{{$^{-}$}}1 {¹}{{$^1$}}1,
 }
 
@@ -162,6 +162,9 @@ Both theorems are checked by the Lean kernel and depend only on
   symmetric and complex eigenvalues, singular values and least squares,
   with a double-double residual path and an optional GPU implementation of
   the trusted matrix products (\cref{sec:lin}).
+\item Finite sums with up to $10^6$ terms by a pairwise-tree evaluation
+  with a proved soundness theorem, in the kernel or natively
+  (\cref{sec:sums}).
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
 \end{itemize}
@@ -169,7 +172,7 @@ This paper describes version~0.1.1, which adds the touching-point
 features and build portability to the first release~0.1.0, together with
 subsequent unreleased work in the repository: elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
-linear algebra and the pure-Lean backend. The library is licensed under
+linear algebra, the pure-Lean backend and finite sums. The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -1201,6 +1204,100 @@ $2$--$5\times$ (not measured); and end to end, the untrusted Gauss--Jordan
 inverse and the Jacobi eigensolver stay on one CPU core, so
 \lean{eigIsPDGpu} gains only $8$--$10\times$. The GB10 is weak at binary64
 throughput; a data-centre GPU with full-rate fp64 has not been measured.
+
+\section{Finite sums}\label{sec:sums}
+
+Bounds on sums such as $H_{10^6}=\sum_{i=1}^{10^6}1/i$ are common in
+analytic number theory, but expanding the sum into $10^6$ terms is
+impractical in the kernel (hours) and wasteful in a tactic. The tactic
+\lean{sum\_bound} (and the command \lean{\#realfp\_sum}, which prints an
+enclosure) proves bounds on finite sums over $\mathbb N$ with numeral
+ranges (\lean{Finset.range}, \lean{Ico}, \lean{Icc}, \lean{Ioc},
+\lean{Ioo}), conjunctions, and arithmetic or comparisons between several
+sums and closed constants such as $\pi$:
+\begin{lstlisting}
+example : (∑ i ∈ Finset.range 100, 1 / ((i : ℝ) + 1)) ∈
+    Set.Icc (5.18737751 : ℝ) 5.18737752 := by sum_bound
+example : Real.pi ^ 2 / 6 - 1 / 100 <
+    ∑ i ∈ Finset.Icc (1 : ℕ) 100, 1 / (i : ℝ) ^ 2 := by sum_bound
+\end{lstlisting}
+The summand may be any expression of the interval evaluator's language in
+the index $i$ and rational constants, and may also contain the atoms $q^i$
+($q$ rational) and $i!$.
+
+\paragraph{Design.} The sum is not unrolled. A reified description of the
+sum (summand as an \lean{IExpr}, range, block size) is evaluated by the
+interval evaluator, and the term enclosures are added in a \emph{pairwise
+tree} whose leaves hold at most four terms. The enclosure of $N$ terms
+thus accumulates $O(\log N)$ rounding errors instead of $N$, and the
+kernel's evaluation stack is $O(\log N+b)$ deep for leaf size $b$. The rational constants of
+the summand are hoisted: each is enclosed once, not once per term. The
+width of the enclosure of $H_{10^6}$ is about $3\cdot10^{-14}$ with the
+tree, against $1.8\cdot10^{-9}$ for a left-to-right pass
+(\lean{(block := 1000000)}).
+
+\begin{theorem}[Pairwise tree; \lean{treeG\_rel}, \lean{treeG\_sum},
+  \lean{val\_mem\_encI}, \lean{sum\_le\_K}]
+For any relation between two accumulators that is preserved by addition,
+the tree of related summands is related; the tree of the real terms is
+$\sum_{i\in[lo,lo+n)}f(i)$; hence the real sum lies in the
+\lean{Interval64} enclosure computed by the tree, and the kernel (bit
+pattern) enclosure converts to exactly that interval. If the check on the
+enclosure of the goal's outer expression returns \lean{true}, the real
+inequality holds.
+\end{theorem}
+The soundness argument is written once; the tactic itself is untrusted
+glue that identifies the goal's sums with the reified description (by
+\lean{Finset.sum\_congr}, \lean{push\_cast} and \lean{ring\_nf}) and fails
+with an error rather than produce a wrong proof.
+
+\paragraph{Trust.} In the default mode the Lean kernel evaluates the
+natural-number mirror of the tree and the theorem depends only on the
+three standard axioms. With \lean{(trust := native)} the compiled
+evaluation is used and the compiler-trust axiom is added, as for the other
+tactics. The one piece of compiled code not covered by the proofs is the
+fast conversion of the loop index with \lean{Nat.toFloat} (exact below
+$2^{53}$) used in native mode; it is tested against the specification, and
+kernel-mode proofs never use it.
+
+\paragraph{Speed.} \Cref{tab:sums} gives the time to evaluate the
+enclosure once. The tactic evaluates each conjunct about three times in
+native mode (pre-check, \lean{native\_decide}, kernel
+\lean{reduceBool}); end to end, $H_{10^6}\in[14.39272672286,\
+14.39272672287]$ takes about 4\,s in C (about 84\,s in the pure
+backend) beyond the 5--7\,s of loading Mathlib. In kernel mode a rational
+summand costs about 17--20\,ms per term ($N=100$: 2\,s, $N=1000$: 19\,s) and
+$\exp$ about 0.5\,s per term, so the kernel is practical for a few hundred
+rational terms and tens of transcendental ones; larger sums need native
+mode.
+\begin{table}[t]
+\centering
+\caption{Native evaluation of a finite-sum enclosure (one evaluation,
+single thread; x86-64 with AVX-512). The pure backend has no
+C kernels for $\exp$ and $\sin$ (about 1--2\,ms per term); cells marked
+``--'' were estimated (about 17 and 35 minutes) but not run.}
+\label{tab:sums}
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{$N=10^5$} & \multicolumn{2}{c}{$N=10^6$}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+summand & C & pure & C & pure\\
+\midrule
+$1/(i+1)$      & 51\,ms  & 0.93\,s & 0.51\,s & 9.1\,s\\
+$\exp(-i/10^4)$ & 71\,ms  & 99\,s   & 0.70\,s & --\\
+$\sin i$       & 1.6\,s  & 212\,s  & 17\,s   & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Limitations.} Only sums over $\mathbb N$ with numeral bounds:
+no symbolic $N$, nested sums, \lean{Fin n} or filters (a statement about all
+$N$ needs a real proof, for which \lean{sum\_bound} can supply the finite
+part). A telescoping sum is bounded term by term, not simplified, and an
+alternating series is enclosed term by term, so bounds must leave a margin
+above the accumulated rounding ($\approx10^{-13}$ at $N=10^6$). A term
+$1/i$ at $i=0$ gives the enclosure $[-\infty,\infty]$, so such sums must
+start at $1$. Only binary64 is supported.
 
 \section{Assurance}\label{sec:assurance}
 

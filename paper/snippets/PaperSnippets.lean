@@ -76,6 +76,20 @@ example : (!![4, 1, 0; 1, 3, 1; 0, 1, 2] : Matrix (Fin 3) (Fin 3) ℝ).PosDef :=
 theorem exp_pi_native :
     Real.exp 1 * Real.log Real.pi < Real.pi := by realfp (trust := native)
 
+-- Finite sums
+example : (∑ i ∈ Finset.range 100, 1 / ((i : ℝ) + 1)) ∈
+    Set.Icc (5.18737751 : ℝ) 5.18737752 := by
+  sum_bound
+
+example : Real.pi ^ 2 / 6 - 1 / 100 <
+    ∑ i ∈ Finset.Icc (1 : ℕ) 100, 1 / (i : ℝ) ^ 2 := by
+  sum_bound
+
+set_option maxHeartbeats 0 in
+example : (∑ i ∈ Finset.range 1000000, 1 / ((i : ℝ) + 1)) ∈
+    Set.Icc (14.39272672286 : ℝ) 14.39272672287 := by
+  sum_bound (trust := native)
+
 end PaperSnippets
 
 #print axioms PaperSnippets.motzkin_quadrant
