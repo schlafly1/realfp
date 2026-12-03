@@ -11,8 +11,9 @@
      IV64_THREADS=k  use at most k threads (1 disables threading);
      default         the number of physical cores available to the process, capped at
                      IV64_THREADS_CAP (32);
-   and threads are used only when the kernel does at least IV64_MT_MIN_WORK (default 2^22)
-   interval multiply-adds, overridable with the IV64_MT_MIN_WORK environment variable. */
+   and threads are used only when the kernel does at least IV64_MT_MIN_WORK (default 2^19)
+   interval multiply-adds (about 2 ms of single-thread work on AVX-512), overridable with the
+   IV64_MT_MIN_WORK environment variable. */
 #ifndef IV64_THREADS_H
 #define IV64_THREADS_H
 
@@ -36,7 +37,7 @@
 #define IV64_THREADS_CAP 32
 #endif
 #ifndef IV64_MT_MIN_WORK
-#define IV64_MT_MIN_WORK ((double)(1u << 22))
+#define IV64_MT_MIN_WORK ((double)(1u << 19))
 #endif
 
 typedef void (*iv64t_fn)(void *ctx, size_t lo, size_t hi, unsigned tid);
