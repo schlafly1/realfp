@@ -85,7 +85,7 @@ example : Real.pi ^ 2 / 6 - 1 / 100 <
     ∑ i ∈ Finset.Icc (1 : ℕ) 100, 1 / (i : ℝ) ^ 2 := by
   sum_bound
 
-set_option maxHeartbeats 0 in
+set_option maxHeartbeats 300000 in
 example : (∑ i ∈ Finset.range 1000000, 1 / ((i : ℝ) + 1)) ∈
     Set.Icc (14.39272672286 : ℝ) 14.39272672287 := by
   sum_bound (trust := native)

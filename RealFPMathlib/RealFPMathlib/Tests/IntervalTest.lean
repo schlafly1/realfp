@@ -5,7 +5,8 @@ Every proof is a single `decide +kernel` evaluation of the certificate checker
 -/
 import RealFPMathlib.Front
 
-set_option maxHeartbeats 0
+-- Default heartbeat budget (200000) for every theorem: the largest is `d09` below, which needs
+-- a raised one; the next largest uses about 61000 (`#count_heartbeats in`, C backend, Lean 4.36.0).
 
 namespace RealFP.IntervalTests
 
@@ -67,6 +68,8 @@ theorem d06 (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 1) : Real.log (1 + x) ≤ x := 
 theorem d07 (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 1) : 1 + x + x ^ 2 / 2 ≤ Real.exp x := by interval
 theorem d08 (x : ℝ) (h0 : 1 ≤ x) (h1 : x ≤ 4) : Real.sqrt x ≤ (x + 1) / 2 := by interval
 theorem d10 (x : ℝ) (h0 : -1/10 ≤ x) (h1 : x ≤ 1/10) : 0.985 ≤ Real.exp x - x := by interval
+-- `deriv := false` takes about 270000 heartbeats (measured); budget is 3x
+set_option maxHeartbeats 800000 in
 theorem d09 (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 1) : Real.sin x ≤ x + 1/1000 := by
   interval (deriv := false)
 

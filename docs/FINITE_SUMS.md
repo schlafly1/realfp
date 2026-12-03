@@ -132,8 +132,10 @@ by the kernel's `Lean.reduceBool`.
 times. End-to-end times exclude the 5–7 s of loading Mathlib.) The enclosures of the two backends
 are bit-identical. The pure-Lean backend has no C kernels, so `exp`/`sin` are about 1–2 ms per
 term (against 0.7–17 µs): fine for a few thousand terms, use the C backend for 10⁵ or more. In the
-pure backend the interpreter's allocations count as heartbeats: put `set_option maxHeartbeats 0 in`
-before a native `sum_bound` with `N ≥ 10⁵` (the examples and tests do).
+pure backend the interpreter's allocations count as heartbeats, so a native `sum_bound` with
+`N ≥ 10⁵` may need a raised `set_option maxHeartbeats N in` there (this was not re-measured for
+the pure backend; the examples and tests carry budgets measured with the C backend, about 3× the
+count from `#count_heartbeats in`, and `set_option maxHeartbeats 0 in` removes the limit).
 
 So the kernel is practical up to a few hundred terms of rational summands and tens of terms of
 transcendental ones; use `(trust := native)` for thousands to millions of terms

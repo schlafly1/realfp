@@ -19,3 +19,9 @@ lakefile (library `RealFPGridSplitQ2`, `srcDir := "../experimental/grid-split-q2
 default libraries imports it. The two Lake executables are still declared in the top-level `lakefile.lean`
 (with `srcDir := "experimental"`), but they are not default targets and CI does
 not build them.
+
+**`maxHeartbeats 0`.** 74 of the repository's remaining `set_option maxHeartbeats 0` lines are in
+this directory: `gpu/manybox/lean/` 51 (stress inputs for very large certificates) and
+`bench/leancert/` 23 (the LeanCert comparison goals, which are timed). None is built by Lake or CI. They are
+left as they are on purpose: a heartbeat limit would abort the slow side of a timing run, and
+these inputs are kept as they were run.
