@@ -1,0 +1,20 @@
+name: Soundness bug — please report privately instead
+description: realfp proves something false. Do not use this public form; see SECURITY.md.
+labels: [soundness]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Please do not file soundness bugs publicly.** Use GitHub's private reporting instead:
+        [Report a vulnerability](https://github.com/schlafly1/realfp/security/advisories/new),
+        or the contact in [SECURITY.md](https://github.com/schlafly1/realfp/blob/main/SECURITY.md).
+
+        Use this form only for a soundness issue that is already public (for example, a problem
+        in an upstream tool that realfp trusts and that has been disclosed).
+  - type: textarea
+    id: what
+    attributes:
+      label: Public soundness issue
+      description: Link to the public disclosure and a minimal example.
+    validations:
+      required: true

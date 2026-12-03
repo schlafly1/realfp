@@ -1,0 +1,56 @@
+name: Bug report
+description: A tactic fails on a true statement, a build or install problem, a crash, wrong docs.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **If realfp lets Lean accept a false statement, or a kernel-mode proof shows an axiom other
+        than `propext`, `Classical.choice`, `Quot.sound`, do not file it here.** That is a soundness
+        bug: report it privately as described in [SECURITY.md](https://github.com/schlafly1/realfp/blob/main/SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal example
+      description: A small `.lean` file (or Python snippet) that shows the problem.
+      render: lean
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The error message or log.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: realfp version or commit
+      placeholder: "v0.2.0, or a commit hash on main"
+    validations:
+      required: true
+  - type: input
+    id: lean
+    attributes:
+      label: lean --version
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options:
+        - AVX-512 (default on x86_64 with AVX-512)
+        - portable RN + error term (aarch64, or IV64_BACKEND=rnerr)
+        - pure Lean (native Windows, or IV64_BACKEND=pure)
+        - not sure
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: "Ubuntu 24.04 x86_64 / macOS 15 arm64 / Windows 11 / WSL2 ..."

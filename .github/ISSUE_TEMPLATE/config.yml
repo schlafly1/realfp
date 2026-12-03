@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Soundness bug (realfp proves something false) — report privately
+    url: https://github.com/schlafly1/realfp/security/advisories/new
+    about: Please do not open a public issue for a soundness bug. See SECURITY.md.
+  - name: Security policy
+    url: https://github.com/schlafly1/realfp/blob/main/SECURITY.md
+    about: What counts as a soundness bug and how reports are handled.

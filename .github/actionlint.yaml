@@ -1,0 +1,5 @@
+# actionlint configuration (https://github.com/rhysd/actionlint)
+self-hosted-runner:
+  # custom label of the optional AVX-512 runner used by ci.yml (job avx512-self-hosted)
+  labels:
+    - avx512

@@ -1,11 +1,23 @@
-# Core CI: type-check the libraries, run the axiom audit without Examples,
-# and run the test executables. GitHub-hosted x86 runners are not guaranteed
-# to have AVX-512, so this workflow always builds the portable RN+err C
-# backend (`lake -Kbackend=rnerr`), which is compiled without -mavx512f.
-# The default local build on an AVX-512 machine is unchanged.
-# Both jobs also build the opt-in RealFP.Grid libraries (docs/GPU.md) and the
-# CPU-only realfp-grid tool (no CUDA on the runners), and run their tests.
-# `build-arm64` repeats everything on a GitHub-hosted aarch64 runner.
+# Core CI: type-check the libraries, run the axiom audit without Examples, run the test
+# executables and the standalone C tests, on x86_64 and aarch64 (one matrix job).
+#
+# GitHub-hosted x86 runners are not guaranteed to have AVX-512, so the matrix job always builds
+# the portable RN+err C backend (`lake -Kbackend=rnerr`, compiled without -mavx512f). The default
+# local build on an AVX-512 machine is unchanged.
+#
+# The AVX-512 backend (the default on most x86 developer machines) is covered by:
+#   * `avx512`: the standalone C tests (scripts/run_native_tests.sh, BACKEND=avx512) on a hosted
+#     runner, natively if its CPU has AVX-512, otherwise under Intel SDE (an instruction-set
+#     emulator, downloaded from Intel and checked against its published SHA-256). When the runner
+#     has AVX-512 natively, the Lean differential tests (interval64_tests, interval128_tests) are
+#     also run with the AVX-512 backend; under emulation they are skipped (building the library runs
+#     C kernels at elaboration time, which would need the whole Lean build under the emulator).
+#   * `avx512-self-hosted`: everything, natively, on a self-hosted runner with the labels
+#     [self-hosted, linux, x64, avx512]. Skipped unless the repository variable AVX512_RUNNER is
+#     set to `true` (Settings → Secrets and variables → Actions → Variables).
+#
+# The matrix job also builds the opt-in RealFP.Grid libraries (docs/GPU.md) and the CPU-only
+# realfp-grid tool (no CUDA on the runners), and runs their tests and the SOS tool smoke test.
 name: CI
 
 on:
@@ -20,12 +32,24 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-latest
+            timeout: 75
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+            timeout: 120
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
     env:
       # Seen by the core lakefile even when RealFPMathlib is the Lake root
       # (lake -K is not forwarded to required packages).
       IV64_BACKEND: rnerr
-    timeout-minutes: 60
+      LAKE: lake -R -Kbackend=rnerr
     steps:
       - uses: actions/checkout@v4
 
@@ -58,28 +82,31 @@ jobs:
             lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-
 
       - name: Build core library and proofs
-        run: lake -R -Kbackend=rnerr build Interval64 Interval128 Interval64Proofs Interval64CSpec
+        run: $LAKE build Interval64 Interval128 Interval64Proofs Interval64CSpec
 
       - name: Build and run tests
         run: |
-          lake -R -Kbackend=rnerr build interval64_tests interval128_tests
-          lake -R -Kbackend=rnerr exe interval64_tests
-          lake -R -Kbackend=rnerr exe interval128_tests
+          $LAKE build interval64_tests interval128_tests
+          $LAKE exe interval64_tests
+          $LAKE exe interval128_tests
 
       - name: Check core axioms
-        run: LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh
+        run: scripts/check_axioms.sh
+
+      - name: Standalone C tests (portable backend; transcendentals, self-test, threads, GPU fallback)
+        run: BACKEND=portable scripts/run_native_tests.sh
 
       - name: Get Mathlib cache
         working-directory: RealFPMathlib
-        run: lake -R -Kbackend=rnerr exe cache get
+        run: $LAKE exe cache get
 
       - name: Build RealFPMathlib core and axiom audit
         working-directory: RealFPMathlib
-        run: lake -R -Kbackend=rnerr build RealFPMathlib.AxiomAuditCore
+        run: $LAKE build RealFPMathlib.AxiomAuditCore
 
       - name: Build RealFP.Grid (opt-in GPU module) and run its checker tests
         working-directory: RealFPMathlib
-        run: lake -R -Kbackend=rnerr build RealFPGridNative RealFPGrid RealFPGridExamples
+        run: $LAKE build RealFPGridNative RealFPGrid RealFPGridExamples
 
       - name: Build realfp-grid (CPU only) and smoke-test it
         run: |
@@ -97,16 +124,16 @@ jobs:
 
       - name: Grid examples with the tool, and their axioms
         run: |
-          LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh RealFPMathlib RealFPGridExamples/QuickStart.lean
+          scripts/check_axioms.sh RealFPMathlib RealFPGridExamples/QuickStart.lean
           # interval_grid calling the tool (REALFP_GRID, CPU engine), not a cached certificate
-          cat > "$RUNNER_TEMP/GridTool.lean" <<'EOF'
+          cat > "$RUNNER_TEMP/GridTool.lean" <<'LEAN'
           import RealFPGrid
           theorem grid_tool : ∀ a ∈ Set.Icc (1 : ℝ) 3, ∀ b ∈ Set.Icc (1 : ℝ) 3, ∀ c ∈ Set.Icc (1 : ℝ) 3,
               3 / 2 - 1 / 32 ≤ a / (b + c) + b / (c + a) + c / (a + b) := by
             interval_grid (tool := cpu)
           #print axioms grid_tool
-          EOF
-          LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh RealFPMathlib "$RUNNER_TEMP/GridTool.lean"
+          LEAN
+          scripts/check_axioms.sh RealFPMathlib "$RUNNER_TEMP/GridTool.lean"
 
       - name: Check tutorial snippets
         run: python3 scripts/check_tutorial_snippets.py
@@ -118,102 +145,102 @@ jobs:
           export REALFP_SOS_PYTHON="$RUNNER_TEMP/sosenv/bin/python"
           sos/test_tool.sh
           # realfp_sos with no certificate: runs the tool, then the kernel check
-          cat > "$RUNNER_TEMP/SosTool.lean" <<'EOF'
+          cat > "$RUNNER_TEMP/SosTool.lean" <<'LEAN'
           import RealFPMathlib
           theorem sos_tool (x y : Real) : 0 <= x ^ 4 * y ^ 2 + x ^ 2 * y ^ 4 - 3 * x ^ 2 * y ^ 2 + 1 := by
             realfp_sos
           #print axioms sos_tool
-          EOF
-          LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh RealFPMathlib "$RUNNER_TEMP/SosTool.lean"
+          LEAN
+          scripts/check_axioms.sh RealFPMathlib "$RUNNER_TEMP/SosTool.lean"
 
-  build-arm64:
-    runs-on: ubuntu-24.04-arm
+  avx512:
+    name: AVX-512 backend (native or Intel SDE)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     env:
-      # Seen by the core lakefile even when RealFPMathlib is the Lake root
-      # (lake -K is not forwarded to required packages).
-      IV64_BACKEND: rnerr
-    timeout-minutes: 120
+      # Intel SDE 10.13.1 (Intel Simplified Software License); SHA-256 as published on
+      # https://www.intel.com/content/www/us/en/download/684897/intel-software-development-emulator.html
+      SDE_URL: https://downloadmirror.intel.com/924984/sde-external-10.13.1-2026-07-28-lin.tar.xz
+      SDE_SHA256: 94e97d623fec54385686e1e7ba65ebc9941748c05ee451423948334892bf2b50
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache elan
-        uses: actions/cache@v4
-        with:
-          path: ~/.elan
-          key: elan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain') }}
+      - name: Does this runner have AVX-512?
+        id: cpu
+        run: |
+          grep -m1 'model name' /proc/cpuinfo || true
+          if grep -qw avx512f /proc/cpuinfo && grep -qw avx512vl /proc/cpuinfo; then
+            echo "native=true" >> "$GITHUB_OUTPUT"; echo "AVX-512: native"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"; echo "AVX-512: not available, using Intel SDE"
+          fi
+
+      - name: Install Intel SDE
+        if: steps.cpu.outputs.native != 'true'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/sde.tar.xz" "$SDE_URL"
+          echo "$SDE_SHA256  $RUNNER_TEMP/sde.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/sde"
+          tar -xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components 1
+          # Pin (SDE's engine) attaches with ptrace
+          sudo sysctl -w kernel.yama.ptrace_scope=0
+          "$RUNNER_TEMP/sde/sde64" -spr -- /bin/true
+          echo "RUN=$RUNNER_TEMP/sde/sde64 -spr --" >> "$GITHUB_ENV"
+
+      - name: Standalone C tests, AVX-512 backend
+        run: BACKEND=avx512 N=100000 scripts/run_native_tests.sh
+
+      - name: Lean differential tests under emulation
+        if: steps.cpu.outputs.native != 'true'
+        run: echo "::notice::runner has no AVX-512; interval64_tests / interval128_tests with the AVX-512 backend skipped (C tests above ran under Intel SDE)"
 
       - name: Install elan
+        if: steps.cpu.outputs.native == 'true'
         run: |
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
             | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Cache core Lake build
+      - name: Cache core Lake build (AVX-512)
+        if: steps.cpu.outputs.native == 'true'
         uses: actions/cache@v4
         with:
           path: .lake
-          key: lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          key: lake-core-avx512-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
           restore-keys: |
-            lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
+            lake-core-avx512-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
 
-      - name: Cache RealFPMathlib build artifacts
-        uses: actions/cache@v4
-        with:
-          path: RealFPMathlib/.lake/build
-          key: lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-${{ github.sha }}
-          restore-keys: |
-            lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-
-
-      - name: Build core library and proofs
-        run: lake -R -Kbackend=rnerr build Interval64 Interval128 Interval64Proofs Interval64CSpec
-
-      - name: Build and run tests
+      - name: Lean differential tests, AVX-512 backend
+        if: steps.cpu.outputs.native == 'true'
+        env:
+          IV64_BACKEND: avx512
         run: |
-          lake -R -Kbackend=rnerr build interval64_tests interval128_tests
-          lake -R -Kbackend=rnerr exe interval64_tests
-          lake -R -Kbackend=rnerr exe interval128_tests
+          lake -R build Interval64 Interval128 interval64_tests interval128_tests
+          lake -R exe interval64_tests
+          lake -R exe interval128_tests
 
-      - name: Check core axioms
-        run: LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh
+  avx512-self-hosted:
+    name: AVX-512 backend (self-hosted runner)
+    if: vars.AVX512_RUNNER == 'true'
+    runs-on: [self-hosted, linux, x64, avx512]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Get Mathlib cache
-        working-directory: RealFPMathlib
-        run: lake -R -Kbackend=rnerr exe cache get
-
-      - name: Build RealFPMathlib core and axiom audit
-        working-directory: RealFPMathlib
-        run: lake -R -Kbackend=rnerr build RealFPMathlib.AxiomAuditCore
-
-      - name: Build RealFP.Grid (opt-in GPU module) and run its checker tests
-        working-directory: RealFPMathlib
-        run: lake -R -Kbackend=rnerr build RealFPGridNative RealFPGrid RealFPGridExamples
-
-      - name: Build realfp-grid (CPU only) and smoke-test it
+      - name: Install elan (if missing)
         run: |
-          grid/build.sh
-          T=grid/build/realfp-grid
-          P=RealFPMathlib/RealFPGridShowcase/problems/nesbitt.problem
-          $T info
-          $T prove "$P" -o /tmp/nesbitt.cert --engine auto
-          # same certificate as the committed one (made by interval_grid)
-          cmp <(tail -n 1 /tmp/nesbitt.cert) <(grep -v '^#' RealFPMathlib/RealFPGridExamples/certs/nesbitt.cert | tail -n 1)
-          $T prove "$P" -o /tmp/nesbitt_cap.cert --cap 5000
-          cmp <(tail -n 1 /tmp/nesbitt.cert) <(tail -n 1 /tmp/nesbitt_cap.cert)
-          $T minmax "$P" --depth 24
-          echo "REALFP_GRID=$PWD/$T" >> "$GITHUB_ENV"
+          if ! command -v lake >/dev/null && [ ! -x "$HOME/.elan/bin/lake" ]; then
+            curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Grid examples with the tool, and their axioms
+      - name: Build (default backend selection, AVX-512 on this machine) and run tests
         run: |
-          LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh RealFPMathlib RealFPGridExamples/QuickStart.lean
-          # interval_grid calling the tool (REALFP_GRID, CPU engine), not a cached certificate
-          cat > "$RUNNER_TEMP/GridTool.lean" <<'EOF'
-          import RealFPGrid
-          theorem grid_tool : ∀ a ∈ Set.Icc (1 : ℝ) 3, ∀ b ∈ Set.Icc (1 : ℝ) 3, ∀ c ∈ Set.Icc (1 : ℝ) 3,
-              3 / 2 - 1 / 32 ≤ a / (b + c) + b / (c + a) + c / (a + b) := by
-            interval_grid (tool := cpu)
-          #print axioms grid_tool
-          EOF
-          LAKE="lake -R -Kbackend=rnerr" scripts/check_axioms.sh RealFPMathlib "$RUNNER_TEMP/GridTool.lean"
+          lake -R build Interval64 Interval128 Interval64Proofs Interval64CSpec interval64_tests interval128_tests
+          lake -R exe interval64_tests
+          lake -R exe interval128_tests
+          LAKE="lake -R" scripts/check_axioms.sh
 
-      - name: Check tutorial snippets
-        run: python3 scripts/check_tutorial_snippets.py
+      - name: Standalone C tests, AVX-512 backend
+        run: BACKEND=avx512 scripts/run_native_tests.sh

@@ -1,0 +1,22 @@
+name: Feature request
+description: A new function, tactic, checker, example, or Python front-end feature.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to prove or compute
+      description: A concrete statement or use case helps most.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A Lean statement (or Python call) you would like to work.
+      render: lean
+  - type: textarea
+    id: notes
+    attributes:
+      label: Alternatives and notes
+      description: What you tried, other tools, kernel vs native mode needs, size of the problem.
