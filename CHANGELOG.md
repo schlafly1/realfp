@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- **Multithreaded CPU linear-algebra kernels** ([docs/LINALG.md](docs/LINALG.md#multithreaded-cpu-kernels)):
+  `linCheck`/`linOut` (binary64 and double-double), `mulXP`/`mulXP128`, `pdMargins` and `detRho`
+  run their `O(n³)` row loops on several pthreads (`c/iv64_threads.h`, `c/iv64_matrix_mt.h`; the
+  single-thread kernels were split into row-range helpers with the same operations in the same
+  order). Results are bit-identical to the single-thread kernels for every thread count; same
+  trusted C kernels, only scheduling changed (no Lean change, axioms unchanged). `IV64_THREADS=k`
+  sets the thread count (`1` disables; default: physical cores, at most 32), `IV64_MT_MIN_WORK`
+  the size threshold (default 2¹⁹ interval multiply-adds), so small problems stay serial. Native
+  Windows, the pure-Lean backend and `-DIV64_NO_THREADS` are single-threaded. Speedup is about the
+  core count for `n ≥ 200` (6–7× on 8 cores, 13–15× on 20). New `tests/mtlin` differential test
+  (1 thread vs 2–13 threads, 0 mismatches) and `lake exe mtlin_bench`.
 - **Eventual bounds** ([docs/EVENTUAL_BOUNDS.md](docs/EVENTUAL_BOUNDS.md)): `eventually_bound` proves
   `∀ n : ℕ, N ≤ n → P n`, `∀ x : ℝ, X ≤ x → P x`, `∀ᶠ n in Filter.atTop, P n` and `∃ N, ∀ n ≥ N, P n`
   (`P` a comparison, `Set.Icc` or conjunction), kernel by default or `(trust := native)`.

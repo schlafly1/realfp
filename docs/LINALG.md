@@ -26,7 +26,8 @@ closed with `native_decide`.
   eigenvalues: `Interval64/LinEigNs.lean`, `Interval64/LinEigNs128.lean`. Eigenvalue counting,
   tight bounds, eigenvectors and singular values: `Interval64/LinCount.lean` (no new C
   kernels; it reuses `iv64_mul_xp`).
-- C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c` (`iv64_lin_check`, `iv64_lin_check128`,
+- C kernels: `c/iv64_matrix.h`, `c/iv64_matrix.c`, multithreaded drivers `c/iv64_matrix_mt.h` and
+  `c/iv64_threads.h` (see [Multithreaded CPU kernels](#multithreaded-cpu-kernels)) (`iv64_lin_check`, `iv64_lin_check128`,
   `iv64_det_rho`, `iv64_mul_xp`, `iv64_mul_xp128`, and the untrusted `iv64_approx_inv`,
   `iv64_approx_inv_dd`, `iv64_lu_inv`, `iv64_approx_eig`, `iv64_approx_eig_dd`, `iv64_approx_eig_ns`).
 - Proofs: `RealFPMathlib/RealFPMathlib/{LinAlg,LinSolve,LinDetAlg,LinDet,LinEigAlg,LinEig,LinSolve128,LinEig128}.lean`
@@ -646,6 +647,116 @@ enclosure with no one-to-one matching of disks and eigenvalues, so, for example,
 eigenvalue in this disk" is not available. There is no eigenvector enclosure for nonsymmetric
 matrices and no GPU path for this check. The solver is the untrusted single-threaded C code.
 
+## Multithreaded CPU kernels
+
+The `O(n³)` trusted kernels run on several CPU threads when the matrix is big enough. The
+results are **bit-identical** to the single-thread kernels, so nothing about the proofs
+changes.
+
+**What is parallelized** (C kernels in `c/iv64_matrix.h`, drivers in `c/iv64_matrix_mt.h`,
+thread layer in `c/iv64_threads.h`): `linCheck` / `linOut` (`iv64_lin_check`) and its
+double-double version (`iv64_lin_check128`), `mulXP` (`iv64_mul_xp`, used by `eigCheck` and the
+counting / singular-value checks) and `mulXP128` (`iv64_mul_xp128`), `pdMargins`
+(`iv64_pd_margins`, `isPD`) and `detRho` (`iv64_det_rho`, `detCheck`). The CPU fallback of the
+GPU entry points uses the same drivers. Not parallelized: the untrusted searches (approximate
+inverse, LU, Jacobi and the nonsymmetric eigensolver), which are single-threaded round-to-nearest
+code, and the Lean specifications.
+
+**Why the answer cannot change.** Each kernel is a set of row-range helpers. The single-thread
+kernel runs a helper over all rows; the multithreaded driver runs the same helper over disjoint
+blocks of rows, one phase after another (for `linCheck`: `C = I − RA`, then `res = B − A·Xt`,
+then the outputs, with a join between phases). An output entry is computed by exactly the same
+sequence of directed-rounding operations in the same order as before; no sum is split and no
+reduction is reordered. Threads only decide which core computes which row.
+
+**Trust.** The trusted C kernel is the same code. Scheduling is the only change, so the trust
+statement is unchanged: the proofs trust the Lean compiler and the C kernels, exactly as
+before, and the `@[extern]` / `iv64_by` link to the Lean specifications is untouched. No Lean
+definition or theorem changed, and the axiom audit is unchanged. What is new, and unproved, is
+the scheduling code itself (`c/iv64_threads.h`: the fork-join and the work counter). A bug there
+could only show up as a wrong or missing row, which the tests below would detect; it cannot
+produce a result that the single-thread kernel would not. The tests are listed under
+[Tests](#threading-tests).
+
+**Controls.**
+
+| setting | effect |
+|---|---|
+| `IV64_THREADS=k` (environment) | use at most `k` threads; `1` turns threading off |
+| default | the physical cores available to the process (Linux: distinct sysfs cores in the CPU affinity set; else `sysconf`), capped at 32 |
+| `IV64_MT_MIN_WORK=w` (environment) | a kernel runs threaded only if it does at least `w` interval multiply-adds (default 2¹⁹, about 2 ms of single-thread work with AVX-512); `0` forces threads (used by tests) |
+
+Small problems stay on one thread, so they do not get slower. Threads are started per call
+(fork-join, no pool): at the default threshold the start-up cost is a small fraction of the
+kernel time.
+Build: pthreads on Linux (tested) and other POSIX systems (macOS: not tested). Native Windows, the pure-Lean backend and
+`-DIV64_NO_THREADS` build the single-thread path only (the pure backend has no C kernels at all).
+No Lake option is needed; the Lean runtime already links the thread library.
+
+**Speed** (C backend, AVX-512; seconds, single thread vs default threads; 8 cores here, 20 on
+the GB10 Spark; random interval matrices, `m = n`):
+
+| kernel | n | box, 1 thread | box, 8 threads | speedup | Spark, 1 thread | Spark, 20 threads | speedup |
+|---|---|---|---|---|---|---|---|
+| linCheck | 100 | 0.014 | 0.003 | 4.9× | 0.023 | 0.003 | 6.8× |
+| linCheck128 | 100 | 0.107 | 0.017 | 6.2× | 0.342 | 0.028 | 12.1× |
+| mulXP | 100 | 0.003 | 0.001 | 5.1× | 0.006 | 0.001 | 8.5× |
+| mulXP128 | 100 | 0.031 | 0.005 | 6.0× | 0.093 | 0.008 | 11.0× |
+| pdMargins | 100 | 0.002 | 0.002 | 1.0× | 0.004 | 0.004 | 1.0× |
+| detRho | 100 | 0.003 | 0.001 | 2.4× | 0.005 | 0.001 | 5.2× |
+| linCheck | 200 | 0.110 | 0.018 | 6.3× | 0.184 | 0.015 | 11.9× |
+| linCheck128 | 200 | 0.877 | 0.132 | 6.6× | 2.69 | 0.208 | 13.0× |
+| mulXP | 200 | 0.024 | 0.005 | 4.9× | 0.052 | 0.005 | 11.1× |
+| mulXP128 | 200 | 0.266 | 0.038 | 7.0× | 0.738 | 0.060 | 12.4× |
+| pdMargins | 200 | 0.016 | 0.003 | 4.6× | 0.035 | 0.004 | 7.8× |
+| detRho | 200 | 0.022 | 0.005 | 4.5× | 0.041 | 0.004 | 10.7× |
+| linCheck | 500 | 1.68 | 0.299 | 5.6× | 2.85 | 0.221 | 12.9× |
+| linCheck128 | 500 | 13.4 | 2.02 | 6.7× | 41.7 | 3.03 | 13.7× |
+| mulXP | 500 | 0.417 | 0.063 | 6.6× | 0.805 | 0.060 | 13.5× |
+| mulXP128 | 500 | 3.93 | 0.600 | 6.5× | 11.5 | 0.843 | 13.7× |
+| pdMargins | 500 | 0.286 | 0.041 | 6.9× | 0.545 | 0.039 | 13.9× |
+| detRho | 500 | 0.329 | 0.052 | 6.4× | 0.623 | 0.047 | 13.4× |
+| linCheck | 1000 | 13.6 | 2.08 | 6.5× | 22.8 | 1.68 | 13.5× |
+| linCheck128 | 1000 | 109 | 15.7 | 6.9× | 332 | 24.1 | 13.8× |
+| mulXP | 1000 | 3.97 | 0.588 | 6.8× | 6.56 | 0.473 | 13.9× |
+| mulXP128 | 1000 | 36.9 | 5.48 | 6.8× | 92.6 | 6.77 | 13.7× |
+| pdMargins | 1000 | 2.9 | 0.408 | 7.1× | 4.47 | 0.304 | 14.7× |
+| detRho | 1000 | 2.67 | 0.377 | 7.1× | 4.99 | 0.357 | 14.0× |
+| linCheck | 2000 | 111 | 15.6 | 7.1× | 182 | 13.1 | 13.9× |
+| mulXP | 2000 | 44.4 | 6.26 | 7.1× | 54.6 | 3.53 | 15.4× |
+| pdMargins | 2000 | 36.1 | 5.13 | 7.0× | 40.2 | 2.59 | 15.5× |
+| detRho | 2000 | 21.4 | 2.96 | 7.2× | 39.9 | 2.81 | 14.2× |
+
+Box: Xeon, 8 cores, AVX-512 backend. Spark: GB10, 20 Arm cores (10 Cortex-X925, 10 Cortex-A725), portable backend. Missing rows (128-bit, `n = 2000`) were not run (a single-thread `linCheck128` at `n = 2000` takes 15 to 45 minutes). `pdMargins` at `n = 100` is below the size threshold and runs on one thread.
+
+
+Speedups are close to the core count once `n ≥ 200` (6–7× on 8 cores, 13–15× on the Spark's 20
+cores, which are 10 fast and 10 slower ones, so 20 is not a clean multiple). With `IV64_THREADS=10`
+the Spark gives 8–10×. Small
+sizes are served by the threshold. The binary64 and double-double kernels scale alike.
+End to end from Lean (`lake exe mtlin_bench`, including the untrusted certificate search, which
+stays single-threaded): on this box `linCheck` for `n = 1000`, `m = n` goes from 13.5 s to 2.6 s,
+and `mulXP` from 4.2 s to 0.8 s. The certificate search then dominates (`mkLinCert` for
+`n = 1000`, `m = n` takes about a minute), so whole `solveCheck` calls speed up less than the
+check itself.
+
+### Threading tests
+
+- `tests/mtlin/mt_test.c` (standalone, `tests/mtlin/build.sh`): for every parallelized kernel,
+  random, Hilbert-like and special-value (±∞, NaN, ±0, subnormal) inputs, `n` in
+  0, 1, 2, 3, 5, 7, 16, 17, 31, 64, 100, 129, 200, 257 (primes and non-multiples of the block
+  size), `m` in 1, 3, `n`, and 2, 3, 5, 8, 13 threads plus the default: 4536 comparisons,
+  60 364 224 output entries, 0 bit mismatches against the single-thread kernel. Also run with the
+  portable `-DIV64_FORCE_RNERR` backend (0 mismatches), and under ThreadSanitizer (no report).
+  `mt_test hashes` shows that the row-range refactor of the single-thread kernels gives the same
+  bits as the previous kernels (756 of 756 hashes equal).
+- `lake exe interval64_tests` with `IV64_MT_MIN_WORK=0` (threads on for every size),
+  `IV64_THREADS=1` and the default: all C-versus-Lean-specification linear-algebra checks
+  (`linOut` / `detRho` 336 cases, `linOut128C` 72, `pdMargins` 120, the GPU-fallback paths 288 and
+  189) pass with 0 mismatches, and the three runs print identical results.
+- `lake exe mtlin_bench` prints a hash of each check's output floats; the hashes are the same for
+  `IV64_THREADS=1` and the default.
+
 ## GPU (opt-in)
 
 The trusted checks spend almost all their time in a few `O(n³)` interval matrix products:
@@ -758,11 +869,12 @@ round-to-nearest products and residual refinement also move to the GPU.
 
 What this means, honestly:
 
-- **The baseline is one core.** The C kernels are single-threaded. A multithreaded CPU
-  kernel (not written) would divide the CPU column by about the core count: the GB10 Spark
-  has 20 cores, and a typical x86 desktop has 8 to 16. Against all cores, the GPU's lead in
-  binary64 would shrink to about 2–5×. Double-double keeps more of its lead, because
-  double-double arithmetic does much more work per entry.
+- **The CPU column above is one core.** The C kernels are now multithreaded (see
+  [Multithreaded CPU kernels](#multithreaded-cpu-kernels)), which divides the CPU time by about the
+  core count (the GB10 Spark has 20 cores, a typical x86 desktop 8 to 16). The GPU table was
+  measured with a single CPU thread; against all cores the GPU's lead in binary64 shrinks to
+  about 2–5×. Double-double keeps more of its lead, because double-double arithmetic does much
+  more work per entry.
 - **The GB10 is weak at fp64.** The kernels are fp64-throughput bound. Shared-memory tiling
   was tried and gave nothing. A data-centre GPU with full-rate fp64 (H100, B200) should be
   several times faster, but this has not been measured.
