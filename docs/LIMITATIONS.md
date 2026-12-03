@@ -3,6 +3,16 @@
 Current as of December 2026. These are known gaps, not bugs in soundness:
 every proof that succeeds is checked by Lean, and the axiom audit runs in the default build.
 
+## Trust: no kernel mode for linear algebra
+- The tactics are kernel-checked by default, but the verified linear algebra of `Interval64.Lin`
+  (solve, inverse, determinant, eigenvalues, singular values, least squares, nonsymmetric
+  eigenvalues), the matrix exponential, sparse CSR systems, all `…Gpu` variants and
+  `interval_grid` can only be closed with `native_decide`. Their checks compute on `Float`, which
+  the kernel cannot reduce. Such proofs trust the Lean compiler and the C kernels (plus the
+  thread drivers, and the GPU stack when a GPU is used). `pos_def` and the `Interval64.Mat`
+  checks (`lamMinGt`, `pdCheck`) are the exceptions: they are kernel-checked. Table:
+  [SOUNDNESS.md](SOUNDNESS.md#which-features-the-kernel-checks).
+
 ## Extension registry (`Registry.lean`)
 - Registered functions must be unary (`f a`), and their derivatives must be built from built-in functions.
 - There is no C fast path for registered functions; they are evaluated through the Lean spec.

@@ -5,9 +5,15 @@
 
 **realfp** is a Lean 4 library for proving facts about real numbers with interval
 arithmetic. It uses hardware directed rounding (IEEE 754 binary64), so bounds
-are both fast and rigorous. By default the tactics are checked by the Lean
-kernel and depend only on Lean's standard axioms (`propext`, `Classical.choice`,
-`Quot.sound`).
+are both fast and rigorous. By default the tactics (`realfp`, `interval`, roots,
+integrals, sums, eventual bounds, `pos_def`, `realfp_sos`) are checked by the
+Lean kernel and depend only on Lean's standard axioms (`propext`,
+`Classical.choice`, `Quot.sound`). The verified linear algebra (solve, inverse,
+determinant, eigenvalues, singular values, least squares, nonsymmetric
+eigenvalues, matrix exponential, sparse systems, and their GPU variants) and
+`interval_grid` have **no kernel mode**: they are closed with `native_decide`,
+which also trusts the Lean compiler and the C (or GPU) kernels. The
+per-feature table is in [docs/SOUNDNESS.md](docs/SOUNDNESS.md#which-features-the-kernel-checks).
 
 Typical uses are inequalities over a box, existence or uniqueness of roots,
 integral bounds, positive definiteness, and minima or maxima. When binary64's

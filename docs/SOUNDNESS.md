@@ -1,8 +1,14 @@
 # How realfp stays sound
 
-A theorem proved with realfp should be exactly as trustworthy as any other
-Lean + Mathlib theorem, unless you ask for more speed with `trust := native`.
-This page explains how that is arranged and what each mode trusts.
+A theorem proved with realfp's tactics should be exactly as trustworthy as any
+other Lean + Mathlib theorem, unless you ask for more speed with
+`trust := native`. Some features have **no** kernel mode at all: the verified
+linear algebra of `Interval64.Lin` (solve, inverse, determinant, eigenvalues,
+singular values, least squares, nonsymmetric eigenvalues, the matrix
+exponential, sparse CSR systems, and their GPU variants) and `interval_grid` are
+closed with `native_decide` only. The [table below](#which-features-the-kernel-checks)
+lists every feature. This page explains how that is arranged and what each mode
+trusts.
 
 ## The design: spec in Lean, speed in C, checking in the kernel
 
@@ -30,11 +36,46 @@ dyadic intervals). These are **proved equal** to the specification
 (`Interval64Proofs/KernelEq.lean`, `KernelFloat.lean`, `KernelInterval.lean`,
 and `RealFPMathlib/I128*.lean`), so speed costs nothing in trust.
 
-## Kernel mode (the default)
+## Which features the kernel checks
+
+"Kernel" means the check is closed by `decide +kernel` (or an `eagerReduce`
+term) and the theorem depends only on `propext`, `Classical.choice`,
+`Quot.sound`. "Native" means `native_decide`, whose extra trust is listed in
+[Native mode](#native-mode-trust--native-opt-in). The middle column is taken from
+the code (`RealFPMathlib/Trust.lean`, each tactic's closing step) and from
+`#print axioms` on the shipped examples.
+
+| feature | kernel check? | native mode | what a native proof additionally trusts |
+|---|---|---|---|
+| `realfp`, `interval` (binary64 bounds, signs, `≠`), `#realfp_min`/`#realfp_max` and minimisation | **yes, default** (`KF`/`KI` kernel mirrors, proved equal to the spec) | opt in: `(trust := native)` / `realfp.native` | compiler + the compiled check (¹) |
+| `(precision := 128)` versions of the above | **yes, default** (`Interval128.Dy` dyadic mirror) | opt in | compiler + the compiled check (¹) |
+| `root_exists`, `root_unique` (Krawczyk, 64 and 128 bit) | **yes, default** | opt in | compiler + the compiled check (¹) |
+| `integral_bound` (quadrature, Taylor models) | **yes, default** (`eagerReduce`) | opt in | compiler + the compiled check (¹) |
+| `sum_bound`, `eventually_bound` | **yes, default** | opt in | compiler + the compiled check (¹) |
+| `pos_def` (exact rational `LDLᵀ` congruence) and the `Interval64.Mat` checks such as `lamMinGt`, `pdCheck` | **yes, default** (`KM` kernel mirror; e.g. `lamMinGt_hilbI3 : … := by decide +kernel`) | opt in | compiler + the compiled check (¹) |
+| `realfp_sos` (exact check over `ℚ`) | **yes, default** | opt in: `(native := true)` | compiler (`RealFPSOSNative`, precompiled Lean; no C kernel) |
+| `Interval64.Lin`: `linCheck`/`solveCheck`, inverse, `detRho`, `eigCheck`/`eigIsPD`, counting, eigenvectors, singular values, `cond2`, least squares / minimum norm / rank, nonsymmetric (`nsCheck`, Hurwitz, Schur), double-double (`…128`) variants | **no**: the checks compute on `Float`/`FloatArray`, which the kernel cannot reduce (tried: `decide +kernel` on `eigIsPD (ratMat 2 a2)` gets stuck at `Float.toModel`) | **required** (`by native_decide`) | compiler + matrix C kernels (`c/iv64_matrix.{h,c}`) + the pthread drivers (`c/iv64_matrix_mt.h`, `c/iv64_threads.h`) when `n` is large; pure build: the Lean code compiled by the Lean compiler |
+| matrix exponential (`expmCheck`, `expmWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_mul_ii`, row-multithreaded) |
+| sparse CSR (`spLinCheck`, `spSolveCheck`, `spSolveWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_spmv`, `iv64_sp_lower/upper`, `iv64_sp_lin`) |
+| GPU variants (`…Gpu`: `linCheckGpu`, `eigIsPDGpu`, `countsOKGpu`, `svMinGtGpu`, `nsCheckGpu`, `sigMinGtGpu`, …) | **no** | **required** | when a GPU is used: the CUDA kernels (same source as the C kernels, compiled by NVRTC at run time), NVRTC, the CUDA driver and the GPU; otherwise the multithreaded C kernels (pure build: Lean code). Each `…Gpu` check is proved equal to its CPU check (`…Gpu_eq`), so the statement is the same |
+| `interval_grid` (`RealFPGrid`, opt in) | **no** | **always** | compiler + the C checker `RealFPMathlib/c/grid_tape.c` + scalar C kernels. The GPU search tool `realfp-grid` is never trusted ([GPU.md](GPU.md#trust-what-a-proof-depends-on)) |
+
+(¹) What runs under `native_decide` depends on the tactic. `interval` / `realfp`
+and `pos_def` run the compiled `Nat`-level kernel mirror (Lean code only, no C).
+`sum_bound`, `integral_bound` and the other native checks on `Interval64` /
+`Interval128` values run the binary64 / double-double kernels: the C kernels in a
+C build, the pure-Lean kernels in the pure build.
+
+In every row the Boolean checker itself is a Lean definition proved sound over
+`ℝ` with standard axioms only; the rows differ only in how `check = true` is
+established.
+
+## Kernel mode (the default for the tactics)
 
 `realfp`, `interval`, `root_exists`, `root_unique`, `integral_bound`,
-`pos_def` and the optimisation tactics default to `trust := kernel`. The
-resulting theorem depends only on Lean's three standard axioms:
+`sum_bound`, `eventually_bound`, `pos_def`, `realfp_sos` and the optimisation
+tactics default to kernel checking. The resulting theorem depends only on
+Lean's three standard axioms:
 
 ```
 propext, Classical.choice, Quot.sound
@@ -66,11 +107,31 @@ Lean 4.36). The proof then additionally trusts:
   are correctly rounded in the current rounding mode. realfp's transcendental
   bounds run them with the rounding mode set toward −∞ or +∞
   (`c/iv64_transc.c`).
+- **The multithreaded drivers** (`c/iv64_matrix_mt.h`, `c/iv64_threads.h`,
+  POSIX threads): for large matrices the trusted matrix kernels run the same
+  row-range code on several threads. The trust is that the drivers split the
+  rows correctly and join all threads before the result is read, and that the
+  thread library works. Native Windows, the pure build and `-DIV64_NO_THREADS`
+  have no threads.
+- **The GPU path, when it is used** (`c/iv64_gpu.c`, `c/iv64_gpu_kernels.cuh`;
+  `…Gpu` functions only): the CUDA kernels, NVRTC (which compiles them at run
+  time), the CUDA driver and the GPU hardware. Their results are tested to be
+  bit-identical to the C kernels. Without a usable GPU, or with
+  `REALFP_NO_GPU=1`, the `…Gpu` functions run the multithreaded C kernels and
+  nothing GPU-related is trusted.
+- **In the pure-Lean build** (`IV64_BACKEND=pure`, the default on native
+  Windows): there is no C code. `native_decide` then trusts the Lean compiler
+  and the pure-Lean kernels (`Interval64/Pure.lean`, attached with
+  `@[iv64_by]`): the scalar `+ − × ÷ √` use error-free transformations and are
+  **tested**, not proved, against the specification; vector and matrix kernels
+  run the Lean specification itself ([PURE_LEAN.md](PURE_LEAN.md)).
 - That the shared library Lake loads is the one built from these sources.
 
-Native mode is meant for very large certificates (for example the four-body
-showcase). Everything in the library itself, and every tactic default, is
-kernel-checked.
+For the tactics, native mode is an opt-in for very large certificates (for
+example the four-body showcase); every tactic default is kernel-checked. For
+`Interval64.Lin`, the matrix exponential, sparse systems, the GPU variants and
+`interval_grid`, native mode is the only mode (see the table above). The core
+library's own theorems (the soundness proofs) are all kernel-checked.
 
 ## The axiom audit
 
@@ -108,6 +169,13 @@ mode depends on it for soundness:
 - `tests/test_transc.c` and `tests/test_func.c` check the transcendental bounds
   against high-precision mpmath oracles (`tests/*_oracle.txt`, generated by
   `scripts/gen_*_oracle.py`).
+- `tests/mtlin` compares every multithreaded driver with the single-thread
+  kernel bit for bit; `tests/gpulin/gpucount_test` compares the GPU entry
+  points (or, without a GPU, their CPU fallback) with the CPU kernels;
+  `tests/gpulin/gpulin_bench test` compares the GPU linear-solve kernels (needs
+  a GPU).
+- `scripts/run_native_tests.sh` runs all of the standalone C tests above for
+  one backend (`BACKEND=avx512` or `portable`); CI runs it.
 - `RealFPMathlib/Tests/KernelNativeAgree.lean` is a regression test that the
   kernel and compiled evaluations of a checker agree, and that a bound just past
   the true enclosure is rejected in both modes.
@@ -115,13 +183,22 @@ mode depends on it for soundness:
 ## Continuous integration
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request
-to `main`: it builds the core library and proofs, runs both test executables,
-runs `scripts/check_axioms.sh`, builds `RealFPMathlib.AxiomAuditCore` (which
-elaborates the whole library, Demo and Tests), and checks that every tutorial
-snippet compiles. `.github/workflows/examples.yml` builds all examples and the
-full axiom audit weekly and on demand. GitHub's runners may lack AVX-512, so CI
-builds the portable backend; both backends are bit-identical to the
-specification.
+to `main`, on x86_64 and aarch64 runners: it builds the core library and proofs,
+runs both test executables, runs `scripts/check_axioms.sh`, builds
+`RealFPMathlib.AxiomAuditCore` (which elaborates the whole library, Demo and
+Tests), runs the standalone C tests (`scripts/run_native_tests.sh`), the grid and
+SOS tool smoke tests, and checks that every tutorial snippet compiles.
+`.github/workflows/examples.yml` builds all examples and the full axiom audit
+weekly and on demand. GitHub's runners may lack AVX-512, so the main jobs build
+the portable backend. The AVX-512 backend has its own job: it runs the
+standalone C tests with `BACKEND=avx512`, natively when the runner's CPU has
+AVX-512 and otherwise under Intel SDE (an instruction-set emulator). Only when
+the runner has AVX-512 natively does that job also run `interval64_tests` and
+`interval128_tests` with the AVX-512 backend (building the library runs C kernels
+at elaboration time, so it is not done under the emulator). A further job runs
+everything natively on a self-hosted runner labelled `avx512`; it is skipped
+unless the repository variable `AVX512_RUNNER` is `true`. On the maintainer's
+AVX-512 machine the full suite is run by hand before each release.
 
 ## What realfp does not protect against
 
@@ -131,4 +208,4 @@ specification.
 - In native mode only: the items listed under *Native mode* above.
 
 If you find a theorem that realfp proves but that is false, please report it
-as a soundness bug; see [CONTRIBUTING](../CONTRIBUTING.md).
+privately as a soundness bug; see [SECURITY.md](../SECURITY.md).
