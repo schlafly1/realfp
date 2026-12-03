@@ -1098,7 +1098,7 @@ condition number (Gram route). GPU: `lsqCheckGpu`, `lsqSolveGpu`, `sigMinGtGpu`,
 
 `expm?` / `expmWithin` enclose `exp A'` (Mathlib's `NormedSpace.exp`, the matrix exponential)
 for a real square point matrix or for **every** real matrix in an interval box. Not in a
-release yet (branch `wip-matrix`).
+release yet (on `main` only).
 
 - Lean (computation): `Interval64/LinExpm.lean` (namespace `Interval64.Lin`, no Mathlib).
 - C kernel: `iv64_mul_ii` (interval × interval product, `c/iv64_matrix.c`; row-parallel,
@@ -1162,7 +1162,7 @@ statement). There is no double-double variant and no `decide` (kernel) path.
 `ISparse` stores an interval matrix in CSR form (row pointers, column indices, `lo`/`hi`
 values; entries outside the pattern are exactly `0`). Banded, diagonal, triangular and general
 sparse matrices are built with `ISparse.band n kl ku f`, `diag`, `ofRows`, `ofIMat`,
-`ofRatCSR` (exact rational CSR data). Not in a release yet (branch `wip-matrix`).
+`ofRatCSR` (exact rational CSR data). Not in a release yet (on `main` only).
 
 - Lean (computation): `Interval64/Sparse.lean` (namespaces `Interval64.ISparse`,
   `Interval64.Lin`; no Mathlib).
