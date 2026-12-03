@@ -86,59 +86,48 @@ def prof (what : String) (n : Nat) : IO Unit := do
   | _ => IO.println s!"unknown {what}"
 
 /-- End-to-end CPU-path vs GPU-path timing with result equality (`e2e<what> n`). The CPU path runs
-    its C kernels with `IV64_THREADS` threads; set `REALFP_NO_GPU=1` to time the GPU-path code on the
-    multithreaded C fallback. -/
+    its C kernels with `IV64_THREADS` threads; `REALFP_NO_GPU=1` runs the GPU-path code on the C
+    fallback kernels. `SKIP_CPU=1`: time the GPU path only. -/
 def e2e (what : String) (n : Nat) : IO Unit := do
-  let rep (name : String) (c g : Float) (same : Bool) :=
-    IO.println s!"{what} n={n} {name}: cpu {fmt c} ms, gpu-path {fmt g} ms, speedup {fmt (c / g)}x, same={same}"
+  let skip := (← IO.getEnv "SKIP_CPU").isSome
+  let cmp {α : Type} (name : String) (eq : α → α → Bool) (c g : Unit → α) : IO Unit := do
+    let (b, tg) ← timeMs g
+    if skip then
+      IO.println s!"{what} n={n} {name}: gpu-path {fmt tg} ms (cpu skipped)"
+    else
+      let (a, tc) ← timeMs c
+      IO.println s!"{what} n={n} {name}: cpu {fmt tc} ms, gpu-path {fmt tg} ms, speedup {fmt (tc / tg)}x, same={eq a b}"
   match what with
   | "e2ecount" =>
     let A := randSym n 7 1e-12
     let (X, tx) ← timeMs fun _ => eigX A
     IO.println s!"{what} n={n} eigX(Jacobi, untrusted, shared) {fmt tx} ms"
     let ts := sepPoints n (eigMu A)
-    let (a, c1) ← timeMs fun _ => eigSepCheck A X ts
-    let (b, g1) ← timeMs fun _ => eigSepCheckGpu A X ts
-    rep s!"eigSepCheck({n+1} queries)" c1 g1 (a == b)
+    cmp s!"eigSepCheck({n+1} queries)" (· == ·) (fun _ => eigSepCheck A X ts) (fun _ => eigSepCheckGpu A X ts)
     let qs : List CountQ := [((1 : Rat) / 3, onesF n, n / 2)]
-    let (a, c2) ← timeMs fun _ => countsOK A X qs
-    let (b, g2) ← timeMs fun _ => countsOKGpu A X qs
-    rep "countsOK(1 query)" c2 g2 (a == b)
+    cmp "countsOK(1 query)" (· == ·) (fun _ => countsOK A X qs) (fun _ => countsOKGpu A X qs)
   | "e2ebnds" =>
     let A := randSym n 7 1e-12
-    let (a, c1) ← timeMs fun _ => eigBnds A
-    let (b, g1) ← timeMs fun _ => eigBndsGpu A
-    rep "eigBnds" c1 g1 (a == b)
+    cmp "eigBnds" (· == ·) (fun _ => eigBnds A) (fun _ => eigBndsGpu A)
   | "e2esv" =>
     let A := randMat n 11 1e-12
-    let (a, c1) ← timeMs fun _ => svBounds A
-    let (b, g1) ← timeMs fun _ => svBoundsGpu A
-    rep "svBounds" c1 g1 (a == b)
-    let (a, c2) ← timeMs fun _ => svMinGt A (1/1000000)
-    let (b, g2) ← timeMs fun _ => svMinGtGpu A (1/1000000)
-    rep "svMinGt" c2 g2 (a == b)
+    cmp "svBounds" (· == ·) (fun _ => svBounds A) (fun _ => svBoundsGpu A)
+    cmp "svMinGt" (· == ·) (fun _ => svMinGt A (1/1000000)) (fun _ => svMinGtGpu A (1/1000000))
   | "e2ens" =>
     let A := randMat n 13 1e-12
     let (c, tc) ← timeMs fun _ => mkNsCert A
     IO.println s!"{what} n={n} mkNsCert(untrusted, shared) {fmt tc} ms"
-    let (a, c1) ← timeMs fun _ => nsCheck A c
-    let (b, g1) ← timeMs fun _ => nsCheckGpu A c
-    rep "nsCheck" c1 g1 (a == b)
+    cmp "nsCheck" (· == ·) (fun _ => nsCheck A c) (fun _ => nsCheckGpu A c)
+    cmp "nsOK(incl. certificate)" (· == ·) (fun _ => nsOK A) (fun _ => nsOKGpu A)
   | "e2elsq" =>
     let A := randRect (2 * n) n 17 1e-12
     let b := randRect (2 * n) 1 19 1e-12
-    let (a, c1) ← timeMs fun _ => (lsqSolve A b).ok
-    let (b', g1) ← timeMs fun _ => (lsqSolveGpu A b).ok
-    rep s!"lsqSolve({2*n}x{n})" c1 g1 (a == b')
-    let (G1, c2) ← timeMs fun _ => gramI A
-    let (G2, g2) ← timeMs fun _ => gramIGpu A
-    let sameG := G1.lo.size == G2.lo.size &&
+    cmp s!"lsqSolve({2*n}x{n}).ok" (· == ·) (fun _ => (lsqSolve A b).ok) (fun _ => (lsqSolveGpu A b).ok)
+    let sameM (G1 G2 : IMat) : Bool := G1.lo.size == G2.lo.size &&
       (List.range G1.lo.size).all fun k =>
         (G1.lo[k]!).toBits == (G2.lo[k]!).toBits && (G1.hi[k]!).toBits == (G2.hi[k]!).toBits
-    rep s!"gramI({2*n}x{n})" c2 g2 sameG
-    let (a, c3) ← timeMs fun _ => sigMinGt A (1/10)
-    let (b', g3) ← timeMs fun _ => sigMinGtGpu A (1/10)
-    rep "sigMinGt" c3 g3 (a == b')
+    cmp s!"gramI({2*n}x{n})" sameM (fun _ => gramI A) (fun _ => gramIGpu A)
+    cmp "sigMinGt" (· == ·) (fun _ => sigMinGt A (1/10)) (fun _ => sigMinGtGpu A (1/10))
   | _ => IO.println s!"unknown {what}"
 
 def main (args : List String) : IO Unit := do
