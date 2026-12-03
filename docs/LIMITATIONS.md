@@ -1,6 +1,6 @@
 # Known limitations
 
-Current as of November 2026. These are known gaps, not bugs in soundness:
+Current as of December 2026. These are known gaps, not bugs in soundness:
 every proof that succeeds is checked by Lean, and the axiom audit runs in the default build.
 
 ## Extension registry (`Registry.lean`)
@@ -92,6 +92,7 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 ## Roots
 - `∃!` for systems needs Krawczyk to contract on the chosen box.
 
+## Backends, platforms and Python
 - The pure-Lean backend (no C compiler, native Windows) is slower than C and its directed rounding is
   tested rather than proved against hardware ([PURE_LEAN.md](PURE_LEAN.md)). The Lean v4.36.0
   toolchain has not been run natively on Windows by the maintainers (Windows Smart App Control
@@ -99,8 +100,10 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   `windows-latest`.
 - The multithreaded CPU linear-algebra kernels are POSIX C builds only; native Windows and the
   pure-Lean backend are single-threaded, as are the untrusted searches ([LINALG.md](LINALG.md#multithreaded-cpu-kernels)).
-- The Python package is installed from GitHub, not PyPI ([PYPI.md](PYPI.md)); it needs Lean/elan, and
+- The Python package on PyPI contains only the Python side and has only released versions
+  ([PYPI.md](PYPI.md)); it needs Lean/elan, and
   `interval_grid` and Taylor-model integration are not wrapped yet ([PYTHON.md](PYTHON.md)).
+
 ## Verified linear algebra
 - Linear systems and determinants need `cond(A)·2⁻⁵³·n < 1` roughly; Hilbert works up to
   `n = 11` and fails at `n = 12`. There is no kernel (`decide`) path. Least-squares and

@@ -91,8 +91,10 @@ def cArchArgsOf (force : Bool) : Array String :=
 
 def cArchArgs : Array String := cArchArgsOf forceRnErr
 
-/-- The C compiler: `$CC` if set, else the first of `cc`, `gcc`, `clang` that runs
-    (an error with installation hints if there is none).
+/-- The C compiler: `$CC` if set, else the first of `cc`, `gcc`, `clang` that compiles a file
+    including the C library headers (the same probe, `ccWorksIO`, that selects the C backend in
+    `haveWorkingCC`, so the compiler used for the build is one that passed it; an error with
+    installation hints if there is none).
     Lean's bundled `clang` cannot be used: the toolchain ships no C library headers
     (`math.h`, `fenv.h`, …), so a system C compiler is required. -/
 def cCompiler : IO String := do
@@ -100,8 +102,7 @@ def cCompiler : IO String := do
     if !c.isEmpty then return c
   for c in ["cc", "gcc", "clang"] do
     try
-      let out ← IO.Process.output { cmd := c, args := #["--version"] }
-      if out.exitCode == 0 then return c
+      if ← ccWorksIO c then return c
     catch _ => pure ()
   throw <| IO.userError <|
     "realfp needs a C compiler with the C library headers (Lean's bundled clang has none), " ++

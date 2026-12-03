@@ -7,7 +7,7 @@ between minor versions.
 ## Unreleased
 
 - **GPU paths for counting, singular values, nonsymmetric eigenvalues and least squares**
-  (branch `wip-gpu`, `Interval64/LinGpu2.lean`): `countsOKGpu`, `eigSeparatedGpu`, `eigBndsGpu`,
+  (`Interval64/LinGpu2.lean`): `countsOKGpu`, `eigSeparatedGpu`, `eigBndsGpu`,
   `eigCountInGpu`, `eigMinGtGpu` / `eigMaxLtGpu` / `eigCountPDGpu`, `eigVecCertOKGpu`,
   `svMaxLtGpu`, `svMinGtGpu`, `cond2LeGpu`, `svBoundsGpu`, `nsCheckGpu`, `nsOKGpu`, `rhoLeGpu`,
   `reLeGpu`, `hurwitzCheckGpu`, `schurCheckGpu`, `lsqCheckGpu`, `mnCheckGpu`, `lsqSolveGpu`,
@@ -21,7 +21,7 @@ between minor versions.
   `eigBndsGpu_sound`, `svBoundsGpu_sound` (standard axioms). Tests: `gpu2Tests`,
   `tests/gpulin/gpucount_test` (351 cases, 0 mismatches CPU / multithreaded / GPU; clean under
   compute-sanitizer), `lake exe gpucount_bench`. See [docs/LINALG.md](docs/LINALG.md#counting-singular-values-nonsymmetric-and-least-squares-on-the-gpu).
-- **Matrix exponential** (branch `wip-matrix`): `Interval64.Lin.expm?` / `expmCheck` /
+- **Matrix exponential**: `Interval64.Lin.expm?` / `expmCheck` /
   `expmEncl` / `expmWithin` enclose `exp A'` for a point or interval matrix by scaling and
   squaring with a Taylor polynomial and a proved tail bound; new C kernel `iv64_mul_ii`
   (interval × interval product, row-parallel, bit-identical). Soundness `RealFP.Lin.expm_mem`,
@@ -29,7 +29,7 @@ between minor versions.
   `Examples/LinExpm.lean`; Python `realfp.expm`. Tests: `expmTests` (mulII C vs spec, exact
   cases) and an mpmath comparison on 92 matrices (0 failures). See
   [docs/LINALG.md](docs/LINALG.md#matrix-exponential).
-- **Sparse and structured matrices** (branch `wip-matrix`): `Interval64.ISparse` (CSR interval
+- **Sparse and structured matrices**: `Interval64.ISparse` (CSR interval
   matrices; `band`, `diag`, `ofRows`, `ofIMat`, `ofRatCSR`) with certified `spmv`,
   `spResidual`, triangular solves `lowerSolve` / `upperSolve` (`lowerOK` / `upperOK`), and the
   sparse linear-system check `spLinCheck` / `spSolveCheck` / `spSolveWithin` (`I − R A` and the

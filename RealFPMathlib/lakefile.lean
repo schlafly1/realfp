@@ -48,23 +48,33 @@ lean_lib RealFPMathlibSlow where
 the C batch checker `c/grid_tape.c`) and the Mathlib layer (`RealFPGrid`: soundness theorems and
 the `interval_grid` tactic). No GPU or CUDA is needed: the search tool `grid/` is separate. -/
 
+/-- The C compiler for the grid's batch checker, chosen as in the core lakefile: `$CC` if set,
+    else the first of `cc`, `gcc`, `clang` that runs. `none` when there is none. -/
+def cCompiler? : IO (Option String) := do
+  if let some c ← IO.getEnv "CC" then
+    if !c.isEmpty then return some c
+  for c in ["cc", "gcc", "clang"] do
+    try
+      let out ← IO.Process.output { cmd := c, args := #["--version"] }
+      if out.exitCode == 0 then return some c
+    catch _ => pure ()
+  return none
+
 /-- The C batch checker. No backend flags: it calls realfp's `iv64_dir_*` kernels (from the core
     library), so it uses whatever backend the core was built with. -/
 target grid_tape.o pkg : System.FilePath := do
   let oFile := pkg.buildDir / "c" / "grid_tape.o"
   let srcJob ← inputTextFile <| pkg.dir / "c" / "grid_tape.c"
   let weakArgs := #["-I", (← getLeanIncludeDir).toString]
+  let some cc ← cCompiler?
+    | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
   buildO oFile srcJob weakArgs
-    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] "cc"
+    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
 
-/-- Is there a C compiler (`cc`)? Without one (native Windows, pure-Lean core build) the grid's C
+/-- Is there a C compiler (`$CC`, `cc`, `gcc`, `clang`)? Without one (native Windows, pure-Lean core build) the grid's C
     batch checker cannot be built; the archive is then empty and `RealFPGridNative` is unusable
     (the rest of the package does not need it). -/
-def haveCC : IO Bool := do
-  try
-    let out ← IO.Process.output { cmd := "cc", args := #["--version"] }
-    return out.exitCode == 0
-  catch _ => return false
+def haveCC : IO Bool := return (← cCompiler?).isSome
 
 extern_lib librealfpgrid pkg := do
   let lib := pkg.staticLibDir / nameToStaticLib "realfpgrid"
