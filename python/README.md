@@ -35,16 +35,22 @@ realfp.eigenvalues(A, pd=True)                       # eigCheck + positive defin
 realfp.prove_sos("2*x*y <= x**2 + y**2")             # cvxpy SDP, exact rational certificate, kernel check
 realfp.finite_sum("1/i**2", "i", 1, 100, lo="pi**2/6 - 1/100")
 realfp.eventually("n**3 <= 2**n", cutoff=10)
+realfp.root("cos(x) == x", (0, 1), digits=19)         # mpmath finds it, Lean proves exactly one root in a 1e-19 box
+realfp.root_system(["x**2 + y**2 == 4", "x*y == 1"], {"x": (1, 2), "y": (0.2, 1)}, digits=28)
+realfp.bound("sqrt(2)", lo="1.4142135623730950488", hi="1.4142135623730950489",
+             domain={"x": (0, 1)}, precision=128)     # 128-bit interval path (about 38 digits)
 ```
 
 ```bash
 python -m realfp check Foo.lean          # judge any Lean file (axioms of every theorem)
 python -m realfp bound "exp(x)" --hi "1 + x + x**2" --var x=0:1
 python -m realfp eventually "n**3 <= 2**n" --cutoff 10
+python -m realfp root "cos(x) == x" --in=0:1 --digits 19      # 128-bit path chosen for digits > 12
+python -m realfp bound "sqrt(2)" --lo 1.4142135623730950488 --var x=0:1 --precision 128
 ```
 
 You need `lake` ([elan](https://github.com/leanprover/elan)) and Lean 4.36 / Mathlib (a project from `realfp.init`).
-Full documentation: [docs/PYTHON.md](../docs/PYTHON.md) (Quickstart, what `proved` means, finite sums, eventual bounds).
+Full documentation: [docs/PYTHON.md](../docs/PYTHON.md) (Quickstart, what `proved` means, finite sums, eventual bounds, roots and the 128-bit path).
 Examples: [examples/python](../examples/python). A future PyPI release: [docs/PYPI.md](../docs/PYPI.md).
 Tests: `python -m pip install -e ".[test,mpmath,scipy]" && python -m pytest` (the Lean tests are skipped without a runnable `lake`). CI: `.github/workflows/python.yml` (Linux offline + Lean tests, Windows offline + doctor).
 On native Windows with Smart App Control, use `python -m pip`, `python -m pytest` and `python -m realfp`: venv `Scripts\\*.exe` entry points are unsigned and may be blocked. The pinned Lean v4.36.0 toolchain may also be blocked; WSL is the fast path. See [docs/PYTHON.md](../docs/PYTHON.md#windows-and-the-pure-lean-backend).

@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
 
 from . import __version__
@@ -243,9 +242,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 raise SystemExit(f"realfp: bad --in {args.interval!r}; expected LO:HI") from None
             r = R.root(args.equation, (lo.strip(), hi.strip()), var=args.var, unique=not args.exists,
                        digits=args.digits, trust=trust, **popt, **kw)
-            if "box" in r.extra and not getattr(args, "json", False):
-                a, b = r.extra["box"]
-                print(f"box: [{R._dec(a)}, {R._dec(b)}]")
+            if "box_text" in r.extra and not getattr(args, "json", False):
+                print("box:", r.extra["box_text"])
         elif args.cmd == "system":
             from . import roots as R
             st = {}
@@ -257,9 +255,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 st[k.strip()] = v.strip()
             r = R.root_system(args.equations, _domain(args.var), unique=not args.exists,
                               digits=args.digits, start=st or None, trust=trust, **popt, **kw)
-            if "box" in r.extra and not getattr(args, "json", False):
-                for v, (a, b) in r.extra["box"].items():
-                    print(f"box {v}: [{R._dec(Fraction(a))}, {R._dec(Fraction(b))}]")
+            if "box_text" in r.extra and not getattr(args, "json", False):
+                print("box:", r.extra["box_text"])
         elif args.cmd == "exclude":
             from . import roots as R
             r = R.no_root(args.expr, _domain(args.var), args.value, trust=trust, **popt, **kw)

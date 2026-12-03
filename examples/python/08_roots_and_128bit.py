@@ -17,7 +17,7 @@ def timed(title, call):
     t = time.time()
     r = call()
     show(title, r)
-    print(f"    box: {r.extra['box']}" if "box" in r.extra else "", f"({time.time() - t:.1f} s)")
+    print(f"    box proved: {r.extra['box_text']}   ({time.time() - t:.1f} s)")
     return r
 
 

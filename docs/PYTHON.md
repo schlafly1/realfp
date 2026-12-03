@@ -162,6 +162,61 @@ bound) and `min ≤ upper` (a witness point), with the estimate rounded outward 
 decimals. Options (`trust`, `depth`, `maxBoxes`, `order`, `chunk`, `precision`, `deriv`) are
 passed to the tactic.
 
+### Roots, exclusion and the 128-bit path ([REFERENCE](REFERENCE.md#precision-128-precision--128))
+
+Python searches (`mpmath`, untrusted) and writes the claim; Lean's `root_unique` / `root_exists`
+tactics prove it. For one variable they use a certified sign change plus a strict sign of `f'`
+(`∃!`); for a square system they use a Krawczyk test (128-bit interval arithmetic inside). A box
+that misses the root, or that holds two roots when `unique=True`, is simply **not proved**.
+
+```python
+realfp.root("x**2 - 2", (1, 2))                        # ∃! x ∈ [1, 2], x² - 2 = 0   (binary64 endpoints)
+r = realfp.root("cos(x) == x", (0, 1), digits=19)      # search, then prove a box of width 1e-19
+r.extra["box_text"]                                    # [0.7390851332151606416, 0.7390851332151606417]
+realfp.root("exp(x) == 3", (0, 2), unique=False, digits=22)    # existence only
+realfp.root_system(["x**2 + y**2 == 4", "x*y == 1"], {"x": (1, 2), "y": (0.2, 1)}, digits=28)
+realfp.no_root("exp(x) - 2*x", {"x": (0, 1)})          # ∀ x ∈ [0, 1], exp x - 2x ≠ 0
+```
+
+* `root(f, interval, var=None, unique=True, digits=None, precision=None, trust="kernel", **opts)`:
+  `f` is `"x**2 - 2"` (meaning `= 0`) or `"lhs == rhs"`. Without `digits` the claim is about
+  exactly `interval`. With `digits=d`, `interval` is where to look: `find_root` (mpmath, untrusted)
+  returns a decimal box of width `10**-d` around a root, and *that box* is what Lean proves
+  (`Result.extra["box"]` as exact `Fraction`s, `["box_text"]` as decimals).
+* `root_system(equations, box, unique=True, digits=None, start=None, ...)`: as many equations as
+  variables (`box = {"x": (lo, hi), ...}`); the unknowns are `p.1`, `p.2` (two variables) or `p 0`,
+  `p 1`, ... (`Fin n → ℝ`), as in `Examples/Roots.lean`. `start={"x": 0.9, ...}` seeds the
+  Newton search when `digits` is given (default: the box centre).
+* `no_root(expr, domain, value=0, **opts)`: `∀ x ∈ box, expr ≠ value`.
+* `find_root`, `find_root_system`: the search alone; they return boxes and prove nothing.
+
+**128-bit path.** `precision=128` (an option of `bound`, `prove`, `minimize`, `maximize`,
+`integral`, `pos_def`, `root`, `root_system`, `no_root`; CLI `--precision 128`) selects Lean's
+128-bit dyadic intervals (about 38 digits; [REFERENCE](REFERENCE.md)). Binary64 endpoints cannot
+certify a box narrower than about `1e-15`, so `root(..., digits=d)` and `root_system(..., digits=d)`
+switch to 128 bits by themselves when `d > 12` (override with `precision=64`). Kernel mode is the
+default; `trust="native"` is labelled `trust == "native"` as everywhere.
+
+```python
+realfp.bound("sqrt(2)", lo="1.4142135623730950488", hi="1.4142135623730950489",
+             domain={"x": (0, 1)}, precision=128)       # out of reach at precision 64
+realfp.no_root("sin(x)", {"x": ("3.1415926535897932384626433833", "3.1415926535897932384626433834")},
+               precision=128)
+e = realfp.minimize("x**4 - x", {"x": (0, 1)}, digits=25, precision=128)
+```
+
+With `precision=128`, `minimize` / `maximize` run `#realfp_min (precision := 128)` for the
+estimate (36 digits, untrusted) and use `depth := 60` for the proofs unless you pass `depth=`
+(a smooth minimum needs deep bisection for margins near `1e-25`).
+
+**Decimal literals are exact.** `translate` reads `1.4142135623730950488` as that decimal, with all
+its digits. (Earlier it went through a Python `float` and silently kept 17 digits, which is
+harmless below 17 digits and wrong for 128-bit claims.) Strings are the safe way to pass
+long decimals; a Python `float` argument is its exact binary value, as before.
+
+`realfp.root` and the 128-bit options are in **v0.1.1**: they work with the default
+`realfp.init` scaffold (`init(rev="main")` is not needed for them).
+
 ### Finite sums ([FINITE_SUMS](FINITE_SUMS.md))
 
 `finite_sum` proves `lo <= ∑ expr <= hi` with Lean's `sum_bound`. `kind` is the index set:
@@ -271,16 +326,21 @@ and `finite_sum(..., precheck=True)` skip the Lean run when the pre-check finds 
 ```
 python -m realfp [--project DIR] [--json] [--show-source] [--timeout S] COMMAND
   check FILE [--allow-native] [--decl NAME] [--no-examples]
-  bound EXPR [--lo L] [--hi H] --var x=0:1 [--native] [--precheck]
-  prove RELATION --var x=0:1        minimize EXPR --var x=0:1 [--max] [--digits 6]
+  bound EXPR [--lo L] [--hi H] --var x=0:1 [--native] [--precheck] [--precision 128]
+  prove RELATION --var x=0:1 [--precision 128]
+  minimize EXPR --var x=0:1 [--max] [--digits 6] [--precision 128]
   sum EXPR --index i --from 1 --to 100 --kind Icc --lo … --hi … [--native] [--block B] [--precheck]
-  integral EXPR A B --lo … --hi …
+  integral EXPR A B --lo … --hi … [--precision 128]
+  root EQUATION --in=LO:HI [--var x] [--exists] [--digits D] [--precision 128] [--native]
+  system EQ1 EQ2 … --var x=LO:HI --var y=LO:HI [--exists] [--digits D] [--start x=V] [--precision 128]
+  exclude EXPR --var x=LO:HI [--value V] [--precision 128]
   eventually "n**3 <= 2**n" [--var n] [--kind nat|real] [--cutoff N] [--exists] [--at-top]
              [--least] [--native] [--strategy poly|plain|log|exp|inv|all]
   sos GOAL [--hyp "x >= 0"]...      doctor      init DIR [--realfp-path P]
 ```
 
-Exit status 0 = proved by Lean, 1 = not proved, 2 = setup/usage error.
+Exit status 0 = proved by Lean, 1 = not proved, 2 = setup/usage error. Write a negative lower end
+as `--in=-1:1` (argparse otherwise reads `-1:1` as an option).
 
 ## Windows and the pure-Lean backend
 
@@ -335,26 +395,31 @@ stability, and SOS (needs scipy, cvxpy, clarabel).
 
 * Python never extends what can be proved: it can only emit statements the Lean checkers handle.
 * Exact rational matrices only (an `ndarray` of floats is read as its exact binary values).
-  Interval/box matrices and the double-double (`Interval128`) checks have no Python emitter yet; use
-  the Lean API directly.
+  Interval/box matrices and the double-double (`Interval128`) matrix checks have no Python emitter
+  yet; use the Lean API directly. (The 128-bit *scalar* path is available: `precision=128`, see
+  [Roots, exclusion and the 128-bit path](#roots-exclusion-and-the-128-bit-path-reference).)
 * `solve` / `eigenvalues` need numpy's binary64 certificate to be good enough
   (`‖I − R A‖∞ < 1`); `eigenvalues` needs a symmetric matrix (exactly).
 * `solve` uses one Lean run to pick bounds (`bounds="auto"`), so two runs of about 4 s plus start-up.
 * The SOS driver reuses `sos/realfp_sos.py` (cvxpy needed, same limits as [SOS](SOS.md)); the Gram matrix
   search is not reimplemented in Python.
 * The expression translator is deliberately small (see above); `integral` needs one variable.
-* Not yet: Python wrappers for `interval_grid`, root finding (`root_exists`/`root_unique`),
-  Taylor models.
+* Not yet: Python wrappers for `interval_grid` and Taylor models. Roots and the 128-bit path:
+  one variable or a square system (no under- or over-determined systems), box-wise claims, and
+  no Python wrapper for the argmin/argmax localisation (`∃ x ∈ [a', b'], ∀ y, f x ≤ f y`),
+  interval-valued `Interval128` linear-algebra checks, or `#realfp_min` on its own (use `minimize`).
 * **Not on PyPI** (install from GitHub; see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
   Native Windows is tested for the offline suite and `realfp doctor` (see [Windows](#windows-and-the-pure-lean-backend)); not tested on macOS.
 
 ## Examples
 
 [`examples/python/`](../examples/python/): bounds, linear algebra, SOS, sums and integrals, checking a file,
-finite sums (`06_finite_sums.py`), eventual bounds (`07_eventual_bounds.py`).
+finite sums (`06_finite_sums.py`), eventual bounds (`07_eventual_bounds.py`), roots and 128-bit
+intervals (`08_roots_and_128bit.py`).
 
 Timed on Linux x86-64 with the C backend (2 December 2026): `06_finite_sums.py` 21.6 s
 (harmonic 100 terms 7.4 s, Basel 9.3 s, 10^5-term native harmonic 4.7 s);
 `07_eventual_bounds.py` 29.9 s (`n³ ≤ 2ⁿ` 6.2 s, `log x ≤ √x` 9.4 s, least cut-off 6.3 s,
-false claim refused). All kernel proofs used only the standard three axioms; the 10^5-term
+false claim refused); `08_roots_and_128bit.py` 46.8 s (each Lean run 3.4–4.6 s; the 25-digit
+minimum 13 s). All kernel proofs used only the standard three axioms; the 10^5-term
 sum is `trust == "native"`.

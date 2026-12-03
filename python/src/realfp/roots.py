@@ -8,8 +8,8 @@ A box that misses the root, or a derivative that changes sign inside it, simply 
 ``proved == False``.
 
 ``precision=128`` selects Lean's 128-bit dyadic interval arithmetic (about 38 digits): boxes
-narrower than about ``1e-15`` cannot be certified at the default precision 64.  Needs an
-unreleased realfp (``init(rev="main")``): the root tactics are not in v0.1.1.
+narrower than about ``1e-15`` cannot be certified at the default precision 64.  Works with realfp v0.1.1 or later (the root tactics and the
+128-bit path are in that tag).
 """
 from __future__ import annotations
 
@@ -215,7 +215,7 @@ def root(f, interval, var: Optional[str] = None, unique: bool = True, digits: Op
     * ``interval=(a, b)``, ``digits=None``: the claim is about exactly that interval.
     * ``digits=d``: ``interval`` is where to look; ``mpmath`` (untrusted) finds a root and the
       claim is made about a decimal box of width ``10**-d`` around it, e.g. ``digits=25``
-      certifies ``sqrt(2)`` to 25 digits.  The box used is in ``Result.extra["box"]``.
+      certifies ``sqrt(2)`` to 25 digits.  The box used is in ``Result.extra["box"]`` (exact ``Fraction``s; ``Result.extra["box_text"]`` is the same in decimals).
     * ``precision``: 64 (binary64 endpoints) or 128 (dyadic, about 38 digits); default 64, or
       128 when ``digits > 12``.
 
@@ -230,6 +230,7 @@ def root(f, interval, var: Optional[str] = None, unique: bool = True, digits: Op
     fl = emit_root(f, box, var, unique, name, trust, precision, digits, **opts)
     r = _run(fl, project, timeout)
     r.extra["box"] = box
+    r.extra["box_text"] = f"[{_dec(box[0])}, {_dec(box[1])}]"
     return r
 
 
@@ -279,7 +280,7 @@ def root_system(equations: Sequence, box: Domain, unique: bool = True, digits: O
 
     With ``digits=d`` the ``box`` is where to look: ``mpmath``'s Newton iteration (untrusted,
     from ``start`` or the box centre) finds a root and the claim is about a decimal box of width
-    ``10**-d`` around it (in ``Result.extra["box"]``).  ``precision``: 64 or 128 (default 128 when
+    ``10**-d`` around it (in ``Result.extra["box"]``, and as text in ``Result.extra["box_text"]``).  ``precision``: 64 or 128 (default 128 when
     ``digits > 12``).  Lean's Krawczyk test decides."""
     if digits is not None:
         if isinstance(digits, bool) or not isinstance(digits, int) or digits < 1:
@@ -290,6 +291,8 @@ def root_system(equations: Sequence, box: Domain, unique: bool = True, digits: O
     fl = emit_root_system(equations, use, unique, name, trust, precision, digits, **opts)
     r = _run(fl, project, timeout)
     r.extra["box"] = dict(use)
+    r.extra["box_text"] = ", ".join(f"{v} in [{_dec(_interval(use[v])[0])}, {_dec(_interval(use[v])[1])}]"
+                                    for v in use)
     return r
 
 

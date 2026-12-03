@@ -20,6 +20,15 @@ between minor versions.
   Tests `RealFPMathlib/Tests/EventualTest.lean`, examples `RealFPMathlib/Examples/Eventual.lean`.
   Limits: transcendental tails are slow (≈35 ms per interval evaluation in the search), bounds
   tight at infinity (`arctan x ≤ π/2`, `(1 + 1/n)^n ≤ e`, `H_n ≥ log (n+1)`) are not proved.
+- **Python: roots and the 128-bit path** ([docs/PYTHON.md](docs/PYTHON.md#roots-exclusion-and-the-128-bit-path-reference)):
+  `realfp.root` (one equation, `root_unique` / `root_exists`), `root_system` (square systems,
+  Krawczyk), `no_root` (`f ≠ c` on a box), and the untrusted `find_root` / `find_root_system`
+  (`mpmath`) that pick a decimal box of width `10**-digits` which Lean then proves; CLI `root`,
+  `system`, `exclude` and `--precision 128` on `bound`, `prove`, `minimize`, `integral`. `digits > 12`
+  selects the 128-bit path automatically; `minimize` / `maximize` take `precision=128`. Fix:
+  the expression translator read decimal literals through a Python `float` (17 digits);
+  they are now exact (`1.4142135623730950488` keeps every digit), which matters for 128-bit
+  claims. No Lean changes (the tactics are in v0.1.1). Example `examples/python/08_roots_and_128bit.py`.
 - **Python package** ([docs/PYTHON.md](docs/PYTHON.md), `python/`, `examples/python/`): a pure-Python
   (numpy; optional scipy/cvxpy/mpmath/sympy) package `realfp` where Python does the search and Lean
   does the checking. `Project` runs `lake lean --json` (arg lists; Linux, macOS, WSL, native Windows
