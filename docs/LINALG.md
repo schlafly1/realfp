@@ -924,9 +924,18 @@ on `augMat α A`, so `linCheckGpu` can be used on that matrix directly (not benc
 - **Determinant widths.** Relative width grows like `(1+a)ⁿ/(1−a)ⁿ`: about 5e−5 for H₈ and
   0.07 for H₁₀. Use `detWithin` with loose bounds, or `det_ne_zero_of_solveCheck` when you
   only need invertibility.
-- Square systems only. There is no least-squares solver.
+- **Square vs rectangular.** `linCheck`, `solveCheck`, determinants and the eigenvalue checks take
+  square matrices. Rectangular systems have their own checks: least squares (`m ≥ n`, full column
+  rank) and minimum norm (`m < n`, full row rank), with rank and `σ_min` bounds
+  (`lsqCheck`, `mnCheck`, `lsqSolve`, `mnSolve`, double-double variants; see
+  [Least squares](#least-squares-minimum-norm-rank-and-σ_min)). They reduce to a square `linCheck`
+  on Rump's augmented matrix, so they need full rank (proved, not assumed) and are limited to
+  roughly `cond(A) < 10¹⁵` in binary64 (see that section's limits).
 - **GPU path.** Opt-in and Linux-only (CUDA driver + NVRTC at run time). It accelerates the
   trusted interval products and the binary64 RN certificate products; the approximate inverse,
   the Jacobi sweeps and the double-double certificate helpers stay on one CPU core. GB10
   numbers are in [GPU](#gpu-opt-in); a data-centre GPU with full-rate fp64 should do much
-  better, but this has not been measured.
+  better, but this has not been measured. Least squares and minimum norm have no `…Gpu` functions of
+  their own (`lsqCheck` is `linCheck` on `augMat α A`, so `linCheckGpu` can be applied to that matrix
+  directly; not benchmarked), and the nonsymmetric (`nsCheck`), counting, eigenvector and
+  singular-value checks have no GPU variant.

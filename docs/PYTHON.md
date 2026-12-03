@@ -19,6 +19,13 @@ cd myproject && lake update && lake exe cache get
 
 `realfp.init` writes a Lean 4.36 project that depends on realfp v0.1.1. `lake update` fetches
 Mathlib; `lake exe cache get` downloads the prebuilt oleans (several minutes the first time).
+
+**v0.1.1 predates much of what this package wraps.** The release does not contain `sum_bound`,
+`eventually_bound`, the linear-algebra checks (`solve`, `eigenvalues`, `singular_values`,
+`least_squares`, …), `realfp_sos`, nor the pure-Lean backend; with the default scaffold only the
+bound, `prove`, `minimize` and `integral` functions of that release are available. For the
+rest, scaffold against `main` (or a commit): `realfp.init("myproject", rev="main")`, or use a
+local checkout with `realfp_path=` (below).
 You can also install the Python side directly from GitHub, without a prior clone of the
 repository (you still need elan, and you still run `realfp.init` to make a Lean project):
 
