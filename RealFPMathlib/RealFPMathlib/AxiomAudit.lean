@@ -26,6 +26,7 @@ import RealFPMathlib.LinEig128
 import RealFPMathlib.LinEigNs128
 import RealFPMathlib.LinGpu
 import RealFPMathlib.LinCount
+import RealFPMathlib.LinExpm
 import RealFPMathlib.LinSV
 import RealFPMathlib.Examples.LinSolve
 import RealFPMathlib.Examples.LinEig
@@ -37,6 +38,7 @@ import RealFPMathlib.Examples.LinSolve128
 import RealFPMathlib.Examples.LinEig128
 import RealFPMathlib.Examples.LinGpu
 import RealFPMathlib.Examples.LinCount
+import RealFPMathlib.Examples.LinExpm
 import RealFPMathlib.Examples.LinSV
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo

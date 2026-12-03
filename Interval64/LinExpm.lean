@@ -22,6 +22,7 @@ Wide inputs or large `s` give wide enclosures (interval squaring overestimates; 
 cancellation for stiff, non-normal matrices). See docs/LINALG.md.
 -/
 import Interval64.LinEig
+import Interval64.LinSolve
 import Interval64.OfRat
 
 namespace Interval64
@@ -138,14 +139,39 @@ def expmParams (A : IMat) : Nat × Nat × Rat := Id.run do
     s := s + 1
   return (s, 20, 1)
 
-/-- Enclosure of `exp A` with automatic parameters, or `none` if the check fails
-    (tries `s`, `s+1`, `s+2`). -/
-def expm? (A : IMat) : Option (Nat × Nat × Rat × IMat) := Id.run do
-  let (s0, N, q) := expmParams A
-  for t in [0:3] do
-    let s := s0 + t
-    if expmCheck A s N q then return some (s, N, q, expmEncl A s N q)
-  return none
+/-- Try `s, s+1, …` (`t` attempts) with fixed `N`, `q`. -/
+def expmTry (A : IMat) (N : Nat) (q : Rat) : Nat → Nat → Option (Nat × Nat × Rat × IMat)
+  | _, 0 => none
+  | s, t + 1 => if expmCheck A s N q then some (s, N, q, expmEncl A s N q) else expmTry A N q (s + 1) t
+
+/-- Enclosure of `exp A` with automatic parameters `(s, N, q, E)`, or `none` if the check
+    fails (tries `s`, `s+1`, `s+2` from `expmParams`). -/
+def expm? (A : IMat) : Option (Nat × Nat × Rat × IMat) :=
+  let p := expmParams A
+  expmTry A p.2.1 p.2.2 p.1 3
+
+/-- Every requested bound `(i, j, lo, hi)` holds for an enclosure `E`. -/
+def expmBoundsOK (n : Nat) (E : IMat) (bnds : List Bound) : Bool :=
+  bnds.all fun b => decide (b.1 < n) && decide (b.2.1 < n) &&
+    (E.get b.1 b.2.1).loGe b.2.2.1 && (E.get b.1 b.2.1).hiLe b.2.2.2
+
+/-- `expm?` plus rational bounds `lo ≤ exp(A') i j ≤ hi` (use with `native_decide`). -/
+def expmWithin (A : IMat) (bnds : List Bound) : Bool :=
+  match expm? A with
+  | some (_, _, _, E) => expmBoundsOK A.n E bnds
+  | none => false
+
+/-- Outward-rounded rational bounds (denominator `den`) for every entry (untrusted helper for
+    writing `expmWithin` goals). -/
+def expmSuggest (A : IMat) (den : Nat) : List Bound :=
+  match expm? A with
+  | some (_, _, _, E) =>
+    (List.range A.n).flatMap fun i => (List.range A.n).map fun j =>
+      let e := E.get i j
+      let lo := (Spec.bitsToRat? e.lo.toBits).getD 0
+      let hi := (Spec.bitsToRat? e.hi.toBits).getD 0
+      (i, j, ((lo * den).floor : Rat) / den, ((hi * den).ceil : Rat) / den)
+  | none => []
 
 end Lin
 end Interval64
