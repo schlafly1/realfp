@@ -441,6 +441,32 @@ static inline int iv64m_mul_xp(size_t n, const double *alo, const double *ahi,
   return 0;
 }
 
+/* Interval64.Lin.mulIISpec, rows i0 <= i < i1: (P Q) i j = sum_k P i k * Q k j, both interval
+   n x n matrices; Q is given transposed (qt[j * n + k] = Q k j) so the k loop is contiguous.
+   Same operations in the same order as the Lean spec (left to right from [0, 0]). */
+static inline void iv64m_mul_ii_rows(size_t n, size_t i0, size_t i1, const double *plo,
+                                     const double *phi, const double *qtlo, const double *qthi,
+                                     double *out) {
+  for (size_t i = i0; i < i1; i++) {
+    for (size_t j = 0; j < n; j++) {
+      iv64m_t acc = { 0.0, 0.0 };
+      for (size_t k = 0; k < n; k++) {
+        iv64m_t a = { plo[i * n + k], phi[i * n + k] };
+        iv64m_t b = { qtlo[j * n + k], qthi[j * n + k] };
+        acc = ivm_add(acc, ivm_mul(a, b));
+      }
+      size_t p = i * n + j;
+      out[2 * p] = acc.lo;
+      out[2 * p + 1] = acc.hi;
+    }
+  }
+}
+static inline int iv64m_mul_ii(size_t n, const double *plo, const double *phi,
+                               const double *qtlo, const double *qthi, double *out) {
+  iv64m_mul_ii_rows(n, 0, n, plo, phi, qtlo, qthi, out);
+  return 0;
+}
+
 /* Untrusted symmetric eigensolver (cyclic Jacobi). Input a is n×n row-major
    (symmetrised on entry). Output: n eigenvalues in ascending order, then n×n
    eigenvectors (row-major, column j for eigenvalue j). Returns 0 / -1. */

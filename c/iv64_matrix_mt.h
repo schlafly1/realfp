@@ -102,6 +102,21 @@ static inline int iv64m_lin128_mt(size_t n, size_t m,
   return 0;
 }
 
+/* ---- iv64m_mul_ii ---- */
+typedef struct { size_t n; const double *plo, *phi, *qtlo, *qthi; double *out; } ivmt_mii_t;
+static void ivmt_mii(void *p, size_t lo, size_t hi, unsigned tid) {
+  ivmt_mii_t *c = (ivmt_mii_t *)p; (void)tid;
+  iv64m_mul_ii_rows(c->n, lo, hi, c->plo, c->phi, c->qtlo, c->qthi, c->out);
+}
+static inline int iv64m_mul_ii_mt(size_t n, const double *plo, const double *phi,
+                                  const double *qtlo, const double *qthi, double *out) {
+  unsigned T = iv64t_threads_for(2.0 * (double)n * (double)n * (double)n, n);
+  if (T <= 1) return iv64m_mul_ii(n, plo, phi, qtlo, qthi, out);
+  ivmt_mii_t c = { n, plo, phi, qtlo, qthi, out };
+  iv64t_run(n, iv64t_grain(n, T), T, ivmt_mii, &c);
+  return 0;
+}
+
 /* ---- iv64m_mul_xp / iv64m_mul_xp128 ---- */
 typedef struct {
   size_t n; const double *alo, *ahi, *x, *All, *Aul, *Xlo; double *out;

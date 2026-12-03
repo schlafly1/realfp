@@ -162,6 +162,32 @@ LEAN_EXPORT lean_obj_res iv64_mul_xp(b_lean_obj_arg A, b_lean_obj_arg X) {
   return res;
 }
 
+/* Interval64.Lin.mulIIImpl (P Q : @& IMat) : FloatArray. Q is read like the spec's
+   `Q.get k j` (flat index k * Q.n + j, missing entries 0), then transposed. */
+LEAN_EXPORT lean_obj_res iv64_mul_ii(b_lean_obj_arg P, b_lean_obj_arg Q) {
+  size_t n = ivm_nat(lean_ctor_get(P, 0), "iv64_mul_ii: matrix too large");
+  size_t qn = ivm_nat(lean_ctor_get(Q, 0), "iv64_mul_ii: matrix too large");
+  if (n > (1u << 15) || qn > (1u << 15)) lean_internal_panic("iv64_mul_ii: matrix too large");
+  size_t nn = n * n;
+  size_t qlen = n ? (n - 1) * qn + n : 0;
+  double *plo = ivm_buf(lean_ctor_get(P, 1), nn), *phi = ivm_buf(lean_ctor_get(P, 2), nn);
+  double *qlo = ivm_buf(lean_ctor_get(Q, 1), qlen), *qhi = ivm_buf(lean_ctor_get(Q, 2), qlen);
+  double *qtlo = (double *)malloc(sizeof(double) * (nn ? nn : 1));
+  double *qthi = (double *)malloc(sizeof(double) * (nn ? nn : 1));
+  if (!qtlo || !qthi) lean_internal_panic_out_of_memory();
+  for (size_t k = 0; k < n; k++)
+    for (size_t j = 0; j < n; j++) {
+      qtlo[j * n + k] = qlo[k * qn + j];
+      qthi[j * n + k] = qhi[k * qn + j];
+    }
+  size_t outn = 2 * nn;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64m_mul_ii_mt(n, plo, phi, qtlo, qthi, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(plo); free(phi); free(qlo); free(qhi); free(qtlo); free(qthi);
+  return res;
+}
+
 /* Interval64.Lin.approxEigImpl (n : @& Nat) (a : @& FloatArray) : FloatArray */
 LEAN_EXPORT lean_obj_res iv64_approx_eig(b_lean_obj_arg nobj, b_lean_obj_arg a) {
   size_t n = ivm_nat(nobj, "iv64_approx_eig: matrix too large");
