@@ -1054,7 +1054,7 @@ $2$--$5\times$, and on R8 at $-9$ only $1.5\times$, because the interval
 Hessian of the degree-16 products is wide. On R8, first-order leaves are
 themselves $5.7\times$ fewer than plain bisection but $1.9\times$ slower
 (each box costs $d+1$ tape evaluations); plain bisection is then the better
-default. Split format-3 certificates exist for memory, not speed: at the
+default. Split format-3 certificates (kept under \texttt{experimental/grid-split-q2}) exist for memory, not speed: at the
 tested sizes a single threaded check was faster than the split flow
 (M6~$\ge-1/32$, $8.0\cdot10^7$ leaves: $32.6$\,s for one certificate
 against $114$\,s for a split into 256 groups). The split is the route when
