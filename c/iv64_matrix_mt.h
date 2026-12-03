@@ -205,4 +205,39 @@ static inline int iv64m_det_rho_mt(size_t n, const iv64m_t *PA, const double *xl
   return 0;
 }
 
+/* ---- counting rows (Q thresholds × n rows; each pair independent) ---- */
+typedef struct {
+  size_t n; const double *mlo, *mhi, *glo, *ghi, *qlo, *qhi, *D; double *out;
+} ivmt_cnt_t;
+static void ivmt_cnt(void *p, size_t lo, size_t hi, unsigned tid) {
+  ivmt_cnt_t *c = (ivmt_cnt_t *)p; (void)tid;
+  iv64m_count_rows(c->n, lo, hi, c->mlo, c->mhi, c->glo, c->ghi, c->qlo, c->qhi, c->D, c->out);
+}
+/* out: 3 Q n entries. */
+static inline int iv64m_count_rows_mt(size_t n, size_t Q, const double *mlo, const double *mhi,
+                                      const double *glo, const double *ghi, const double *qlo,
+                                      const double *qhi, const double *D, double *out) {
+  size_t items = Q * n;
+  unsigned T = iv64t_threads_for((double)items * (double)n, items);
+  ivmt_cnt_t c = { n, mlo, mhi, glo, ghi, qlo, qhi, D, out };
+  if (T <= 1) { iv64m_count_rows(n, 0, items, mlo, mhi, glo, ghi, qlo, qhi, D, out); return 0; }
+  iv64t_run(items, iv64t_grain(items, T), T, ivmt_cnt, &c);
+  return 0;
+}
+
+/* ---- Gram matrix Aᵀ A ---- */
+typedef struct { size_t m, n; const double *atlo, *athi; double *out; } ivmt_gram_t;
+static void ivmt_gram(void *p, size_t lo, size_t hi, unsigned tid) {
+  ivmt_gram_t *c = (ivmt_gram_t *)p; (void)tid;
+  iv64m_gram_rows(c->m, c->n, lo, hi, c->atlo, c->athi, c->out);
+}
+static inline int iv64m_gram_mt(size_t m, size_t n, const double *atlo, const double *athi,
+                                double *out) {
+  unsigned T = iv64t_threads_for((double)m * (double)n * (double)n, n);
+  if (T <= 1) { iv64m_gram_rows(m, n, 0, n, atlo, athi, out); return 0; }
+  ivmt_gram_t c = { m, n, atlo, athi, out };
+  iv64t_run(n, iv64t_grain(n, T), T, ivmt_gram, &c);
+  return 0;
+}
+
 #endif

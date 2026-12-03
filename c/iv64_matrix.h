@@ -467,6 +467,63 @@ static inline int iv64m_mul_ii(size_t n, const double *plo, const double *phi,
   return 0;
 }
 
+/* ---- eigenvalue counting rows (Interval64.Lin.countRowsSpec, Interval64/LinGpu2.lean) ----
+   M, G: dense n×n (lo, hi; the caller has applied the spec's indexing and zero padding).
+   N i j = M i j - q * G i j. For one threshold q and scaling d (d_j = d[j * ds]):
+   o[0], o[1] = d_i * N i i (lo, hi), o[2] = (Σ_{j≠i} |N i j| * d_j).hi, j left to right. */
+static inline iv64m_t iv64m_cnt_ent(size_t n, size_t i, size_t j, const double *mlo,
+                                    const double *mhi, const double *glo, const double *ghi,
+                                    iv64m_t q) {
+  iv64m_t m = { mlo[i * n + j], mhi[i * n + j] };
+  iv64m_t g = { glo[i * n + j], ghi[i * n + j] };
+  return ivm_sub(m, ivm_mul(q, g));
+}
+static inline void iv64m_count_row(size_t n, size_t i, const double *mlo, const double *mhi,
+                                   const double *glo, const double *ghi, iv64m_t q,
+                                   const double *d, size_t ds, double *o) {
+  iv64m_t a = ivm_pmul(d[i * ds], iv64m_cnt_ent(n, i, i, mlo, mhi, glo, ghi, q));
+  iv64m_t s = { 0.0, 0.0 };
+  for (size_t j = 0; j < n; j++) {
+    if (j == i) continue;
+    s = ivm_add(s, ivm_mulp(ivm_abs(iv64m_cnt_ent(n, i, j, mlo, mhi, glo, ghi, q)), d[j * ds]));
+  }
+  o[0] = a.lo;
+  o[1] = a.hi;
+  o[2] = s.hi;
+}
+/* Pairs p0 ≤ p < p1 of (query t, row i), p = t * n + i; query t: q = [qlo[t], qhi[t]],
+   d = D + t * n. out[3p .. 3p+2]. */
+static inline void iv64m_count_rows(size_t n, size_t p0, size_t p1, const double *mlo,
+                                    const double *mhi, const double *glo, const double *ghi,
+                                    const double *qlo, const double *qhi, const double *D,
+                                    double *out) {
+  for (size_t p = p0; p < p1; p++) {
+    size_t t = p / n, i = p % n;
+    iv64m_t q = { qlo[t], qhi[t] };
+    iv64m_count_row(n, i, mlo, mhi, glo, ghi, q, D + t * n, 1, out + 3 * p);
+  }
+}
+
+/* ---- interval Gram matrix Aᵀ A (Interval64.Lin.gramSpec, Interval64/LinGpu2.lean) ----
+   A: m × n (rows × cols), given transposed: at[i * m + k] = A k i (lo, hi).
+   (Aᵀ A) i j = Σ_{k < m} A k i * A k j, left to right from [0, 0]; rows i0 ≤ i < i1.
+   out[2p], out[2p+1] (p = i * n + j) = lo, hi. */
+static inline void iv64m_gram_rows(size_t m, size_t n, size_t i0, size_t i1,
+                                   const double *atlo, const double *athi, double *out) {
+  for (size_t i = i0; i < i1; i++)
+    for (size_t j = 0; j < n; j++) {
+      iv64m_t acc = { 0.0, 0.0 };
+      for (size_t k = 0; k < m; k++) {
+        iv64m_t a = { atlo[i * m + k], athi[i * m + k] };
+        iv64m_t b = { atlo[j * m + k], athi[j * m + k] };
+        acc = ivm_add(acc, ivm_mul(a, b));
+      }
+      size_t p = i * n + j;
+      out[2 * p] = acc.lo;
+      out[2 * p + 1] = acc.hi;
+    }
+}
+
 /* Untrusted symmetric eigensolver (cyclic Jacobi). Input a is n×n row-major
    (symmetrised on entry). Output: n eigenvalues in ascending order, then n×n
    eigenvectors (row-major, column j for eigenvalue j). Returns 0 / -1. */

@@ -418,6 +418,60 @@ static int iv64g_mul_xp128(size_t n, const double *Alh, const double *All, const
 #endif
 }
 
+/* Counting rows: M, G dense n×n (lo, hi), Q thresholds, D (Q × n, row t = scaling of query t). */
+static int iv64g_count(size_t n, size_t Q, const double *mlo, const double *mhi,
+                       const double *glo, const double *ghi, const double *qlo,
+                       const double *qhi, const double *D, double *out) {
+#if defined(_WIN32)
+  (void)n; (void)Q; (void)mlo; (void)mhi; (void)glo; (void)ghi; (void)qlo; (void)qhi; (void)D; (void)out;
+  return 0;
+#else
+  if (!g_init()) return 0;
+  if (G.cuCtxSetCurrent(G.ctx) != 0) return 0;
+  size_t n2 = n * n, qn = Q * n;
+  double *Dt = (double *)malloc(sizeof(double) * (qn ? qn : 1));
+  if (!Dt) return 0;
+  for (size_t t = 0; t < Q; t++)
+    for (size_t j = 0; j < n; j++) Dt[j * Q + t] = D[t * n + j];
+  gbufs b = { {0}, 0, 0 };
+  u64 nn = n, qq = Q;
+  CUdeviceptr dmlo = gb_up(&b, mlo, n2), dmhi = gb_up(&b, mhi, n2);
+  CUdeviceptr dglo = gb_up(&b, glo, n2), dghi = gb_up(&b, ghi, n2);
+  CUdeviceptr dqlo = gb_up(&b, qlo, Q), dqhi = gb_up(&b, qhi, Q), dDt = gb_up(&b, Dt, qn);
+  CUdeviceptr dout = gb_alloc(&b, 3 * qn * sizeof(double));
+  free(Dt);
+  void *a1[] = { &nn, &qq, &dmlo, &dmhi, &dglo, &dghi, &dqlo, &dqhi, &dDt, &dout };
+  g_launch(&b, "g64_count", qn, a1);
+  g_fetch(&b, out, dout, 3 * qn);
+  int bad = b.bad;
+  gb_free(&b);
+  if (bad) { g_fail("count"); return 0; }
+  return 1;
+#endif
+}
+
+/* Gram matrix: A m × n row-major (lo, hi); out 2 n² (lo, hi pairs). */
+static int iv64g_gram(size_t m, size_t n, const double *alo, const double *ahi, double *out) {
+#if defined(_WIN32)
+  (void)m; (void)n; (void)alo; (void)ahi; (void)out;
+  return 0;
+#else
+  if (!g_init()) return 0;
+  if (G.cuCtxSetCurrent(G.ctx) != 0) return 0;
+  gbufs b = { {0}, 0, 0 };
+  u64 mm = m, nn = n;
+  CUdeviceptr dalo = gb_up(&b, alo, m * n), dahi = gb_up(&b, ahi, m * n);
+  CUdeviceptr dout = gb_alloc(&b, 2 * n * n * sizeof(double));
+  void *a1[] = { &mm, &nn, &dalo, &dahi, &dout };
+  g_launch(&b, "g64_gram", n * n, a1);
+  g_fetch(&b, out, dout, 2 * n * n);
+  int bad = b.bad;
+  gb_free(&b);
+  if (bad) { g_fail("gram"); return 0; }
+  return 1;
+#endif
+}
+
 /* Untrusted RN helpers: out = R b; out = Xt + R (b - a Xt). */
 static int iv64g_rn(int refine, size_t n, size_t m, const double *a, const double *R,
                     const double *bb, const double *xt, double *out) {
@@ -526,6 +580,33 @@ void iv64gpu_rn(int refine, size_t n, size_t m, const double *a, const double *R
   g_last_used = ok;
   g_unlock();
   if (!ok) iv64c_rn(refine, n, m, a, R, b, xt, out);
+}
+int iv64gpu_count_rows(size_t n, size_t Q, const double *mlo, const double *mhi,
+                       const double *glo, const double *ghi, const double *qlo,
+                       const double *qhi, const double *D, double *out) {
+  g_lock();
+  int ok = iv64g_count(n, Q, mlo, mhi, glo, ghi, qlo, qhi, D, out);
+  g_last_used = ok;
+  g_unlock();
+  if (ok) return 0;
+  return iv64m_count_rows_mt(n, Q, mlo, mhi, glo, ghi, qlo, qhi, D, out);
+}
+/* A m × n row-major; the CPU fallback works on the transpose (same values, same order). */
+int iv64gpu_gram(size_t m, size_t n, const double *alo, const double *ahi, double *out) {
+  g_lock();
+  int ok = iv64g_gram(m, n, alo, ahi, out);
+  g_last_used = ok;
+  g_unlock();
+  if (ok) return 0;
+  size_t mn = m * n;
+  double *atlo = (double *)malloc(sizeof(double) * (mn ? mn : 1));
+  double *athi = (double *)malloc(sizeof(double) * (mn ? mn : 1));
+  if (!atlo || !athi) { free(atlo); free(athi); return -1; }
+  for (size_t k = 0; k < m; k++)
+    for (size_t i = 0; i < n; i++) { atlo[i * m + k] = alo[k * n + i]; athi[i * m + k] = ahi[k * n + i]; }
+  int r = iv64m_gram_mt(m, n, atlo, athi, out);
+  free(atlo); free(athi);
+  return r;
 }
 const char *iv64gpu_status(void) {
   g_lock();
@@ -653,6 +734,54 @@ LEAN_EXPORT lean_obj_res iv64_refine_rn_gpu(b_lean_obj_arg nobj, b_lean_obj_arg 
   lean_object *res = lean_alloc_sarray(sizeof(double), n * m, n * m);
   iv64gpu_rn(1, n, m, a, r, b, x, lean_float_array_cptr(res));
   free(a); free(r); free(b); free(x);
+  return res;
+}
+
+/* Read entries idx(i, j) = i * cols + j (i, j < n) of a FloatArray into a dense n×n buffer,
+   0 past the end (the spec's fget). */
+static double *ivg_dense(b_lean_obj_arg a, size_t n, size_t cols) {
+  size_t sz = lean_sarray_size(a);
+  const double *src = lean_float_array_cptr(a);
+  double *p = (double *)malloc(sizeof(double) * (n * n ? n * n : 1));
+  if (!p) lean_internal_panic_out_of_memory();
+  for (size_t i = 0; i < n; i++)
+    for (size_t j = 0; j < n; j++) {
+      size_t k = i * cols + j;
+      p[i * n + j] = k < sz ? src[k] : 0.0;
+    }
+  return p;
+}
+/* Interval64.Lin.countRowsImplGpu (cd : @& CongrData) (Q : @& Nat) (qlo qhi D : @& FloatArray) */
+LEAN_EXPORT lean_obj_res iv64_count_rows_gpu(b_lean_obj_arg cd, b_lean_obj_arg qobj,
+                                             b_lean_obj_arg QLO, b_lean_obj_arg QHI,
+                                             b_lean_obj_arg D) {
+  size_t n = ivg_nat(lean_ctor_get(cd, 0), "iv64_count_rows_gpu: matrix too large");
+  size_t Q = ivg_nat(qobj, "iv64_count_rows_gpu: too many queries");
+  lean_object *M = lean_ctor_get(cd, 1), *Gm = lean_ctor_get(cd, 2);
+  size_t mc = ivg_nat(lean_ctor_get(M, 1), "iv64_count_rows_gpu: too many columns");
+  size_t gc = ivg_nat(lean_ctor_get(Gm, 1), "iv64_count_rows_gpu: too many columns");
+  if (n > (1u << 15) || Q > (1u << 20) || Q * n > (1u << 27) || mc > (1u << 20) || gc > (1u << 20))
+    lean_internal_panic("iv64_count_rows_gpu: too large");
+  double *mlo = ivg_dense(lean_ctor_get(M, 2), n, mc), *mhi = ivg_dense(lean_ctor_get(M, 3), n, mc);
+  double *glo = ivg_dense(lean_ctor_get(Gm, 2), n, gc), *ghi = ivg_dense(lean_ctor_get(Gm, 3), n, gc);
+  double *qlo = ivg_buf(QLO, Q), *qhi = ivg_buf(QHI, Q), *d = ivg_buf(D, Q * n);
+  size_t outn = 3 * Q * n;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64gpu_count_rows(n, Q, mlo, mhi, glo, ghi, qlo, qhi, d, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(mlo); free(mhi); free(glo); free(ghi); free(qlo); free(qhi); free(d);
+  return res;
+}
+/* Interval64.Lin.gramImplGpu (A : @& IRect) : FloatArray */
+LEAN_EXPORT lean_obj_res iv64_gram_gpu(b_lean_obj_arg A) {
+  size_t m = ivg_nat(lean_ctor_get(A, 0), "iv64_gram_gpu: matrix too large");
+  size_t n = ivg_nat(lean_ctor_get(A, 1), "iv64_gram_gpu: matrix too large");
+  if (n > (1u << 15) || m > (1u << 20) || m * n > (1u << 28)) lean_internal_panic("iv64_gram_gpu: matrix too large");
+  double *alo = ivg_buf(lean_ctor_get(A, 2), m * n), *ahi = ivg_buf(lean_ctor_get(A, 3), m * n);
+  size_t outn = 2 * n * n;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64gpu_gram(m, n, alo, ahi, lean_float_array_cptr(res)) != 0) lean_internal_panic_out_of_memory();
+  free(alo); free(ahi);
   return res;
 }
 

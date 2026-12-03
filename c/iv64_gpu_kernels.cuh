@@ -194,3 +194,34 @@ extern "C" __global__ void grn_upd(u64 n, u64 m, const double *R, const double *
   for (u64 k = 0; k < n; k++) s = s + R[i * n + k] * r[k * m + l];
   out[p] = xt[p] + s;
 }
+
+/* ---------------- eigenvalue counting rows (Interval64.Lin.countRowsSpec) ----------------
+   One thread per (row i, query t), t fastest (threads of a warp share row i of M and G).
+   Dt is D transposed (Dt[j * Q + t] = D[t * n + j]); the same iv64m_count_row as the CPU. */
+extern "C" __global__ void g64_count(u64 n, u64 Q, const double *mlo, const double *mhi,
+                                     const double *glo, const double *ghi, const double *qlo,
+                                     const double *qhi, const double *Dt, double *out) {
+  u64 g = gtid();
+  if (g >= n * Q) return;
+  u64 i = g / Q, t = g % Q;
+  iv64m_t q = { qlo[t], qhi[t] };
+  iv64m_count_row(n, i, mlo, mhi, glo, ghi, q, Dt + t, Q, out + 3 * (t * n + i));
+}
+
+/* ---------------- Gram matrix (Interval64.Lin.gramSpec) ----------------
+   A m × n row-major (not transposed); (Aᵀ A) i j = Σ_k A k i * A k j, k left to right,
+   the same ivm_mul(a, b) / ivm_add as iv64m_gram_rows. n² threads. */
+extern "C" __global__ void g64_gram(u64 m, u64 n, const double *alo, const double *ahi,
+                                    double *out) {
+  u64 p = gtid();
+  if (p >= n * n) return;
+  u64 i = p / n, j = p % n;
+  iv64m_t acc = { 0.0, 0.0 };
+  for (u64 k = 0; k < m; k++) {
+    iv64m_t a = { alo[k * n + i], ahi[k * n + i] };
+    iv64m_t b = { alo[k * n + j], ahi[k * n + j] };
+    acc = ivm_add(acc, ivm_mul(a, b));
+  }
+  out[2 * p] = acc.lo;
+  out[2 * p + 1] = acc.hi;
+}
