@@ -338,6 +338,13 @@ lean_exe gpulin_lean_bench where
   root := `GpuLinBench
   moreLeancArgs := #["-O3"]
 
+/-- Profile / CPU vs GPU benchmark of counting, singular values, nonsymmetric eigenvalues and
+    least squares (scripts/GpuCountBench.lean). -/
+lean_exe gpucount_bench where
+  srcDir := "scripts"
+  root := `GpuCountBench
+  moreLeancArgs := #["-O3"]
+
 /-- Thread-count timing of the trusted linear-algebra checks (scripts/MtLinBench.lean). -/
 lean_exe mtlin_bench where
   srcDir := "scripts"

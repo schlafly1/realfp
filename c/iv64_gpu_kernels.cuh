@@ -225,3 +225,15 @@ extern "C" __global__ void g64_gram(u64 m, u64 n, const double *alo, const doubl
   out[2 * p] = acc.lo;
   out[2 * p + 1] = acc.hi;
 }
+
+/* ---------------- untrusted tightScale data (Interval64.Lin.tightDataSpec) ----------------
+   One thread per (target k, row j), the same iv64m_tight_one as the CPU. */
+extern "C" __global__ void g64_tight(u64 n, const double *mlo, const double *mhi,
+                                     const double *glo, const double *ghi, const double *qlo,
+                                     const double *qhi, double *out) {
+  u64 p = gtid();
+  if (p >= n * n) return;
+  u64 k = p / n, j = p % n;
+  iv64m_t q = { qlo[k], qhi[k] };
+  iv64m_tight_one(n, k, j, mlo, mhi, glo, ghi, q, out + 2 * p);
+}

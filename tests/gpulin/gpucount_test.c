@@ -72,6 +72,21 @@ static size_t test_count(size_t n, size_t Q, int kind) {
   return bad;
 }
 
+static size_t test_tight(size_t n, int kind) {
+  size_t n2 = n * n;
+  double *mlo = arr(n2), *mhi = arr(n2), *glo = arr(n2), *ghi = arr(n2), *qlo = arr(n), *qhi = arr(n);
+  fill_iv(n2, kind, mlo, mhi, n); fill_iv(n2, kind, glo, ghi, n);
+  for (size_t i = 0; i < n; i++) { mlo[i * n + i] += 2.0 * i; mhi[i * n + i] += 2.0 * i; }
+  for (size_t k = 0; k < n; k++) { qlo[k] = 2.0 * k + 1e-3 * rnd(); qhi[k] = qlo[k] + (k % 2 ? 1e-15 : 0.0); if (kind == 2) special(&qlo[k], &qhi[k], 0.2); }
+  double *o1 = arr(2 * n2), *o2 = arr(2 * n2), *o3 = arr(2 * n2);
+  iv64m_tight_rows(n, 0, n2, mlo, mhi, glo, ghi, qlo, qhi, o1);
+  iv64t_force = 7; iv64m_tight_mt(n, mlo, mhi, glo, ghi, qlo, qhi, o2); iv64t_force = 0;
+  iv64gpu_tight(n, mlo, mhi, glo, ghi, qlo, qhi, o3);
+  size_t bad = cmp("tight mt", o1, o2, 2 * n2) + cmp("tight gpu", o1, o3, 2 * n2);
+  free(mlo); free(mhi); free(glo); free(ghi); free(qlo); free(qhi); free(o1); free(o2); free(o3);
+  return bad;
+}
+
 static size_t test_gram(size_t m, size_t n, int kind) {
   size_t mn = m * n;
   double *alo = arr(mn), *ahi = arr(mn), *atlo = arr(mn), *athi = arr(mn);
@@ -106,6 +121,11 @@ int main(int argc, char **argv) {
         for (size_t b = 0; b < sizeof gn / sizeof gn[0]; b++) {
           bad += test_gram(ms[a], gn[b], kind); cases++; entries += 2 * gn[b] * gn[b]; gpu_cases += iv64gpu_last_used();
         }
+    size_t tn[] = { 1, 2, 3, 6, 17, 64, 129, 300 };
+    for (int kind = 0; kind < 3; kind++)
+      for (size_t a = 0; a < sizeof tn / sizeof tn[0]; a++) {
+        bad += test_tight(tn[a], kind); cases++; entries += 2 * tn[a] * tn[a]; gpu_cases += iv64gpu_last_used();
+      }
     printf("gpucount_test: %zu cases (%zu on the GPU), %zu output entries, %zu mismatches\n", cases, gpu_cases, entries, bad);
     return bad ? 1 : 0;
   }

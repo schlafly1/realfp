@@ -34,6 +34,7 @@ import Interval64.LinExpm
 import Interval64.Sparse
 import Interval64.LinDD
 import Interval64.LinGpu
+import Interval64.LinGpu2
 import Interval64.Poly
 import Interval64.Quad
 import Interval64.Kernel.Matrix

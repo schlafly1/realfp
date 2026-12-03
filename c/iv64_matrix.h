@@ -504,6 +504,34 @@ static inline void iv64m_count_rows(size_t n, size_t p0, size_t p1, const double
   }
 }
 
+/* ---- untrusted: data for Interval64.Lin.tightScale (tightDataSpec, Interval64/LinGpu2.lean) ----
+   For target row k (threshold q_k = [qlo[k], qhi[k]]) and row j:
+   o[0] = |N j k|.hi, o[1] = |N j j|.lo - (Σ_{l≠j} (l = k ? [0,0] : |N j l|)).hi (round to nearest),
+   N = M - q_k G. Pairs p0 ≤ p < p1, p = k * n + j; out[2p], out[2p+1]. */
+static inline void iv64m_tight_one(size_t n, size_t k, size_t j, const double *mlo,
+                                   const double *mhi, const double *glo, const double *ghi,
+                                   iv64m_t q, double *o) {
+  double c = ivm_abs(iv64m_cnt_ent(n, j, k, mlo, mhi, glo, ghi, q)).hi;
+  iv64m_t s = { 0.0, 0.0 };
+  for (size_t l = 0; l < n; l++) {
+    if (l == j) continue;
+    iv64m_t e = l == k ? (iv64m_t){ 0.0, 0.0 } : ivm_abs(iv64m_cnt_ent(n, j, l, mlo, mhi, glo, ghi, q));
+    s = ivm_add(s, e);
+  }
+  double w = ivm_abs(iv64m_cnt_ent(n, j, j, mlo, mhi, glo, ghi, q)).lo - s.hi;
+  o[0] = c;
+  o[1] = w;
+}
+static inline void iv64m_tight_rows(size_t n, size_t p0, size_t p1, const double *mlo,
+                                    const double *mhi, const double *glo, const double *ghi,
+                                    const double *qlo, const double *qhi, double *out) {
+  for (size_t p = p0; p < p1; p++) {
+    size_t k = p / n, j = p % n;
+    iv64m_t q = { qlo[k], qhi[k] };
+    iv64m_tight_one(n, k, j, mlo, mhi, glo, ghi, q, out + 2 * p);
+  }
+}
+
 /* ---- interval Gram matrix Aᵀ A (Interval64.Lin.gramSpec, Interval64/LinGpu2.lean) ----
    A: m × n (rows × cols), given transposed: at[i * m + k] = A k i (lo, hi).
    (Aᵀ A) i j = Σ_{k < m} A k i * A k j, left to right from [0, 0]; rows i0 ≤ i < i1.

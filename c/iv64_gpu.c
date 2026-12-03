@@ -450,6 +450,32 @@ static int iv64g_count(size_t n, size_t Q, const double *mlo, const double *mhi,
 #endif
 }
 
+/* Untrusted tightScale data: M, G dense n×n, n thresholds; out 2 n². */
+static int iv64g_tight(size_t n, const double *mlo, const double *mhi, const double *glo,
+                       const double *ghi, const double *qlo, const double *qhi, double *out) {
+#if defined(_WIN32)
+  (void)n; (void)mlo; (void)mhi; (void)glo; (void)ghi; (void)qlo; (void)qhi; (void)out;
+  return 0;
+#else
+  if (!g_init()) return 0;
+  if (G.cuCtxSetCurrent(G.ctx) != 0) return 0;
+  size_t n2 = n * n;
+  gbufs b = { {0}, 0, 0 };
+  u64 nn = n;
+  CUdeviceptr dmlo = gb_up(&b, mlo, n2), dmhi = gb_up(&b, mhi, n2);
+  CUdeviceptr dglo = gb_up(&b, glo, n2), dghi = gb_up(&b, ghi, n2);
+  CUdeviceptr dqlo = gb_up(&b, qlo, n), dqhi = gb_up(&b, qhi, n);
+  CUdeviceptr dout = gb_alloc(&b, 2 * n2 * sizeof(double));
+  void *a1[] = { &nn, &dmlo, &dmhi, &dglo, &dghi, &dqlo, &dqhi, &dout };
+  g_launch(&b, "g64_tight", n2, a1);
+  g_fetch(&b, out, dout, 2 * n2);
+  int bad = b.bad;
+  gb_free(&b);
+  if (bad) { g_fail("tight"); return 0; }
+  return 1;
+#endif
+}
+
 /* Gram matrix: A m × n row-major (lo, hi); out 2 n² (lo, hi pairs). */
 static int iv64g_gram(size_t m, size_t n, const double *alo, const double *ahi, double *out) {
 #if defined(_WIN32)
@@ -590,6 +616,15 @@ int iv64gpu_count_rows(size_t n, size_t Q, const double *mlo, const double *mhi,
   g_unlock();
   if (ok) return 0;
   return iv64m_count_rows_mt(n, Q, mlo, mhi, glo, ghi, qlo, qhi, D, out);
+}
+int iv64gpu_tight(size_t n, const double *mlo, const double *mhi, const double *glo,
+                  const double *ghi, const double *qlo, const double *qhi, double *out) {
+  g_lock();
+  int ok = iv64g_tight(n, mlo, mhi, glo, ghi, qlo, qhi, out);
+  g_last_used = ok;
+  g_unlock();
+  if (ok) return 0;
+  return iv64m_tight_mt(n, mlo, mhi, glo, ghi, qlo, qhi, out);
 }
 /* A m × n row-major; the CPU fallback works on the transpose (same values, same order). */
 int iv64gpu_gram(size_t m, size_t n, const double *alo, const double *ahi, double *out) {
@@ -770,6 +805,23 @@ LEAN_EXPORT lean_obj_res iv64_count_rows_gpu(b_lean_obj_arg cd, b_lean_obj_arg q
   if (iv64gpu_count_rows(n, Q, mlo, mhi, glo, ghi, qlo, qhi, d, lean_float_array_cptr(res)) != 0)
     lean_internal_panic_out_of_memory();
   free(mlo); free(mhi); free(glo); free(ghi); free(qlo); free(qhi); free(d);
+  return res;
+}
+/* Interval64.Lin.tightDataImplGpu (cd : @& CongrData) (qlo qhi : @& FloatArray) : FloatArray (untrusted) */
+LEAN_EXPORT lean_obj_res iv64_tight_data_gpu(b_lean_obj_arg cd, b_lean_obj_arg QLO, b_lean_obj_arg QHI) {
+  size_t n = ivg_nat(lean_ctor_get(cd, 0), "iv64_tight_data_gpu: matrix too large");
+  lean_object *M = lean_ctor_get(cd, 1), *Gm = lean_ctor_get(cd, 2);
+  size_t mc = ivg_nat(lean_ctor_get(M, 1), "iv64_tight_data_gpu: too many columns");
+  size_t gc = ivg_nat(lean_ctor_get(Gm, 1), "iv64_tight_data_gpu: too many columns");
+  if (n > (1u << 14) || mc > (1u << 20) || gc > (1u << 20)) lean_internal_panic("iv64_tight_data_gpu: too large");
+  double *mlo = ivg_dense(lean_ctor_get(M, 2), n, mc), *mhi = ivg_dense(lean_ctor_get(M, 3), n, mc);
+  double *glo = ivg_dense(lean_ctor_get(Gm, 2), n, gc), *ghi = ivg_dense(lean_ctor_get(Gm, 3), n, gc);
+  double *qlo = ivg_buf(QLO, n), *qhi = ivg_buf(QHI, n);
+  size_t outn = 2 * n * n;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  if (iv64gpu_tight(n, mlo, mhi, glo, ghi, qlo, qhi, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(mlo); free(mhi); free(glo); free(ghi); free(qlo); free(qhi);
   return res;
 }
 /* Interval64.Lin.gramImplGpu (A : @& IRect) : FloatArray */

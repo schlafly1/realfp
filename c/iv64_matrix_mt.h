@@ -240,4 +240,20 @@ static inline int iv64m_gram_mt(size_t m, size_t n, const double *atlo, const do
   return 0;
 }
 
+/* ---- untrusted tightScale data (n targets × n rows) ---- */
+typedef struct { size_t n; const double *mlo, *mhi, *glo, *ghi, *qlo, *qhi; double *out; } ivmt_tight_t;
+static void ivmt_tight(void *p, size_t lo, size_t hi, unsigned tid) {
+  ivmt_tight_t *c = (ivmt_tight_t *)p; (void)tid;
+  iv64m_tight_rows(c->n, lo, hi, c->mlo, c->mhi, c->glo, c->ghi, c->qlo, c->qhi, c->out);
+}
+static inline int iv64m_tight_mt(size_t n, const double *mlo, const double *mhi, const double *glo,
+                                 const double *ghi, const double *qlo, const double *qhi, double *out) {
+  size_t items = n * n;
+  unsigned T = iv64t_threads_for((double)items * (double)n, items);
+  ivmt_tight_t c = { n, mlo, mhi, glo, ghi, qlo, qhi, out };
+  if (T <= 1) { iv64m_tight_rows(n, 0, items, mlo, mhi, glo, ghi, qlo, qhi, out); return 0; }
+  iv64t_run(items, iv64t_grain(items, T), T, ivmt_tight, &c);
+  return 0;
+}
+
 #endif
