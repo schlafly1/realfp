@@ -269,6 +269,7 @@ r = realfp.eventually("n**3 <= 2**n", cutoff=c.cutoff)    # judged proof at that
 | `least_squares(A, b, eps=None)` | `lstsq` solution | `lsqWithin`, `lsq_ratFit` (Lean builds its certificate) | full column rank; every least-squares solution within `eps` of the numpy one |
 | `stability(A, kind)` (`hurwitz`, `schur`, `rho`, `re`) | numpy `eigvals` → bound for `rho`/`re` | `hurwitzCheck`, `schurCheck`, `rhoLe`, `reLe` (Lean builds its certificate) | all complex eigenvalues have `Re<0`, `|λ|<1`, `|λ|≤s`, `Re≤s` |
 | `expm(A, digits=6, A_hi=None)` (unreleased) | none (Lean picks scaling `s`, degree, norm bound; pass 1 prints the enclosure) | `expmWithin`, `bounds_of_expmWithin` | outward-rounded bounds on every entry of `NormedSpace.exp A` (or of `exp A'` for every `A'` in the box `[A, A_hi]`) |
+| `sparse_solve(A, b, method="lin", digits=6)` (unreleased) | none (`A` stored as CSR; for `"lin"` Lean builds the certificate; pass 1 prints the enclosure) | `spSolveWithin` / `lowerWithin` / `upperWithin`, `bounds_of_spSolveWithin` …; theorems `csr_eq_dense` (`n ≤ 20`), `solution` | the sparse `A` invertible, every solution of `A X = B` in the bounds |
 
 For `solve` and `eigenvalues` the **certificate really comes from numpy**: the matrices `R`, `X`,
 `Xt`, `D` are written as bit patterns into the file and passed to `linCheck` / `eigCheck`; a tampered

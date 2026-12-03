@@ -8,7 +8,8 @@ in intervals, eigenvector enclosures, and bounds on singular values, the 2-norm 
 2-norm condition number, least-squares and minimum-norm solutions of rectangular
 systems with rank and pseudo-inverse bounds, and, for general real matrices, an enclosure of all complex
 eigenvalues with spectral-radius / Hurwitz / Schur checks, and enclosures of the matrix
-exponential `exp A` ([Matrix exponential](#matrix-exponential), unreleased). `A` and `b` may be
+exponential `exp A` ([Matrix exponential](#matrix-exponential), unreleased), and sparse /
+banded / triangular systems in CSR form ([Sparse and structured matrices](#sparse-and-structured-matrices), unreleased). `A` and `b` may be
 point matrices (for example rationals) or interval boxes. Box results hold for **every**
 real matrix in the box (every real eigenvalue of every matrix in the box, and, when
 symmetry is assumed, every eigenvalue).
@@ -1053,6 +1054,84 @@ examples above, but for a large-norm matrix whose `exp` is much smaller than `ex
 (strongly non-normal, oscillatory with large norm) the enclosure can become wide; boxes widen
 it further (`exp` of the whole box). Only entrywise bounds are exported (no norm-wise
 statement). There is no double-double variant and no `decide` (kernel) path.
+
+## Sparse and structured matrices
+
+`ISparse` stores an interval matrix in CSR form (row pointers, column indices, `lo`/`hi`
+values; entries outside the pattern are exactly `0`). Banded, diagonal, triangular and general
+sparse matrices are built with `ISparse.band n kl ku f`, `diag`, `ofRows`, `ofIMat`,
+`ofRatCSR` (exact rational CSR data). Not in a release yet (branch `wip-matrix`).
+
+- Lean (computation): `Interval64/Sparse.lean` (namespaces `Interval64.ISparse`,
+  `Interval64.Lin`; no Mathlib).
+- C kernels (`c/iv64_matrix.c`, attached with `@[iv64_by]`; the Lean definitions are the
+  pure-Lean fallback): `iv64_spmv` (row-parallel), `iv64_sp_lower`, `iv64_sp_upper`
+  (sequential), `iv64_sp_lin` (three row-parallel phases, reusing the dense
+  `iv64m_lin_out_rows`). They are bit-identical to the specifications for **every** input,
+  including malformed CSR data (missing entries read as `0`, `Nat` subtraction truncates), so
+  no well-formedness assumption is trusted. The triangular kernels use a C interval division
+  that follows `Interval64.div` exactly (NaN-corner fallback included).
+- Proofs: `RealFPMathlib/RealFPMathlib/Sparse.lean` (namespace `RealFP.Sparse`, standard
+  axioms only). Examples: `Examples/Sparse.lean`. Tests: `sparseTests` in `Interval64Test.lean`.
+- Python: `realfp.sparse_solve(A, b, method="lin" | "lower" | "upper")` (`A` a scipy sparse
+  matrix or dense array).
+
+| Lean | Computes | Cost | Soundness theorem |
+|---|---|---|---|
+| `spmv S X` | `S X` (`X` an interval `cols × m` matrix) | `O(nnz·m)` | `mem_spmv` |
+| `spResidual S B Xt` | `B − S Xt` | `O(nnz·m)` | `mem_spResidual` |
+| `lowerSolve S B` / `upperSolve S B` | interval forward / back substitution | `O(nnz·m)` | `lowerSolve_sound`, `mem_lowerSolve`, `upperSolve_sound`, `mem_upperSolve` (with `lowerOK S` / `upperOK S`) |
+| `spLinCheck S B R Xt D` | the `linCheck` contraction test with `I − R S` and `B − S Xt` from the CSR data | `O(n·nnz + n²m)` | `spLinCheck_sound`, `mem_encl_of_spLinCheck` |
+| `spSolveCheck`, `spSolveWithin` | `spLinCheck` with a certificate built in Lean (dense `R = mid(S)⁻¹`, untrusted) | `O(n³)` floats + check | `det_ne_zero_of_spSolveCheck`, `bounds_of_spSolveWithin` |
+| `lowerWithin`, `upperWithin` | `lowerOK`/`upperOK` plus rational bounds | `O(nnz·m)` | `bounds_of_lowerWithin`, `bounds_of_upperWithin` |
+
+`S.Mem A'` means `A'` is `S.rows × S.cols` and every entry lies in `S.get i j`; `mem_ofRatCSR`
+gives `ratCSR … ∈ ofRatCSR …` for exact data, and `ratCSR_eq_of` (a decidable entrywise check)
+identifies it with a dense rational matrix. `lowerOK S` checks: CSR well formed, square, every
+row has its diagonal stored last (first for `upperOK`) and `0 ∉` the diagonal interval; then
+every `A' ∈ S` is triangular with nonzero diagonal (`det_ne_zero_of_lowerOK`). The sparse
+`linCheck` reuses the dense argument through the new generic `linOf_sound` (any `C ∋ I − R A'`,
+`res ∋ B' − A' Xt`; `linCheck_sound` itself is unchanged).
+
+```lean
+-- Lean (Examples/Sparse.lean): a tridiagonal system from exact CSR data
+def triS : ISparse := ofRatCSR 3 3 #[0, 2, 5, 7] #[0, 1, 0, 1, 2, 1, 2] #[4, -1, -1, 4, -1, -1, 4]
+theorem tri_check : spSolveWithin triS triB triBnds = true := by native_decide
+-- tri_solve: det ≠ 0 and every solution of A X = (1,2,3)ᵀ is within 10⁻¹² of (13/28, 6/7, 27/28)
+```
+
+```python
+# Python
+import scipy.sparse as sp
+A = sp.diags([[-1] * 99, [4] * 100, [-1] * 99], [-1, 0, 1])
+r = realfp.sparse_solve(A, [1] * 100, digits=8)
+r.proved, r.extra["bounds"][:3]
+```
+
+**Tests and timings (box, 8 cores).** C vs Lean spec, bit-exact: 160 random cases × 4 kernels
+(`n ≤ 40`, random patterns, tridiagonal, triangular, and malformed CSR data with garbage row
+pointers, duplicate / unsorted / out-of-range columns and short arrays; NaN/∞ endpoints):
+0 mismatches. Sparse vs dense (`spmv` vs the dense product of `toIMat`, `spLinOut` vs
+`linOut`, `spLinCheck` vs `linCheck`, `spSolveCheck` vs `solveCheck`), 28 cases up to
+`n = 64`: 0 mismatches (same values; zero signs may differ). Exact rational triangular and
+sparse systems (`n ≤ 25`): every enclosure contains the exact solution. Threaded results are
+bit-identical (`IV64_THREADS=1` vs `8`, forced threading, same hash). Tridiagonal `n × n`,
+one right-hand side:
+
+| n | `spmv` | `spLinCheck` | dense `linCheck` (same certificate) | `lowerSolve` (bidiagonal) | certificate (dense, untrusted) |
+|---|---|---|---|---|---|
+| 500 | 0.3 ms | 12 ms | 97 ms | 0.08 ms | 0.19 s |
+| 1000 | 0.6 ms | 31 ms | 0.66 s | 0.08 ms | 0.87 s |
+| 2000 | 1.2 ms | 0.14 s | 4.5 s | 0.16 ms | 3.6 s |
+
+**Limits.** The sparse `linCheck` still uses a dense approximate inverse `R` (`n²` floats, an
+`O(n³)` untrusted float inversion and `O(n²m)` interval work), so it pays off when the
+`O(n³)` interval product `R A` dominates, up to a few thousand unknowns; there is no sparse
+`R` or iterative certificate. Interval substitution has no cancellation, so its widths grow with
+the condition of the triangular factor (fine for diagonally dominant factors; for a
+general matrix use `spLinCheck`). No sparse LU / Cholesky, no sparse eigenvalue routines;
+`toIMat` gives a dense copy for the other dense checks. CSR input must have strictly
+increasing columns in each row (`wf`); the checks reject other layouts.
 
 ## Limitations
 

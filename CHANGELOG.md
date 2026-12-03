@@ -14,6 +14,17 @@ between minor versions.
   `Examples/LinExpm.lean`; Python `realfp.expm`. Tests: `expmTests` (mulII C vs spec, exact
   cases) and an mpmath comparison on 92 matrices (0 failures). See
   [docs/LINALG.md](docs/LINALG.md#matrix-exponential).
+- **Sparse and structured matrices** (branch `wip-matrix`): `Interval64.ISparse` (CSR interval
+  matrices; `band`, `diag`, `ofRows`, `ofIMat`, `ofRatCSR`) with certified `spmv`,
+  `spResidual`, triangular solves `lowerSolve` / `upperSolve` (`lowerOK` / `upperOK`), and the
+  sparse linear-system check `spLinCheck` / `spSolveCheck` / `spSolveWithin` (`I − R A` and the
+  residual from the CSR data). New C kernels `iv64_spmv`, `iv64_sp_lower`, `iv64_sp_upper`,
+  `iv64_sp_lin` (bit-identical for all inputs, row-parallel where possible). Soundness in
+  `RealFP.Sparse` (`mem_spmv`, `lowerSolve_sound`, `upperSolve_sound`, `spLinCheck_sound`,
+  generic `linOf_sound`, `mem_ofRatCSR`; standard axioms); examples `Examples/Sparse.lean`;
+  Python `realfp.sparse_solve`. Tests: `sparseTests` (C vs spec on valid and malformed CSR
+  data, sparse vs dense, exact rational systems; 0 mismatches). See
+  [docs/LINALG.md](docs/LINALG.md#sparse-and-structured-matrices).
 - Docs: the README, Python docs and `docs/PYPI.md` now say the Python package is on PyPI
   (`pip install realfp==0.2.0`) and describe how releases are made.
 
