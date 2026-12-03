@@ -106,7 +106,8 @@ operations; no matrix factorisation. Where the Hessian is diagonally dominant an
 * `checkGridTSpec`, `checkT3`, `decodeGridT`, `TCert`; `proveT_le/ge` (one certificate),
   `proveTopT_le/ge` and `proveTopT2_le/ge` (split certificates).
 * Format 3 (`RealFPGridNative/TM2.lean`, `RealFPGrid/TM2Sound.lean`): `checkGridQSpec`,
-  `checkQ`, `decodeGridQ`, `QCert`; `proveQ_le/ge` (one certificate); split certificates:
+  `checkQ`, `decodeGridQ`, `QCert`; `proveQ_le/ge` (one certificate). Split certificates are
+  **experimental** and live in `experimental/grid-split-q2` (library `RealFPGridSplitQ2`):
   `Top.toCertQ`, `Job.checkQ`, `Top.soundQ` (sub-checks), `TopQ` / `TopQ.sound` (glue),
   `proveTopQ_le/ge` and `proveTopQ2_le/ge`.
 * Higher-degree, univariate Taylor models with explicit remainders (polynomial part, `exp`,
@@ -165,9 +166,11 @@ Order 2 measured the same day with the same setup (one GPU process at a time, 56
 * **Built-in Lean search** (no tool, `RealFPGridExamples/Taylor.lean`): Nesbitt 1/64
   13099 → 1477 boxes, power means 54761 → 219, LSE3 1/64 326905 → 3243.
 
-## Split format-3 certificates
+## Split format-3 certificates (experimental)
 
-`grid/showcase.sh` / `grid/gen_lean.py` accept version-3 problems (`#grid_export_taylor2`)
+Moved to [`experimental/grid-split-q2`](../experimental/grid-split-q2/README.md) (library
+`RealFPGridSplitQ2`, not a default target; same definitions and proofs, see the README there for
+why). `grid/showcase.sh` / `grid/gen_lean.py` accept version-3 problems (`#grid_export_taylor2`)
 exactly as formats 1 and 2: the tool cuts the certificate at depth `K` into sub-checks
 (`Job.checkQ`, one `native_decide` per group module, glued in the module by `Top.soundQ`),
 and `Main.lean` glues the groups with `TopQ` and `proveTopQ2_le/ge`. The version of the
@@ -182,8 +185,8 @@ Splitting does not make these faster: the single-certificate C check is already 
 and the split flow adds one Lean process per group. Its use is memory and size: each group
 module holds 1/256 of the certificate, and the theorem file only glues. A single check's
 memory grows with the certificate (3.9 GB peak at 8·10⁷ leaves), so the split flow is the
-route for certificates too large for one process. `RealFPGridShowcase/LSE6Q2.lean`, `M6Q2.lean`; test
-`splitTestQ` / `quadTop_sound` in `RealFPGridExamples/Q2CheckerTests.lean`.
+route for certificates too large for one process. `experimental/grid-split-q2/RealFPGridSplitQ2/LSE6Q2.lean`,
+`M6Q2.lean`; test `splitTestQ` / `quadTop_sound` in `.../RealFPGridSplitQ2/SplitTests.lean`.
 
 ## Trust and axioms
 

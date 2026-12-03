@@ -94,6 +94,17 @@ lean_lib RealFPGridExamples where
 lean_lib RealFPGridShowcase where
   globs := #[.andSubmodules `RealFPGridShowcase]
 
+/-- **Experimental, not a default target** (`experimental/grid-split-q2/README.md`): split
+    format-3 (second-order) certificates, moved out of `RealFPGridNative` / `RealFPGrid`. The
+    explicit globs build the definitions, the soundness theorems and the tests; the showcases
+    `LSE6Q2` / `M6Q2` and the generated `Gen/` modules are built on demand by
+    `grid/showcase.sh` (every module under the root `RealFPGridSplitQ2` belongs to this library). -/
+lean_lib RealFPGridSplitQ2 where
+  srcDir := "../experimental/grid-split-q2"
+  roots := #[`RealFPGridSplitQ2]
+  globs := #[`RealFPGridSplitQ2, `RealFPGridSplitQ2.Native, `RealFPGridSplitQ2.Sound,
+    `RealFPGridSplitQ2.SplitTests]
+
 /-- Mathlib-free part of the SOS certificates (`docs/SOS.md`): data and the exact check over
     `Rat`, compiled to native code for `native_decide` and the `realfp_sos` tactic. Imported by
     `RealFPMathlib.SOS.Basic` (so it is built with the default target). -/

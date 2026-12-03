@@ -20,6 +20,13 @@ between minor versions.
   Tests `RealFPMathlib/Tests/EventualTest.lean`, examples `RealFPMathlib/Examples/Eventual.lean`.
   Limits: transcendental tails are slow (≈35 ms per interval evaluation in the search), bounds
   tight at infinity (`arctan x ≤ π/2`, `(1 + 1/n)^n ≤ e`, `H_n ≥ log (n+1)`) are not proved.
+- **Split format-3 certificates moved to `experimental/grid-split-q2`**: `Top.toCertQ`, `Job.checkQ`,
+  `Top.soundQP`/`soundQ`, `TopQ` (from `RealFPGridNative/TM2.lean`), `proveTopQ_le/ge`,
+  `proveTopQ2_le/ge` (from `RealFPGrid/TM2Sound.lean`), their tests (from `Q2CheckerTests.lean`) and the
+  showcases `LSE6Q2` / `M6Q2` are now in the Lake library `RealFPGridSplitQ2` (not a default target;
+  [README](experimental/grid-split-q2/README.md)). Same definitions and proofs. Unchanged: single
+  format-3 certificates (`interval_grid (taylor := 2)`, `proveQ_le/ge`), and split flows for formats 1
+  and 2. `grid/gen_lean.py` and `grid/showcase.sh` use the new library for version-3 problems.
 - **Python: roots and the 128-bit path** ([docs/PYTHON.md](docs/PYTHON.md#roots-exclusion-and-the-128-bit-path-reference)):
   `realfp.root` (one equation, `root_unique` / `root_exists`), `root_system` (square systems,
   Krawczyk), `no_root` (`f ≠ c` on a box), and the untrusted `find_root` / `find_root_system`
