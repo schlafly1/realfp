@@ -239,3 +239,15 @@ def test_minimize_128(project):
     assert e.proved and e.precision == 128
     assert e.lower_claim <= Fraction(-472470393710577436787703977729, 10 ** 30) <= e.upper_claim
     assert e.upper_claim - e.lower_claim <= Fraction(3, 10 ** 25)
+
+
+def test_expm(project):
+    r = linalg.expm([[0, -1], [1, 0]], digits=8)          # entries cos 1, -sin 1
+    assert r.proved and r.native
+    assert set(r.axioms) == {"RealfpGen.expm.expm_bounds"}
+    (i, j, lo, hi) = r.extra["bounds"][0]
+    assert lo <= Fraction(5403023058681398, 10**16) <= hi
+    r = linalg.expm([[-1, 1], [0, -2]], A_hi=[["-0.99", 1], [0, "-1.99"]], digits=3)
+    assert r.proved                                     # every matrix in the box
+    r = linalg.expm([[0, -1], [1, 0]], bounds=[(0, 0, Fraction(1, 2), Fraction(53, 100))])
+    assert not r.proved                                 # cos 1 ≈ 0.5403 is outside: rejected

@@ -551,3 +551,13 @@ def test_cli_root_and_system_translation_errors(capsys, tmp_path):
     assert cli.main(["--project", pj, "root", "foo(x)", "--in=0:1"]) == 2
     assert cli.main(["--project", pj, "system", "x - 1", "--var", "x=0:2"]) == 2
     assert cli.main(["--project", pj, "exclude", "x**y", "--var", "x=0:1"]) == 2
+
+
+def test_emit_expm_statement():
+    f = linalg.emit_expm([[0, 1], [0, 0]], [(0, 1, 1, 1)])
+    assert "expmWithin (ratMat 2 aq) bnds = true" in f.source
+    assert f.declarations == ["RealfpGen.expm.expm_bounds"]
+    g = linalg.emit_expm([[0, 1], [0, 0]], [(0, 1, 1, 1)], A_hi=[[0, 2], [0, 0]])
+    assert "boxMat 2 aq hq" in g.source and "boxMat_mem hA" in g.source
+    with pytest.raises(ValueError):
+        linalg.emit_expm([[1, 0], [0, 1]], None, A_hi=[[0, 0], [0, 0]])

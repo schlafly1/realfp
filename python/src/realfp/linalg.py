@@ -742,3 +742,114 @@ def stability(A, kind: str = "hurwitz", s=None, margins=(1e-8, 1e-6, 1e-4, 1e-2)
         if last.proved:
             break
     return last
+
+
+# ---------------------------------------------------------------------------------------------
+# Matrix exponential (scaling and squaring + Taylor with a proved tail; Lean picks parameters)
+# ---------------------------------------------------------------------------------------------
+_EXPM_PROOF = """\
+theorem expm_check : expmWithin {mat} bnds = true := by
+  native_decide
+
+/-- **Every listed entry bound holds for `exp A'`** (Mathlib's `NormedSpace.exp`, the matrix
+    exponential) for {who}. -/
+theorem expm_bounds {hyp}:
+    ∀ (i j : Fin {n}) (lo hi : ℚ), ((i : ℕ), (j : ℕ), lo, hi) ∈ bnds →
+      (lo : ℝ) ≤ NormedSpace.exp {aexpr} i j ∧ NormedSpace.exp {aexpr} i j ≤ (hi : ℝ) :=
+  bounds_of_expmWithin expm_check {memproof}
+"""
+
+
+def emit_expm(A, bounds=None, A_hi=None, name: str = "expm") -> LeanFile:
+    """Lean file proving ``lo <= exp(A)_ij <= hi`` for each ``(i, j, lo, hi)`` in ``bounds``
+    (exact rational ``A``), or, with ``A_hi``, for **every** real matrix with
+    ``A <= A' <= A_hi`` entrywise.  ``bounds=None`` emits only the enclosure printout
+    (pass 1 of :func:`expm`)."""
+    Af = frac_matrix(A)
+    n = _check_square(Af)
+    box = A_hi is not None
+    if box:
+        Hf = frac_matrix(A_hi)
+        if len(Hf) != n or any(len(r) != n for r in Hf):
+            raise ValueError("A_hi must have the same shape as A")
+        if any(Af[i][j] > Hf[i][j] for i in range(n) for j in range(n)):
+            raise ValueError("need A <= A_hi entrywise")
+        mat = f"(boxMat {n} aq hq)"
+    else:
+        mat = f"(ratMat {n} aq)"
+    ns = ident(name)
+    lines = [
+        "import RealFPMathlib.LinExpm", "",
+        "open Interval64 Interval64.Lin RealFP.Lin Matrix", "",
+        f"namespace RealfpGen.{ns}", "",
+        "-- the exact rational data (this is the statement)",
+        rat_matrix_def("aq", Af)]
+    if box:
+        lines.append(rat_matrix_def("hq", Hf))
+    lines += ["", f"def bnds : List Bound := {_bounds_lean(bounds or [])}", ""]
+    decls = []
+    if bounds:
+        if box:
+            proof = _EXPM_PROOF.format(
+                mat=mat, n=n, who="every real `A'` in the box `[aq, hq]`",
+                hyp=(f"{{A' : Matrix (Fin {n}) (Fin {n}) ℝ}}\n    (hA : ∀ i j : Fin {n}, "
+                     "(aq i j : ℝ) ≤ A' i j ∧ A' i j ≤ hq i j) "),
+                aexpr="A'", memproof="(boxMat_mem hA)")
+        else:
+            proof = _EXPM_PROOF.format(
+                mat=mat, n=n, who="the exact rational matrix `A = aq`", hyp="",
+                aexpr=f"(Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ))",
+                memproof=f"(ratMat_mem {n} aq)")
+        lines.append(proof)
+        decls = [f"RealfpGen.{ns}.expm_bounds"]
+    lines += [
+        "-- printed for information only (never evidence of a proof)",
+        "#eval show IO Unit from do",
+        f"  match expm? {mat} with",
+        "  | some (s, N, _, E) =>",
+        '    IO.println s!"REALFP_EXPM_PARAMS {s} {N}"',
+        f"    for i in [0:{n}] do",
+        f"      for j in [0:{n}] do",
+        "        let e := E.get i j",
+        '        IO.println s!"REALFP_ENCL expm_{i}_{j} {e.lo.toBits} {e.hi.toBits}"',
+        '  | none => IO.println "REALFP_EXPM_FAIL"',
+        "", f"end RealfpGen.{ns}", ""]
+    who = (f"every real {n}x{n} matrix A' in the box [A, A_hi]" if box
+           else f"the exact {n}x{n} rational matrix A in the file")
+    stmt = f"for {who}: the {len(bounds or [])} listed bound(s) on entries of exp(A) hold"
+    return LeanFile(name=f"Expm_{ns}", source="\n".join(lines), declarations=decls, native=True,
+                    statement=stmt, meta={"n": n, "box": box})
+
+
+def expm(A, bounds="auto", digits: int = 6, A_hi=None, project: Optional[Project] = None,
+         name: str = "expm", timeout: Optional[float] = None) -> Result:
+    """Prove entrywise bounds on the matrix exponential ``exp(A)`` (``NormedSpace.exp``).
+
+    ``A`` is exact (rationals, ints, decimal strings, or floats taken at their binary value).
+    With ``A_hi``, the bounds hold for every real matrix ``A'`` with ``A <= A' <= A_hi``.
+    ``bounds="auto"`` (default) runs Lean once to get the enclosures, rounds them outward to
+    ``digits`` decimal digits and proves those; or pass a list of ``(i, j, lo, hi)``.
+    The enclosure (float64 ``lo``, ``hi``) from pass 1 is in ``result.extra['enclosure']``."""
+    proj = project or default_project()
+    need_mathlib(proj)
+    f0 = emit_expm(A, None, A_hi, name)
+    n = f0.meta["n"]
+    enc = None
+    if bounds == "auto":
+        pass1 = proj.check(f0.source, [], name=f"{f0.name}_pass1", timeout=timeout)
+        enc = parse_enclosures(pass1, "expm", (n, n))
+        if np.isnan(enc).any():
+            pass1.reason = pass1.reason or ("Lean's expm check failed (matrix norm too large "
+                                            "or entries not finite?)")
+            pass1.statement = f0.statement
+            return pass1
+        bounds = [(i, j, _outward(to_fraction(float(enc[i, j, 0])), digits, False),
+                   _outward(to_fraction(float(enc[i, j, 1])), digits, True))
+                  for i in range(n) for j in range(n)]
+    f = emit_expm(A, bounds, A_hi, name)
+    r = f.prove(proj, timeout)
+    r.statement = f.statement
+    if enc is not None:
+        r.extra["enclosure"] = enc
+    r.extra["bounds"] = bounds
+    return r
