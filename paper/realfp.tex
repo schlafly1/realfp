@@ -96,7 +96,8 @@ Taylor-model leaves. Exact rational sum-of-squares certificates prove
 polynomial inequalities, including bounds that are attained and goals on
 unbounded sets. A verified linear-algebra layer certifies linear systems,
 eigenvalues, singular values and least squares, with an optional GPU path
-and multithreaded CPU kernels for the trusted matrix products. Further tactics prove bounds on finite
+and multithreaded CPU kernels for the trusted checks, a matrix exponential,
+and sparse CSR systems. Further tactics prove bounds on finite
 sums with up to $10^6$ terms by a pairwise-tree evaluation, and
 inequalities that hold for all sufficiently large $x$ or $n$ by
 half-line certificates; a Python package lets numerical search happen in
@@ -166,7 +167,9 @@ Both theorems are checked by the Lean kernel and depend only on
   symmetric and complex eigenvalues, singular values and least squares,
   with a double-double residual path, an optional GPU implementation of
   the trusted matrix products, and multithreaded CPU kernels for the same
-  products (\cref{sec:lin}).
+  products; unreleased work on \lean{main} adds GPU paths for counting,
+  singular values, nonsymmetric checks and least squares, a matrix
+  exponential, and sparse CSR systems (\cref{sec:lin}).
 \item Finite sums with up to $10^6$ terms by a pairwise-tree evaluation
   with a proved soundness theorem, in the kernel or natively
   (\cref{sec:sums}).
@@ -187,7 +190,10 @@ releases (0.1.0, and 0.1.1 with the touching-point features and build
 portability) elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
 linear algebra (including multithreaded CPU kernels for the trusted
-matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package. The library is licensed under
+matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package.
+Subsequent unreleased work on the \lean{main} branch adds GPU paths for
+eigenvalue counting, singular values, nonsymmetric checks and least squares,
+a matrix exponential, and sparse CSR linear systems. The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -1115,7 +1121,8 @@ $16$\,s in the kernel and $0.2$\,s native).
 \section{Verified linear algebra}\label{sec:lin}
 
 \realfp{} also certifies facts about linear systems, inverses, determinants,
-eigenvalues, singular values and least squares, for a point matrix or every
+eigenvalues, singular values, least squares, the matrix exponential and
+sparse systems, for a point matrix or every
 real matrix in an interval box~\cite{rump2010}. Fast untrusted code produces
 an approximate inverse or eigendecomposition; a trusted interval check,
 proved sound over $\R$ (or $\C$), is then evaluated under
@@ -1254,6 +1261,49 @@ harness of \cref{tab:gpulin}) gives, for $n=1000$, $13.6$\,s versus
 $2.08$\,s on the 8-core box and $22.8$\,s versus $1.68$\,s on the Spark;
 the double-double residual takes $109$\,s versus $15.7$\,s and $332$\,s
 versus $24.1$\,s.
+
+\paragraph{Counting, singular values, nonsymmetric checks and least squares on the GPU.}
+The same opt-in CUDA path also covers eigenvalue counting, tight eigenvalue
+bounds, singular values, nonsymmetric checks and least squares
+(\lean{Interval64/LinGpu2.lean}). Two new trusted kernels,
+\lean{countRowsOutGpu} (\texttt{iv64\_count\_rows\_gpu}) and
+\lean{gramOutGpu} (\texttt{iv64\_gram\_gpu}), together with an untrusted
+helper \lean{tightDataOutGpu}, each have a single-thread C, a multithreaded
+C and an NVRTC version; without a GPU they fall back to the multithreaded
+C kernels. All three are bit-identical to a Lean specification. Equality of
+the \lean{\ldots Gpu} checks with the corresponding CPU checks is proved in
+Mathlib (\lean{countsOKGpu\_eq}, \lean{gramIGpu\_eq}, and likewise for the
+singular-value, nonsymmetric and least-squares checks; some of the last two
+hold by \lean{rfl} on existing kernels). The Jacobi eigensolver and the
+approximate inverse stay on one CPU core.
+
+On a Spark GB10 (20 cores; host \texttt{spark-2ff5}), a standalone test of
+351 cases and $1{,}979{,}754$ entries had 0 mismatches among the GPU,
+multithreaded and single-thread C versions, and was clean under
+\texttt{compute-sanitizer}. Kernel speedups against 20 CPU threads are about
+$2.6$--$4\times$. Counting rows at $n=2000$ (with $n+1$ queries) takes
+$178$\,s on one thread, $11.3$\,s on 20 threads and $2.9$\,s on the GPU.
+End to end from Lean, with default CPU threads, \lean{eigSepCheck} at
+$n=400$ goes from $32$\,s to $0.15$\,s, and \lean{svBounds} from $42$\,s to
+$8.5$\,s. Most of the counting and Gram gain is already present when the new
+C kernels run on the CPU: with one thread and the GPU disabled,
+\lean{eigSepCheck} at $n=400$ still drops from $33.2$\,s to $2.69$\,s, by
+replacing Lean loops with a C kernel. In that same setting \lean{nsCheck} is
+$2.1\times$ faster through the \lean{\ldots Gpu} name although both paths
+call the same C products; the cause is not established, and this is not a
+GPU speedup.
+
+\paragraph{Matrix exponential and sparse matrices.}
+Unreleased work on \lean{main} also encloses the matrix exponential
+$\exp A'$ for a point matrix or every real matrix in a box (\lean{expm?},
+\lean{expmWithin}), by scaling and squaring with a Taylor polynomial and a
+proved tail bound, about Mathlib's \lean{NormedSpace.exp}
+(\lean{expm\_mem}). A comparison against 60-digit \texttt{mpmath} on 92
+matrices ($21{,}813$ entries) had 0 containment failures. Sparse and
+structured interval matrices in CSR form (\lean{ISparse}) have certified
+matrix--vector products, triangular solves and a sparse \lean{linCheck}
+(\lean{spLinCheck\_sound}); the C kernels are bit-identical to the
+specification for every input, including malformed CSR data.
 
 \section{Finite sums}\label{sec:sums}
 
@@ -1685,9 +1735,11 @@ require realfp_mathlib from git
   "https://github.com/schlafly1/realfp" @ "v0.2.0" / "RealFPMathlib"
 \end{lstlisting}
 to its lakefile and using the same Lean and Mathlib versions
-(\lean{v4.36.0}). The pin is the latest release (\lean{v0.2.0}), which includes all the
-work listed in the introduction (including the pure-Lean
-backend of \cref{sec:pure}). The repository contains a tutorial in which every snippet
+(\lean{v4.36.0}). The pin is the latest release (\lean{v0.2.0}), which includes the work
+listed in the introduction through the Python package. The GPU counting
+and singular-value paths, the matrix exponential and the sparse CSR layer
+of \cref{sec:lin} are on \lean{main} and unreleased, so a project that
+wants them must pin a commit of \lean{main} instead. The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in
 \cref{cor:trust}, the benchmark scripts and logs behind \cref{sec:bench},
 and a list of known limitations.
