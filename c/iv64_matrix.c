@@ -3,6 +3,7 @@
 #include <lean/lean.h>
 #include <string.h>
 #include "iv64_matrix.h"
+#include "iv64_matrix_mt.h"
 #include "iv64_eigns.h"
 
 /* Copy a FloatArray into a dense buffer of length m, reading 0 past its end
@@ -30,7 +31,7 @@ LEAN_EXPORT lean_obj_res iv64_pd_margins(b_lean_obj_arg M, b_lean_obj_arg X) {
   ivm_pad(lean_ctor_get(M, 2), ahi, m);
   ivm_pad(X, x, m);
   lean_object *r = lean_alloc_sarray(sizeof(double), 2 * n, 2 * n);
-  if (iv64m_pd_margins(n, alo, ahi, x, lean_float_array_cptr(r)) != 0)
+  if (iv64m_pd_margins_mt(n, alo, ahi, x, lean_float_array_cptr(r)) != 0)
     lean_internal_panic_out_of_memory();
   free(alo); free(ahi); free(x);
   return r;
@@ -62,7 +63,7 @@ LEAN_EXPORT lean_obj_res iv64_lin_check(b_lean_obj_arg A, b_lean_obj_arg B, b_le
   double *r = ivm_buf(R, nn), *xt = ivm_buf(Xt, nm), *d = ivm_buf(D, m);
   size_t outn = 3 * nm + n;
   lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
-  if (iv64m_lin(n, m, alo, ahi, blo, bhi, r, xt, d, lean_float_array_cptr(res)) != 0)
+  if (iv64m_lin_mt(n, m, alo, ahi, blo, bhi, r, xt, d, lean_float_array_cptr(res)) != 0)
     lean_internal_panic_out_of_memory();
   free(alo); free(ahi); free(blo); free(bhi); free(r); free(xt); free(d);
   return res;
@@ -97,8 +98,7 @@ LEAN_EXPORT lean_obj_res iv64_det_rho(b_lean_obj_arg A, b_lean_obj_arg P, b_lean
   size_t psz = lean_array_size(P);
   /* the rows p k of A, with fget semantics (0 past the end of the arrays) */
   iv64m_t *PA = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
-  iv64m_t *T1 = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
-  if (!PA || !T1) lean_internal_panic_out_of_memory();
+  if (!PA) lean_internal_panic_out_of_memory();
   for (size_t k = 0; k < n; k++) {
     size_t pk = 0; int big = 0;
     if (k < psz) {
@@ -111,36 +111,12 @@ LEAN_EXPORT lean_obj_res iv64_det_rho(b_lean_obj_arg A, b_lean_obj_arg P, b_lean
       PA[k * n + j] = (iv64m_t){ ivm_fget(alo, idx), ivm_fget(ahi, idx) };
     }
   }
-  /* T1 i j = Σ_{k ≤ i} xl(i,k) * PA k j, xl(i,i) = 1 */
-  for (size_t i = 0; i < n; i++) {
-    iv64m_t *row = T1 + i * n;
-    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
-    for (size_t k = 0; k <= i; k++) {
-      double x = (k == i) ? 1.0 : xl[i * n + k];
-      const iv64m_t *pr = PA + k * n;
-      for (size_t j = 0; j < n; j++) row[j] = ivm_add(row[j], ivm_pmul(x, pr[j]));
-    }
-  }
+  /* T1 i j = Σ_{k ≤ i} xl(i,k) * PA k j (xl(i,i) = 1), then
+     T2 i j = Σ_{t < n - i} xu(i, i+t) * T1 (i+t) j: c/iv64_matrix.h, multithreaded by row */
   lean_object *res = lean_alloc_sarray(sizeof(double), n, n);
-  double *out = lean_float_array_cptr(res);
-  iv64m_t *row = (iv64m_t *)malloc(sizeof(iv64m_t) * (n ? n : 1));
-  if (!row) lean_internal_panic_out_of_memory();
-  for (size_t i = 0; i < n; i++) {
-    /* T2 i j = Σ_{t < n - i} xu(i, i+t) * T1 (i+t) j */
-    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
-    for (size_t k = i; k < n; k++) {
-      double x = xu[i * n + k];
-      const iv64m_t *tr = T1 + k * n;
-      for (size_t j = 0; j < n; j++) row[j] = ivm_add(row[j], ivm_pmul(x, tr[j]));
-    }
-    iv64m_t s = { 0.0, 0.0 };
-    for (size_t j = 0; j < n; j++) {
-      iv64m_t e = (i == j) ? (iv64m_t){ 1.0, 1.0 } : (iv64m_t){ 0.0, 0.0 };
-      s = ivm_add(s, ivm_abs(ivm_sub(e, row[j])));
-    }
-    out[i] = s.hi;
-  }
-  free(row); free(PA); free(T1); free(xl); free(xu);
+  if (iv64m_det_rho_mt(n, PA, xl, xu, lean_float_array_cptr(res)) != 0)
+    lean_internal_panic_out_of_memory();
+  free(PA); free(xl); free(xu);
   return res;
 }
 
@@ -180,7 +156,7 @@ LEAN_EXPORT lean_obj_res iv64_mul_xp(b_lean_obj_arg A, b_lean_obj_arg X) {
   double *x = ivm_buf(X, nn);
   size_t outn = 2 * nn;
   lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
-  if (iv64m_mul_xp(n, alo, ahi, x, lean_float_array_cptr(res)) != 0)
+  if (iv64m_mul_xp_mt(n, alo, ahi, x, lean_float_array_cptr(res)) != 0)
     lean_internal_panic_out_of_memory();
   free(alo); free(ahi); free(x);
   return res;
@@ -229,7 +205,7 @@ LEAN_EXPORT lean_obj_res iv64_lin_check128(b_lean_obj_arg A, b_lean_obj_arg B, b
   double *d = ivm_buf(D, m);
   size_t outn = 3 * nm + n;
   lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
-  int rc = iv64m_lin128(n, m, Alh, All, Auh, Aul, Blh, Bll, Buh, Bul,
+  int rc = iv64m_lin128_mt(n, m, Alh, All, Auh, Aul, Blh, Bll, Buh, Bul,
                         Rhi, Rlo, Xthi, Xtlo, d, lean_float_array_cptr(res));
   free(Alh); free(All); free(Auh); free(Aul);
   free(Blh); free(Bll); free(Buh); free(Bul);
@@ -248,7 +224,7 @@ LEAN_EXPORT lean_obj_res iv64_mul_xp128(b_lean_obj_arg A, b_lean_obj_arg X) {
   double *Xhi = ivm_buf(lean_ctor_get(X, 2), nn), *Xlo = ivm_buf(lean_ctor_get(X, 3), nn);
   size_t outn = 4 * nn;
   lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
-  if (iv64m_mul_xp128(n, Alh, All, Auh, Aul, Xhi, Xlo, lean_float_array_cptr(res)) != 0)
+  if (iv64m_mul_xp128_mt(n, Alh, All, Auh, Aul, Xhi, Xlo, lean_float_array_cptr(res)) != 0)
     lean_internal_panic_out_of_memory();
   free(Alh); free(All); free(Auh); free(Aul); free(Xhi); free(Xlo);
   return res;

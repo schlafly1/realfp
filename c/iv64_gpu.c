@@ -18,6 +18,7 @@
 #include <string.h>
 #include <time.h>
 #include "iv64_matrix.h"
+#include "iv64_matrix_mt.h" /* CPU fallback: multithreaded, bit-identical */
 #if !defined(_WIN32)
 #include <dlfcn.h>
 #include <pthread.h>
@@ -488,7 +489,7 @@ int iv64gpu_lin(size_t n, size_t m, const double *alo, const double *ahi, const 
   g_last_used = ok;
   g_unlock();
   if (ok) return 0;
-  return iv64m_lin(n, m, alo, ahi, blo, bhi, r, xt, d, out);
+  return iv64m_lin_mt(n, m, alo, ahi, blo, bhi, r, xt, d, out);
 }
 int iv64gpu_mul_xp(size_t n, const double *alo, const double *ahi, const double *x, double *out) {
   g_lock();
@@ -496,7 +497,7 @@ int iv64gpu_mul_xp(size_t n, const double *alo, const double *ahi, const double 
   g_last_used = ok;
   g_unlock();
   if (ok) return 0;
-  return iv64m_mul_xp(n, alo, ahi, x, out);
+  return iv64m_mul_xp_mt(n, alo, ahi, x, out);
 }
 int iv64gpu_lin128(size_t n, size_t m, const double *Alh, const double *All, const double *Auh,
                    const double *Aul, const double *Blh, const double *Bll, const double *Buh,
@@ -507,7 +508,7 @@ int iv64gpu_lin128(size_t n, size_t m, const double *Alh, const double *All, con
   g_last_used = ok;
   g_unlock();
   if (ok) return 0;
-  return iv64m_lin128(n, m, Alh, All, Auh, Aul, Blh, Bll, Buh, Bul, Rhi, Rlo, Xthi, Xtlo, d, out);
+  return iv64m_lin128_mt(n, m, Alh, All, Auh, Aul, Blh, Bll, Buh, Bul, Rhi, Rlo, Xthi, Xtlo, d, out);
 }
 int iv64gpu_mul_xp128(size_t n, const double *Alh, const double *All, const double *Auh,
                       const double *Aul, const double *Xhi, const double *Xlo, double *out) {
@@ -516,7 +517,7 @@ int iv64gpu_mul_xp128(size_t n, const double *Alh, const double *All, const doub
   g_last_used = ok;
   g_unlock();
   if (ok) return 0;
-  return iv64m_mul_xp128(n, Alh, All, Auh, Aul, Xhi, Xlo, out);
+  return iv64m_mul_xp128_mt(n, Alh, All, Auh, Aul, Xhi, Xlo, out);
 }
 void iv64gpu_rn(int refine, size_t n, size_t m, const double *a, const double *R,
                 const double *b, const double *xt, double *out) {

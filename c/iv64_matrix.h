@@ -79,15 +79,13 @@ static inline iv64m_t ivm_abs(iv64m_t a) {
   return (iv64m_t){ 0.0, ivm_fmax(-a.lo, a.hi) };
 }
 
-/* pdMarginsSpec on dense row-major n×n arrays alo, ahi, x (already padded with 0).
-   out has 2n entries. Returns 0 on success, -1 on allocation failure. */
-static inline int iv64m_pd_margins(size_t n, const double *alo, const double *ahi,
-                                   const double *x, double *out) {
-  iv64m_t *T = (iv64m_t *)malloc(sizeof(iv64m_t) * (n * n ? n * n : 1));
-  iv64m_t *B = (iv64m_t *)malloc(sizeof(iv64m_t) * (n * n ? n * n : 1));
-  if (!T || !B) { free(T); free(B); return -1; }
-  /* T i k = Σ_{j ≤ i} X i j * A j k */
-  for (size_t i = 0; i < n; i++) {
+/* pdMarginsSpec, split into row ranges (each row's entries are computed by the same
+   operations in the same order whatever the range; the multithreaded driver in
+   c/iv64_matrix.c runs disjoint ranges on different threads, iv64m_pd_margins runs [0, n)). */
+/* T i k = Σ_{j ≤ i} X i j * A j k, rows i0 ≤ i < i1 */
+static inline void iv64m_pd_t_rows(size_t n, size_t i0, size_t i1, const double *alo,
+                                   const double *ahi, const double *x, iv64m_t *T) {
+  for (size_t i = i0; i < i1; i++) {
     for (size_t k = 0; k < n; k++) {
       iv64m_t acc = { 0.0, 0.0 };
       for (size_t j = 0; j <= i; j++) {
@@ -97,8 +95,11 @@ static inline int iv64m_pd_margins(size_t n, const double *alo, const double *ah
       T[i * n + k] = acc;
     }
   }
-  /* B i l = Σ_{k ≤ l} T i k * X l k, l ≤ i */
-  for (size_t i = 0; i < n; i++) {
+}
+/* B i l = Σ_{k ≤ l} T i k * X l k, l ≤ i, rows i0 ≤ i < i1 */
+static inline void iv64m_pd_b_rows(size_t n, size_t i0, size_t i1, const double *x,
+                                   const iv64m_t *T, iv64m_t *B) {
+  for (size_t i = i0; i < i1; i++) {
     for (size_t l = 0; l <= i; l++) {
       iv64m_t acc = { 0.0, 0.0 };
       for (size_t k = 0; k <= l; k++)
@@ -106,7 +107,11 @@ static inline int iv64m_pd_margins(size_t n, const double *alo, const double *ah
       B[i * n + l] = acc;
     }
   }
-  for (size_t i = 0; i < n; i++) {
+}
+/* margins, rows i0 ≤ i < i1 */
+static inline void iv64m_pd_out_rows(size_t n, size_t i0, size_t i1, const iv64m_t *B,
+                                     double *out) {
+  for (size_t i = i0; i < i1; i++) {
     iv64m_t s = { 0.0, 0.0 };
     for (size_t l = 0; l < n; l++) {
       if (l == i) continue;
@@ -117,24 +122,30 @@ static inline int iv64m_pd_margins(size_t n, const double *alo, const double *ah
     out[2 * i] = r.lo;
     out[2 * i + 1] = r.hi;
   }
+}
+/* pdMarginsSpec on dense row-major n×n arrays alo, ahi, x (already padded with 0).
+   out has 2n entries. Returns 0 on success, -1 on allocation failure. */
+static inline int iv64m_pd_margins(size_t n, const double *alo, const double *ahi,
+                                   const double *x, double *out) {
+  iv64m_t *T = (iv64m_t *)malloc(sizeof(iv64m_t) * (n * n ? n * n : 1));
+  iv64m_t *B = (iv64m_t *)malloc(sizeof(iv64m_t) * (n * n ? n * n : 1));
+  if (!T || !B) { free(T); free(B); return -1; }
+  iv64m_pd_t_rows(n, 0, n, alo, ahi, x, T);
+  iv64m_pd_b_rows(n, 0, n, x, T, B);
+  iv64m_pd_out_rows(n, 0, n, B, out);
   free(T); free(B);
   return 0;
 }
 
 
-/* Interval64.Lin.linSpec on dense row-major arrays (already padded with 0):
-   alo/ahi n×n, blo/bhi n×m, r n×n, xt n×m, d m. out has 3nm + n entries.
-   Same Interval64 operations in the same order as the Lean spec. Returns 0 / -1. */
-static inline int iv64m_lin(size_t n, size_t m, const double *alo, const double *ahi,
-                            const double *blo, const double *bhi, const double *r,
-                            const double *xt, const double *d, double *out) {
-  size_t nn = n * n, nm = n * m;
-  iv64m_t *C = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
-  iv64m_t *RES = (iv64m_t *)malloc(sizeof(iv64m_t) * (nm ? nm : 1));
-  iv64m_t *RHO = (iv64m_t *)malloc(sizeof(iv64m_t) * (n ? n : 1));
-  if (!C || !RES || !RHO) { free(C); free(RES); free(RHO); return -1; }
-  /* C i j = δ_ij - Σ_k R i k * A k j */
-  for (size_t i = 0; i < n; i++) {
+/* Interval64.Lin.linSpec, split into three row-range phases (C/RHO, RES, output). Each
+   entry is computed by the same operations in the same order whatever the range, so running
+   disjoint ranges on different threads (c/iv64_matrix.c) gives bit-identical results. */
+/* C i j = δ_ij - Σ_k R i k * A k j and RHO i = Σ_j |C i j|, rows i0 ≤ i < i1 */
+static inline void iv64m_lin_c_rows(size_t n, size_t i0, size_t i1, const double *alo,
+                                    const double *ahi, const double *r, iv64m_t *C,
+                                    iv64m_t *RHO) {
+  for (size_t i = i0; i < i1; i++) {
     iv64m_t *row = C + i * n;
     for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
     for (size_t k = 0; k < n; k++) {
@@ -151,8 +162,13 @@ static inline int iv64m_lin(size_t n, size_t m, const double *alo, const double 
     for (size_t j = 0; j < n; j++) s = ivm_add(s, ivm_abs(row[j]));
     RHO[i] = s;
   }
-  /* res k l = B k l - Σ_j A k j * Xt j l */
-  for (size_t k = 0; k < n; k++) {
+}
+/* res k l = B k l - Σ_j A k j * Xt j l, rows k0 ≤ k < k1 */
+static inline void iv64m_lin_res_rows(size_t n, size_t m, size_t k0, size_t k1,
+                                      const double *alo, const double *ahi,
+                                      const double *blo, const double *bhi,
+                                      const double *xt, iv64m_t *RES) {
+  for (size_t k = k0; k < k1; k++) {
     iv64m_t *row = RES + k * m;
     for (size_t l = 0; l < m; l++) row[l] = (iv64m_t){ 0.0, 0.0 };
     for (size_t j = 0; j < n; j++) {
@@ -163,9 +179,13 @@ static inline int iv64m_lin(size_t n, size_t m, const double *alo, const double 
     for (size_t l = 0; l < m; l++)
       row[l] = ivm_sub((iv64m_t){ blo[k * m + l], bhi[k * m + l] }, row[l]);
   }
-  iv64m_t *Z = (iv64m_t *)malloc(sizeof(iv64m_t) * (m ? m : 1));
-  if (!Z) { free(C); free(RES); free(RHO); return -1; }
-  for (size_t i = 0; i < n; i++) {
+}
+/* Output rows i0 ≤ i < i1 (Z: scratch of m entries). */
+static inline void iv64m_lin_out_rows(size_t n, size_t m, size_t i0, size_t i1,
+                                      const double *r, const double *xt, const double *d,
+                                      const iv64m_t *C, const iv64m_t *RES,
+                                      const iv64m_t *RHO, iv64m_t *Z, double *out) {
+  for (size_t i = i0; i < i1; i++) {
     /* Z i l = Σ_k R i k * res k l */
     for (size_t l = 0; l < m; l++) Z[l] = (iv64m_t){ 0.0, 0.0 };
     for (size_t k = 0; k < n; k++) {
@@ -187,6 +207,22 @@ static inline int iv64m_lin(size_t n, size_t m, const double *alo, const double 
       out[3 * p + 2] = e.hi;
     }
   }
+}
+/* Interval64.Lin.linSpec on dense row-major arrays (already padded with 0):
+   alo/ahi n×n, blo/bhi n×m, r n×n, xt n×m, d m. out has 3nm + n entries.
+   Same Interval64 operations in the same order as the Lean spec. Returns 0 / -1. */
+static inline int iv64m_lin(size_t n, size_t m, const double *alo, const double *ahi,
+                            const double *blo, const double *bhi, const double *r,
+                            const double *xt, const double *d, double *out) {
+  size_t nn = n * n, nm = n * m;
+  iv64m_t *C = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
+  iv64m_t *RES = (iv64m_t *)malloc(sizeof(iv64m_t) * (nm ? nm : 1));
+  iv64m_t *RHO = (iv64m_t *)malloc(sizeof(iv64m_t) * (n ? n : 1));
+  iv64m_t *Z = (iv64m_t *)malloc(sizeof(iv64m_t) * (m ? m : 1));
+  if (!C || !RES || !RHO || !Z) { free(C); free(RES); free(RHO); free(Z); return -1; }
+  iv64m_lin_c_rows(n, 0, n, alo, ahi, r, C, RHO);
+  iv64m_lin_res_rows(n, m, 0, n, alo, ahi, blo, bhi, xt, RES);
+  iv64m_lin_out_rows(n, m, 0, n, r, xt, d, C, RES, RHO, Z, out);
   for (size_t i = 0; i < n; i++) out[3 * nm + i] = RHO[i].hi;
   free(C); free(RES); free(RHO); free(Z);
   return 0;
@@ -347,12 +383,43 @@ static inline int iv64m_ige(size_t n, size_t m, const double *alo, const double 
   return 0;
 }
 
-/* Interval64.Lin.mulXPSpec: (A X) i l = Σ_k A i k * X k l, X an n×n point
-   matrix, row-major. out has 2 n² entries (lo, hi per entry). Same operations
-   in the same order as the Lean spec. Returns 0. */
-static inline int iv64m_mul_xp(size_t n, const double *alo, const double *ahi,
-                               const double *x, double *out) {
-  for (size_t i = 0; i < n; i++) {
+/* Interval64.Lin.detRhoSpec (c/iv64_matrix.c builds PA, the rows p k of A).
+   T1 i j = Σ_{k ≤ i} xl(i,k) * PA k j with xl(i,i) = 1, rows i0 ≤ i < i1. */
+static inline void iv64m_det_t1_rows(size_t n, size_t i0, size_t i1, const double *xl,
+                                     const iv64m_t *PA, iv64m_t *T1) {
+  for (size_t i = i0; i < i1; i++) {
+    iv64m_t *row = T1 + i * n;
+    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t k = 0; k <= i; k++) {
+      double x = (k == i) ? 1.0 : xl[i * n + k];
+      const iv64m_t *pr = PA + k * n;
+      for (size_t j = 0; j < n; j++) row[j] = ivm_add(row[j], ivm_pmul(x, pr[j]));
+    }
+  }
+}
+/* T2 i j = Σ_{t < n - i} xu(i, i+t) * T1 (i+t) j and out i = (Σ_j |δ_ij - T2 i j|).hi,
+   rows i0 ≤ i < i1 (row: scratch of n entries). */
+static inline void iv64m_det_out_rows(size_t n, size_t i0, size_t i1, const double *xu,
+                                      const iv64m_t *T1, iv64m_t *row, double *out) {
+  for (size_t i = i0; i < i1; i++) {
+    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t k = i; k < n; k++) {
+      double x = xu[i * n + k];
+      const iv64m_t *tr = T1 + k * n;
+      for (size_t j = 0; j < n; j++) row[j] = ivm_add(row[j], ivm_pmul(x, tr[j]));
+    }
+    iv64m_t s = { 0.0, 0.0 };
+    for (size_t j = 0; j < n; j++) {
+      iv64m_t e = (i == j) ? (iv64m_t){ 1.0, 1.0 } : (iv64m_t){ 0.0, 0.0 };
+      s = ivm_add(s, ivm_abs(ivm_sub(e, row[j])));
+    }
+    out[i] = s.hi;
+  }
+}
+/* Interval64.Lin.mulXPSpec, rows i0 ≤ i < i1. */
+static inline void iv64m_mul_xp_rows(size_t n, size_t i0, size_t i1, const double *alo,
+                                     const double *ahi, const double *x, double *out) {
+  for (size_t i = i0; i < i1; i++) {
     for (size_t l = 0; l < n; l++) {
       iv64m_t acc = { 0.0, 0.0 };
       for (size_t k = 0; k < n; k++) {
@@ -364,6 +431,13 @@ static inline int iv64m_mul_xp(size_t n, const double *alo, const double *ahi,
       out[2 * p + 1] = acc.hi;
     }
   }
+}
+/* Interval64.Lin.mulXPSpec: (A X) i l = Σ_k A i k * X k l, X an n×n point
+   matrix, row-major. out has 2 n² entries (lo, hi per entry). Same operations
+   in the same order as the Lean spec. Returns 0. */
+static inline int iv64m_mul_xp(size_t n, const double *alo, const double *ahi,
+                               const double *x, double *out) {
+  iv64m_mul_xp_rows(n, 0, n, alo, ahi, x, out);
   return 0;
 }
 
@@ -480,25 +554,13 @@ static inline i128_t i128dd(const double *hi, const double *lo, size_t k) {
   return (i128_t){ h, l, h, l };
 }
 
-/* Interval64.Lin.linSpec128 on dense row-major arrays (already padded with 0):
-   A: 4 arrays n×n, B: 4 arrays n×m, R/Xt: hi,lo, D: m. out has 3nm + n
-   binary64 hulls. Same Interval128 operations in the same order as the Lean
-   spec. Returns 0 / -1. */
-static inline int iv64m_lin128(size_t n, size_t m,
-                               const double *Alh, const double *All,
-                               const double *Auh, const double *Aul,
-                               const double *Blh, const double *Bll,
-                               const double *Buh, const double *Bul,
-                               const double *Rhi, const double *Rlo,
-                               const double *Xthi, const double *Xtlo,
-                               const double *d, double *out) {
-  size_t nn = n * n, nm = n * m;
-  i128_t *C = (i128_t *)malloc(sizeof(i128_t) * (nn ? nn : 1));
-  i128_t *RES = (i128_t *)malloc(sizeof(i128_t) * (nm ? nm : 1));
-  i128_t *RHO = (i128_t *)malloc(sizeof(i128_t) * (n ? n : 1));
-  if (!C || !RES || !RHO) { free(C); free(RES); free(RHO); return -1; }
-  /* C i j = δ_ij - Σ_k R i k * A k j */
-  for (size_t i = 0; i < n; i++) {
+/* Interval64.Lin.linSpec128, split into row-range phases like iv64m_lin. */
+static inline void iv64m_lin128_c_rows(size_t n, size_t i0, size_t i1,
+                                       const double *Alh, const double *All,
+                                       const double *Auh, const double *Aul,
+                                       const double *Rhi, const double *Rlo,
+                                       i128_t *C, i128_t *RHO) {
+  for (size_t i = i0; i < i1; i++) {
     i128_t *row = C + i * n;
     for (size_t j = 0; j < n; j++) row[j] = i128z();
     for (size_t k = 0; k < n; k++) {
@@ -514,8 +576,16 @@ static inline int iv64m_lin128(size_t n, size_t m,
     for (size_t j = 0; j < n; j++) s = i128k_add(s, i128k_abs(row[j]));
     RHO[i] = s;
   }
+}
+static inline void iv64m_lin128_res_rows(size_t n, size_t m, size_t k0, size_t k1,
+                                         const double *Alh, const double *All,
+                                         const double *Auh, const double *Aul,
+                                         const double *Blh, const double *Bll,
+                                         const double *Buh, const double *Bul,
+                                         const double *Xthi, const double *Xtlo,
+                                         i128_t *RES) {
   /* res k l = B k l - Σ_j A k j * Xt j l */
-  for (size_t k = 0; k < n; k++) {
+  for (size_t k = k0; k < k1; k++) {
     i128_t *row = RES + k * m;
     for (size_t l = 0; l < m; l++) row[l] = i128z();
     for (size_t j = 0; j < n; j++) {
@@ -526,9 +596,14 @@ static inline int iv64m_lin128(size_t n, size_t m,
     for (size_t l = 0; l < m; l++)
       row[l] = i128k_sub(i128at4(Blh, Bll, Buh, Bul, k * m + l), row[l]);
   }
-  i128_t *Z = (i128_t *)malloc(sizeof(i128_t) * (m ? m : 1));
-  if (!Z) { free(C); free(RES); free(RHO); return -1; }
-  for (size_t i = 0; i < n; i++) {
+}
+static inline void iv64m_lin128_out_rows(size_t n, size_t m, size_t i0, size_t i1,
+                                         const double *Rhi, const double *Rlo,
+                                         const double *Xthi, const double *Xtlo,
+                                         const double *d, const i128_t *C,
+                                         const i128_t *RES, const i128_t *RHO,
+                                         i128_t *Z, double *out) {
+  for (size_t i = i0; i < i1; i++) {
     /* Z i l = Σ_k R i k * res k l */
     for (size_t l = 0; l < m; l++) Z[l] = i128z();
     for (size_t k = 0; k < n; k++) {
@@ -550,20 +625,40 @@ static inline int iv64m_lin128(size_t n, size_t m,
       out[3 * p + 2] = eh.hi;
     }
   }
+}
+/* Interval64.Lin.linSpec128 on dense row-major arrays (already padded with 0):
+   A: 4 arrays n×n, B: 4 arrays n×m, R/Xt: hi,lo, D: m. out has 3nm + n
+   binary64 hulls. Same Interval128 operations in the same order as the Lean
+   spec. Returns 0 / -1. */
+static inline int iv64m_lin128(size_t n, size_t m,
+                               const double *Alh, const double *All,
+                               const double *Auh, const double *Aul,
+                               const double *Blh, const double *Bll,
+                               const double *Buh, const double *Bul,
+                               const double *Rhi, const double *Rlo,
+                               const double *Xthi, const double *Xtlo,
+                               const double *d, double *out) {
+  size_t nn = n * n, nm = n * m;
+  i128_t *C = (i128_t *)malloc(sizeof(i128_t) * (nn ? nn : 1));
+  i128_t *RES = (i128_t *)malloc(sizeof(i128_t) * (nm ? nm : 1));
+  i128_t *RHO = (i128_t *)malloc(sizeof(i128_t) * (n ? n : 1));
+  i128_t *Z = (i128_t *)malloc(sizeof(i128_t) * (m ? m : 1));
+  if (!C || !RES || !RHO || !Z) { free(C); free(RES); free(RHO); free(Z); return -1; }
+  iv64m_lin128_c_rows(n, 0, n, Alh, All, Auh, Aul, Rhi, Rlo, C, RHO);
+  iv64m_lin128_res_rows(n, m, 0, n, Alh, All, Auh, Aul, Blh, Bll, Buh, Bul, Xthi, Xtlo, RES);
+  iv64m_lin128_out_rows(n, m, 0, n, Rhi, Rlo, Xthi, Xtlo, d, C, RES, RHO, Z, out);
   for (size_t i = 0; i < n; i++) out[3 * nm + i] = iv_hull(RHO[i]).hi;
   free(C); free(RES); free(RHO); free(Z);
   return 0;
 }
 
-/* Interval64.Lin.mulXPSpec128: (A X) i l = Σ_k A i k * X k l, X an n×n
-   double-double point matrix. out has 4 n² entries (lh,ll,uh,ul per entry).
-   Same operations in the same order as the Lean spec. Returns 0. */
-static inline int iv64m_mul_xp128(size_t n,
-                                  const double *Alh, const double *All,
-                                  const double *Auh, const double *Aul,
-                                  const double *Xhi, const double *Xlo,
-                                  double *out) {
-  for (size_t i = 0; i < n; i++) {
+/* Interval64.Lin.mulXPSpec128, rows i0 ≤ i < i1. */
+static inline void iv64m_mul_xp128_rows(size_t n, size_t i0, size_t i1,
+                                        const double *Alh, const double *All,
+                                        const double *Auh, const double *Aul,
+                                        const double *Xhi, const double *Xlo,
+                                        double *out) {
+  for (size_t i = i0; i < i1; i++) {
     for (size_t l = 0; l < n; l++) {
       i128_t acc = i128z();
       for (size_t k = 0; k < n; k++) {
@@ -577,6 +672,16 @@ static inline int iv64m_mul_xp128(size_t n,
       out[4 * p + 3] = acc.ul;
     }
   }
+}
+/* Interval64.Lin.mulXPSpec128: (A X) i l = Σ_k A i k * X k l, X an n×n
+   double-double point matrix. out has 4 n² entries (lh,ll,uh,ul per entry).
+   Same operations in the same order as the Lean spec. Returns 0. */
+static inline int iv64m_mul_xp128(size_t n,
+                                  const double *Alh, const double *All,
+                                  const double *Auh, const double *Aul,
+                                  const double *Xhi, const double *Xlo,
+                                  double *out) {
+  iv64m_mul_xp128_rows(n, 0, n, Alh, All, Auh, Aul, Xhi, Xlo, out);
   return 0;
 }
 

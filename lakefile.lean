@@ -175,7 +175,9 @@ target iv64_matrix.o pkg : FilePath := do
     let h2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "interval128.h"))
     let h3 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_matrix.h"))
     let h4 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_eigns.h"))
-    return ((h1.mix h2).mix h3).mix h4)
+    let h5 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_matrix_mt.h"))
+    let h6 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_threads.h"))
+    return ((((h1.mix h2).mix h3).mix h4).mix h5).mix h6)
 
 /-- A C string literal holding `s` (for embedding the NVRTC sources). -/
 def cStringLit (s : String) : String :=
@@ -211,6 +213,8 @@ target iv64_gpu.o pkg : FilePath := do
   buildO oFile srcJob weakArgs args cc (extraDepTrace := do
     let mut t : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "iv64_rnerr.h"))
     for (_, file) in gpuSources do
+      t := t.mix (← computeTrace (TextFilePath.mk (pkg.dir / "c" / file)))
+    for file in ["iv64_matrix_mt.h", "iv64_threads.h"] do
       t := t.mix (← computeTrace (TextFilePath.mk (pkg.dir / "c" / file)))
     return t)
 
@@ -332,6 +336,12 @@ lean_exe ddres_smoke where
 lean_exe gpulin_lean_bench where
   srcDir := "scripts"
   root := `GpuLinBench
+  moreLeancArgs := #["-O3"]
+
+/-- Thread-count timing of the trusted linear-algebra checks (scripts/MtLinBench.lean). -/
+lean_exe mtlin_bench where
+  srcDir := "scripts"
+  root := `MtLinBench
   moreLeancArgs := #["-O3"]
 
 /-- Differential test of the pure-Lean directed-rounding kernels against the spec and the C kernels. -/
