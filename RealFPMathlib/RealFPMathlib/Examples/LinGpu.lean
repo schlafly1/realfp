@@ -7,8 +7,11 @@ way the CPU path trusts the C kernel; set `REALFP_NO_GPU=1` to keep the GPU out.
 
 * `hilbert8_invertible_gpu`, `hilbert8_posDef_gpu` : binary64 (`solveCheckGpu`, `eigIsPDGpu`).
 * `hilbert12_invertible_gpu`, `hilbert12_posDef_gpu` : double-double (`…128Gpu`).
+* `hilbert8_posDef_count_gpu`, `hilbert6_invertible_sv_gpu` : eigenvalue counting and
+  singular values on the GPU (`eigCountPDGpu`, `svMinGtGpu`; `Interval64.LinGpu2`).
 -/
 import RealFPMathlib.LinGpu
+import RealFPMathlib.LinGpu2
 import RealFPMathlib.Examples.LinEig128
 
 open Interval64 Interval64.Lin RealFP.Lin RealFP.Mat Matrix
@@ -48,5 +51,19 @@ theorem hilbert12_invertible_gpu : (RealFP.Examples.MatrixPD.hilbert 12).det ≠
 theorem hilbert12_posDef_gpu : (RealFP.Examples.MatrixPD.hilbert 12).PosDef := by
   rw [hilbert_eq]
   exact posDef_of_eigIsPD128Gpu h12_pd_check (hilbert_symm 12) (ratMat128_mem 12 hq)
+
+theorem h8_count_check : eigCountPDGpu (ratMat 8 hq) = true := by native_decide
+
+/-- The 8 × 8 Hilbert matrix is positive definite (eigenvalue counting, GPU path). -/
+theorem hilbert8_posDef_count_gpu : (RealFP.Examples.MatrixPD.hilbert 8).PosDef := by
+  rw [hilbert_eq]
+  exact posDef_of_eigCountPDGpu h8_count_check (hilbert_symm 8) (ratMat_mem 8 hq)
+
+theorem h6_sv_check : svMinGtGpu (ratMat 6 hq) (1 / 10 ^ 7) = true := by native_decide
+
+/-- The 6 × 6 Hilbert matrix is invertible (`σ_min > 10⁻⁷`, singular values on the GPU path). -/
+theorem hilbert6_invertible_sv_gpu : (RealFP.Examples.MatrixPD.hilbert 6).det ≠ 0 := by
+  rw [hilbert_eq]
+  exact det_ne_zero_of_svMinGtGpu h6_sv_check (ratMat_mem 6 hq)
 
 end RealFP.Examples.LinGpu
