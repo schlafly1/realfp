@@ -1535,7 +1535,9 @@ low-precision machine-learning formats) with proved rounding, status flags,
 roundoff analysis, and kernel-checked automation: \lean{float\_decide}, and
 an \lean{interval} tactic that proves real inequalities by certified
 evaluation and subdivision, with quadratic forms for points where the margin
-is zero. Its emphasis is breadth of formats and floating-point semantics;
+is zero. Its emphasis is the formal semantics of many floating-point formats,
+with real-number tactics built on top, whereas \realfp{} targets real-number
+enclosures in binary64 with hardware directed rounding;
 its interval arithmetic runs on software floats in the kernel. At the
 revision we examined it had no hardware directed-rounding path in its
 proofs. \realfp{} adapts one routine from FloatLib (a bit-length
