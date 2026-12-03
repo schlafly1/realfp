@@ -1,0 +1,74 @@
+# DRAFT only. This file is not under .github/ and does not run.
+# To activate a PyPI release workflow later:
+#   1. Confirm the maintainer wants to publish, and that the name is still free.
+#   2. Copy this file to .github/workflows/pypi-release.yml
+#      (that path is a workflow file; push it from a machine with the `workflow` scope).
+#   3. Create a GitHub Environment named "pypi" (optional protection rules).
+#   4. On pypi.org, add a trusted publisher: owner schlafly1, repo realfp,
+#      workflow pypi-release.yml, environment pypi.
+#   5. Publish a GitHub Release whose tag matches python/pyproject.toml
+#      (for example v0.2.0), or run the workflow manually with a confirmation.
+#
+# The wheel is the Python package only. Users still need elan and a Lean project.
+
+name: Publish Python package to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type 'publish' to upload to PyPI (otherwise this is a dry run)"
+        required: true
+        default: ""
+      ref:
+        description: "Git tag to build and publish (for example v0.2.0)"
+        required: true
+        default: "v0.2.0"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the package version matches the tag
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
+        run: |
+          v=$(sed -n 's/^version *= *"\(.*\)"/\1/p' python/pyproject.toml | head -1)
+          echo "pyproject version $v, tag $TAG"
+          test "v$v" = "$TAG"
+      - name: Build wheel and sdist
+        working-directory: python
+        run: |
+          python -m pip install -U pip build twine
+          python -m build
+          python -m twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: python/dist/*
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' || inputs.confirm == 'publish'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
