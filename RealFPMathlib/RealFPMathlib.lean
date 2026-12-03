@@ -36,6 +36,7 @@ import RealFPMathlib.LinLsq128
 import RealFPMathlib.LinCountAlg
 import RealFPMathlib.LinCount
 import RealFPMathlib.LinExpm
+import RealFPMathlib.Sparse
 import RealFPMathlib.LinSVAlg
 import RealFPMathlib.LinSV
 import RealFPMathlib.LinSolve128
