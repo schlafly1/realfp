@@ -22,11 +22,14 @@
 #
 # BACKEND: auto (AVX-512 if this x86_64 CPU has it, as the Lake build decides), avx512, portable.
 # RUN: a command prefix for every test binary (e.g. an emulator).
+# TMO=seconds: kill any single test binary that runs longer (exit status 124), so a hang fails
+#   fast. SKIP_MT=1 skips step 4; ONLY_MT=1 runs only step 4.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 N="${N:-300000}"
 BACKEND="${BACKEND:-auto}"
 RUN="${RUN:-}"
+if [ -n "${TMO:-}" ]; then RUN="timeout -k 10 $TMO $RUN"; fi
 ARCH="$(uname -m)"
 CC="${CC:-cc}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/realfp_native.XXXXXX")}"
@@ -50,6 +53,7 @@ FP="-ffp-contract=off -frounding-math -fno-math-errno"
 echo "== arch $ARCH, backend $BACKEND, cc $($CC --version | head -1)${RUN:+, run prefix: $RUN}"
 echo "   flags: -O2 $FP $BFLAGS; output in $OUT"
 
+if [ "${ONLY_MT:-0}" != 1 ]; then
 echo "== 1. test_rnerr: RN+err vs fesetround ($N random pairs + specials)"
 $CC -O2 $FP $BFLAGS -Ic tests/test_rnerr.c -o "$OUT/test_rnerr" -lm
 $RUN "$OUT/test_rnerr" --vs-fe "$N"
@@ -74,10 +78,14 @@ echo "== 3. library C self-test (backend vs fesetround, RN+err vs fesetround, in
 $CC -O2 $FP $BFLAGS -fPIC -Ic c/interval64.c tests/selftest_main.c -o "$OUT/selftest" -lm
 $RUN "$OUT/selftest"
 
+fi
+if [ "${SKIP_MT:-0}" != 1 ]; then
 echo "== 4. multithreaded kernels vs single thread (tests/mtlin)"
 $CC -O2 $FP $BFLAGS -Ic tests/mtlin/mt_test.c -o "$OUT/mt_test" -lpthread -lm
 $RUN "$OUT/mt_test" test
 
+fi
+if [ "${ONLY_MT:-0}" != 1 ]; then
 echo "== 5. GPU entry points vs CPU kernels (tests/gpulin)"
 python3 tests/gpulin/embed.py c "$OUT/iv64_gpu_embed.h"
 $CC -O2 $FP $BFLAGS -I "$OUT" tests/gpulin/gpulin_bench.c -o "$OUT/gpulin_bench" -ldl -lpthread -lm
@@ -90,4 +98,5 @@ else
 fi
 $RUN "$OUT/gpucount_test" test
 
+fi
 echo "== native tests passed (backend $BACKEND)"

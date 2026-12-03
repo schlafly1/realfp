@@ -192,13 +192,16 @@ SOS tool smoke tests, and checks that every tutorial snippet compiles.
 weekly and on demand. GitHub's runners may lack AVX-512, so the main jobs build
 the portable backend. The AVX-512 backend has its own job: it runs the
 standalone C tests with `BACKEND=avx512`, natively when the runner's CPU has
-AVX-512 and otherwise under Intel SDE (an instruction-set emulator). Only when
+AVX-512 and otherwise under Intel SDE (an instruction-set emulator). The
+multithreaded-driver test (`tests/mtlin`) is a separate step there: required on
+real AVX-512 hardware, informational under SDE (it stalled under SDE on GitHub's
+4-vCPU runner, so a failure there does not fail the job; the portable backend runs
+the same test natively on both architectures). Only when
 the runner has AVX-512 natively does that job also run `interval64_tests` and
 `interval128_tests` with the AVX-512 backend (building the library runs C kernels
 at elaboration time, so it is not done under the emulator). A further job runs
 everything natively on a self-hosted runner labelled `avx512`; it is skipped
-unless the repository variable `AVX512_RUNNER` is `true`. On the maintainer's
-AVX-512 machine the full suite is run by hand before each release.
+unless the repository variable `AVX512_RUNNER` is `true`.
 
 ## What realfp does not protect against
 
