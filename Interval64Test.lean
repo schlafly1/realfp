@@ -1825,6 +1825,12 @@ def lsqTests : IO Nat := do
   fails := fails + badS
   return fails
 
+/-- `v ∈ e` for a rational `v` (exact endpoint comparison). -/
+def ratIn (e : Interval64) (v : Rat) : Bool :=
+  match Spec.bitsToRat? e.lo.toBits, Spec.bitsToRat? e.hi.toBits with
+  | some a, some b => decide (a ≤ v) && decide (v ≤ b)
+  | _, _ => false
+
 def expmTests : IO Nat := do
   let mut fails := 0
   -- 1. mulII (interval × interval product): C vs Lean spec, bit-exact, incl. size mismatch.
@@ -1863,7 +1869,7 @@ def expmTests : IO Nat := do
     for i in [0:3] do for j in [0:3] do
       let e := E.get i j
       let v : Rat := if i == j then 1 else 0
-      if !(e.loGe v && e.hiLe v) then ex := ex + 1
+      if !ratIn e v then ex := ex + 1
   | none => ex := ex + 1
   let nq : List (List Rat) := [[0, 1, 2], [0, 0, 3], [0, 0, 0]]
   let ev : List (List Rat) := [[1, 1, 7/2], [0, 1, 3], [0, 0, 1]]
@@ -1876,7 +1882,7 @@ def expmTests : IO Nat := do
       for i in [0:3] do for j in [0:3] do
         let e := E.get i j
         let v := (ev.getD i []).getD j 0
-        if !(e.loGe v && e.hiLe v) then ex := ex + 1
+        if !ratIn e v then ex := ex + 1
     | none => ex := ex + 1
   -- 3. the check rejects a too-small norm bound and N = 0.
   if Lin.expmCheck N 0 20 (1/100) then ex := ex + 1
