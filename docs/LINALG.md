@@ -48,7 +48,7 @@ closed with `native_decide`.
   (no new C kernels), proofs `RealFPMathlib/{LinLsqAlg,LinLsq,LinLsq128}.lean`, examples
   `Examples/LinLsq{,128}.lean`, tests `lsqTests`. See
   [Least squares](#least-squares-minimum-norm-rank-and-σ_min).
-- Opt-in GPU path: `Interval64/LinGpu.lean`, `Interval64/LinGpu128.lean`, `c/iv64_gpu.c`,
+- Opt-in GPU path: `Interval64/LinGpu.lean`, `Interval64/LinGpu2.lean`, `Interval64/LinGpu128.lean`, `c/iv64_gpu.c`,
   `c/iv64_gpu_kernels.cuh`; proofs `RealFPMathlib/RealFPMathlib/LinGpu.lean`; examples
   `Examples/LinGpu.lean`; tests `gpuTests` and `tests/gpulin/`. See [GPU](#gpu-opt-in).
 
@@ -647,7 +647,8 @@ NaN); Monte-Carlo containment of eigenvalues of random matrices in a box (n = 6)
 proof would need continuity of the roots in the matrix entries); the disks are a union
 enclosure with no one-to-one matching of disks and eigenvalues, so, for example, "exactly one
 eigenvalue in this disk" is not available. There is no eigenvector enclosure for nonsymmetric
-matrices and no GPU path for this check. The solver is the untrusted single-threaded C code.
+matrices. `nsCheckGpu` and friends run the products on the GPU (see the GPU section); the solver
+is the untrusted single-threaded C code.
 
 ## Multithreaded CPU kernels
 
@@ -887,6 +888,106 @@ What this means, honestly:
 - **Worth it** for double-double, for n in the hundreds and above, and for repeated checks.
   **Not worth it** for small n (below about 100), where setup costs as much as the check.
 
+## Counting, singular values, nonsymmetric and least squares on the GPU
+
+`Interval64/LinGpu2.lean` (opt-in, Linux + CUDA, same loader as [GPU](#gpu-opt-in); without a GPU
+the multithreaded C kernels run; native Windows and the pure-Lean build run the Lean
+specifications, unchanged). The CPU functions are untouched; each has a `…Gpu` twin.
+
+| Check | GPU entry points | What runs on the GPU | Equal to CPU |
+|---|---|---|---|
+| counting | `countsOKGpu`, `eigSepCheckGpu`, `eigSeparatedGpu`, `eigBndCheckGpu`, `eigBndsGpu`, `eigMinGtGpu`, `eigMaxLtGpu`, `eigCountPDGpu`, `eigCountInGpu`, `eigVecCheckGpu` / `eigVecCertOKGpu` | `congrDataGpu` (the two `mulXP`), new kernel `countRowsOutGpu` (the `O(n)` row sums `d_i N_ii`, `Σ_{j≠i}|N_ij| d_j` of all queries in one launch), untrusted `tightDataOutGpu` | proved: `countsOKGpu_eq`, `eigSepCheckGpu_eq`, `eigBndCheckGpu_eq`, … (RealFPMathlib `LinGpu2`); `eigBndsGpu` is an untrusted batched search re-checked by `eigBndCheckGpu` (`eigBndsGpu_sound`) |
+| singular values | `svMaxLtGpu`, `svMinGtGpu`, `cond2LeGpu`, `svBoundsGpu` | same counting kernels on `jwI A` (`2n × 2n`); `svBoundsGpu` does one Jacobi of `J` (the CPU `svBounds` does three) and batched candidate searches | `svMaxLtGpu_eq`, `svMinGtGpu_eq`, `cond2LeGpu_eq`; `svBoundsCheckGpu_sound` (any `X`), `svBoundsGpu_sound` |
+| nonsymmetric | `nsCheckGpu`, `nsDisksGpu`, `nsOKGpu`, `rhoLeGpu`, `reLeGpu`, `hurwitzCheckGpu`, `schurCheckGpu` | `linOutGpu` / `mulXPGpu` (existing kernels) | `nsCheckGpu = nsCheck` by `rfl`; soundness restated (`rhoLeGpu_sound`, …) |
+| least squares | `lsqCheckGpu`, `mnCheckGpu`, `lsqSolveGpu`, `mnSolveGpu`, `lsqWithinGpu`, `mnWithinGpu`, `fullColRankCheckGpu`, `fullRowRankCheckGpu` | `linOutGpu` on `augMat α A` and the RN certificate products | `rfl` for the checks; `lsq_bounds_of_lsqWithinGpu`, … |
+| `σ_min` | `sigMinGtGpu`, `sigMinGtTGpu`, `sigSqGtGpu`, `gramIGpu` | new kernel `gramOutGpu` (`Aᵀ A`, interval × interval, `O(m n²)`) | `gramIGpu_eq`, `sigMinGtGpu_eq` |
+
+**Exactness.** The three new kernels have a Lean specification (`countRowsSpec`, `gramSpec`,
+`tightDataSpec`); the GPU, the multithreaded C and the single-thread C versions use the same
+`Interval64` operations from `c/iv64_matrix.h` in the same order, compiled without FMA
+contraction, one thread per output entry. They are bit-identical to the specification, not just
+sound. The `RealFP.Lin.*Gpu_eq` theorems prove that the GPU-path checks compute what the CPU
+checks compute (`countAtI` reads the row data only through `countRowsSpec`; `countsAtGpu_getD`),
+so no new soundness argument is needed, and `native_decide` trusts the kernel, the CUDA driver
+and the hardware exactly as in [GPU](#gpu-opt-in). `tightDataOutGpu`, `tightBndsGpu`,
+`svFindGpu`, `mkNsCertGpu` and the certificate searches are untrusted (re-checked).
+
+**What stays on one CPU core** (untrusted, so it does not affect soundness): the Jacobi
+eigensolver (counting and `svBounds`, size `n` or `2n`), the nonsymmetric eigensolver and the
+Gauss–Jordan approximate inverse of `mkNsCert` / `lsqCert`, and `chooseAlpha`. They dominate
+end to end for large `n`, which caps the gain (table below).
+
+**Tests.** `gpu2Tests` (`Interval64Test.lean`): the kernels vs their specifications on random,
+special-value (±∞, NaN, ±0, subnormals), short and padded arrays (256 cases, 52,832 entries, 0
+mismatches) and every GPU check against its CPU twin on random, Hilbert, Vandermonde and NaN
+inputs (1,428 comparisons, 0 failures). `tests/gpulin/gpucount_test` (standalone C): single
+thread vs multithreaded vs GPU, 351 cases, 1,979,754 entries, 0 mismatches (on the GPU on
+the Spark, and without a GPU on x86), clean under `compute-sanitizer` memcheck, initcheck and
+racecheck. `lake exe gpucount_bench count|sv|ns|lsq|e2e… n …` times and compares end to end.
+
+**Measured** (DGX Spark GB10, 20 Arm cores, fp64-weak GPU; `gpucount_test bench`, C kernels,
+seconds; mismatches 0 everywhere; the GPU is also compared with the single-thread kernel
+wherever that ran):
+
+| kernel | size | CPU 1 thread | CPU 20 threads | GPU |
+|---|---|---|---|---|
+| counting rows, `n+1` queries | n = 500 | 2.78 | 0.181 | 0.048 |
+| | n = 1000 | 22.2 | 1.42 | 0.364 |
+| | n = 2000 | 177.8 | 11.3 | 2.88 |
+| | n = 4000 | – | 90.9 | 23.0 |
+| Gram `Aᵀ A` | 1000 × 500 | 2.01 | 0.158 | 0.058 |
+| | 2000 × 1000 | 16.3 | 1.23 | 0.450 |
+| | 4000 × 2000 | 130.6 | 9.45 | 3.58 |
+| | 8000 × 4000 | – | 75.7 | 28.7 |
+| | 16000 × 8000 | – | 603 | 229 |
+
+So the GPU is about 2.6 times (Gram) to 4 times (counting) faster than 20 threads and 35 to 60
+times faster than one core on these kernels (one counting query, `n ≤ 2000`, is too small to gain). End to end
+from Lean (`gpucount_bench e2e…`, random matrices, entries in [-1,1], radius 1e-12, Spark;
+"CPU" is the existing Lean CPU function with default threads, "GPU" the `…Gpu` twin; the first
+GPU call also compiles the kernels, 0.3 s; results compared, all `same = true`):
+
+| check (seconds) | n | CPU (Lean, default threads) | GPU path | untrusted CPU part (shared) |
+|---|---|---|---|---|
+| `eigSepCheck` (n+1 queries) | 200 | 4.05 | 0.021 | Jacobi 0.06 |
+| | 400 | 32.1 | 0.150 | Jacobi 0.83 |
+| | 1000 | – | 1.66 | Jacobi 16.5 |
+| | 2000 | – | 7.68 | Jacobi 216 |
+| `eigBnds` (all eigenvalues) | 200 | 18.4 | 0.147 | (included) |
+| | 1000 | – | 21.5 | (included) |
+| `svBounds` | 200 | 5.77 | 0.983 | (included) |
+| | 400 | 41.8 | 8.49 | (included) |
+| `svMinGt` | 400 | 9.05 | 7.97 | Jacobi of size 2n dominates |
+| `nsCheck` (given certificate) | 400 | 1.38 | 0.265 | `mkNsCert` 11.0 |
+| `nsOK` (certificate + check) | 400 | 12.4 | 1.41 | |
+| `gramI` (2n × n) | 400 | 34.3 | 0.038 | – |
+| | 1000 | – | 0.76 | – |
+| | 4000 | – | 29.2 | – |
+| `sigMinGt` | 400 | 34.3 | 0.121 | – |
+| | 1000 | – | 1.54 | – |
+| | 2000 | – | 11.7 | – |
+| | 4000 | – | 92.2 | (lamMinGt Cholesky on the Gram matrix, CPU) |
+| `lsqSolve` (2n × n) | 400 | 4.12 | 2.17 | `lsqCert` approxInv of size 3n dominates |
+
+Single CPU thread, no GPU (`IV64_THREADS=1 REALFP_NO_GPU=1`, the `…Gpu` code on the C fallback
+kernels), n = 400: `eigSepCheck` 33.2 s → 2.69 s, `svBounds` 69.1 → 29.8 s, `nsOK` 36.8 → 19.8 s,
+`gramI` 34.1 → 1.05 s: most of the counting and Gram gain does not need a GPU, it comes from
+replacing the Lean `O(n²)`-per-query loops by a C kernel; the GPU adds the rest. In the same
+single-thread setting `nsCheck` is also 2.1× faster through the `…Gpu` name although the Lean
+code is the same (not explained; both call the same C products). Full logs:
+`realfp-notes` `gpu021/s4_spark2.log`. Where the CPU column is "–" the Lean CPU path was not
+run (hours).
+
+What this does **not** speed up: the Jacobi eigensolver, `mkNsCert` / `lsqCert` (approximate
+inverse) and `chooseAlpha` stay on one CPU core, so end to end a large symmetric check is
+bounded by Jacobi (216 s at n = 2000 against 7.7 s for the GPU check), `svBounds` /
+`svMinGt` by the Jacobi of the `2n × 2n` matrix, and `lsqSolve` by the approximate inverse
+(only 1.4 to 1.9× faster). The GPU `eigBnds` at n = 1000 (21 s) also includes Jacobi. The
+GB10's fp64 rate is low; a data-centre GPU should gain more, not measured. The box that
+developed this has no GPU: every result above is from the Spark, and the box ran the same
+tests on the C fallback (0 mismatches).
+
+
 ## Least squares, minimum norm, rank and `σ_min`
 
 For an `m × n` matrix `A` (a point matrix or an interval box) and a right-hand side `b`,
@@ -989,8 +1090,9 @@ the double-double kernels are not vectorised.
 `A'` anywhere in the box makes the check fail. `lsqSolve` expects the data to be exact or
 narrow; wide boxes fail once `cond(A)·rad(A) ≳ 1`. The binary64 check is limited to roughly
 `cond(A) < 10¹⁵`; double-double reaches Hilbert-like `30 × 14`. `sigMinGt` squares the
-condition number (Gram route). The GPU path is not wired up separately: `lsqCheck` is `linCheck`
-on `augMat α A`, so `linCheckGpu` can be used on that matrix directly (not benchmarked).
+condition number (Gram route). GPU: `lsqCheckGpu`, `lsqSolveGpu`, `sigMinGtGpu`, … (see
+[Counting, singular values, nonsymmetric and least squares on the GPU](#counting-singular-values-nonsymmetric-and-least-squares-on-the-gpu));
+`gramI` is where the GPU gains most, `lsqSolve` is limited by the CPU approximate inverse.
 
 ## Matrix exponential
 
@@ -1171,7 +1273,7 @@ increasing columns in each row (`wf`); the checks reject other layouts.
   matrices). Eigenvector bounds are for simple (isolated) symmetric eigenvalues only; for a
   cluster there is no invariant-subspace enclosure.
 - **Counting cost and precision.** `eigBnds` / `eigSeparated` / eigenvector checks are
-  binary64 only (no `Interval128` or GPU variant yet) and cost `O(n)` `O(n²)` checks after
+  binary64 only (no `Interval128` variant; GPU variants in `LinGpu2`) and cost `O(n)` `O(n²)` checks after
   two `O(n³)` products; `svBounds` works on a `2n × 2n` matrix.
 - **Wide boxes.** The enclosure holds for every matrix in the box, so its width cannot be
   smaller than the solution set's hull (or the eigenvalue hull). Wide boxes or a
@@ -1190,7 +1292,6 @@ increasing columns in each row (`wf`); the checks reject other layouts.
   trusted interval products and the binary64 RN certificate products; the approximate inverse,
   the Jacobi sweeps and the double-double certificate helpers stay on one CPU core. GB10
   numbers are in [GPU](#gpu-opt-in); a data-centre GPU with full-rate fp64 should do much
-  better, but this has not been measured. Least squares and minimum norm have no `…Gpu` functions of
-  their own (`lsqCheck` is `linCheck` on `augMat α A`, so `linCheckGpu` can be applied to that matrix
-  directly; not benchmarked), and the nonsymmetric (`nsCheck`), counting, eigenvector and
-  singular-value checks have no GPU variant.
+  better, but this has not been measured. The counting, singular-value, nonsymmetric and least-squares checks have `…Gpu` twins
+  (`Interval64/LinGpu2.lean`; what they accelerate and what stays on the CPU is in
+  [that section](#counting-singular-values-nonsymmetric-and-least-squares-on-the-gpu)).

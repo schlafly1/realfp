@@ -6,6 +6,21 @@ between minor versions.
 
 ## Unreleased
 
+- **GPU paths for counting, singular values, nonsymmetric eigenvalues and least squares**
+  (branch `wip-gpu`, `Interval64/LinGpu2.lean`): `countsOKGpu`, `eigSeparatedGpu`, `eigBndsGpu`,
+  `eigCountInGpu`, `eigMinGtGpu` / `eigMaxLtGpu` / `eigCountPDGpu`, `eigVecCertOKGpu`,
+  `svMaxLtGpu`, `svMinGtGpu`, `cond2LeGpu`, `svBoundsGpu`, `nsCheckGpu`, `nsOKGpu`, `rhoLeGpu`,
+  `reLeGpu`, `hurwitzCheckGpu`, `schurCheckGpu`, `lsqCheckGpu`, `mnCheckGpu`, `lsqSolveGpu`,
+  `mnSolveGpu`, `lsqWithinGpu`, `mnWithinGpu`, `fullColRankCheckGpu`, `sigMinGtGpu`, … New trusted
+  kernels `iv64_count_rows_gpu` (the `O(n)` row sums of every counting query, batched over
+  queries) and `iv64_gram_gpu` (the interval Gram matrix of `sigMinGt`), plus the untrusted
+  `iv64_tight_data_gpu` (data of the `eigBnds` search); each has a single-thread C, a
+  multithreaded C and an NVRTC version that are bit-identical to the Lean specification. The
+  nonsymmetric and least-squares checks reuse `mulXPGpu` / `linOutGpu` and are equal to the CPU
+  checks by `rfl`. Proofs `RealFPMathlib/LinGpu2.lean`: `countsOKGpu_eq`, `gramIGpu_eq`, …,
+  `eigBndsGpu_sound`, `svBoundsGpu_sound` (standard axioms). Tests: `gpu2Tests`,
+  `tests/gpulin/gpucount_test` (351 cases, 0 mismatches CPU / multithreaded / GPU; clean under
+  compute-sanitizer), `lake exe gpucount_bench`. See [docs/LINALG.md](docs/LINALG.md#counting-singular-values-nonsymmetric-and-least-squares-on-the-gpu).
 - **Matrix exponential** (branch `wip-matrix`): `Interval64.Lin.expm?` / `expmCheck` /
   `expmEncl` / `expmWithin` enclose `exp A'` for a point or interval matrix by scaling and
   squaring with a Taylor polynomial and a proved tail bound; new C kernel `iv64_mul_ii`
