@@ -1,120 +1,63 @@
-# Publishing `realfp` to PyPI (draft)
+# Releasing `realfp` (Lean tag, GitHub release, PyPI)
 
-The Python package is **not on PyPI**. Install it from GitHub, as in the
-[PYTHON.md Quickstart](PYTHON.md#quickstart): `git clone` and `pip install ./python`, or
+The Python package is on PyPI: <https://pypi.org/project/realfp/>. Version 0.2.0 was the first
+upload (3 December 2026). `pip install realfp==0.2.0` installs it. The wheel contains **only the
+Python side**; users still need [elan](https://github.com/leanprover/elan) and a Lean project that
+depends on realfp (`realfp.init` scaffolds one, pinned to the matching tag).
 
-```bash
-pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
-```
+## Day to day: nothing is published
 
-This page is a checklist for a future release. **Do not upload anything until the
-maintainer explicitly asks to publish.** A draft GitHub Actions workflow lives at
-[`pypi-release.yml.example`](pypi-release.yml.example) in this directory, *not* under
-`.github/`, and is not active.
+Work on `main` (or a branch) as usual: features, docs, README, paper. Pushes and new tags do **not**
+publish anything. `main` may be ahead of the PyPI release; users who want unreleased changes install
+from GitHub (`pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"`).
+Keep entries for the next release under `## Unreleased` in `CHANGELOG.md` as you go.
 
-## What PyPI is
+## Making a release (for example 0.2.1)
 
-PyPI hosts the package *files* (a wheel and a source archive). It does not pull from
-GitHub. Each version is uploaded once; after that the number is immutable. You can
-*yank* a release (pip will not install it by default) but you cannot reuse the
-version. Users would then run `pip install realfp`. Updating the package means
-building and uploading a *new* version (for example 0.1.2), either by hand or from
-a GitHub Action when a release is published.
+1. Rename `## Unreleased` in `CHANGELOG.md` to `## [0.2.1] — date`, and add a new empty `## Unreleased`.
+2. Bump the version everywhere it appears: `version` in `python/pyproject.toml`,
+   `__version__` in `python/src/realfp/_version.py`, the `@v0.2.0` pins in the lakefiles and docs
+   (`rg "0\.2\.0"` finds them), and the default pin used by `realfp.init`.
+3. Run the tests (Lean core and Mathlib builds, `interval64_tests`, `python -m pytest`,
+   `realfp doctor`), and rebuild the paper.
+4. Merge to `main`, then tag: `git tag -a v0.2.1 -m "realfp v0.2.1" && git push origin v0.2.1`.
+5. On GitHub create a release from that tag (paste the CHANGELOG section as the notes).
+   **Publishing the release starts the PyPI upload.** The workflow
+   [`.github/workflows/pypi-release.yml`](../.github/workflows/pypi-release.yml)
+   (a copy of [`pypi-release.yml.example`](pypi-release.yml.example)) builds from the tag, fails if
+   `pyproject.toml` has a different version than the tag, runs `twine check`, and uploads with
+   PyPI trusted publishing (no stored password or token).
+6. Check: `pip install realfp==0.2.1` in a clean venv and `realfp --version`.
 
-The wheel contains **only the Python side**. Users still need
-[elan](https://github.com/leanprover/elan) and a Lean project that depends on realfp
-(`realfp.init` scaffolds one, then `lake update && lake exe cache get`). Lean itself
-is not distributed through PyPI.
+To republish or retry an existing tag, run the workflow by hand: Actions, "Publish Python package
+to PyPI", Run workflow, `ref` = the tag, confirm = `publish`. PyPI versions are immutable: a version
+can be yanked but never re-uploaded, so a broken release needs a new version number.
 
-## Name
+## PyPI setup (done once)
 
-A read-only check of the PyPI JSON API on 2 December 2026 (America/Los_Angeles) returned
-HTTP 404 for:
+* Project `realfp` owned by the maintainer's PyPI account (2FA with a security key).
+* Trusted publisher: owner `schlafly1`, repository `realfp`, workflow `pypi-release.yml`,
+  environment `pypi`. The GitHub environment `pypi` is created by the first run.
+* Changing `.github/workflows/` has to be pushed from a machine whose token has the `workflow`
+  scope (the maintainer's cyber1; the assistant's token on the Linux box lacks it).
 
-* `realfp` (`https://pypi.org/pypi/realfp/json` and `https://pypi.org/simple/realfp/`)
-* `realfp-py`, `real-fp`, `realfp-lean`
+## Package metadata (`python/pyproject.toml`)
 
-So the name `realfp` appeared to be free at that time. Names can be taken at any
-moment; check again immediately before the first upload. If `realfp` is taken,
-`realfp-py` was also free then and could be used by changing `name` in
-`python/pyproject.toml` (the import would stay `import realfp` only if the
-distribution still exposes that package).
+| field | value |
+|---|---|
+| `name` | `realfp` |
+| `license` | Apache-2.0 |
+| `readme` | `python/README.md` (the PyPI long description) |
+| `requires-python` | `>=3.9` |
+| `dependencies` | `numpy>=1.22`; extras `scipy`, `sos`, `mpmath`, `sympy`, `all`, `test` |
+| package data | none: the package is pure Python and does not include Lean |
 
-## Accounts and authentication
-
-1. Create a free account at [pypi.org](https://pypi.org/account/register/) and, if
-   you will do a dry run, also at [test.pypi.org](https://test.pypi.org/account/register/).
-   Enable 2FA.
-2. Two ways to upload:
-   * **API token.** In account settings, create a token (scope it to the `realfp`
-     project once the project exists; the first upload can use a whole-account
-     token). Store it as `TWINE_USERNAME=__token__` and `TWINE_PASSWORD=pypi-...`.
-     Do not commit the token.
-   * **Trusted publishing** (preferred for GitHub). On PyPI, add a trusted
-     publisher for the project: owner `schlafly1`, repository `realfp`, workflow
-     file name (for example `pypi-release.yml`), and a GitHub environment such as
-     `pypi`. The Action then uploads with an OpenID token; no stored password.
-     The project must already exist on PyPI (the first upload is still done by
-     hand, or with a first-time trusted-publisher setup as documented by PyPI).
-
-## Metadata in `python/pyproject.toml` (current, v0.2.0)
-
-Reviewed in place; nothing has been uploaded to PyPI.
-
-| field | value | notes |
-|---|---|---|
-| `name` | `realfp` | must stay free, or be changed, before a first upload |
-| `version` | `0.2.0` | must be unique on PyPI for each upload |
-| `license` | Apache-2.0 | matches the repository |
-| `readme` | `README.md` (under `python/`) | becomes the PyPI long description |
-| `requires-python` | `>=3.9` | |
-| `dependencies` | `numpy>=1.22` | extras: `scipy`, `sos`, `mpmath`, `sympy`, `all`, `test` |
-| `urls` | Homepage, Repository, Issues, Documentation, Changelog | all on GitHub |
-| `classifiers` | Beta, Science/Research, License, Python 3, Topic | more Python-version classifiers could be added |
-| `authors` | Roger Schlafly | as in the repository NOTICE; no e-mail address given |
-| package data | none | the package is pure Python; Lean is not included, which is intended |
-
-## Manual commands (do not run the upload until asked)
-
-Work from a scratch venv, not a checkout's development environment. Build
-artifacts (`python/dist/`, `python/build/`) are gitignored and must not be
-committed.
+## Manual build check (no upload)
 
 ```bash
-python -m venv /tmp/realfp-build
-/tmp/realfp-build/bin/python -m pip install -U pip build twine
-cd /path/to/realfp/python
-# inspect metadata first
-/tmp/realfp-build/bin/python -m build
-/tmp/realfp-build/bin/twine check dist/*
-
-# optional: install the wheel in a *second* fresh venv and run doctor
-python -m venv /tmp/realfp-wheel
-/tmp/realfp-wheel/bin/python -m pip install dist/realfp-0.2.0-py3-none-any.whl
-/tmp/realfp-wheel/bin/python -m realfp doctor
-# doctor will exit 2 unless lake and a Lean project are available; that is expected
-# for a bare venv. `import realfp` and `python -m realfp --help` should work.
-
-# dry run: TestPyPI first (a free testing index; versions are immutable there too)
-# /tmp/realfp-build/bin/twine upload --repository testpypi dist/*
-# pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ realfp
-
-# production (only when explicitly asked):
-# /tmp/realfp-build/bin/twine upload dist/*
+python -m venv /tmp/realfp-build && /tmp/realfp-build/bin/python -m pip install -U pip build twine
+cd python && /tmp/realfp-build/bin/python -m build --outdir /tmp/realfp-dist
+/tmp/realfp-build/bin/twine check /tmp/realfp-dist/*
 ```
 
-A GitHub Action can do the same when a GitHub Release is published. The draft
-workflow in [`pypi-release.yml.example`](pypi-release.yml.example) builds from
-`python/`, runs `twine check`, and publishes with trusted publishing. To use it,
-copy it to `.github/workflows/pypi-release.yml` (that copy has to be pushed from a
-machine whose token has the `workflow` scope), configure the trusted publisher on
-PyPI, and add a `pypi` environment. It is not installed now.
-
-## After a first upload
-
-* Tag a version only when the maintainer asks; the Python `version` in
-  `pyproject.toml` and `realfp._version` should match the Lean tag if they are
-  released together.
-* Yank, don't overwrite, if a broken wheel gets out.
-* The GitHub install path in the Quickstart should stay documented even after
-  PyPI exists, so users can pin a commit.
+Build output (`python/dist/`, `python/build/`) is gitignored and must not be committed.

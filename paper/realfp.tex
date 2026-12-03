@@ -1479,7 +1479,7 @@ kernel, and a $10^5$-term sum 4.7\,s natively) and the eventual-bounds
 script (29.9\,s: $n^3\le2^n$ 6.2\,s, $\log x\le\sqrt x$ 9.4\,s, the least
 cut-off of $n^3\le2^n$ 6.3\,s, and a false claim refused). Python-side
 pre-checks can only refuse to run Lean; ``no counterexample found'' is never
-used as evidence. The package is \emph{not} on PyPI; it installs from a checkout or
+used as evidence. The released package is on PyPI (\lean{pip install realfp==0.2.0}); unreleased changes install from a checkout or
 from GitHub (\lean{pip install "git+https://github.com/schlafly1/realfp.git\#subdirectory=python"}), and
 \lean{realfp.init} scaffolds a Lean project. The scaffold depends on the
 tag \lean{v0.2.0}, which contains every checker the package wraps
@@ -1662,7 +1662,7 @@ repository.
   binary64 enclosures, and eventual bounds cannot prove goals that are tight at
   infinity, such as $\arctan x\le\pi/2$ or $(1+1/n)^n\le e$
   (\cref{sec:sums,sec:eventual}).
-\item \emph{Python.} The package is not on PyPI, its scaffold pins the
+\item \emph{Python.} The PyPI package is the released version only, its scaffold pins the
   release \lean{v0.2.0}, and its Lean-backed functions have not been run on
   native Windows (\cref{sec:python}).
 \item \emph{Linear algebra.} Checks are \lean{native\_decide} only.

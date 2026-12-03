@@ -27,7 +27,7 @@ supplies theorems about `ℝ` and the tactics.
 - **Python package** ([docs/PYTHON.md](docs/PYTHON.md)): Python searches for the certificate and Lean
   checks it. It covers bounds, `minimize`, `integral`, finite sums, eventual bounds, linear algebra
   and SOS, plus **roots** (`root`, `root_system`, `no_root`) and the **128-bit** path
-  (`precision=128`). Install it from GitHub; it is [not on PyPI](docs/PYPI.md).
+  (`precision=128`). Install it with `pip install realfp==0.2.0` ([PyPI](https://pypi.org/project/realfp/0.2.0/)).
 - **Multithreaded CPU kernels** for the verified linear algebra (`linCheck`, `mulXP`, `pdMargins`,
   `detRho`): 6–7× on 8 cores, bit-identical to the single-thread kernels
   ([docs/LINALG.md](docs/LINALG.md#multithreaded-cpu-kernels)).
@@ -106,7 +106,9 @@ core package already precompiles its modules.
 ### Python
 
 ```bash
-pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"   # not on PyPI
+pip install realfp==0.2.0        # released version, from PyPI
+# or the development version of this repository:
+# pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
 python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.2.0
 ```
 
@@ -146,7 +148,7 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [Pure-Lean backend](docs/PURE_LEAN.md) — no C compiler / native Windows, speed and tests
 - [Verified linear algebra](docs/LINALG.md) — certified solutions of `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures with spectral-radius / Hurwitz / Schur checks for nonsymmetric ones, and least-squares / minimum-norm solutions of rectangular systems with rank and `σ_min` / pseudo-inverse bounds (approximate inverse / Jacobi + interval contraction and Gershgorin, C kernels, multithreaded on the CPU with bit-identical results, `native_decide`)
 - [Sum-of-squares certificates](docs/SOS.md) — `realfp_sos`: exact polynomial inequalities, global or under polynomial hypotheses, with an untrusted SDP search tool (`sos/`)
-- [Python package](docs/PYTHON.md) — search for certificates in Python (numpy, cvxpy), have Lean check them: `realfp.bound`, `solve`, `eigenvalues`, `prove_sos`, `finite_sum`, `eventually`, `python -m realfp check` (source in [`python/`](python/); install from GitHub, [not on PyPI](docs/PYPI.md))
+- [Python package](docs/PYTHON.md) — search for certificates in Python (numpy, cvxpy), have Lean check them: `realfp.bound`, `solve`, `eigenvalues`, `prove_sos`, `finite_sum`, `eventually`, `python -m realfp check` (source in [`python/`](python/); `pip install realfp==0.2.0`; [releasing](docs/PYPI.md))
 - [Finite sums](docs/FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: rigorous bounds on `∑ i ∈ Finset.range N, f i` (and `Icc`/`Ico`/`Ioc`/`Ioo`) for concrete `N`, kernel-checked up to hundreds of terms, `(trust := native)` up to millions, with harmonic, Basel and `exp`/`sin` examples
 - [Eventual bounds](docs/EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: bounds for all large `n : ℕ` or `x : ℝ` (`∀ n ≥ N`, `∀ᶠ … in atTop`, `∃ N`), via half-line interval certificates, substitutions and an induction step for sums and factorials; least certified cut-off with evidence; refuses false claims
 - [GPU / many-box proofs](docs/GPU.md) — opt-in `interval_grid` and the `realfp-grid` search tool (CUDA or CPU) for problems needing 10⁵–10¹⁰ boxes; when to use it, trust, showcases

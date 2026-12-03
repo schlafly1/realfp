@@ -3,7 +3,13 @@
 Do the search in Python, let **Lean check it**. A pure-Python (numpy; optional scipy, cvxpy, mpmath,
 sympy) front end for the [realfp](https://github.com/schlafly1/realfp) Lean 4 interval library.
 
-**The package is not on PyPI.** Install it from a GitHub checkout:
+**Released version: 0.2.0, on PyPI.**
+
+```bash
+pip install realfp==0.2.0
+```
+
+For unreleased changes on `main`, install from a GitHub checkout:
 
 ```bash
 git clone https://github.com/schlafly1/realfp.git
@@ -19,7 +25,8 @@ and a Lean project from `realfp.init`):
 ```bash
 pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
 
-# or pin the release:
+
+# or pin the release tag:
 pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"
 ```
 

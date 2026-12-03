@@ -2,8 +2,9 @@
 
 A pure-Python package (numpy only; scipy, cvxpy, mpmath, sympy optional) that lets you do the
 *search* in Python and have **Lean check it**. It lives in [`python/`](../python/).
-**It is not on PyPI.** Install it from a GitHub checkout, as in the Quickstart below
-(see [PYPI.md](PYPI.md) for how a future release would work).
+**The released version is 0.2.0, and it is on PyPI:** `pip install realfp==0.2.0`. The `main`
+branch of the repository may be ahead of the release; install from GitHub or a checkout
+(Quickstart below) for unreleased changes. See [PYPI.md](PYPI.md) for how releases are made.
 
 ## Quickstart
 
@@ -103,9 +104,10 @@ pip install "./python[mpmath,scipy]" # pre-checks, scipy
 pip install "./python[sos]"          # scipy cvxpy clarabel sympy: the SOS search tool
 ```
 
-The package is **not on PyPI**. Install from a checkout (`pip install ./python`) or from
+The released version, 0.2.0, is on PyPI: `pip install realfp==0.2.0` (or `pip install "realfp[mpmath,scipy]==0.2.0"`).
+For unreleased changes, install from a checkout (`pip install ./python`) or from
 GitHub (`pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"`).
-See [PYPI.md](PYPI.md) for what a PyPI release would involve. You also need
+See [PYPI.md](PYPI.md) for how releases are made. You also need
 [elan](https://github.com/leanprover/elan) (`lake` on `PATH`, or `$REALFP_LAKE`, or `~/.elan/bin`)
 and a Lean project that depends on realfp (the [Quickstart](#quickstart) scaffolds one).
 
@@ -409,7 +411,7 @@ stability, and SOS (needs scipy, cvxpy, clarabel).
   one variable or a square system (no under- or over-determined systems), box-wise claims, and
   no Python wrapper for the argmin/argmax localisation (`∃ x ∈ [a', b'], ∀ y, f x ≤ f y`),
   interval-valued `Interval128` linear-algebra checks, or `#realfp_min` on its own (use `minimize`).
-* **Not on PyPI** (install from GitHub; see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
+* **PyPI has only released versions** (currently 0.2.0). Changes on `main` are not on PyPI until the next release; install from GitHub or a checkout for them (see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
   Native Windows is tested for the offline suite and `realfp doctor` (see [Windows](#windows-and-the-pure-lean-backend)); not tested on macOS.
 
 ## Examples

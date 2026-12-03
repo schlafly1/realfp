@@ -6,6 +6,9 @@ between minor versions.
 
 ## Unreleased
 
+- Docs: the README, Python docs and `docs/PYPI.md` now say the Python package is on PyPI
+  (`pip install realfp==0.2.0`) and describe how releases are made.
+
 ## [0.2.0] — 2026-12-02
 
 Lean `leanprover/lean4:v4.36.0`, Mathlib `v4.36.0` (unchanged). The sections below list every

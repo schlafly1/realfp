@@ -10,7 +10,7 @@
 - [Sum-of-squares certificates](SOS.md) — `realfp_sos`: exact rational SOS / Positivstellensatz certificates for polynomial inequalities; the `sos/` search tool
 - [Finite sums](FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: bounds on `∑ i ∈ Finset.range N, f i` for concrete `N`, kernel or native, pairwise-tree enclosures, harmonic/Basel/`exp`/`sin` examples
 - [Eventual bounds](EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: `∀ n ≥ N`, `∀ x ≥ X`, `∀ᶠ`, `∃ N` bounds; half-line certificates, `log`/`exp`/`1/t` substitutions, step method for sums and factorials, least cut-off; limits and LeanCert comparison
-- [Python package](PYTHON.md) — install `realfp` for Python from GitHub (not on PyPI): numpy/cvxpy find the certificate, Lean checks it; bounds, roots and 128-bit, linear algebra, SOS, sums, integrals, eventual bounds, CLI; what `proved` means. [How a PyPI release would work](PYPI.md)
+- [Python package](PYTHON.md) — `pip install realfp==0.2.0` (PyPI), or install from GitHub for unreleased changes: numpy/cvxpy find the certificate, Lean checks it; bounds, roots and 128-bit, linear algebra, SOS, sums, integrals, eventual bounds, CLI; what `proved` means. [How releases are made](PYPI.md)
 - [Taylor-model leaves](TAYLOR.md) — centred-form and second-order Taylor-model leaves for `interval_grid`
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
 - [Pure-Lean backend](PURE_LEAN.md) — build and run without a C compiler (native Windows); emulated directed rounding, speed, tests, trust
