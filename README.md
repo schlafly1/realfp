@@ -22,6 +22,13 @@ dyadic arithmetic (about 38 digits, still kernel-checked). The core library
 (`interval64`) has no Mathlib dependency. The Mathlib layer (`realfp_mathlib`)
 supplies theorems about `ℝ` and the tactics.
 
+**Names.** The project, the GitHub repository and the PyPI package are `realfp`.
+The Lake packages keep their original names: `interval64` for the core (this
+directory; modules `Interval64.*`, `Interval128.*`) and `realfp_mathlib` for the
+Mathlib layer (`RealFPMathlib/`; modules `RealFPMathlib.*`). Downstream projects
+normally `require realfp_mathlib`. Renaming the core package would break
+existing `require interval64` lines and lake manifests, so it has not been done.
+
 **What is in v0.2.0** ([CHANGELOG](CHANGELOG.md)):
 
 - **Pure-Lean backend** ([docs/PURE_LEAN.md](docs/PURE_LEAN.md)): builds and runs with no C compiler,

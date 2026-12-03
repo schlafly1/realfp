@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reference values (mpmath, 60 digits) for the Interval128 dyadic elementary-function tests
-(`Interval128DyTests.lean`). Prints Lean list entries `(fn, x, ref)` with `ref` a 50-digit
+(`tests/lean/Interval128DyTests.lean`). Prints Lean list entries `(fn, x, ref)` with `ref` a 50-digit
 decimal rational."""
 import mpmath
 from fractions import Fraction

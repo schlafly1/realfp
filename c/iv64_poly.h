@@ -5,7 +5,7 @@
    performing the same `Interval64` operations (directed scalar kernels from
    interval128.h, the same NaN / 0*inf / empty-intersection policies) in the same order,
    so the results are bit-identical (checked by the differential tests in
-   Interval64Test.lean). Coefficients past the end of an array are `[0, 0]` and are
+   tests/lean/Interval64Test.lean). Coefficients past the end of an array are `[0, 0]` and are
    combined literally, exactly as in the spec. */
 #ifndef IV64_POLY_H
 #define IV64_POLY_H

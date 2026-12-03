@@ -41,7 +41,7 @@ closed with `native_decide`.
   eigenvectors), `Examples/LinSV.lean` (singular values, condition numbers) and
   `Examples/LinEigNs.lean`, `Examples/LinEigNs128.lean` (complex eigenvalues).
 - Tests: `linTests`, `eigTests`, `countTests`, `linTests128`, `eigTests128` and `eigNsTests` in
-  `Interval64Test.lean`. Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`,
+  `tests/lean/Interval64Test.lean`. Benchmarks: `scripts/LinBench.lean`, `scripts/EigBench.lean`,
   `scripts/CountBench.lean`, `scripts/SVBench.lean`, `scripts/EigNsBench.lean`,
   `scripts/DDResSmoke.lean`, `scripts/LsqBench.lean`.
 - Least squares, minimum norm, rank, `σ_min`: `Interval64/LinLsq.lean`, `Interval64/LinLsq128.lean`
@@ -638,7 +638,7 @@ Reading the table:
   itself inaccurate (companion matrices are unchanged). Cost at `n = 100`: certificate 4.2 s and
   check 8.3 s against 0.3 s and 0.15 s for binary64.
 
-**Tests** (`eigNsTests` in `Interval64Test.lean`): C kernels vs the Lean spec on the embedded
+**Tests** (`eigNsTests` in `tests/lean/Interval64Test.lean`): C kernels vs the Lean spec on the embedded
 problem, bit for bit (point and box matrices, `n = 1…11`; 128-bit variant too); known spectra
 (rotation, companion, unstable `x² − x + 1`); rejection of bad certificates (`X = 0`, singular `X`,
 NaN); Monte-Carlo containment of eigenvalues of random matrices in a box (n = 6).
@@ -917,7 +917,7 @@ eigensolver (counting and `svBounds`, size `n` or `2n`), the nonsymmetric eigens
 Gauss–Jordan approximate inverse of `mkNsCert` / `lsqCert`, and `chooseAlpha`. They dominate
 end to end for large `n`, which caps the gain (table below).
 
-**Tests.** `gpu2Tests` (`Interval64Test.lean`): the kernels vs their specifications on random,
+**Tests.** `gpu2Tests` (`tests/lean/Interval64Test.lean`): the kernels vs their specifications on random,
 special-value (±∞, NaN, ±0, subnormals), short and padded arrays (256 cases, 52,832 entries, 0
 mismatches) and every GPU check against its CPU twin on random, Hilbert, Vandermonde and NaN
 inputs (1,428 comparisons, 0 failures). `tests/gpulin/gpucount_test` (standalone C): single
@@ -1105,7 +1105,7 @@ release yet (on `main` only).
   bit-identical to `mulIISpec`).
 - Proofs: `RealFPMathlib/RealFPMathlib/LinExpm.lean`: `exp_tail_le`, `expm_mem`, `expm?_mem`,
   `bounds_of_expmWithin` (standard axioms only). Examples: `Examples/LinExpm.lean`
-  (`exp_rot`, `exp_stiff`, `exp_box`). Tests: `expmTests` in `Interval64Test.lean`.
+  (`exp_rot`, `exp_stiff`, `exp_box`). Tests: `expmTests` in `tests/lean/Interval64Test.lean`.
 - Python: `realfp.expm(A, digits=6, A_hi=None)` (proves outward-rounded entry bounds;
   `A_hi` gives a box).
 
@@ -1174,7 +1174,7 @@ sparse matrices are built with `ISparse.band n kl ku f`, `diag`, `ofRows`, `ofIM
   no well-formedness assumption is trusted. The triangular kernels use a C interval division
   that follows `Interval64.div` exactly (NaN-corner fallback included).
 - Proofs: `RealFPMathlib/RealFPMathlib/Sparse.lean` (namespace `RealFP.Sparse`, standard
-  axioms only). Examples: `Examples/Sparse.lean`. Tests: `sparseTests` in `Interval64Test.lean`.
+  axioms only). Examples: `Examples/Sparse.lean`. Tests: `sparseTests` in `tests/lean/Interval64Test.lean`.
 - Python: `realfp.sparse_solve(A, b, method="lin" | "lower" | "upper")` (`A` a scipy sparse
   matrix or dense array).
 

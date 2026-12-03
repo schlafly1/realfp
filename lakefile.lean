@@ -324,6 +324,7 @@ lean_lib Interval128
 -- C code comes from `extern_lib libleaninterval64`, so executables must not
 -- also list `moreLinkObjs` (that would duplicate symbols).
 lean_exe interval64_tests where
+  srcDir := "tests/lean"
   root := `Interval64Test
   moreLeancArgs := #["-O3"]
 
@@ -354,6 +355,7 @@ lean_exe mtlin_bench where
 
 /-- Differential test of the pure-Lean directed-rounding kernels against the spec and the C kernels. -/
 lean_exe interval64_puretest where
+  srcDir := "tests/lean"
   root := `Interval64PureTest
   moreLeancArgs := #["-O3"]
 
@@ -363,14 +365,19 @@ lean_exe interval64_purebench where
   root := `PureBenchC
   moreLeancArgs := #["-O3"]
 
-lean_lib Interval128Tests
+/-- Interval128 tests (`tests/lean`). -/
+lean_lib Interval128Tests where
+  srcDir := "tests/lean"
 
-lean_lib Interval128DyTests
+lean_lib Interval128DyTests where
+  srcDir := "tests/lean"
 
 /-- Lean-only reference copies of the C-backed specifications (tests, benchmarks). -/
-lean_lib Interval64CSpec
+lean_lib Interval64CSpec where
+  srcDir := "tests/lean"
 
 lean_exe interval128_tests where
+  srcDir := "tests/lean"
   root := `Interval128Test
   moreLeancArgs := #["-O3"]
 

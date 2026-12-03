@@ -555,7 +555,7 @@ Proofs (`RealFPMathlib/Ops.lean`; none needs finite endpoints): `mem_neg`, `mem_
 way to turn an evaluation into a real bound (no separate `bitsToRat?` side goal). Example
 (`RealFPMathlib/Examples/Ops.lean`, `decide +kernel` only): `square [-1, 2] = [0, 4]`
 versus `[-1, 2] * [-1, 2] = [-2, 4]`, and `sq_bounds : -1 ≤ x ≤ 2 → 0 ≤ x² ≤ 4`.
-Tests (`opsTests` in `Interval64Test.lean`): 36000 random point pairs on random
+Tests (`opsTests` in `tests/lean/Interval64Test.lean`): 36000 random point pairs on random
 intervals with `±∞`, `±0`, tiny and ordinary endpoints, checked against exact
 rationals for unbounded `*`, `/`, `feMul`, `feDiv`, `divSplit`, `sqrt` and every op
 above (`pown` for `n = 0 … 7`), plus the `∞/∞` regression cases; 0 failures with
@@ -1455,7 +1455,7 @@ The C code uses the existing backends: AVX-512 embedded rounding on x86-64, and 
 term on arm64. It performs the same `Interval64` operations in the same order, including the
 literal `[0, 0]` padding of the spec, so the results are bit-identical. This is checked by the
 differential tests (`interval64_tests`, section "C poly / Bernstein / quadrature kernels"). They
-compare the C results with Lean-only copies of the specifications (`Interval64CSpec.lean`) on
+compare the C results with Lean-only copies of the specifications (`tests/lean/Interval64CSpec.lean`) on
 400 random 1D and 150 random 2D polynomials (with special boxes), on 600 random expressions × 4
 boxes for the tape evaluator, and on the quadrature routines. They also check `quadF` against
 both `quadFSpec` and the kernel `quadK`.

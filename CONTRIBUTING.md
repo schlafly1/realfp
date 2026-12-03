@@ -62,8 +62,8 @@ The HTML is written to `docbuild/.lake/build/doc/` (gitignored). Serve it with
   the checker that the proof relies on must be a plain Lean function with a
   soundness theorem.
 - **C kernels must match their Lean specification bit for bit.** If you add or
-  change an `@[implemented_by]` kernel, add cases to `Interval64Test.lean` or
-  `Interval128Tests.lean`, and test both backends (`-Kbackend=rnerr`).
+  change an `@[implemented_by]` kernel, add cases to `tests/lean/Interval64Test.lean` or
+  `tests/lean/Interval128Tests.lean`, and test both backends (`-Kbackend=rnerr`).
 - **Kernel mirrors must be proved equal to the specification** (see
   `Interval64Proofs/KernelEq.lean`).
 - **Tutorial snippets are compiled.** If you edit `docs/TUTORIAL.md`, update
