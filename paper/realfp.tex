@@ -96,7 +96,11 @@ Taylor-model leaves. Exact rational sum-of-squares certificates prove
 polynomial inequalities, including bounds that are attained and goals on
 unbounded sets. A verified linear-algebra layer certifies linear systems,
 eigenvalues, singular values and least squares, with an optional GPU path
-for the trusted matrix products. We describe the
+for the trusted matrix products. Further tactics prove bounds on finite
+sums with up to $10^6$ terms by a pairwise-tree evaluation, and
+inequalities that hold for all sufficiently large $x$ or $n$ by
+half-line certificates; a Python package lets numerical search happen in
+Python while Lean alone decides. We describe the
 design, state the soundness theorems, give examples, compare with Arb/FLINT,
 CoqInterval, FloatLib and LeanCert, and report benchmarks.
 \end{abstract}
@@ -169,6 +173,11 @@ Both theorems are checked by the Lean kernel and depend only on
   certificates on a half-line, monotone tails, substitutions and induction
   steps, with false claims refused and the least cut-off reported
   (\cref{sec:eventual}); the goals it cannot prove are listed.
+\item A Python package in which numerical search is untrusted and Lean
+  alone decides: a result counts as proved only if Lean exits cleanly, with
+  no \lean{sorry}, and with only standard axioms (plus
+  \lean{native\_decide} where declared) read from a
+  \lean{\#print axioms} line the runner appended itself (\cref{sec:python}).
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
 \end{itemize}
@@ -176,7 +185,7 @@ This paper describes version~0.1.1, which adds the touching-point
 features and build portability to the first release~0.1.0, together with
 subsequent unreleased work in the repository: elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
-linear algebra, the pure-Lean backend, finite sums and eventual bounds. The library is licensed under
+linear algebra, the pure-Lean backend, finite sums, eventual bounds and the Python package. The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -1381,6 +1390,71 @@ not the least (use \lean{\#realfp\_eventually} for that). Large
 exponential and logarithmic certificates are slow in the kernel (about
 0.5\,s per transcendental term) and need \lean{(trust := native)}.
 
+\section{A Python package}\label{sec:python}
+
+Many numerical users search in Python. The package \texttt{realfp}
+(pure Python, \texttt{numpy} only; \texttt{scipy}, \texttt{cvxpy},
+\texttt{mpmath} and \texttt{sympy} are optional) lets the search happen
+there and has Lean decide:
+\begin{lstlisting}[language=Python,literate={}]
+import realfp
+realfp.set_default_project(realfp.Project("myproject"))
+r = realfp.bound("exp(x)", hi="1 + x + x**2", domain={"x": (0, 1)})
+print(r.proved, r.trust)          # True kernel
+\end{lstlisting}
+Python has no trusted role. It parses the expression, finds a certificate
+(an approximate inverse, eigenvectors, a Gram matrix, a rounded constant),
+writes a Lean file and runs it with \lean{lake lean}. A result is
+\lean{proved} only if \emph{all} of the following hold, computed from
+Lean's own JSON output: Lean exits with status $0$ and reports no error;
+there is no \lean{sorry} warning and the source does not contain
+\lean{skipKernelTC}; every declaration that was supposed to be proved has a
+\lean{\#print axioms} line that the runner itself appended after the source,
+so that the checked file cannot print a forged one; and every axiom is among
+\lean{propext}, \lean{Classical.choice} and \lean{Quot.sound}, plus the
+\lean{native\_decide} axiom if and only if native mode is allowed, in which
+case \lean{Result.trust == "native"}. Anything else, including an axiom
+declared in the file, makes \lean{proved} false. The statement and the
+generated source are returned with the result, so the user can read the
+theorem that was proved.
+
+\paragraph{API.} The functions are \lean{bound} and \lean{prove}
+(inequalities), \lean{minimize}, \lean{maximize}, \lean{integral},
+\lean{finite\_sum}, \lean{eventually} and \lean{least\_cutoff} (the latter
+displays the least cut-off and does not itself prove it),
+\lean{solve}, \lean{eigenvalues}, \lean{pos\_def}, \lean{singular\_values},
+\lean{least\_squares}, \lean{stability} and \lean{prove\_sos}, a
+\lean{Project.check\_file} that judges a file by the rule above, and a
+command-line program. The linear-algebra certificates (\cref{sec:lin}) are
+computed by \texttt{numpy} and written as exact rational matrices and
+IEEE bit patterns; a tampered certificate is rejected by Lean. Their proofs
+use \lean{native\_decide} and are labelled \lean{trust == "native"}, whereas
+\lean{pos\_def} and the bound, sum and eventual tactics are
+kernel-checked by default.
+
+\paragraph{Evidence and status.} The package has 78 tests: 60 offline tests
+(translator, literals, judging of spoofed or missing axioms, scaffold
+consistency, pre-checks) that run in under a second, and 18 that run Lean.
+On the machine used for this paper 76 passed and 2 were skipped (an optional
+dependency was missing) in 196\,s. Two example scripts timed on
+2~December 2026 are the finite-sum script (21.6\,s, of which a
+100-term harmonic sum takes 7.4\,s and the Basel bound 9.3\,s in the
+kernel, and a $10^5$-term sum 4.7\,s natively) and the eventual-bounds
+script (29.9\,s: $n^3\le2^n$ 6.2\,s, $\log x\le\sqrt x$ 9.4\,s, the least
+cut-off of $n^3\le2^n$ 6.3\,s, and a false claim refused). Python-side
+pre-checks can only refuse to run Lean; ``no counterexample found'' is never
+used as evidence. The package is \emph{not} on PyPI; it installs from a checkout or
+from GitHub (\lean{pip install "git+https://github.com/schlafly1/realfp.git\#subdirectory=python"}), and
+\lean{realfp.init} scaffolds a Lean project. The scaffold depends on the
+tag \lean{v0.1.1}, which does not contain the sum, eventual-bound or
+linear-algebra checkers, so those functions need a project that depends on a
+current checkout of \lean{main} (\lean{init} accepts a local path). The
+offline tests also run in continuous integration on \lean{windows-latest}.
+We have not run the Lean-backed functions on native Windows, because the
+pinned toolchain was blocked there (\cref{sec:pure}). Not yet wrapped are
+\lean{interval\_grid}, root finding, Taylor-model integration and 128-bit
+intervals.
+
 \section{Assurance}\label{sec:assurance}
 
 \paragraph{No \lean{sorry}; axiom audit.} The default build of the Mathlib
@@ -1481,6 +1555,8 @@ rational check; \realfp{}'s \lean{eventually\_bound}
 $\mathbb N$ and $\mathbb R$ but is a heuristic search, and refuses or fails
 on the tight-at-infinity goals listed there.
 
+% TODO(author check): verify the authors of leanprover/sos and sostactic before
+% arXiv submission; both are cited without personal attribution (see refs.bib).
 \paragraph{Sums of squares.} Rational SOS certificates obtained by
 rounding a numerical SDP, in the style of Peyrl and Parrilo and of
 Harrison's HOL Light procedure~\cite{peyrl2008,harrison2007}, are also
@@ -1547,6 +1623,13 @@ repository.
   it has been tested for bit-identity on one GPU only (the GB10).
 \item \emph{Sum of squares.} Certificates exist only for polynomials, and
   not every nonnegative polynomial has one at the tool's default degree.
+\item \emph{Sums and asymptotics.} Finite sums need numeral ranges and
+  binary64 enclosures, and eventual bounds cannot prove goals that are tight at
+  infinity, such as $\arctan x\le\pi/2$ or $(1+1/n)^n\le e$
+  (\cref{sec:sums,sec:eventual}).
+\item \emph{Python.} The package is not on PyPI, its scaffold pins the
+  release \lean{v0.1.1}, and its Lean-backed functions have not been run on
+  native Windows (\cref{sec:python}).
 \item \emph{Linear algebra.} Checks are \lean{native\_decide} only.
   Binary64 residuals certify Hilbert invertibility and positive
   definiteness through $n=11$; the double-double path reaches $n=21$.
@@ -1581,7 +1664,8 @@ verified checker has to be trusted. The same split lets a GPU do the search
 for certificates with billions of boxes, while Lean re-checks them; lets an
 SDP solver propose a sum-of-squares identity that the kernel checks; and
 lets an approximate linear solver or eigensolver be turned into a theorem
-about every matrix in a box. For a mathematician with a numerical
+about every matrix in a box; and lets a Python script do the search while
+only Lean's verdict counts. For a mathematician with a numerical
 lemma inside a formal proof, the result is a tactic that is usually one
 line, usually takes seconds, and produces a theorem with the same axioms as
 the rest of Mathlib.
