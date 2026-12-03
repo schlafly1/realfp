@@ -122,7 +122,9 @@ def e2e (what : String) (n : Nat) : IO Unit := do
   | "e2elsq" =>
     let A := randRect (2 * n) n 17 1e-12
     let b := randRect (2 * n) 1 19 1e-12
-    cmp s!"lsqSolve({2*n}x{n}).ok" (· == ·) (fun _ => (lsqSolve A b).ok) (fun _ => (lsqSolveGpu A b).ok)
+    -- lsqSolve: the untrusted certificate (`approxInv` of size 3n) dominates; small n only
+    if n ≤ 400 then
+      cmp s!"lsqSolve({2*n}x{n}).ok" (· == ·) (fun _ => (lsqSolve A b).ok) (fun _ => (lsqSolveGpu A b).ok)
     let sameM (G1 G2 : IMat) : Bool := G1.lo.size == G2.lo.size &&
       (List.range G1.lo.size).all fun k =>
         (G1.lo[k]!).toBits == (G2.lo[k]!).toBits && (G1.hi[k]!).toBits == (G2.hi[k]!).toBits
