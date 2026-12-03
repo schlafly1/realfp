@@ -13,7 +13,8 @@ CPU architecture and the backend (AVX-512 or portable `rnerr`).
 
 **Soundness bugs** (realfp proves something false, or a kernel-mode proof
 depends on an axiom other than `propext`, `Classical.choice`, `Quot.sound`)
-are the highest priority. Please say so in the title.
+are the highest priority. Please report them privately, as described in
+[SECURITY.md](SECURITY.md), not as a public issue.
 
 ## Building and testing
 

@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use realfp, please cite it as below."
+title: "realfp"
+abstract: >-
+  A Lean 4 and Mathlib library for proving facts about real numbers with
+  binary64 interval arithmetic using hardware directed rounding.
+type: software
+authors:
+  - family-names: Schlafly
+    given-names: Roger
+    orcid: "https://orcid.org/0009-0006-9524-245X"
+version: 0.2.0
+date-released: "2026-12-02"
+license: Apache-2.0
+repository-code: "https://github.com/schlafly1/realfp"
+url: "https://github.com/schlafly1/realfp"
+keywords:
+  - Lean 4
+  - Mathlib
+  - interval arithmetic
+  - formal verification
+  - floating point
+preferred-citation:
+  type: unpublished
+  title: "realfp: Fast, Kernel-Checked Interval Arithmetic for Lean 4 and Mathlib"
+  authors:
+    - family-names: Schlafly
+      given-names: Roger
+      orcid: "https://orcid.org/0009-0006-9524-245X"
+  year: 2026
+  month: 12
+  url: "https://github.com/schlafly1/realfp/blob/main/paper/realfp.pdf"
