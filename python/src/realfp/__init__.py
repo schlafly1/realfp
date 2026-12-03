@@ -16,6 +16,8 @@ Quick tour (needs a Lean project that depends on realfp: ``realfp.init(dir)`` ma
     realfp.prove_sos("2*x*y <= x**2 + y**2")
     realfp.finite_sum("1/i**2", "i", 1, 100, lo="pi**2/6 - 1/100")
     realfp.eventually("n**3 <= 2**n", cutoff=10)
+    realfp.root("cos(x) == x", (0, 1), digits=19)     # exactly one root, 19 digits (128-bit path)
+    realfp.root_system(["x**2 + y == 2", "x + y**2 == 2"], {"x": (0.9, 1.1), "y": (0.9, 1.1)})
 """
 from ._version import LEAN_TOOLCHAIN, REALFP_REV, REALFP_URL, __version__
 from .bounds import (Cutoff, Extremum, bound, eventually, finite_sum, integral, least_cutoff,
@@ -27,6 +29,7 @@ from .precheck import (Precheck, precheck_bound, precheck_integral, precheck_lin
                        precheck_posdef, precheck_sum)
 from .project import Job, Project, RealfpError, Session, find_lake, find_theorems, init
 from .result import Message, Result
+from .roots import find_root, find_root_system, no_root, root, root_system
 from .sos import sos as prove_sos
 
 __all__ = [
@@ -34,6 +37,7 @@ __all__ = [
     "find_lake", "find_theorems", "set_default_project", "default_project",
     "bound", "prove", "minimize", "maximize", "Extremum", "integral", "finite_sum",
     "eventually", "least_cutoff", "Cutoff",
+    "root", "root_system", "no_root", "find_root", "find_root_system",
     "solve", "eigenvalues", "pos_def", "singular_values", "least_squares", "stability",
     "prove_sos", "translate", "TranslationError",
     "Precheck", "precheck_bound", "precheck_sum", "precheck_integral", "precheck_linear",

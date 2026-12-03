@@ -46,7 +46,9 @@ def num_lit(q: Fraction) -> str:
 
 class _Tr:
     def __init__(self, variables: Optional[Sequence[str]], polynomial: bool,
-                 index: Optional[str] = None):
+                 index: Optional[str] = None, rename: Optional[Dict[str, str]] = None):
+        self.src: Optional[str] = None       # source text of the parsed expression (exact decimals)
+        self.rename = dict(rename or {})     # variable -> Lean term (e.g. `x` -> `(p.1)`)
         self.vars = list(variables) if variables is not None else None
         self.seen: List[str] = []
         self.poly = polynomial
@@ -67,6 +69,8 @@ class _Tr:
             raise TranslationError(f"unknown variable `{nid}` (declared: {', '.join(self.vars)})")
         if nid not in self.seen:
             self.seen.append(nid)
+        if nid in self.rename:
+            return self.rename[nid]
         return _lean_var(nid)
 
     def go(self, n: ast.AST) -> str:
@@ -89,7 +93,9 @@ class _Tr:
             if isinstance(n.op, ast.Pow):
                 e = n.right
                 if self.index is not None and isinstance(e, ast.Name) and e.id == self.index:
-                    base = _Tr(None, False, None).go(n.left)       # no index inside the base
+                    sub = _Tr(None, False, None)
+                    sub.src = self.src
+                    base = sub.go(n.left)       # no index inside the base
                     if self.index in _free_names(n.left):
                         raise TranslationError("the base of q**i must not contain the index")
                     if _free_names(n.left):
@@ -129,14 +135,20 @@ class _Tr:
             raise TranslationError(f"unsupported function `{f}`")
         raise TranslationError(f"unsupported syntax: {type(n).__name__}")
 
-    @staticmethod
-    def _exact(n: ast.Constant) -> Fraction:
+    def _exact(self, n: ast.Constant) -> Fraction:
         import math
         if isinstance(n.value, int):
             return Fraction(n.value)
         if not math.isfinite(n.value):
             raise TranslationError("non-finite number")
-        return Fraction(repr(n.value))      # the decimal as written: 0.1 means 1/10
+        # The decimal exactly as written: 0.1 means 1/10, and 1.4142135623730950488 keeps all
+        # its digits (repr of the parsed float would round to 17 significant digits).
+        if self.src is not None and getattr(n, "end_lineno", None) == 1 == n.lineno:
+            try:
+                return Fraction(self.src.encode()[n.col_offset:n.end_col_offset].decode())
+            except (ValueError, ZeroDivisionError):
+                pass
+        return Fraction(repr(n.value))
 
     @staticmethod
     def _fname(f: ast.AST) -> str:
@@ -178,9 +190,12 @@ def _as_text(e) -> str:
 
 
 def translate(expr, variables: Optional[Sequence[str]] = None, polynomial: bool = False,
-              index: Optional[str] = None) -> Tuple[str, List[str]]:
+              index: Optional[str] = None,
+              rename: Optional[Dict[str, str]] = None) -> Tuple[str, List[str]]:
     """Lean ``ℝ`` expression text for ``expr`` (str or sympy expression) and the list of variable
-    names in order of first appearance.  Raises :class:`TranslationError` on unsupported input."""
+    names in order of first appearance.  Raises :class:`TranslationError` on unsupported input.
+    ``rename`` maps a variable to the Lean term that stands for it (used for systems, where the
+    unknowns are ``p.1``, ``p 0``, ...)."""
     text = _as_text(expr)
     if isinstance(expr, str):
         text = text.replace("^", "**")       # allow x^2 as a convenience (xor is not supported)
@@ -188,7 +203,8 @@ def translate(expr, variables: Optional[Sequence[str]] = None, polynomial: bool 
         tree = ast.parse(text.strip(), mode="eval")
     except SyntaxError as e:
         raise TranslationError(f"cannot parse {text!r}: {e.msg}") from None
-    t = _Tr(variables, polynomial, index)
+    t = _Tr(variables, polynomial, index, rename)
+    t.src = text.strip()
     return t.go(tree), t.seen
 
 
@@ -201,9 +217,11 @@ def _parse_expr(expr) -> ast.AST:
     if isinstance(expr, str):
         text = text.replace("^", "**")
     try:
-        return ast.parse(text.strip(), mode="eval")
+        tree = ast.parse(text.strip(), mode="eval")
     except SyntaxError as e:
         raise TranslationError(f"cannot parse {text!r}: {e.msg}") from None
+    tree.realfp_src = text.strip()          # type: ignore[attr-defined]
+    return tree
 
 
 def free_variables(expr) -> List[str]:
@@ -236,6 +254,7 @@ def translate_relation(rel, variables: Optional[Sequence[str]] = None, polynomia
     if not (isinstance(b, ast.Compare) and len(b.ops) == 1 and type(b.ops[0]) in _REL):
         raise TranslationError("expected a single comparison  a <= b  (also <, >=, >)")
     t = _Tr(variables, polynomial, index)
+    t.src = getattr(tree, "realfp_src", None)
     lhs, rhs = t.go(b.left), t.go(b.comparators[0])
     op = _REL[type(b.ops[0])]
     return f"{lhs} {op} {rhs}", t.seen, lhs, op, rhs
