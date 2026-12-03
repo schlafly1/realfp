@@ -344,3 +344,284 @@ LEAN_EXPORT lean_obj_res iv64_approx_eig_dd(b_lean_obj_arg nobj, b_lean_obj_arg 
   free(ahi); free(alo);
   return res;
 }
+
+/* ===================================================================================== */
+/* Sparse (CSR) kernels: Interval64.Lin.spmvSpec, lowerSpec, upperSpec, spLinSpec        */
+/* (Interval64/Sparse.lean). Faithful to the Lean specifications for every input: missing */
+/* array entries read as 0 (`getD` / `fget`), `Nat` subtraction truncates. Bit-identical. */
+/* ===================================================================================== */
+typedef struct {
+  size_t rows, cols, nrp, nci, nlo, nhi;
+  lean_object *rp, *ci;
+  const double *lo, *hi;
+} ivs_t;
+
+static size_t ivs_nat(b_lean_obj_arg o, const char *who) {
+  if (!lean_is_scalar(o)) lean_internal_panic(who);
+  return lean_unbox(o);
+}
+static void ivs_load(b_lean_obj_arg S, ivs_t *s) {
+  s->rows = ivs_nat(lean_ctor_get(S, 0), "sparse: rows too large");
+  s->cols = ivs_nat(lean_ctor_get(S, 1), "sparse: cols too large");
+  s->rp = lean_ctor_get(S, 2);
+  s->ci = lean_ctor_get(S, 3);
+  s->nrp = lean_array_size(s->rp);
+  s->nci = lean_array_size(s->ci);
+  lean_object *lo = lean_ctor_get(S, 4), *hi = lean_ctor_get(S, 5);
+  s->nlo = lean_sarray_size(lo); s->nhi = lean_sarray_size(hi);
+  s->lo = lean_float_array_cptr(lo); s->hi = lean_float_array_cptr(hi);
+}
+static inline size_t ivs_rp(const ivs_t *s, size_t i) {
+  return i < s->nrp ? ivs_nat(lean_array_get_core(s->rp, i), "sparse: rowPtr entry too large") : 0;
+}
+static inline size_t ivs_ci(const ivs_t *s, size_t k) {
+  return k < s->nci ? ivs_nat(lean_array_get_core(s->ci, k), "sparse: colIdx entry too large") : 0;
+}
+static inline iv64m_t ivs_val(const ivs_t *s, size_t k) {
+  return (iv64m_t){ k < s->nlo ? s->lo[k] : 0.0, k < s->nhi ? s->hi[k] : 0.0 };
+}
+static inline size_t ivs_sub(size_t a, size_t b) { return a > b ? a - b : 0; }
+static inline size_t ivs_len(const ivs_t *s, size_t i) {
+  size_t a = ivs_rp(s, i), b = ivs_rp(s, i + 1);
+  size_t len = ivs_sub(b, a);
+  if (len > ((size_t)1 << 40)) lean_internal_panic("sparse: row too long");
+  return len;
+}
+/* fget-style read of a FloatArray at r * w + c (0 if out of range, overflow-safe). */
+static inline double ivs_fg(const double *a, size_t n, size_t r, size_t w, size_t c) {
+  if (w == 0) return c < n ? a[c] : 0.0;
+  if (r > (SIZE_MAX - c) / w) return 0.0;
+  size_t idx = r * w + c;
+  return idx < n ? a[idx] : 0.0;
+}
+typedef struct { size_t cols, nlo, nhi; const double *lo, *hi; } ivr_t;
+static void ivr_load(b_lean_obj_arg B, ivr_t *b) {
+  b->cols = ivs_nat(lean_ctor_get(B, 1), "sparse: rect too large");
+  lean_object *lo = lean_ctor_get(B, 2), *hi = lean_ctor_get(B, 3);
+  b->nlo = lean_sarray_size(lo); b->nhi = lean_sarray_size(hi);
+  b->lo = lean_float_array_cptr(lo); b->hi = lean_float_array_cptr(hi);
+}
+/* IRect.get */
+static inline iv64m_t ivr_get(const ivr_t *b, size_t r, size_t c) {
+  return (iv64m_t){ ivs_fg(b->lo, b->nlo, r, b->cols, c), ivs_fg(b->hi, b->nhi, r, b->cols, c) };
+}
+/* Interval64.div, faithfully (fmin/fmax corner order, NaN-corner slow path). */
+static inline double ivs_fmin(double x, double y) { return x < y ? x : y; }
+static inline double ivs_fmax(double x, double y) { return x > y ? x : y; }
+static inline double ivs_fminN(double x, double y) { return isnan(x) ? y : isnan(y) ? x : ivs_fmin(x, y); }
+static inline double ivs_fmaxN(double x, double y) { return isnan(x) ? y : isnan(y) ? x : ivs_fmax(x, y); }
+static inline iv64m_t ivm_div_spec(iv64m_t a, iv64m_t b) {
+  if (ivm_any_nan(a, b)) return ivm_invalid();
+  if (b.lo <= 0.0 && 0.0 <= b.hi) return (iv64m_t){ -INFINITY, INFINITY };
+  double d0 = div_dn(a.lo, b.lo), d1 = div_dn(a.lo, b.hi), d2 = div_dn(a.hi, b.lo), d3 = div_dn(a.hi, b.hi);
+  double u0 = div_up(a.lo, b.lo), u1 = div_up(a.lo, b.hi), u2 = div_up(a.hi, b.lo), u3 = div_up(a.hi, b.hi);
+  double lo = ivs_fmin(d0, ivs_fmin(d1, ivs_fmin(d2, d3)));
+  double hi = ivs_fmax(u0, ivs_fmax(u1, ivs_fmax(u2, u3)));
+  if (isnan(lo) || isnan(hi)) {
+    lo = ivs_fminN(d0, ivs_fminN(d1, ivs_fminN(d2, d3)));
+    hi = ivs_fmaxN(u0, ivs_fmaxN(u1, ivs_fmaxN(u2, u3)));
+    if (isnan(lo) || isnan(hi)) return (iv64m_t){ -INFINITY, INFINITY };
+  }
+  return (iv64m_t){ lo, hi };
+}
+
+/* ---- spmv ---- */
+typedef struct { const ivs_t *s; const ivr_t *x; size_t m; double *out; } ivs_mv_t;
+static void ivs_mv_rows(void *p, size_t i0, size_t i1, unsigned tid) {
+  ivs_mv_t *c = (ivs_mv_t *)p; (void)tid;
+  const ivs_t *s = c->s;
+  for (size_t i = i0; i < i1; i++) {
+    size_t p0 = ivs_rp(s, i), len = ivs_len(s, i);
+    for (size_t l = 0; l < c->m; l++) {
+      iv64m_t acc = { 0.0, 0.0 };
+      for (size_t t = 0; t < len; t++) {
+        size_t k = p0 + t;
+        acc = ivm_add(acc, ivm_mul(ivs_val(s, k), ivr_get(c->x, ivs_ci(s, k), l)));
+      }
+      size_t q = i * c->m + l;
+      c->out[2 * q] = acc.lo;
+      c->out[2 * q + 1] = acc.hi;
+    }
+  }
+}
+/* Interval64.Lin.spmvImpl (S : @& ISparse) (X : @& IRect) : FloatArray */
+LEAN_EXPORT lean_obj_res iv64_spmv(b_lean_obj_arg S, b_lean_obj_arg X) {
+  ivs_t s; ivs_load(S, &s);
+  ivr_t x; ivr_load(X, &x);
+  size_t m = x.cols;
+  if (s.rows > (1u << 28) || m > (1u << 28) || (m && s.rows > ((size_t)1 << 28) / m))
+    lean_internal_panic("iv64_spmv: too large");
+  size_t outn = 2 * s.rows * m;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  ivs_mv_t c = { &s, &x, m, lean_float_array_cptr(res) };
+  /* the Lean runtime objects are only read; worker threads do not allocate */
+  double work = (double)(s.rows ? ivs_rp(&s, s.rows) : 0) * (double)(m ? m : 1);
+  unsigned T = iv64t_threads_for(work, s.rows);
+  if (T <= 1) ivs_mv_rows(&c, 0, s.rows, 0);
+  else iv64t_run(s.rows, iv64t_grain(s.rows, T), T, ivs_mv_rows, &c);
+  return res;
+}
+
+/* ---- triangular solves ---- */
+/* Interval64.Lin.lowerImpl (S : @& ISparse) (B : @& IRect) : FloatArray */
+LEAN_EXPORT lean_obj_res iv64_sp_lower(b_lean_obj_arg S, b_lean_obj_arg B) {
+  ivs_t s; ivs_load(S, &s);
+  ivr_t b; ivr_load(B, &b);
+  size_t n = s.rows, m = b.cols;
+  if (n > (1u << 28) || m > (1u << 28) || (m && n > ((size_t)1 << 28) / m))
+    lean_internal_panic("iv64_sp_lower: too large");
+  size_t nm = n * m;
+  iv64m_t *X = (iv64m_t *)malloc(sizeof(iv64m_t) * (nm ? nm : 1));
+  if (!X) lean_internal_panic_out_of_memory();
+  for (size_t i = 0; i < n; i++) {
+    size_t p = ivs_rp(&s, i), len = ivs_len(&s, i);
+    size_t dpos = ivs_sub(ivs_rp(&s, i + 1), 1);
+    iv64m_t d = ivs_val(&s, dpos);
+    for (size_t l = 0; l < m; l++) {
+      iv64m_t acc = { 0.0, 0.0 };
+      size_t cnt = ivs_sub(len, 1);
+      for (size_t t = 0; t < cnt; t++) {
+        size_t j = ivs_ci(&s, p + t);
+        /* X.getD (j * m + l) zeroI with X = rows 0 … i-1 (size i*m) */
+        iv64m_t xj = (j < i) ? X[j * m + l] : (iv64m_t){ 0.0, 0.0 };
+        acc = ivm_add(acc, ivm_mul(ivs_val(&s, p + t), xj));
+      }
+      X[i * m + l] = ivm_div_spec(ivm_sub(ivr_get(&b, i, l), acc), d);
+    }
+  }
+  lean_object *res = lean_alloc_sarray(sizeof(double), 2 * nm, 2 * nm);
+  double *o = lean_float_array_cptr(res);
+  for (size_t q = 0; q < nm; q++) { o[2 * q] = X[q].lo; o[2 * q + 1] = X[q].hi; }
+  free(X);
+  return res;
+}
+/* Interval64.Lin.upperImpl (S : @& ISparse) (B : @& IRect) : FloatArray.
+   The spec stores row r at block n-1-r; here X is indexed by row directly: block b of the
+   spec array exists (has been computed) iff b < c, i.e. row r = n-1-b > n-1-c = i. */
+LEAN_EXPORT lean_obj_res iv64_sp_upper(b_lean_obj_arg S, b_lean_obj_arg B) {
+  ivs_t s; ivs_load(S, &s);
+  ivr_t b; ivr_load(B, &b);
+  size_t n = s.rows, m = b.cols;
+  if (n > (1u << 28) || m > (1u << 28) || (m && n > ((size_t)1 << 28) / m))
+    lean_internal_panic("iv64_sp_upper: too large");
+  size_t nm = n * m;
+  iv64m_t *X = (iv64m_t *)malloc(sizeof(iv64m_t) * (nm ? nm : 1));
+  if (!X) lean_internal_panic_out_of_memory();
+  for (size_t c = 0; c < n; c++) {
+    size_t i = n - 1 - c;
+    size_t p = ivs_rp(&s, i), len = ivs_len(&s, i);
+    iv64m_t d = ivs_val(&s, p);
+    for (size_t l = 0; l < m; l++) {
+      iv64m_t acc = { 0.0, 0.0 };
+      size_t cnt = ivs_sub(len, 1);
+      for (size_t t = 0; t < cnt; t++) {
+        size_t j = ivs_ci(&s, p + 1 + t);
+        /* spec: X.getD ((n - 1 - j) * m + l), block bb = n-1-j (Nat-truncated), present iff
+           bb < c. j ≥ n gives bb = 0, present iff c > 0, i.e. row n-1. */
+        size_t bb = ivs_sub(n - 1, j);
+        iv64m_t xj = (bb < c) ? X[(n - 1 - bb) * m + l] : (iv64m_t){ 0.0, 0.0 };
+        acc = ivm_add(acc, ivm_mul(ivs_val(&s, p + 1 + t), xj));
+      }
+      X[i * m + l] = ivm_div_spec(ivm_sub(ivr_get(&b, i, l), acc), d);
+    }
+  }
+  lean_object *res = lean_alloc_sarray(sizeof(double), 2 * nm, 2 * nm);
+  double *o = lean_float_array_cptr(res);
+  for (size_t q = 0; q < nm; q++) { o[2 * q] = X[q].lo; o[2 * q + 1] = X[q].hi; }
+  free(X);
+  return res;
+}
+
+/* ---- sparse linCheck ---- */
+typedef struct {
+  const ivs_t *s; const ivr_t *b; size_t n, m;
+  const double *r, *xt, *d, *xraw; size_t nxraw; iv64m_t *C, *RES, *RHO, *Z; size_t *stamp; double *out;
+} ivs_lin_t;
+/* C rows: row i of C = δ_i - Σ_k R_ik * S_k· over the first occurrence of each column j < n
+   in row k (findK), increasing k; then ρ_i = Σ_j |C_ij|. stamp: per-thread n entries. */
+static void ivs_lin_c(void *p, size_t i0, size_t i1, unsigned tid) {
+  ivs_lin_t *c = (ivs_lin_t *)p;
+  const ivs_t *s = c->s;
+  size_t n = c->n;
+  size_t *stamp = c->stamp + (size_t)tid * (n ? n : 1);
+  for (size_t i = i0; i < i1; i++) {
+    iv64m_t *row = c->C + i * n;
+    for (size_t j = 0; j < n; j++) row[j] = (iv64m_t){ 0.0, 0.0 };
+    for (size_t k = 0; k < n; k++) {
+      double x = c->r[i * n + k];
+      size_t p0 = ivs_rp(s, k), len = ivs_len(s, k);
+      for (size_t t = 0; t < len; t++) {
+        size_t j = ivs_ci(s, p0 + t);
+        if (j >= n) continue;
+        if (stamp[j] == k + 1) continue;      /* not the first occurrence in row k */
+        stamp[j] = k + 1;
+        row[j] = ivm_add(row[j], ivm_pmul(x, ivs_val(s, p0 + t)));
+      }
+    }
+    for (size_t j = 0; j < n; j++) stamp[j] = 0;
+    for (size_t j = 0; j < n; j++) {
+      iv64m_t e = (i == j) ? (iv64m_t){ 1.0, 1.0 } : (iv64m_t){ 0.0, 0.0 };
+      row[j] = ivm_sub(e, row[j]);
+    }
+    iv64m_t sm = { 0.0, 0.0 };
+    for (size_t j = 0; j < n; j++) sm = ivm_add(sm, ivm_abs(row[j]));
+    c->RHO[i] = sm;
+  }
+}
+static void ivs_lin_res(void *p, size_t k0, size_t k1, unsigned tid) {
+  ivs_lin_t *c = (ivs_lin_t *)p; (void)tid;
+  const ivs_t *s = c->s;
+  size_t m = c->m;
+  for (size_t k = k0; k < k1; k++) {
+    size_t p0 = ivs_rp(s, k), len = ivs_len(s, k);
+    for (size_t l = 0; l < m; l++) {
+      iv64m_t acc = { 0.0, 0.0 };
+      for (size_t t = 0; t < len; t++) {
+        size_t j = ivs_ci(s, p0 + t);
+        /* xtI m Xt j l = point (fget Xt (j * m + l)), read from the raw array (j may be ≥ n) */
+        double xv = ivs_fg(c->xraw, c->nxraw, j, m, l);
+        acc = ivm_add(acc, ivm_mulp(ivs_val(s, p0 + t), xv));
+      }
+      c->RES[k * m + l] = ivm_sub(ivr_get(c->b, k, l), acc);
+    }
+  }
+}
+static void ivs_lin_out(void *p, size_t i0, size_t i1, unsigned tid) {
+  ivs_lin_t *c = (ivs_lin_t *)p;
+  iv64m_lin_out_rows(c->n, c->m, i0, i1, c->r, c->xt, c->d, c->C, c->RES, c->RHO,
+                     c->Z + (size_t)tid * (c->m ? c->m : 1), c->out);
+}
+/* Interval64.Lin.spLinImpl (S : @& ISparse) (B : @& IRect) (R Xt D : @& FloatArray) */
+LEAN_EXPORT lean_obj_res iv64_sp_lin(b_lean_obj_arg S, b_lean_obj_arg B, b_lean_obj_arg R,
+                                     b_lean_obj_arg Xt, b_lean_obj_arg D) {
+  ivs_t s; ivs_load(S, &s);
+  ivr_t b; ivr_load(B, &b);
+  size_t n = s.rows, m = b.cols;
+  if (n > (1u << 15) || m > (1u << 20) || n * m > (1u << 28))
+    lean_internal_panic("iv64_sp_lin: too large");
+  size_t nn = n * n, nm = n * m;
+  double *r = ivm_buf(R, nn), *xt = ivm_buf(Xt, nm), *d = ivm_buf(D, m);
+  size_t outn = 3 * nm + n;
+  lean_object *res = lean_alloc_sarray(sizeof(double), outn, outn);
+  double work = (double)n * (double)(ivs_rp(&s, n) + n) + 2.0 * (double)nn * (double)m;
+  unsigned T = iv64t_threads_for(work, n);
+  if (T < 1) T = 1;
+  iv64m_t *C = (iv64m_t *)malloc(sizeof(iv64m_t) * (nn ? nn : 1));
+  iv64m_t *RES = (iv64m_t *)malloc(sizeof(iv64m_t) * (nm ? nm : 1));
+  iv64m_t *RHO = (iv64m_t *)malloc(sizeof(iv64m_t) * (n ? n : 1));
+  iv64m_t *Z = (iv64m_t *)malloc(sizeof(iv64m_t) * (m ? m : 1) * T);
+  size_t *stamp = (size_t *)calloc((n ? n : 1) * T, sizeof(size_t));
+  if (!C || !RES || !RHO || !Z || !stamp) lean_internal_panic_out_of_memory();
+  ivs_lin_t c = { &s, &b, n, m, r, xt, d, lean_float_array_cptr(Xt), lean_sarray_size(Xt), C, RES, RHO, Z, stamp, lean_float_array_cptr(res) };
+  if (T <= 1) {
+    ivs_lin_c(&c, 0, n, 0); ivs_lin_res(&c, 0, n, 0); ivs_lin_out(&c, 0, n, 0);
+  } else {
+    size_t g = iv64t_grain(n, T);
+    iv64t_run(n, g, T, ivs_lin_c, &c);
+    iv64t_run(n, g, T, ivs_lin_res, &c);
+    iv64t_run(n, g, T, ivs_lin_out, &c);
+  }
+  for (size_t i = 0; i < n; i++) c.out[3 * nm + i] = RHO[i].hi;
+  free(C); free(RES); free(RHO); free(Z); free(stamp); free(r); free(xt); free(d);
+  return res;
+}

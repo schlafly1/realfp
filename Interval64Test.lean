@@ -1892,6 +1892,153 @@ def expmTests : IO Nat := do
   fails := fails + ex
   return fails
 
+/-- Random CSR matrix. `mode`: 0 random pattern, 1 tridiagonal, 2 lower triangular (diagonal
+    last), 3 upper triangular (diagonal first), 4 malformed layout (garbage rowPtr / colIdx,
+    duplicate / unsorted / out-of-range columns, short arrays). -/
+def spGen (s0 : UInt64) (nr nc mode : Nat) (special : Bool) : ISparse × UInt64 := Id.run do
+  let mut s := s0
+  let mut rp : Array Nat := #[0]
+  let mut ci : Array Nat := #[]
+  let mut lo : Array Float := #[]
+  let mut hi : Array Float := #[]
+  if mode == 4 then
+    for _ in [0:nr + 1 + (s % 3).toNat] do
+      s := xorshift s; rp := rp.push ((s >>> 7).toNat % (2 * nr + 3))
+    let len := (s % (4 * nr + 5).toUInt64).toNat
+    for _ in [0:len] do
+      s := xorshift s; ci := ci.push ((s >>> 9).toNat % (nc + 3))
+    s := xorshift s
+    let vl := (s >>> 5).toNat % (len + 4)
+    for _ in [0:vl] do
+      s := xorshift s; let a := randFloat s special
+      s := xorshift s; let b := randFloat s special
+      lo := lo.push (min a b); hi := hi.push (max a b)
+    return (⟨nr, nc, rp, ci, ⟨lo⟩, ⟨hi⟩⟩, s)
+  for i in [0:nr] do
+    for j in [0:nc] do
+      s := xorshift s
+      let keep : Bool := match mode with
+        | 0 => decide (s % 10 < 3)
+        | 1 => decide (j + 1 ≥ i) && decide (j ≤ i + 1)
+        | 2 => decide (j ≤ i) && (j == i || decide (s % 10 < 4))
+        | _ => decide (j ≥ i) && (j == i || decide (s % 10 < 4))
+      if keep then
+        s := xorshift s; let a := randFloat s special
+        s := xorshift s; let b := randFloat s special
+        let (a, b) := if (mode == 2 || mode == 3 || mode == 1) && i == j && !special then
+          (min a b + 8, max a b + 8) else (min a b, max a b)
+        ci := ci.push j; lo := lo.push a; hi := hi.push b
+    rp := rp.push ci.size
+  return (⟨nr, nc, rp, ci, ⟨lo⟩, ⟨hi⟩⟩, s)
+
+def rectGen (s0 : UInt64) (r c extra : Nat) (special : Bool) : IRect × UInt64 := Id.run do
+  let mut s := s0
+  let mut lo : Array Float := #[]
+  let mut hi : Array Float := #[]
+  for _ in [0:r * c + extra] do
+    s := xorshift s; let a := randFloat s special
+    s := xorshift s; let b := randFloat s special
+    lo := lo.push (min a b); hi := hi.push (max a b)
+  return (⟨r, c, ⟨lo⟩, ⟨hi⟩⟩, s)
+
+def faGen (s0 : UInt64) (len : Nat) (special : Bool) (scale : Float := 1) : FloatArray × UInt64 := Id.run do
+  let mut s := s0
+  let mut a : Array Float := #[]
+  for _ in [0:len] do
+    s := xorshift s; a := a.push (scale * randFloat s special)
+  return (⟨a⟩, s)
+
+def bitsEq (u v : FloatArray) : Bool :=
+  u.size == v.size && (List.range u.size).all fun k => sameBitsOrNaN u[k]! v[k]!
+
+def valEq (u v : FloatArray) : Bool :=
+  u.size == v.size && (List.range u.size).all fun k => u[k]! == v[k]!
+
+def sparseTests : IO Nat := do
+  let mut fails := 0
+  -- 1. C vs Lean spec, bit-exact, all four kernels, valid and malformed inputs.
+  let mut s : UInt64 := 0x5BA45E
+  let mut nCases := 0
+  let mut bad := 0
+  for n in [0, 1, 2, 3, 5, 8, 13, 40] do
+    for mode in [0:5] do
+      for rep in [0:4] do
+        let special := rep % 2 == 1
+        let nc := if mode == 0 && rep == 2 then n + 2 else n
+        let (S, s1) := spGen s n nc mode special
+        let m := (s1 % 3).toNat + 1
+        let (X, s2) := rectGen s1 (nc + rep % 2) m (if rep == 3 then 2 else 0) special
+        let (B, s3) := rectGen s2 n m (if rep == 2 then 3 else 0) special
+        let (R, s4) := faGen s3 (n * n + rep) special (1 / 16)
+        let (Xt, s5) := faGen s4 (n * m + 2 * rep) special
+        let (D, s6) := faGen s5 (m + rep % 2) special (1 / 64)
+        s := s6
+        nCases := nCases + 1
+        if !bitsEq (Lin.spmvOut S X) (Lin.spmvSpec S X) then bad := bad + 1
+        if !bitsEq (Lin.lowerOut S B) (Lin.lowerSpec S B) then bad := bad + 1
+        if !bitsEq (Lin.upperOut S B) (Lin.upperSpec S B) then bad := bad + 1
+        if !bitsEq (Lin.spLinOut S B R Xt D) (Lin.spLinSpec S B R Xt D) then bad := bad + 1
+  IO.println s!"sparse C vs spec (spmv, lower, upper, spLin): {nCases} cases × 4, {bad} mismatches"
+  fails := fails + bad
+  -- 2. sparse vs dense (finite data): same values (== , so the sign of zero may differ).
+  let mut dCases := 0
+  let mut dBad := 0
+  for n in [1, 2, 3, 6, 11, 30, 64] do
+    for mode in [0:4] do
+      let (S, s1) := spGen s n n mode false
+      let m := (s1 % 3).toNat + 1
+      let (X, s2) := rectGen s1 n m 0 false
+      let (R, s3) := faGen s2 (n * n) false (1 / 16)
+      let (Xt, s4) := faGen s3 (n * m) false
+      let (D, s5) := faGen s4 m false (1 / 64)
+      s := s5
+      dCases := dCases + 1
+      let A := S.toIMat
+      let dense : FloatArray := FloatArray.ofFn (2 * (n * m)) fun k =>
+        let p := k / 2
+        let e := Mat.idot (fun j => A.get (p / m) j) (fun j => X.get j (p % m)) n
+        if k % 2 = 0 then e.lo else e.hi
+      if !valEq (Lin.spmvOut S X) dense then dBad := dBad + 1
+      if !valEq (Lin.spLinOut S X R Xt D) (Lin.linOut A X R Xt D) then dBad := dBad + 1
+      if Lin.spLinCheck S X R Xt D != Lin.linCheck A X R Xt D then dBad := dBad + 1
+      if (S.wf && Lin.spSolveCheck S X) != Lin.solveCheck A X then dBad := dBad + 1
+      if !S.wf then dBad := dBad + 1
+      if (ISparse.ofIMat A).toIMat.lo.data != A.lo.data then dBad := dBad + 1
+  IO.println s!"sparse vs dense: {dCases} cases, {dBad} mismatches"
+  fails := fails + dBad
+  -- 3. exact rational triangular systems and a sparse solve: enclosures contain the solution.
+  let mut ex := 0
+  for n in [1, 4, 9, 25] do
+    for upper in [false, true] do
+      let q : Nat → Nat → Rat := fun i j =>
+        if i == j then (((i * 7) % 5 : Nat) : Rat) + 2
+        else if (if upper then i < j else j < i) && (i * 3 + j) % 4 == 0 then
+          (((i + 2 * j) % 7 : Nat) : Rat) / 3 - 1
+        else 0
+      let x : Nat → Rat := fun i => ((i * 5 % 11 : Nat) : Rat) / 4 - 1
+      let b : Nat → Rat := fun i => (List.range n).foldl (fun acc j => acc + q i j * x j) 0
+      let S := ISparse.ofIMat (Lin.ratMat n q)
+      let B := Lin.ratRect n 1 fun i _ => b i
+      let ok := if upper then Lin.upperOK S else Lin.lowerOK S
+      if !ok then ex := ex + 1
+      let Y := if upper then Lin.upperSolve S B else Lin.lowerSolve S B
+      for i in [0:n] do
+        if !ratIn (Y.get i 0) (x i) then ex := ex + 1
+      if !Lin.spSolveCheck S B then ex := ex + 1
+      else
+        let c := Lin.mkSpLinCert S B
+        let out := Lin.spLinOut S B c.R c.Xt c.D
+        for i in [0:n] do
+          if !ratIn (Lin.enclOf 1 out i 0) (x i) then ex := ex + 1
+      -- a matrix that is not upper (lower) triangular is rejected (n > 4 has off-diagonal entries)
+      if (if upper then Lin.lowerOK S else Lin.upperOK S) && n > 4 then ex := ex + 1
+  -- a zero diagonal is rejected
+  let Z := ISparse.diag 3 fun i => if i == 1 then ⟨0, 0⟩ else ⟨1, 1⟩
+  if Lin.lowerOK Z || Lin.upperOK Z then ex := ex + 1
+  IO.println s!"sparse exact / rejection cases: {ex} failures"
+  fails := fails + ex
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
   IO.println s!"C backend: {backendName}"
@@ -2095,15 +2242,16 @@ def main : IO UInt32 := do
   let eig128Fails ← eigTests128
   let lsqFails ← lsqTests
   let expmFails ← expmTests
+  let spFails ← sparseTests
   IO.println "----- opt-in GPU path -----"
   let gpuFails ← gpuTests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + lsqFails + expmFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + lsqFails + expmFails + spFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} expm={expmFails} gpu={gpuFails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} expm={expmFails} sparse={spFails} gpu={gpuFails} ckern={cFails2}"
     return 1
