@@ -561,3 +561,19 @@ def test_emit_expm_statement():
     assert "boxMat 2 aq hq" in g.source and "boxMat_mem hA" in g.source
     with pytest.raises(ValueError):
         linalg.emit_expm([[1, 0], [0, 1]], None, A_hi=[[0, 0], [0, 0]])
+
+
+def test_emit_sparse_solve_statement():
+    A = [[4, -1, 0], [-1, 4, -1], [0, -1, 4]]
+    nr, nc, rp, ci, vals = linalg.csr_data(A)
+    assert (nr, nc, rp, ci) == (3, 3, [0, 2, 5, 7], [0, 1, 0, 1, 2, 1, 2])
+    f = linalg.emit_sparse_solve(A, [1, 2, 3], [(0, 0, 0, 1)])
+    assert "spSolveWithin S (ratRect 3 1 bq) bnds = true" in f.source
+    assert "bounds_of_spSolveWithin" in f.source and "ratCSR_eq_of" in f.source
+    assert f.declarations == ["RealfpGen.spsolve.csr_eq_dense", "RealfpGen.spsolve.solution"]
+    g = linalg.emit_sparse_solve([[2, 0], [1, 3]], [1, 0], [(0, 0, 0, 1)], method="lower")
+    assert "lowerWithin S" in g.source and "bounds_of_lowerWithin" in g.source
+    with pytest.raises(ValueError):
+        linalg.emit_sparse_solve([[1, 0, 0]], [1], None)
+    with pytest.raises(ValueError):
+        linalg.emit_sparse_solve([[1, 0], [0, 1]], [1, 0], None, method="qr")

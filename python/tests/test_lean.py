@@ -251,3 +251,16 @@ def test_expm(project):
     assert r.proved                                     # every matrix in the box
     r = linalg.expm([[0, -1], [1, 0]], bounds=[(0, 0, Fraction(1, 2), Fraction(53, 100))])
     assert not r.proved                                 # cos 1 ≈ 0.5403 is outside: rejected
+
+
+def test_sparse_solve(project):
+    A = [[4, -1, 0], [-1, 4, -1], [0, -1, 4]]
+    r = linalg.sparse_solve(A, [1, 2, 3], digits=8)
+    assert r.proved and r.native
+    assert set(r.axioms) == {"RealfpGen.spsolve.csr_eq_dense", "RealfpGen.spsolve.solution"}
+    (i, l, lo, hi) = r.extra["bounds"][0]
+    assert lo <= Fraction(13, 28) <= hi
+    r = linalg.sparse_solve([[2, 0, 0], [1, 3, 0], [0, -1, 5]], [1, 0, 2], method="lower")
+    assert r.proved
+    r = linalg.sparse_solve(A, [1, 2, 3], bounds=[(0, 0, Fraction(1, 2), Fraction(1))])
+    assert not r.proved                                 # x0 = 13/28 < 1/2: rejected

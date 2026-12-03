@@ -853,3 +853,170 @@ def expm(A, bounds="auto", digits: int = 6, A_hi=None, project: Optional[Project
         r.extra["enclosure"] = enc
     r.extra["bounds"] = bounds
     return r
+
+
+# ---------------------------------------------------------------------------------------------
+# Sparse (CSR) linear systems: the sparse linCheck (spSolveWithin) or triangular substitution
+# ---------------------------------------------------------------------------------------------
+
+def csr_data(A):
+    """``(n_rows, n_cols, rowPtr, colIdx, values)`` (exact ``Fraction`` values) of ``A``: a scipy
+    sparse matrix (any format; converted to CSR with sorted indices) or a dense array / nested
+    list (exact zeros are dropped)."""
+    if hasattr(A, "tocsr"):
+        C = A.tocsr().copy()
+        C.sort_indices()
+        nr, nc = C.shape
+        rp = [int(v) for v in C.indptr]
+        ci = [int(v) for v in C.indices]
+        vals = [to_fraction(v.item() if hasattr(v, "item") else v) for v in C.data]
+        return nr, nc, rp, ci, vals
+    F = frac_matrix(A)
+    nr = len(F)
+    nc = len(F[0]) if nr else 0
+    rp, ci, vals = [0], [], []
+    for row in F:
+        if len(row) != nc:
+            raise ValueError("ragged matrix")
+        for j, v in enumerate(row):
+            if v != 0:
+                ci.append(j)
+                vals.append(v)
+        rp.append(len(ci))
+    return nr, nc, rp, ci, vals
+
+
+def _nat_array(xs) -> str:
+    return "#[" + ", ".join(str(int(x)) for x in xs) + "]"
+
+
+def _rat_array(xs) -> str:
+    return "#[" + ", ".join(rat(x) for x in xs) + "]"
+
+
+_SP_PROOF = """\
+theorem sp_check : {within} S (ratRect {n} {m} bq) bnds = true := by
+  native_decide
+
+/-- **Every solution of `A X = B` obeys the listed bounds** (and `A` is invertible), for the
+    real matrix `A = ratCSR …` of the exact CSR data. -/
+theorem solution {{X : Matrix (Fin {n}) (Fin {m}) ℝ}}
+    (hX : ratCSR {n} {n} rp ci q * X =
+      Matrix.of fun (i : Fin {n}) (l : Fin {m}) => ((bq i l : ℚ) : ℝ)) :
+    (ratCSR {n} {n} rp ci q).det ≠ 0 ∧
+      ∀ (i : Fin {n}) (l : Fin {m}) (lo hi : ℚ), ((i : ℕ), (l : ℕ), lo, hi) ∈ bnds →
+        (lo : ℝ) ≤ X i l ∧ X i l ≤ (hi : ℝ) :=
+  {thm} (S := S) sp_check (mem_ofRatCSR {n} {n} rp ci q) (ratRect_mem {n} {m} bq) hX
+"""
+
+_SP_DENSE = """\
+/-- The CSR data is the dense matrix `aq` (checked entrywise). -/
+theorem csr_eq_dense : ratCSR {n} {n} rp ci q = Matrix.of fun i j : Fin {n} => ((aq i j : ℚ) : ℝ) :=
+  ratCSR_eq_of (by native_decide)
+"""
+
+_SP_METHODS = {"lin": ("spSolveWithin", "bounds_of_spSolveWithin"),
+               "lower": ("lowerWithin", "bounds_of_lowerWithin"),
+               "upper": ("upperWithin", "bounds_of_upperWithin")}
+
+
+def emit_sparse_solve(A, b, bounds=None, method: str = "lin", name: str = "spsolve",
+                      dense_max: int = 20) -> LeanFile:
+    """Lean file proving: the exact sparse matrix ``A`` (CSR data in the file) is invertible and
+    every solution of ``A X = b`` lies within ``bounds``.  ``method``: ``"lin"`` (sparse
+    ``linCheck``, any invertible well-conditioned ``A``), ``"lower"`` / ``"upper"`` (interval
+    substitution; ``A`` triangular with nonzero diagonal).  For ``n <= dense_max`` the file
+    also proves that the CSR matrix equals the dense matrix ``aq``."""
+    if method not in _SP_METHODS:
+        raise ValueError("method must be 'lin', 'lower' or 'upper'")
+    nr, nc, rp, ci, vals = csr_data(A)
+    if nr != nc or nr == 0:
+        raise ValueError("A must be square and non-empty")
+    n = nr
+    bb = b.tolist() if hasattr(b, "tolist") else list(b)
+    if bb and not isinstance(bb[0], (list, tuple)):
+        bb = [[v] for v in bb]
+    Bf = [[to_fraction(v) for v in row] for row in bb]
+    if len(Bf) != n:
+        raise ValueError("b must have the same number of rows as A")
+    m = len(Bf[0])
+    within, thm = _SP_METHODS[method]
+    ns = ident(name)
+    lines = [
+        "import RealFPMathlib.Sparse", "",
+        "open Interval64 Interval64.Lin Interval64.ISparse RealFP.Lin RealFP.Sparse Matrix", "",
+        f"namespace RealfpGen.{ns}", "",
+        "-- the exact data (this is the statement): CSR row pointers, columns, values",
+        f"def rp : Array ℕ := {_nat_array(rp)}",
+        f"def ci : Array ℕ := {_nat_array(ci)}",
+        f"def q : Array ℚ := {_rat_array(vals)}",
+        rat_matrix_def("bq", Bf),
+        f"def S : ISparse := ofRatCSR {n} {n} rp ci q", "",
+        f"def bnds : List Bound := {_bounds_lean(bounds or [])}", ""]
+    decls = []
+    if n <= dense_max:
+        dense = [[Fraction(0)] * n for _ in range(n)]
+        for i in range(n):
+            for k in range(rp[i], rp[i + 1]):
+                dense[i][ci[k]] = vals[k]
+        lines += [rat_matrix_def("aq", dense), _SP_DENSE.format(n=n)]
+        decls.append(f"RealfpGen.{ns}.csr_eq_dense")
+    if bounds:
+        lines.append(_SP_PROOF.format(n=n, m=m, within=within, thm=thm))
+        decls.append(f"RealfpGen.{ns}.solution")
+    if method == "lin":
+        out = (f"  let c := mkSpLinCert S (ratRect {n} {m} bq)\n"
+               f"  let out := spLinOut S (ratRect {n} {m} bq) c.R c.Xt c.D\n"
+               f"  IO.println s!\"REALFP_SP_OK {{spLinCheck S (ratRect {n} {m} bq) c.R c.Xt c.D}}\"\n"
+               f"  for i in [0:{n}] do\n    for l in [0:{m}] do\n"
+               f"      let e := enclOf {m} out i l\n")
+    else:
+        solver = "lowerSolve" if method == "lower" else "upperSolve"
+        okf = "lowerOK" if method == "lower" else "upperOK"
+        out = (f"  let Y := {solver} S (ratRect {n} {m} bq)\n"
+               f"  IO.println s!\"REALFP_SP_OK {{{okf} S}}\"\n"
+               f"  for i in [0:{n}] do\n    for l in [0:{m}] do\n"
+               f"      let e := Y.get i l\n")
+    lines += [
+        "-- printed for information only (never evidence of a proof)",
+        "#eval show IO Unit from do",
+        out + '      IO.println s!"REALFP_ENCL sp_{i}_{l} {e.lo.toBits} {e.hi.toBits}"',
+        "", f"end RealfpGen.{ns}", ""]
+    stmt = (f"for the exact {n}x{n} sparse matrix A ({len(vals)} stored entries, CSR data in the "
+            f"file): det A != 0" + (f", and every X with A X = B lies in the {len(bounds)} listed "
+                                    f"bound(s)" if bounds else ""))
+    return LeanFile(name=f"SpSolve_{ns}", source="\n".join(lines), declarations=decls,
+                    native=True, statement=stmt, meta={"n": n, "m": m, "nnz": len(vals)})
+
+
+def sparse_solve(A, b, bounds="auto", method: str = "lin", digits: int = 6,
+                 project: Optional[Project] = None, name: str = "spsolve",
+                 timeout: Optional[float] = None) -> Result:
+    """Prove the sparse matrix ``A`` invertible and bound the solution of ``A X = b``.
+
+    ``A``: a scipy sparse matrix or a dense array (stored as CSR in the Lean file).
+    ``method="lin"`` uses the sparse ``linCheck`` (``I - R A`` and the residual from the CSR
+    data; the certificate is computed inside Lean); ``"lower"`` / ``"upper"`` use interval
+    forward / back substitution for triangular ``A``.  ``bounds="auto"`` runs Lean once for
+    the enclosures and proves them rounded outward to ``digits`` decimal digits."""
+    proj = project or default_project()
+    need_mathlib(proj)
+    f0 = emit_sparse_solve(A, b, None, method, name)
+    n, m = f0.meta["n"], f0.meta["m"]
+    if bounds == "auto":
+        pass1 = proj.check(f0.source, [], name=f"{f0.name}_pass1", timeout=timeout)
+        enc = parse_enclosures(pass1, "sp", (n, m))
+        if np.isnan(enc).any() or not np.isfinite(enc).all():
+            pass1.proved = False
+            pass1.reason = pass1.reason or ("Lean's sparse check failed (singular, not "
+                                            "triangular, or too ill-conditioned?)")
+            pass1.statement = f0.statement
+            return pass1
+        bounds = [(i, l, _outward(to_fraction(float(enc[i, l, 0])), digits, False),
+                   _outward(to_fraction(float(enc[i, l, 1])), digits, True))
+                  for i in range(n) for l in range(m)]
+    f = emit_sparse_solve(A, b, bounds, method, name)
+    r = f.prove(proj, timeout)
+    r.statement = f.statement
+    r.extra["bounds"] = bounds
+    return r
