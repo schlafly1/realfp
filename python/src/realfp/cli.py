@@ -68,6 +68,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                    help="accept the native_decide axiom (trusts the Lean compiler); reported")
     c.add_argument("--decl", action="append", help="declaration to judge (default: all top-level theorems/examples)")
     c.add_argument("--no-examples", action="store_true", help="do not rename/judge `example`s")
+    c.add_argument("--replay", action="store_true",
+                   help="stronger: compile to .olean, re-check it with leanchecker, read axioms from the .olean")
 
     b = sub.add_parser("bound", help="prove LO <= EXPR <= HI on a box with the realfp tactic")
     b.add_argument("expr")
@@ -184,7 +186,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0 if proj.available() else 2
         if args.cmd == "check":
             r = proj.check_file(args.file, args.decl, allow_native=args.allow_native,
-                                examples=not args.no_examples, timeout=args.timeout)
+                                examples=not args.no_examples, timeout=args.timeout,
+                                replay=args.replay)
             return _report(r, args)
         from . import bounds as B
         from . import sos as S

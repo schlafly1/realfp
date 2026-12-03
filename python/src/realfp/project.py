@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from ._version import LEAN_TOOLCHAIN, REALFP_REV, REALFP_URL
-from .result import Result, judge, parse_json_output, parse_output
+from .result import Result, judge, parse_json_output, parse_output, untrusted_source_issues
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -356,12 +356,23 @@ class Project:
 
     def check_file(self, path: PathLike, declarations: Optional[Sequence[str]] = None,
                    allow_native: bool = False, examples: bool = True,
-                   timeout: Optional[float] = None) -> Result:
+                   timeout: Optional[float] = None, replay: bool = False) -> Result:
         """Check an existing ``.lean`` file without modifying it.
 
         A copy with ``#print axioms`` appended is run.  ``declarations`` defaults to every
         top-level ``theorem``/``lemma`` and, if ``examples`` is true, to every top-level
-        ``example`` (renamed ``realfpExample<k>`` in the copy so its axioms can be printed)."""
+        ``example`` (renamed ``realfpExample<k>`` in the copy so its axioms can be printed).
+
+        The file is treated as untrusted: it is refused before Lean runs if it contains a
+        construct that could spoof the verdict (syntax/macro/elaborator extensions, code run at
+        elaboration time, ``implemented_by``/``extern``/``unsafe``, ``axiom``, ``debug.*``
+        options, imports outside Lean/Mathlib/realfp; see
+        :data:`realfp.result.UNTRUSTED_SOURCE_PATTERNS`).
+
+        ``replay=True`` (stronger, slower): the verdict does not come from printed text at all.
+        The file is compiled to an ``.olean``, every declaration in it is re-checked by the
+        kernel with the toolchain's ``leanchecker``, and the axioms are collected from the
+        ``.olean`` by a separate Lean program that runs none of the file's code."""
         src = Path(path).read_text(encoding="utf-8")
         decls: List[str]
         if declarations is None:
@@ -371,9 +382,104 @@ class Project:
                 decls += ex
         else:
             decls = list(declarations)
+        issues = untrusted_source_issues(src)
+        if issues:
+            return Result(proved=False, reason="refused (untrusted file): " + issues[0],
+                          declarations=list(decls), source=src, path=str(path),
+                          extra={"guard_issues": issues})
         stem = Path(path).stem
+        if replay:
+            return self._check_replay(src, decls, name=f"_checked_{stem}",
+                                      allow_native=allow_native, timeout=timeout)
         return self.check(src, decls, name=f"_checked_{stem}", allow_native=allow_native,
                           timeout=timeout)
+
+    # ---- replay mode -----------------------------------------------------------------------
+    _AXIOMS_OF = """import Lean
+open Lean
+
+/-- `lean --run axioms_of.lean Module decl...`: for each declaration print `AXIOMS <decl> <ax>...`
+(or `MISSING <decl>`), computed from the imported `.olean`. No code of the module is run. -/
+def main (args : List String) : IO UInt32 := do
+  let mod :: decls := args | IO.eprintln "usage: axioms_of Module decl..."; return 2
+  initSearchPath (← findSysroot)
+  let env ← importModules #[{ module := mod.toName }] {} (trustLevel := 0) (loadExts := false)
+  for d in decls do
+    let n := d.toName
+    if !env.contains n then
+      IO.println s!"MISSING {d}"
+      continue
+    let (a, _) ← (collectAxioms n : CoreM (Array Name)).toIO { fileName := "", fileMap := default } { env }
+    IO.println s!"AXIOMS {d}{String.join (a.toList.map (fun x => s!" {x}"))}"
+  return 0
+"""
+
+    def _check_replay(self, source: str, declarations: Sequence[str], name: str,
+                      allow_native: bool, timeout: Optional[float]) -> Result:
+        """Compile ``source`` to an ``.olean``, replay it with ``leanchecker``, collect axioms from
+        the ``.olean`` with a separate program, then apply :func:`realfp.result.judge`."""
+        import tempfile
+        lake = self._need_lake()
+        p = self.write(name, source)
+        tmp = Path(tempfile.mkdtemp(prefix="realfp_replay_"))
+        mod = "RealfpReplayCheck"
+        olean = tmp / f"{mod}.olean"
+        to = timeout if timeout is not None else self.timeout
+        t0 = time.time()
+        cmd = [lake, "lean", str(p), "--", "--json", "-o", str(olean)]
+        env = self._environ()
+
+        def run(c, e=None):
+            try:
+                pr = subprocess.run(c, cwd=self.path, env=e or env, capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", timeout=to)
+                return pr.returncode, pr.stdout or "", pr.stderr or ""
+            except subprocess.TimeoutExpired:
+                return None, "", "timed out"
+
+        rc, out, err = run(cmd)
+        if rc is None:
+            return self._judge("", "", -9, p, source, [], allow_native, time.time() - t0, cmd, True)
+        parsed = parse_json_output(out + "\n" + err, str(p), None)
+        msgs = parsed[0] if parsed is not None else parse_output(out + "\n" + err, str(p))[0]
+        base = dict(returncode=rc, errors=[m for m in msgs if m.severity == "error"],
+                    warnings=[m for m in msgs if m.severity == "warning"],
+                    declarations=list(declarations), stdout=out, stderr=err, source=source,
+                    path=str(p), command=list(cmd))
+
+        def fail(reason: str, **kw) -> Result:
+            return Result(proved=False, reason=reason, seconds=time.time() - t0, **base, **kw)
+
+        if rc != 0 or not olean.is_file():
+            pr, reason, _ = judge(rc, msgs, {}, list(declarations), source, allow_native)
+            return fail(reason if not pr else "Lean did not write the .olean")
+        # 1. kernel replay of every declaration of the compiled module
+        e2 = dict(env)
+        e2["LEAN_PATH"] = str(tmp) + (os.pathsep + e2["LEAN_PATH"] if e2.get("LEAN_PATH") else "")
+        rc2, out2, err2 = run([lake, "env", "leanchecker", mod], e2)
+        if rc2 != 0:
+            first = next((ln for ln in (out2 + "\n" + err2).splitlines()
+                          if ln.strip() and "repository has local changes" not in ln
+                          and not ln.startswith("  ")), "")
+            return fail(f"leanchecker rejected the compiled file: {first}" if rc2 is not None
+                        else "leanchecker timed out", extra={"leanchecker": out2 + err2})
+        # 2. axioms from the .olean, by a program that runs none of the file's code
+        script = tmp / "axioms_of.lean"
+        script.write_text(self._AXIOMS_OF, encoding="utf-8", newline="\n")
+        rc3, out3, err3 = run([lake, "env", "lean", "--run", str(script), mod, *declarations], e2)
+        if rc3 != 0:
+            return fail("axiom collection failed: " + (err3.strip().splitlines() or ["?"])[-1])
+        axioms: Dict[str, List[str]] = {}
+        for ln in out3.splitlines():
+            parts = ln.split()
+            if len(parts) >= 2 and parts[0] == "AXIOMS":
+                axioms[parts[1]] = parts[2:]
+        proved, reason, trust = judge(rc, msgs, axioms, list(declarations), source, allow_native)
+        if not proved and reason.startswith("no `#print axioms` output"):
+            reason = reason.replace("no `#print axioms` output for", "declaration not found in the .olean:")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return Result(proved=proved, reason=reason, axioms=axioms, trust=trust,
+                      seconds=time.time() - t0, extra={"replay": True}, **base)
 
     def build(self, target: Optional[str] = None, timeout: Optional[float] = None) -> Result:
         """``lake build [target]``: ``proved`` is not meaningful for a build, only ``returncode``."""

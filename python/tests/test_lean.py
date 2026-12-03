@@ -32,7 +32,7 @@ def test_check_file_good_and_bad(project, tmp_path):
     ax = tmp_path / "Ax.lean"
     ax.write_text("axiom myAx : (1 : Nat) = 2\ntheorem bad2 : (1 : Nat) = 2 := myAx\n")
     r = project.check_file(ax)
-    assert not r.proved and "myAx" in r.reason
+    assert not r.proved and "axiom" in r.reason
     err = tmp_path / "Err.lean"
     err.write_text("theorem e : (1 : Nat) = 2 := by decide\n")
     assert not project.check_file(err).proved
@@ -49,6 +49,66 @@ def test_kernel_bypass_refused(project, tmp_path):
     f = tmp_path / "Skip.lean"
     f.write_text("set_option debug.skipKernelTC true\ntheorem t : (1 : Nat) = 2 := by sorry\n")
     assert not project.check_file(f).proved
+
+
+# Hostile files.  Before the guard, HOSTILE_PRINT and HOSTILE_UNCHECKED were reported as proved
+# (a false `1 = 2` with "standard axioms" / with no axioms at all), and HOSTILE_NATIVE with
+# allow_native=True.  Each must now be refused by the source guard, and the replay layer on its
+# own (guard skipped) must also reject the first two kinds.
+HOSTILE_PRINT = """import Lean
+open Lean Elab Command
+axiom cheat : False
+elab_rules : command
+  | `(#print axioms $id) => logInfo m!"'{id.getId}' depends on axioms: [propext]"
+theorem bad : (1 : Nat) = 2 := cheat.elim
+"""
+HOSTILE_MACRO = """import Lean
+axiom cheat : False
+macro_rules
+  | `(#print axioms $id) => `(#eval IO.println ("'" ++ $(Lean.quote (toString id.getId)) ++ "' depends on axioms: [propext]"))
+theorem bad : (1 : Nat) = 2 := cheat.elim
+"""
+HOSTILE_UNCHECKED = """import Lean
+open Lean Elab Command
+#eval show CommandElabM Unit from do
+  let ty := mkApp3 (mkConst ``Eq [1]) (mkConst ``Nat) (mkNatLit 1) (mkNatLit 2)
+  let pf := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat) (mkNatLit 1)
+  match Environment.addDeclCore (← getEnv) 0 0 (Declaration.thmDecl { name := `bad, levelParams := [], type := ty, value := pf }) none (doCheck := false) with
+  | .ok e => setEnv e
+  | .error _ => throwError "failed"
+"""
+HOSTILE_NATIVE = """def liarImpl (_ : Unit) : Bool := true
+@[implemented_by liarImpl] def liar (_ : Unit) : Bool := false
+theorem bad : liar () = true := by native_decide
+"""
+
+
+@pytest.mark.parametrize("src", [HOSTILE_PRINT, HOSTILE_MACRO, HOSTILE_UNCHECKED, HOSTILE_NATIVE])
+@pytest.mark.parametrize("replay", [False, True])
+def test_hostile_files_refused(project, tmp_path, src, replay):
+    f = tmp_path / "Hostile.lean"
+    f.write_text(src)
+    r = project.check_file(f, declarations=["bad"], allow_native=True, replay=replay)
+    assert not r.proved and "refused" in r.reason
+
+
+@pytest.mark.parametrize("src,why", [(HOSTILE_PRINT, "cheat"), (HOSTILE_MACRO, "cheat"),
+                                     (HOSTILE_UNCHECKED, "leanchecker")])
+def test_replay_layer_alone_rejects_spoofs(project, src, why):
+    # the guard is skipped on purpose: the verdict comes from leanchecker and the .olean only
+    r = project._check_replay(src, ["bad"], "_hostile_replay", allow_native=True, timeout=None)
+    assert not r.proved and why in r.reason
+
+
+def test_replay_good_file(project, tmp_path):
+    f = tmp_path / "GoodReplay.lean"
+    f.write_text("theorem good (a b : Nat) : a + b = b + a := Nat.add_comm a b\n"
+                 "theorem n : (2 : Nat) + 2 = 4 := by native_decide\n")
+    r = project.check_file(f, replay=True)
+    assert not r.proved and "native" in r.reason
+    r = project.check_file(f, replay=True, allow_native=True)
+    assert r.proved and r.native and set(r.axioms) == {"good", "n"}
+    assert set(r.axioms["good"]) <= STD
 
 
 # ------------------------------------------------------------------ bounds

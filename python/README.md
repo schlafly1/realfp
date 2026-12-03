@@ -53,6 +53,7 @@ realfp.bound("sqrt(2)", lo="1.4142135623730950488", hi="1.4142135623730950489",
 
 ```bash
 python -m realfp check Foo.lean          # judge any Lean file (axioms of every theorem)
+python -m realfp check --replay Foo.lean # stronger: replay the .olean with leanchecker (see docs/PYTHON.md)
 python -m realfp bound "exp(x)" --hi "1 + x + x**2" --var x=0:1
 python -m realfp eventually "n**3 <= 2**n" --cutoff 10
 python -m realfp root "cos(x) == x" --in=0:1 --digits 19      # 128-bit path chosen for digits > 12

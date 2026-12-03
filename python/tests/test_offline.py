@@ -10,7 +10,7 @@ import pytest
 
 import realfp
 from realfp import expr, lean, linalg, precheck
-from realfp.result import judge, parse_json_output, parse_output
+from realfp.result import judge, parse_json_output, parse_output, untrusted_source_issues
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -577,3 +577,35 @@ def test_emit_sparse_solve_statement():
         linalg.emit_sparse_solve([[1, 0, 0]], [1], None)
     with pytest.raises(ValueError):
         linalg.emit_sparse_solve([[1, 0], [0, 1]], [1, 0], None, method="qr")
+
+
+@pytest.mark.parametrize("src", [
+    "elab_rules : command\n  | `(#print axioms $id) => pure ()\n",
+    "macro_rules\n  | `(#print axioms $id) => `(#check 1)\n",
+    "syntax \"#print axioms \" ident : command\n",
+    "notation \"⊤⊤\" => True\n",
+    "#eval IO.println \"x\"\n",
+    "run_cmd pure ()\n",
+    "theorem t : True := by run_tac pure ()\n",
+    "initialize foo : IO.Ref Nat ← IO.mkRef 0\n",
+    "@[implemented_by g] def f : Bool := false\n",
+    "@[extern \"c_f\"] opaque f : Nat → Nat\n",
+    "unsafe def f : Nat := 0\n",
+    "@[export my_sym] def f : Nat := 0\n",
+    "attribute [implemented_by g] f\n",
+    "axiom cheat : False\n",
+    "set_option debug.skipKernelTC true\n",
+    "set_option debug.«skipKernelTC» true\n",
+    "import RealfpGen.Trojan\ntheorem t : True := trivial\n",
+    "import Mathlib\nimport Evil.Thing\n",
+])
+def test_untrusted_source_guard_flags(src):
+    assert untrusted_source_issues(src)
+
+
+def test_untrusted_source_guard_passes_plain_files():
+    src = ("import Mathlib\nimport RealFPMathlib\nopen Real\n"
+           "theorem t : ∀ x ∈ Set.Icc (0 : ℝ) 1, Real.exp x ≤ 3 := by realfp\n"
+           "example : (2 : Nat) + 2 = 4 := by native_decide\n"
+           "/-- doc comment -/ lemma u : True := trivial\n")
+    assert untrusted_source_issues(src) == []

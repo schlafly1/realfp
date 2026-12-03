@@ -74,10 +74,12 @@ theorems of this repository (`linCheck_sound`, `eigCheck_sound`, `realfp_sos`'s 
 (`lake lean file -- --json`) and nothing else:
 
 1. Lean exited with status 0 and reported no error message for the file;
-2. no `sorry` warning, and the source does not contain `skipKernelTC`;
+2. no `sorry` warning, and the source does not set a `debug.` option (such as `debug.skipKernelTC`);
 3. every declaration the run was supposed to prove (the theorems the emitter wrote, or all
    top-level theorems/examples of a file you check) has a `#print axioms` line that **the runner
-   itself appended after your source** (output printed by the checked file cannot spoof it);
+   itself appended after your source** (plain text that the checked file prints earlier is
+   ignored; for files you did not write, see [Checking any Lean file](#checking-any-lean-file),
+   since a file can also redefine `#print axioms` itself);
 4. the axioms are among `propext`, `Classical.choice`, `Quot.sound`. In addition, **only when
    native mode is allowed** (`trust="native"`, or the emitter needs `native_decide`: linear
    algebra), the `native_decide` axiom (`<decl>._native.native_decide.ax_*`, `Lean.ofReduceBool`) is
@@ -305,6 +307,41 @@ Only polynomials are accepted (the translator refuses `sin`, `sqrt`, … here).
 `Project.check_file(path)` / `realfp check FILE`: a copy with `#print axioms` appended for every
 top-level theorem/lemma (and every `example`, renamed in the copy) is run; `proved` follows the
 rules above. This is how you check certificates produced by any other tool.
+
+**The file is treated as untrusted.** A Lean file can run code while it is elaborated, so
+judging it by what Lean prints is only safe if the file cannot change what is printed or what
+the kernel sees. These were tested and, before the guard below, all three gave `proved=True`
+for a false `1 = 2`:
+
+* `elab_rules` / `macro_rules` on `#print axioms` (the file prints its own "standard axioms"
+  line for a theorem built from a user `axiom`);
+* `#eval` / `run_cmd` adding the theorem with `Environment.addDeclCore … (doCheck := false)`
+  (no kernel check, and `#print axioms` shows no axioms at all);
+* with `allow_native=True`, `@[implemented_by]` on the checked Boolean, so `native_decide`
+  evaluates a different function.
+
+So `check_file` refuses, before running Lean, any file that contains a syntax / macro /
+elaborator extension (`syntax`, `macro`, `macro_rules`, `elab`, `elab_rules`, `notation`, `infix`,
+…), code run at elaboration time (`#eval`, `run_cmd`, `run_elab`, `run_meta`, `run_tac`,
+`by_elab`, `initialize`), `implemented_by`, `extern`, `unsafe`, `@[export]` / `@[init]` /
+`@[csimp]`, an `axiom` declaration, a `debug.` option, or an `import` outside Lean, Mathlib (and
+its dependencies) and realfp. The guard matches the raw text, comments included, so a file that
+only mentions one of these words in a comment is refused too (`Result.extra["guard_issues"]`
+lists every hit). It is a deny-list, so it is a hardening, not a proof of safety.
+
+**`replay=True`** (`realfp check --replay FILE`) is the stronger mode. The verdict then does not
+come from printed text: the file is compiled to an `.olean`, `leanchecker` (shipped with the Lean
+toolchain) re-checks every declaration of that `.olean` in the kernel, and a separate small Lean
+program, which runs none of the file's code, reads the axioms of each declaration from the
+`.olean`. The tests run the spoofing files above through this layer alone (guard skipped): the
+`#print axioms` override is caught (the real axiom shows), and the unchecked declaration is
+rejected by `leanchecker`. It costs about 10–15 s extra with Mathlib imports.
+
+Remaining limits: `check_file` is **not a sandbox**. Lean runs the file (and Lake builds its
+imports) with your permissions, so do not run files you do not trust outside a container or VM.
+The guard does not look at what imported Mathlib/realfp modules contain (they are trusted, as in
+every realfp proof). Native mode still trusts the compiler and the kernels of the imported
+libraries; `replay` does not change that.
 
 ## Expression translator
 
