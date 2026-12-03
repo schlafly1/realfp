@@ -6,6 +6,38 @@ between minor versions.
 
 ## Unreleased
 
+- **Trust story made explicit.** README headline and `docs/SOUNDNESS.md` now say which features
+  are kernel-checked and which are `native_decide` only: new per-feature table
+  ([docs/SOUNDNESS.md](docs/SOUNDNESS.md#which-features-the-kernel-checks)); the native trust
+  list now includes the pthread drivers, the CUDA/NVRTC path and the pure-Lean build;
+  `docs/LIMITATIONS.md` states that the `Interval64.Lin` family (solve, eigenvalues, least
+  squares, `expm`, sparse, GPU variants) and `interval_grid` have no kernel mode.
+- **Python `check_file` hardened** (`python/src/realfp/`): the guard now also refuses
+  `#eval`/`run_cmd`/`initialize`, `syntax`/`macro`/`elab`/`notation` and rule commands,
+  `implemented_by`/`extern`/`unsafe`, `axiom` declarations, `debug.*` options and imports outside
+  an allowlist (`untrusted_source_issues`); `realfp check --replay` / `check_file(...,
+  replay=True)` additionally compiles to an `.olean`, replays it with `leanchecker`, and reads
+  axioms with a separate trusted collector instead of printed text. Hostile-file tests in
+  `python/tests/test_lean.py` (the earlier claim in `docs/PYTHON.md` that the verdict cannot be
+  spoofed was wrong and is corrected). Not a sandbox: see `docs/PYTHON.md`.
+- **Native tests in CI.** `scripts/run_native_tests.sh` runs the standalone C tests
+  (`test_rnerr`, `test_transc`, `test_func`, selftest, `mtlin`, `gpulin` with the GPU fallback)
+  for the portable or AVX-512 backend. CI: one `build` matrix job for x86_64 and aarch64
+  (the SOS smoke test now runs on both), the native tests, an `avx512` job (native AVX-512 runner
+  or Intel SDE, pinned and checksummed) and an optional self-hosted AVX-512 job
+  (`AVX512_RUNNER` repository variable). Workflows checked with actionlint.
+- **Repository layout.** The six test and demo roots that sat next to `lakefile.lean` moved to
+  `tests/lean/` (`git mv`; `srcDir` updated, module names unchanged). README notes why the Lake
+  packages are still called `interval64` / `realfp_mathlib`.
+- **Project files.** `SECURITY.md`, issue templates (bug, feature, soundness), `CITATION.cff`.
+- **Heartbeat budgets.** `set_option maxHeartbeats 0` (141 lines) replaced by finite budgets,
+  about 3x the count measured with `#count_heartbeats in`, in `Examples/FiniteSum.lean` (7),
+  `Tests/FiniteSumTest.lean` (5), `Tests/IntervalTest.lean` (global option removed; one local
+  budget for `d09`), `RealFPMathlibSlow/IntegralTactic.lean` (global option removed; three local
+  budgets) and `paper/snippets/PaperSnippets.lean` (1). 126 remain, all in benchmark and stress
+  inputs (`paper/bench` 52, `experimental` 74), documented in their READMEs. The programmatic
+  `maxHeartbeats := 0` in `sum_bound`, `eventually_bound` and the eager kernel check is unchanged.
+
 - **GPU paths for counting, singular values, nonsymmetric eigenvalues and least squares**
   (`Interval64/LinGpu2.lean`): `countsOKGpu`, `eigSeparatedGpu`, `eigBndsGpu`,
   `eigCountInGpu`, `eigMinGtGpu` / `eigMaxLtGpu` / `eigCountPDGpu`, `eigVecCertOKGpu`,
