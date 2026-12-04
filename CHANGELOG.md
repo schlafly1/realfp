@@ -40,7 +40,7 @@ between minor versions.
   only. `RealFP.lohP_sound` (same statement as `lohV_sound`) and `lohP_exists_unique`
   (`RealFPMathlib/ODEPoly.lean`, `ODEPolyExist.lean`), standard axioms. Lorenz widths at
   `t = 1 / 5`: `7.9e-6 → 3.8e-11` (23 s → 7 s), `2.4e-6 → 1.3e-9` (361 s → 32 s); under `1e-3`
-  up to `t = 18`. Examples: harmonic (kernel), Lorenz to `t = 10` with existence and uniqueness
+  up to `t = 19`. Examples: harmonic (kernel), Lorenz to `t = 10` with existence and uniqueness
   (native). Rössler to `t = 50` at `7.6e-10`.
 - **Trust story made explicit.** README headline and `docs/SOUNDNESS.md` now say which features
   are kernel-checked and which are `native_decide` only: new per-feature table

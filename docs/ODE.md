@@ -351,15 +351,16 @@ digits; agrees with `mpmath.odefun` at Lorenz `t = 1, 2, 3, 5` to 20 digits) lie
 | Lorenz, 15 | — | 16, 3560, (1.4e-5, 2.4e-5, 1.2e-5), 96 s |
 | Lorenz, 16 | — | 20, 2501, (7.1e-6, 2.4e-5, 1.5e-5), 137 s |
 | Lorenz, 18 | — | 20, 2810, (1.0e-4, 1.6e-4, 1.7e-4), 159 s |
-| Lorenz, 19 | — | 20, 2954, (8.4e-4, 1.4e-3, 1.0e-3), 162 s; 24, 2134, (6.4e-4, 1.0e-3, 7.7e-4), 238 s |
+| Lorenz, 17 | — | 20, 2665, (1.5e-4, 4.9e-6, 2.3e-4), 166 s |
+| Lorenz, 19 | — | 20, 2954, (8.4e-4, 1.4e-3, 1.0e-3), 162 s; 24, 2134, (6.4e-4, 1.0e-3, 7.7e-4), 238 s; 28, 1896, (5.6e-4, 9.1e-4, 6.8e-4), 557 s (machine loaded) |
 | Lorenz, 20 | — | 24, 2258, (1.4e-3, 3.3e-3, 3.7e-4), 252 s |
-| Rössler, 10 / 20 / 50 | not run | 12, `H = 1/5`, 1e-14: 345 / 825 / 2399 steps, max width 7.7e-13 / 6.0e-12 / 7.6e-10, 7.5 / 18 / 46 s |
+| Rössler, 10 / 20 / 50 / 100 | not run | 12, `H = 1/5`, 1e-14: 345 / 825 / 2399 steps, max width 7.7e-13 / 6.0e-12 / 7.6e-10, 7.5 / 18 / 46 s; 16, `t = 100`: 3329 steps, max width 3.4e-7, 161 s |
 | Van der Pol, 20 | 4, 3955, (7.5e-8, 1.9e-6), 24 s | 12, `H = 1/2`, 986, (8.0e-14, 1.7e-12), 5.6 s |
 | harmonic, 100 | 6, 800, (7.2e-7, 8.0e-7), 2.0 s | 16, `H = 2`, 200, (8.4e-14, 8.2e-14), 0.5 s |
 
 `H = 1/50` per unit time for Lorenz (`H = T/(50T)`), `p = 20/24` use `tol = 1e-18`.
-**Lorenz stays under width `1e-3` up to `t = 18`** (max width `1.7e-4`); at `t = 19` the best run
-is at `1.0e-3`. From `t ≈ 2` on the width grows like the flow's own sensitivity
+**Lorenz stays under width `1e-3` up to `t = 19`** (order 28, max width `9.1e-4`; order 20 at
+`t = 18`: `1.7e-4`); at `t = 20` the best run is at `3.3e-3`. From `t ≈ 2` on the width grows like the flow's own sensitivity
 (about `e^{0.9 t}`) from a floor of about `1e-11` set by double rounding (the width at `t = 1, 2`
 hardly changes with `p` or `tol`); going much further needs more than double precision.
 Rössler (from `(1, 1, 1)`, `a = b = 1/5`, `c = 5.7`) is mildly chaotic: `7.6e-10` at `t = 50`.
@@ -382,7 +383,7 @@ The pendulum is not polynomial (`sin`): it keeps using `lohCheckV`.
 - `lohCheckP` (high order) accepts polynomial fields only; transcendental fields use
   `lohCheckV` (symbolic Lie derivatives, practical to order about 6).
 - Chaotic systems: with `lohCheckP` the width starts at about `1e-11` (double rounding) and then
-  grows with the flow's sensitivity; Lorenz from `(15, 15, 36)` stays under `1e-3` to `t = 18`.
+  grows with the flow's sensitivity; Lorenz from `(15, 15, 36)` stays under `1e-3` to `t = 19`.
   More would need higher-precision arithmetic in the step. No Taylor models: the initial box enters
   through the interval Jacobian on the hull box (fine for point or small initial boxes).
 - Existence and uniqueness are proved for `lohCheckV` and `lohCheckP` with a tube and `lipOK`

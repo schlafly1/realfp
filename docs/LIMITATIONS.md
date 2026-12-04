@@ -139,7 +139,7 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   (harmonic to `t = 100`, pendulum to `t = 10`, Van der Pol to `t = 20`, Lorenz to `t = 5`) but use
   an interval Jacobian on the hull box: no Taylor models, symbolic Lie derivatives grow fast with
   the order. `lohCheckP` (polynomial fields only) reaches order 12–24 with polynomial Lie
-  derivatives: Lorenz to `t = 18` under width `1e-3` (`3.8e-11` at `t = 1`); beyond that the width
+  derivatives: Lorenz to `t = 19` under width `1e-3` (`3.8e-11` at `t = 1`); beyond that the width
   grows with the flow's sensitivity from a floor of about `1e-11` set by double rounding. Kernel mode (`decide +kernel`) is slow
   for `sin`/`exp` right-hand sides; use `native_decide`, which trusts the C interval kernels (the
   fast `evalKO` is proved equal to `evalK`). Existence and uniqueness (`lohV_exists_unique`) need a
