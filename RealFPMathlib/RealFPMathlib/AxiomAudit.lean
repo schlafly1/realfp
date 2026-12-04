@@ -45,6 +45,7 @@ import RealFPMathlib.Examples.LinCount
 import RealFPMathlib.Examples.LinExpm
 import RealFPMathlib.Examples.Sparse
 import RealFPMathlib.Examples.ODE
+import RealFPMathlib.Examples.ODELohner
 import RealFPMathlib.Examples.LinSV
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo

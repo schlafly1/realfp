@@ -34,7 +34,7 @@ theorem forall2_getD {xs : List ℝ} {env : List KI}
   simpa [List.getD_eq_getElem?_getD, hx, hi] using this
 
 omit [ExtTbl] [ExtSem] in
-theorem forall2_of_getD {xs : List ℝ} {env : List KI} (hl : xs.length = env.length)
+theorem loh_forall2_of_getD {xs : List ℝ} {env : List KI} (hl : xs.length = env.length)
     (h : ∀ i < env.length, xs.getD i 0 ∈ (toI (env.getD i zeroK)).toSet) :
     List.Forall₂ (fun x X => x ∈ (toI X).toSet) xs env := by
   rw [List.forall₂_iff_get]
@@ -43,13 +43,13 @@ theorem forall2_of_getD {xs : List ℝ} {env : List KI} (hl : xs.length = env.le
   simpa [List.getD_eq_getElem?_getD, h1, h2] using this
 
 /-- The list taking `ys` on the first `k` coordinates and `xs` on the rest. -/
-def mixL (xs ys : List ℝ) (L k : Nat) : List ℝ :=
+def loh_mixL (xs ys : List ℝ) (L k : Nat) : List ℝ :=
   (List.range L).map fun i => if i < k then ys.getD i 0 else xs.getD i 0
 
 omit [ExtTbl] [ExtSem] in
-theorem mixL_getD (xs ys : List ℝ) (L k i : Nat) :
-    (mixL xs ys L k).getD i 0 = if i < L then (if i < k then ys.getD i 0 else xs.getD i 0) else 0 := by
-  unfold mixL
+theorem loh_mixL_getD (xs ys : List ℝ) (L k i : Nat) :
+    (loh_mixL xs ys L k).getD i 0 = if i < L then (if i < k then ys.getD i 0 else xs.getD i 0) else 0 := by
+  unfold loh_mixL
   by_cases hi : i < L
   · simp [List.getD_eq_getElem?_getD, hi]
   · simp [List.getD_eq_getElem?_getD, hi]
@@ -64,7 +64,7 @@ theorem list_ext_getD {u v : List ℝ} (hl : u.length = v.length)
 
 /-- **Mean value theorem on a box**, one coordinate at a time:
 `e(ys) - e(xs) = Σᵢ dᵢ·(ysᵢ - xsᵢ)` with each `dᵢ` in the interval of `∂ᵢe` over the box. -/
-theorem mvt_box {env : List KI} (hw : ∀ X ∈ env, WF X) {e : IExpr} (hd : domOK env e = true)
+theorem loh_mvt_box {env : List KI} (hw : ∀ X ∈ env, WF X) {e : IExpr} (hd : domOK env e = true)
     {xs ys : List ℝ} (hx : List.Forall₂ (fun x X => x ∈ (toI X).toSet) xs env)
     (hy : List.Forall₂ (fun x X => x ∈ (toI X).toSet) ys env) :
     ∃ d : ℕ → ℝ, (∀ i < env.length, d i ∈ (toI (evalK env (e.deriv i))).toSet) ∧
@@ -73,35 +73,35 @@ theorem mvt_box {env : List KI} (hw : ∀ X ∈ env, WF X) {e : IExpr} (hd : dom
   set L := env.length with hL
   have hxl : xs.length = L := forall2_length hx
   have hyl : ys.length = L := forall2_length hy
-  have hmixl : ∀ k, (mixL xs ys L k).length = L := fun k => by simp [mixL]
-  have hmixin : ∀ k, List.Forall₂ (fun x X => x ∈ (toI X).toSet) (mixL xs ys L k) env := by
+  have hmixl : ∀ k, (loh_mixL xs ys L k).length = L := fun k => by simp [loh_mixL]
+  have hmixin : ∀ k, List.Forall₂ (fun x X => x ∈ (toI X).toSet) (loh_mixL xs ys L k) env := by
     intro k
-    refine forall2_of_getD (hmixl k) fun i hi => ?_
-    rw [mixL_getD, ite_eq_left hi]
+    refine loh_forall2_of_getD (hmixl k) fun i hi => ?_
+    rw [loh_mixL_getD, ite_eq_left hi]
     split_ifs
     · exact forall2_getD hy hi
     · exact forall2_getD hx hi
-  have hmix0 : mixL xs ys L 0 = xs :=
+  have hmix0 : loh_mixL xs ys L 0 = xs :=
     list_ext_getD (by rw [hmixl, hxl]) fun i hi => by
-      rw [hmixl] at hi; rw [mixL_getD, ite_eq_left hi]; simp
-  have hmixL : mixL xs ys L L = ys :=
+      rw [hmixl] at hi; rw [loh_mixL_getD, ite_eq_left hi]; simp
+  have hmixL : loh_mixL xs ys L L = ys :=
     list_ext_getD (by rw [hmixl, hyl]) fun i hi => by
-      rw [hmixl] at hi; rw [mixL_getD, ite_eq_left hi, ite_eq_left hi]
-  have hstep : ∀ k < L, mixL xs ys L (k + 1) = (mixL xs ys L k).set k (ys.getD k 0) := by
+      rw [hmixl] at hi; rw [loh_mixL_getD, ite_eq_left hi, ite_eq_left hi]
+  have hstep : ∀ k < L, loh_mixL xs ys L (k + 1) = (loh_mixL xs ys L k).set k (ys.getD k 0) := by
     intro k hk
     refine list_ext_getD (by simp [hmixl]) fun i hi => ?_
     rw [hmixl] at hi
-    rw [mixL_getD, ite_eq_left hi]
+    rw [loh_mixL_getD, ite_eq_left hi]
     by_cases hik : i = k
     · subst hik; rw [getD_set_same (by rw [hmixl]; exact hk)]; simp
-    · have hs : ((mixL xs ys L k).set k (ys.getD k 0)).getD i 0 = (mixL xs ys L k).getD i 0 := by
+    · have hs : ((loh_mixL xs ys L k).set k (ys.getD k 0)).getD i 0 = (loh_mixL xs ys L k).getD i 0 := by
         simp only [List.getD_eq_getElem?_getD, List.getElem?_set, Ne.symm hik, ite_false]
-      rw [hs, mixL_getD]
+      rw [hs, loh_mixL_getD]
       by_cases h1 : i < k
       · simp [hi, h1, show i < k + 1 by omega]
       · simp [hi, h1, show ¬ i < k + 1 by omega]
   have key : ∀ k ≤ L, ∃ d : ℕ → ℝ, (∀ i < k, d i ∈ (toI (evalK env (e.deriv i))).toSet) ∧
-      e.denote (mixL xs ys L k) - e.denote xs =
+      e.denote (loh_mixL xs ys L k) - e.denote xs =
         ∑ i ∈ Finset.range k, d i * (ys.getD i 0 - xs.getD i 0) := by
     intro k
     induction k with
@@ -112,16 +112,16 @@ theorem mvt_box {env : List KI} (hw : ∀ X ∈ env, WF X) {e : IExpr} (hd : dom
       have hkL : k < L := by omega
       have hxk := forall2_getD hx hkL
       have hyk := forall2_getD hy hkL
-      have hmk : (mixL xs ys L k).getD k 0 = xs.getD k 0 := by
-        rw [mixL_getD, ite_eq_left hkL, ite_eq_right (lt_irrefl k)]
-      have hlen : k < (mixL xs ys L k).length := by rw [hmixl]; exact hkL
-      obtain ⟨dk, hdk, hmv⟩ := mvt_uIcc (φ := fun s => e.denote ((mixL xs ys L k).set k s))
+      have hmk : (loh_mixL xs ys L k).getD k 0 = xs.getD k 0 := by
+        rw [loh_mixL_getD, ite_eq_left hkL, ite_eq_right (lt_irrefl k)]
+      have hlen : k < (loh_mixL xs ys L k).length := by rw [hmixl]; exact hkL
+      obtain ⟨dk, hdk, hmv⟩ := mvt_uIcc (φ := fun s => e.denote ((loh_mixL xs ys L k).set k s))
         (S := fun d => d ∈ (toI (evalK env (e.deriv k))).toSet) (a := xs.getD k 0)
         (b := ys.getD k 0) fun t ht => by
           have htI := seg_mem hxk hyk ht
           refine ⟨_, ?_, hasDerivAt_box hw (hmixin k) hlen hd htI⟩
           exact (memK hw (forall2_setx (hmixin k) k htI) _).1
-      have hset0 : (mixL xs ys L k).set k (xs.getD k 0) = mixL xs ys L k :=
+      have hset0 : (loh_mixL xs ys L k).set k (xs.getD k 0) = loh_mixL xs ys L k :=
         list_ext_getD (by simp) fun i _ => by
           by_cases hik : i = k
           · subst hik; rw [getD_set_same hlen, hmk]
@@ -259,9 +259,9 @@ theorem qsum_cast : ∀ (k : Nat) (f : Nat → ℚ), ((qsum k f : ℚ) : ℝ) = 
   | k + 1, f => by simp [qsum, Finset.sum_range_succ, qsum_cast k]
 
 omit [ExtTbl] [ExtSem] in
-theorem factN_eq : ∀ k, factN k = k.factorial
+theorem loh_factN_eq : ∀ k, factN k = k.factorial
   | 0 => rfl
-  | k + 1 => by simp [factN, Nat.factorial, factN_eq k]
+  | k + 1 => by simp [factN, Nat.factorial, loh_factN_eq k]
 
 omit [ExtTbl] [ExtSem] in
 /-- `A·B = I` over `ℝ`. -/
@@ -362,7 +362,7 @@ theorem lie_taylor (hn : fs.length = n) {a b h : ℚ} (hab : (a : ℝ) < b)
   have g0 : g 0 b = x b k := by
     simp only [hg, iterL, IExpr.denote]; exact getD_ofFn_succ _ _ k
   rw [← g0, hT]
-  simp only [phiE, remE, denote_sumN, IExpr.denote, factN_eq]
+  simp only [phiE, remE, denote_sumN, IExpr.denote, loh_factN_eq]
   push_cast
   rw [hh]
 
@@ -377,7 +377,7 @@ theorem mvt_shift {E : List KI} (hEw : ∀ K ∈ E, WF K) (hEl : E.length = n) {
     rcases List.mem_cons.1 hK with rfl | hK
     · exact hT0
     · exact hEw K hK
-  obtain ⟨D, hD1, hD2⟩ := mvt_box hw hd (List.Forall₂.cons ht (forall2_ofFn hEl hu))
+  obtain ⟨D, hD1, hD2⟩ := loh_mvt_box hw hd (List.Forall₂.cons ht (forall2_ofFn hEl hu))
     (List.Forall₂.cons ht (forall2_ofFn hEl hv))
   refine ⟨fun j => D (j + 1), fun j => hD1 _ (by simp [hEl]), ?_⟩
   rw [hD2]
@@ -389,7 +389,7 @@ theorem mvt_shift {E : List KI} (hEw : ∀ K ∈ E, WF K) (hEl : E.length = n) {
   rw [getD_ofFn_succ, getD_ofFn_succ]
 
 omit [ExtTbl] [ExtSem] in
-theorem getD_app4 {u v w z : List ℝ} (hu : u.length = n) (hv : v.length = n)
+theorem loh_getD_app4 {u v w z : List ℝ} (hu : u.length = n) (hv : v.length = n)
     (hw : w.length = n) :
     (∀ k < n, (u ++ v ++ w ++ z).getD k 0 = u.getD k 0) ∧
     (∀ k < n, (u ++ v ++ w ++ z).getD (n + k) 0 = v.getD k 0) ∧
@@ -505,7 +505,7 @@ theorem lohStep_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {a b h : ℚ}
     d ⟨q / n, Nat.div_lt_of_lt_mul (by simp)⟩
       ⟨q % n, Nat.mod_lt _ (hn0 q)⟩ with hdq
   set envRl := List.ofFn PR ++ List.ofFn eR ++ List.ofFn r ++ List.ofFn dq with henvRl
-  obtain ⟨g1, g2, g3, g4⟩ := getD_app4 (z := List.ofFn dq) (List.length_ofFn (f := PR))
+  obtain ⟨g1, g2, g3, g4⟩ := loh_getD_app4 (z := List.ofFn dq) (List.length_ofFn (f := PR))
     (List.length_ofFn (f := eR)) (List.length_ofFn (f := r))
   have hkn : ∀ (k j : Fin n), (k : ℕ) * n + j < n * n := fun k j => by
     have := k.2; have := j.2; nlinarith
