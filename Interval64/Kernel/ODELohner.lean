@@ -292,4 +292,84 @@ def lohSearch (fs : List IExpr) (p mode iters : Nat) (t0 h : Rat) (bs0 : List (R
       | some s => s :: go k (a + h) s.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.1
   go N t0 (boxes bs0) (midQ bs0) (idM fs.length) (lohR0 bs0)
 
+
+/-! ### Variable steps
+
+The step sizes come from a list `hs` (any positive rationals; the search uses `H, H/2, H/4, …`).
+Each certificate step carries the index of its step size, so the expressions (`lohData`) are built
+once per step size. The checker is the same step check as `lohCheck`. -/
+
+/-- A step with the index of its step size in `hs`. -/
+abbrev LStepV := Nat × LStep
+
+def lohDefault : LohData := ⟨[], [], [], []⟩
+
+/-- Certificate run with the step sizes `hs` (`Ds = hs.map (lohData fs p)`). -/
+def lohRunV (fs : List IExpr) (Ds : List LohData) (hs : List Rat) :
+    Rat → List KI → List Rat → List (List Rat) → List KI → List LStepV → Option (Rat × List KI)
+  | a, X, _, _, _, [] => some (a, X)
+  | a, X, c, A, R, (k, s) :: cs =>
+    bif Nat.blt k hs.length &&
+        lohStepOK fs (Ds.getD k lohDefault) a (a + hs.getD k 0) X c A R s then
+      lohRunV fs Ds hs (a + hs.getD k 0) s.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.1 cs
+    else none
+
+/-- **Checker with variable steps.** As `lohCheck`; step `i` has size `hs[kᵢ]`. -/
+def lohCheckV (fs : List IExpr) (p : Nat) (t0 : Rat) (hs : List Rat) (bs0 : List (Rat × Rat))
+    (cs : List LStepV) (t1 : Rat) (goal tube : List (Rat × Rat)) : Bool :=
+  Nat.beq bs0.length fs.length && Nat.beq goal.length fs.length && Nat.blt 0 p &&
+  (tube.isEmpty || (Nat.beq tube.length fs.length && allInRat (boxes bs0) tube &&
+    cs.all fun s => allInRat s.2.1 tube)) &&
+  match lohRunV fs (hs.map (lohData fs p)) hs t0 (boxes bs0) (midQ bs0) (idM fs.length)
+      (lohR0 bs0) cs with
+  | none => false
+  | some (te, X) => decide (te = t1) && allInRat X goal
+
+/-- `H, H/2, …, H/2^J`. -/
+def dyadicSteps (H : Rat) (J : Nat) : List Rat := (List.range (J + 1)).map fun j => H / 2 ^ j
+
+/-- Largest width of a box (search only). -/
+def maxWidth (Ks : List KI) : Float :=
+  Ks.foldl (fun m K => let w := kf K.hi - kf K.lo; if w > m || w.isNaN then w else m) 0
+
+/-- **Adaptive search** (untrusted): steps from `hs` (decreasing) until `t1`. A step size is
+rejected when the Picard search fails or when the remainder box is wider than `tol·h`; after an
+easy step (remainder below `tol·h/16`) the next step tries the next larger size. -/
+def lohSearchV (fs : List IExpr) (p mode iters : Nat) (t0 t1 : Rat) (hs : List Rat) (tol : Float)
+    (bs0 : List (Rat × Rat)) (maxSteps : Nat) : List LStepV :=
+  let Ds := hs.map (lohData fs p)
+  let L := hs.length
+  -- smallest index `≥ j` whose step fits into `rem`
+  let rec fit (rem : Rat) (j : Nat) (fuel : Nat) : Nat :=
+    match fuel with
+    | 0 => L
+    | f + 1 => if j < L && hs.getD j 0 > rem then fit rem (j + 1) f else j
+  let rec tryStep (a : Rat) (X : List KI) (c : List Rat) (A : List (List Rat)) (R : List KI)
+      (j : Nat) (fuel : Nat) : Option (Nat × LStep × Bool) :=
+    match fuel with
+    | 0 => none
+    | f + 1 =>
+      if j ≥ L then none else
+      let h := hs.getD j 0
+      let D := Ds.getD j lohDefault
+      match lohSearchStep fs D mode iters a (a + h) X c A R with
+      | none => tryStep a X c A R (j + 1) f
+      | some st =>
+        let E := D.rem.map (evalKO (KI.ofRatInterval a (a + h) :: st.1))
+        let w := maxWidth E
+        let lim := tol * ratF h
+        if (w > lim || w.isNaN) && j + 1 < L then tryStep a X c A R (j + 1) f
+        else some (j, st, w < lim / 16)
+  let rec go : Nat → Rat → List KI → List Rat → List (List Rat) → List KI → Nat → List LStepV
+    | 0, _, _, _, _, _, _ => []
+    | k + 1, a, X, c, A, R, j =>
+      if a ≥ t1 then [] else
+      let j0 := fit (t1 - a) j L
+      match tryStep a X c A R j0 L with
+      | none => []
+      | some (j', s, easy) =>
+        (j', s) :: go k (a + hs.getD j' 0) s.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.1
+          (if easy && j' > 0 then j' - 1 else j')
+  go maxSteps t0 (boxes bs0) (midQ bs0) (idM fs.length) (lohR0 bs0) 0
+
 end Interval64.KF

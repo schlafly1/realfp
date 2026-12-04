@@ -711,6 +711,86 @@ theorem lohRun_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {h : ℚ} :
       · obtain ⟨c, hc, hct⟩ := htube t ⟨htb.le, ht.2⟩ (ne_of_gt htb)
         exact ⟨c, List.mem_cons_of_mem _ hc, hct⟩
 
+omit [ExtSem] in
+theorem lohRunV_le {Ds : List LohData} {hs : List ℚ} :
+    ∀ (cs : List LStepV) (a : ℚ) (X : List KI) (c : List ℚ) (A : List (List ℚ)) (R : List KI)
+      (te : ℚ) (Xf : List KI), lohRunV fs Ds hs a X c A R cs = some (te, Xf) → (a : ℝ) ≤ te := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro a X c A R te Xf hr
+    simp only [lohRunV, Option.some.injEq, Prod.mk.injEq] at hr
+    rw [hr.1]
+  | cons ks cs ih =>
+    obtain ⟨k, s⟩ := ks
+    intro a X c A R te Xf hr
+    simp only [lohRunV] at hr
+    cases hc : (Nat.blt k hs.length &&
+        lohStepOK fs (Ds.getD k lohDefault) a (a + hs.getD k 0) X c A R s) with
+    | false => rw [hc] at hr; simp at hr
+    | true =>
+      rw [hc] at hr
+      simp only [Bool.cond_true] at hr
+      have hlt : a < a + hs.getD k 0 := by
+        obtain ⟨B, X', R', c', A', Ai'⟩ := s
+        simp only [lohStepOK, Bool.and_eq_true, decide_eq_true_eq] at hc
+        exact hc.2.1.1.1.1.1.1.1.1
+      have : (a : ℝ) < ((a + hs.getD k 0 : ℚ) : ℝ) := by exact_mod_cast hlt
+      exact this.le.trans (ih _ _ _ _ _ te Xf hr)
+
+omit [ExtTbl] [ExtSem] in
+theorem lohDs_getD {p : ℕ} {hs : List ℚ} {k : ℕ} (hk : k < hs.length) :
+    (hs.map (lohData fs p)).getD k lohDefault = lohData fs p (hs.getD k 0) := by
+  simp [List.getD_eq_getElem?_getD, hk]
+
+/-- **The run with variable steps.** -/
+theorem lohRunV_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {hs : List ℚ} :
+    ∀ (cs : List LStepV) (a : ℚ) (X : List KI) (c : List ℚ) (A : List (List ℚ)) (R : List KI)
+      (te : ℚ) (Xf : List KI), lohRunV fs (hs.map (lohData fs p)) hs a X c A R cs = some (te, Xf) →
+      (∀ K ∈ X, WF K) → X.length = n → (∀ K ∈ R, WF K) →
+      (∀ t ∈ Icc (a : ℝ) te, HasDerivAt x (odeField fs t (x t)) t) →
+      InBox (x a) X → AffIn (x a) c A R →
+      InBox (x te) Xf ∧ ∀ t ∈ Icc (a : ℝ) te, t ≠ a → ∃ s ∈ cs, InBox (x t) s.2.1 := by
+  intro cs
+  induction cs with
+  | nil =>
+    intro a X c A R te Xf hr _ _ _ _ hx0 _
+    simp only [lohRunV, Option.some.injEq, Prod.mk.injEq] at hr
+    obtain ⟨rfl, rfl⟩ := hr
+    exact ⟨hx0, fun t ht hta => absurd (le_antisymm ht.2 ht.1) hta⟩
+  | cons ks cs ih =>
+    obtain ⟨k, s⟩ := ks
+    intro a X c A R te Xf hr hXw hXl hRw hsol hx0 haff
+    have hr0 := hr
+    simp only [lohRunV] at hr
+    cases hc : (Nat.blt k hs.length && lohStepOK fs ((hs.map (lohData fs p)).getD k lohDefault)
+        a (a + hs.getD k 0) X c A R s) with
+    | false => rw [hc] at hr; simp at hr
+    | true =>
+      rw [hc] at hr
+      simp only [Bool.cond_true] at hr
+      simp only [Bool.and_eq_true, Nat.blt_eq] at hc
+      obtain ⟨hk, hc⟩ := hc
+      rw [lohDs_getD hk] at hc
+      set h := hs.getD k 0 with hhd
+      have hbte : ((a + h : ℚ) : ℝ) ≤ te := lohRunV_le cs _ _ _ _ _ te Xf hr
+      have hh : ((h : ℚ) : ℝ) = ((a + h : ℚ) : ℝ) - a := by push_cast; ring
+      have hsolab : ∀ t ∈ Icc (a : ℝ) (a + h : ℚ), HasDerivAt x (odeField fs t (x t)) t :=
+        fun t ht => hsol t ⟨ht.1, ht.2.trans hbte⟩
+      obtain ⟨hB, hX'w, hX'l, hxb, hR'w, haff'⟩ :=
+        lohStep_sound hn hp hh hc hsolab hXw hXl hRw hx0 haff
+      have hab : (a : ℝ) ≤ ((a + h : ℚ) : ℝ) := by
+        obtain ⟨B, X', R', c', A', Ai'⟩ := s
+        simp only [lohStepOK, Bool.and_eq_true, decide_eq_true_eq] at hc
+        exact_mod_cast hc.1.1.1.1.1.1.1.1.le
+      obtain ⟨hxe, htube⟩ := ih _ _ _ _ _ te Xf hr hX'w hX'l hR'w
+        (fun t ht => hsol t ⟨hab.trans ht.1, ht.2⟩) hxb haff'
+      refine ⟨hxe, fun t ht _ => ?_⟩
+      rcases le_or_gt t ((a + h : ℚ) : ℝ) with htb | htb
+      · exact ⟨(k, s), List.mem_cons_self .., hB t ⟨ht.1, htb⟩⟩
+      · obtain ⟨c, hc, hct⟩ := htube t ⟨htb.le, ht.2⟩ (ne_of_gt htb)
+        exact ⟨c, List.mem_cons_of_mem _ hc, hct⟩
+
 end lstep
 
 omit [ExtTbl] [ExtSem] in
@@ -772,6 +852,42 @@ theorem loh_sound {fs : List IExpr} {p : Nat} {t0 h : ℚ} {bs0 : List (ℚ × �
     have hxb := inBox_boxes hbl hx0
     rw [hn] at hrun
     obtain ⟨hxe, htb⟩ := lohRun_sound hn hp' cs t0 _ _ _ _ te Xf hrun (boxes_wf bs0) hl
+      (boxes_wf _) hsol hxb (lohInit hbl hx0)
+    refine ⟨allInRat_sound hgoal hgl hxe, fun hne t ht => ?_⟩
+    simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at htube
+    rcases htube with he | ⟨⟨htl, h0⟩, hall⟩
+    · exact absurd (List.isEmpty_iff.1 he) hne
+    · have htl' : tube.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true htl
+      rcases eq_or_ne t t0 with rfl | hne'
+      · exact allInRat_sound h0 htl' hxb
+      · obtain ⟨c, hc, hct⟩ := htb t ht hne'
+        exact allInRat_sound (hall c hc) htl' hct
+
+/-- **Soundness of `lohCheckV`** (variable steps; step `i` has size `hs[kᵢ]`): the same
+conclusion as `loh_sound`. -/
+theorem lohV_sound {fs : List IExpr} {p : Nat} {t0 : ℚ} {hs : List ℚ} {bs0 : List (ℚ × ℚ)}
+    {cs : List LStepV} {t1 : ℚ} {goal tube : List (ℚ × ℚ)}
+    (hc : lohCheckV fs p t0 hs bs0 cs t1 goal tube = true) {n : ℕ} (hn : fs.length = n)
+    (x : ℝ → Fin n → ℝ)
+    (hsol : ∀ t ∈ Icc (t0 : ℝ) t1, HasDerivAt x (odeField fs t (x t)) t)
+    (hx0 : ∀ i : Fin n, ((bs0.getD i (0, 0)).1 : ℝ) ≤ x t0 i ∧ x t0 i ≤ (bs0.getD i (0, 0)).2) :
+    (∀ i : Fin n, ((goal.getD i (0, 0)).1 : ℝ) ≤ x t1 i ∧ x t1 i ≤ (goal.getD i (0, 0)).2) ∧
+    (tube ≠ [] → ∀ t ∈ Icc (t0 : ℝ) t1, ∀ i : Fin n,
+      ((tube.getD i (0, 0)).1 : ℝ) ≤ x t i ∧ x t i ≤ (tube.getD i (0, 0)).2) := by
+  simp only [lohCheckV, Bool.and_eq_true] at hc
+  obtain ⟨⟨⟨⟨hlen, hglen⟩, hp⟩, htube⟩, hc⟩ := hc
+  have hp' : 0 < p := by rwa [Nat.blt_eq] at hp
+  have hbl : bs0.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hlen
+  have hgl : goal.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hglen
+  split at hc
+  · exact absurd hc (by simp)
+  · rename_i te Xf hrun
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨rfl, hgoal⟩ := hc
+    have hl : (boxes bs0).length = n := by rw [boxes_length, hbl]
+    have hxb := inBox_boxes hbl hx0
+    rw [hn] at hrun
+    obtain ⟨hxe, htb⟩ := lohRunV_sound hn hp' cs t0 _ _ _ _ te Xf hrun (boxes_wf bs0) hl
       (boxes_wf _) hsol hxb (lohInit hbl hx0)
     refine ⟨allInRat_sound hgoal hgl hxe, fun hne t ht => ?_⟩
     simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at htube
