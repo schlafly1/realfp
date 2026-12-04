@@ -219,6 +219,31 @@ theorem taylor_exists {g : ℕ → ℝ → ℝ} {a b : ℝ} (hab : a < b) (m : �
     show (b - a) ^ (m + 1) * G / (((m : ℝ) + 1) * m.factorial) =
       G * (b - a) ^ (m + 1) / (((m : ℝ) + 1) * m.factorial) by ring]
 
+/-! ### The fast evaluation is `evalK` -/
+
+/-- The compiled fast path `evalKFast` (hardware `Interval64` operations) returns exactly the bit
+patterns of `evalK`. -/
+theorem evalKFast_eq (env : List KI) (e : IExpr) : evalKFast env e = evalK env e := by
+  unfold evalKFast
+  cases hw : env.all wfK
+  · rfl
+  · simp only [Bool.cond_true]
+    have hW : ∀ X ∈ env, WF X := fun X hX => wfK_wf (List.all_eq_true.1 hw X hX)
+    obtain ⟨h1, h2⟩ := evalK_toI hW e
+    have hm : env.map toIv = env.map toI := rfl
+    rw [hm, ← h1]
+    cases hn : ((toI (evalK env e)).lo.isNaN || (toI (evalK env e)).hi.isNaN)
+    · simp only [Bool.cond_false]
+      simp only [Bool.or_eq_false_iff, toI] at hn
+      rw [isNaN_toF h2.1] at hn
+      rw [isNaN_toF h2.2] at hn
+      cases hK : evalK env e with
+      | mk lo hi =>
+        rw [hK] at h2 hn
+        simp only [ofI, toI, toBits_toF_of_not_nan h2.1 hn.1, toBits_toF_of_not_nan h2.2 hn.2,
+          UInt64.toNat_ofNat_of_lt' h2.1, UInt64.toNat_ofNat_of_lt' h2.2]
+    · rfl
+
 /-! ### Builders -/
 
 theorem denote_sumN (xs : List ℝ) :
@@ -559,7 +584,7 @@ theorem lohStep_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {a b h : ℚ}
     · exact (memK hMw (List.Forall₂.cons (mem_ofRatK a) (forall2_ofFn hXHl (hXH1 _ hx0))) e).2
   have hRc : ∀ i : Fin n, (lohBoxes fs.length D a b X c A R B R' c' A' Ai').1.getD i zeroK =
       evalK envK (rexpE n A Ai' c' i) := fun i => by
-    simp only [lohBoxes]; rw [hn, getD_map_range _ _ i.2]
+    simp only [lohBoxes, evalKO_eq]; rw [hn, getD_map_range _ _ i.2]
   have hRcl : (lohBoxes fs.length D a b X c A R B R' c' A' Ai').1.length = n := by
     simp [lohBoxes, hn]
   have hr'in : InBox r' (lohBoxes fs.length D a b X c A R B R' c' A' Ai').1 := fun i => by
@@ -579,7 +604,7 @@ theorem lohStep_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {a b h : ℚ}
       KI.meet (evalK R' (affE n c' A' i))
         (evalK [evalK (T0 :: X) (phiE fs p h i), E.getD i zeroK] (.add (.var 0) (.var 1))) :=
     fun i => by
-      simp only [lohBoxes]; rw [hn, getD_map_range _ _ i.2, hD,
+      simp only [lohBoxes, evalKO_eq]; rw [hn, getD_map_range _ _ i.2, hD,
         lohData_phi_getD (by rw [hn]; exact i.2)]
   have hXcl : (lohBoxes fs.length D a b X c A R B R' c' A' Ai').2.length = n := by
     simp [lohBoxes, hn]
