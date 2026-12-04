@@ -886,4 +886,19 @@ theorem odeC_sound {fs : List IExpr} {ord : Nat} {t0 : ℚ} {bs0 : List (ℚ × 
       · obtain ⟨c, hc, hct⟩ := htb t ht hne'
         exact allInRat_sound (hall c hc) htl' hct
 
+/-! ### Second-order equations -/
+
+/-- `y'' = g(t, y, y')` (`g` over `var 0 = t`, `var 1 = y`, `var 2 = y'`) as the first-order
+system for the state `(y, y')`. -/
+def ode2Fs (g : IExpr) : List IExpr := [.var 2, g]
+
+/-- A solution of `y'' = g(t, y, y')` gives a solution `t ↦ ![y t, y' t]` of `ode2Fs g`. -/
+theorem ode2_field {g : IExpr} {y v : ℝ → ℝ} {t : ℝ} (hy : HasDerivAt y (v t) t)
+    (hv : HasDerivAt v (g.denote [t, y t, v t]) t) :
+    HasDerivAt (fun s => ![y s, v s]) (odeField (ode2Fs g) t ![y t, v t]) t := by
+  refine hasDerivAt_pi.2 fun i => ?_
+  fin_cases i
+  · simpa [odeField, ode2Fs, IExpr.denote] using hy
+  · simpa [odeField, ode2Fs, IExpr.denote] using hv
+
 end RealFP
