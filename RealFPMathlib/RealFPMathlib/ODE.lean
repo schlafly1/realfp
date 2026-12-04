@@ -17,6 +17,7 @@ satisfying the ODE on `[t₀, t₁]`.
 -/
 import RealFPMathlib.IntervalDeriv
 import Interval64.Kernel.ODE
+import Mathlib.Data.List.GetD
 
 open Interval64 Interval64.Spec Interval64.KF
 open Interval64Proofs.FloatBits
@@ -406,6 +407,101 @@ theorem taylor2_exists {p q r : ℝ → ℝ} {a b : ℝ} (hab : a < b)
   rcases mul_eq_zero.1 h3 with h | h
   · linarith
   · exact absurd h hne
+
+/-- Velocities of `t :: x(t)` along a solution. -/
+theorem vel_deriv (hn : fs.length = n) {a b : ℝ}
+    (hsol : ∀ t ∈ Icc a b, HasDerivAt x (odeField fs t (x t)) t) {t : ℝ} (ht : t ∈ Icc a b)
+    (j : Nat) :
+    HasDerivAt (fun s => (s :: List.ofFn (x s)).getD j 0)
+      (((IExpr.rat 1 :: fs).getD j (.rat 0)).denote (t :: List.ofFn (x t))) t := by
+  cases j with
+  | zero =>
+    simpa [IExpr.denote] using hasDerivAt_id' t
+  | succ k =>
+    by_cases hk : k < n
+    · have := coord_deriv (hsol t ht) ⟨k, hk⟩
+      convert this using 1
+      · funext s; exact getD_ofFn_succ (x s) s ⟨k, hk⟩
+      · rfl
+    · have h1 : (fun s => (s :: List.ofFn (x s)).getD (k + 1) 0) = fun _ => (0 : ℝ) := by
+        funext s
+        rw [List.getD_cons_succ, List.getD_eq_default _ _ (by simp only [List.length_ofFn]; omega)]
+      have h2 : fs.getD k (.rat 0) = .rat 0 := by
+        exact List.getD_eq_default _ _ (by omega)
+      have h3 : (IExpr.rat 1 :: fs).getD (k + 1) (.rat 0) = .rat 0 := by
+        rw [List.getD_cons_succ]; exact h2
+      rw [h1, h3]
+      simpa [IExpr.denote] using hasDerivAt_const t (0 : ℝ)
+
+/-- **End box.** The computed enclosure contains `xᵢ(b)`. -/
+theorem nextXi_sound (hn : fs.length = n) (ord : Nat) {a b : ℚ} (hab : (a : ℝ) < b)
+    {X B : List KI} (hXw : ∀ K ∈ X, WF K) (hXl : X.length = n) (hBw : ∀ K ∈ B, WF K)
+    (hBl : B.length = n)
+    (hsol : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t)
+    (hx0 : InBox (x a) X) (hB : ∀ t ∈ Icc (a : ℝ) b, InBox (x t) B) (i : Fin n) :
+    x b i ∈ (toI (nextXi fs ord (KI.ofRat a) (KI.ofRatInterval a b)
+      (KI.ofRatInterval (b - a) (b - a)) X B i)).toSet ∧
+    WF (nextXi fs ord (KI.ofRat a) (KI.ofRatInterval a b)
+      (KI.ofRatInterval (b - a) (b - a)) X B i) := by
+  have hbS : (((b - a : ℚ) : ℝ)) = (b : ℝ) - a := by push_cast; ring
+  have e1 := euler_mem (fs := fs) hBl hBw hab le_rfl (Sl := b - a) (Sh := b - a)
+    hbS.le hbS.symm.le hsol (fun ξ hξ => hB ξ (Ioo_subset_Icc_self hξ)) i (getD_wf hXw i)
+    (hx0 i)
+  simp only [nextXi]
+  cases hc : (Nat.ble 2 ord && domOK (KI.ofRatInterval a b :: B) (fs.getD i (.rat 0))) with
+  | false => simpa using e1
+  | true =>
+    simp only [Bool.cond_true]
+    simp only [Bool.and_eq_true] at hc
+    set f := fs.getD i (.rat 0) with hf
+    have hTw : ∀ K ∈ KI.ofRatInterval a b :: B, WF K := by
+      intro K hK
+      rcases List.mem_cons.1 hK with rfl | hK
+      · exact (ofRatInterval_toI _ _).2
+      · exact hBw K hK
+    have henv : ∀ t ∈ Icc (a : ℝ) b, List.Forall₂ (fun x X => x ∈ (toI X).toSet)
+        (t :: List.ofFn (x t)) (KI.ofRatInterval a b :: B) := fun t ht =>
+      List.Forall₂.cons (mem_ofRatIntervalK ht.1 ht.2) (forall2_ofFn hBl (hB t ht))
+    -- q = f along the solution, r = its derivative
+    have hq : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt (fun s => f.denote (s :: List.ofFn (x s)))
+        ((lieDeriv fs f).denote (t :: List.ofFn (x t))) t := by
+      intro t ht
+      have hdom : Dom (t :: List.ofFn (x t)) f := domOK_sound hTw (henv t ht) f hc.2
+      have := hasDerivAt_tdiff (u := fun s => s :: List.ofFn (x s)) (vel := .rat 1 :: fs)
+        (t0 := t) (vel_deriv hn hsol ht) f hdom
+      rw [lieDeriv, denote_dsimp]; exact this
+    have hp : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt (fun s => x s i)
+        (f.denote (t :: List.ofFn (x t))) t := fun t ht => coord_deriv (hsol t ht) i
+    obtain ⟨ξ, hξ, hT⟩ := taylor2_exists hab hp hq
+    have hξI : ξ ∈ Icc (a : ℝ) b := Ioo_subset_Icc_self hξ
+    have hC := memK hTw (henv ξ hξI) (lieDeriv fs f)
+    -- environment `[h, c, a, x(a)…]`
+    have hw2 : ∀ K ∈ KI.ofRatInterval (b - a) (b - a) ::
+        evalK (KI.ofRatInterval a b :: B) (lieDeriv fs f) :: KI.ofRat a :: X, WF K := by
+      intro K hK
+      simp only [List.mem_cons] at hK
+      rcases hK with rfl | rfl | rfl | hK
+      · exact (ofRatInterval_toI _ _).2
+      · exact hC.2
+      · exact (ofRat_toI _).2
+      · exact hXw K hK
+    have hm := memK hw2 (List.Forall₂.cons (mem_ofRatIntervalK hbS.le hbS.symm.le)
+      (List.Forall₂.cons hC.1 (List.Forall₂.cons (mem_ofRatK a)
+        (forall2_ofFn hXl hx0)))) (taylorE f i)
+    have hσ : ∀ j, (IExpr.var (j + 2)).denote (((b : ℝ) - a) ::
+        (lieDeriv fs f).denote (ξ :: List.ofFn (x ξ)) :: (a : ℝ) :: List.ofFn (x a)) =
+        ((a : ℝ) :: List.ofFn (x a)).getD j 0 := by
+      intro j; simp [IExpr.denote]
+    have e2 : (taylorE f i).denote (((b : ℝ) - a) ::
+        (lieDeriv fs f).denote (ξ :: List.ofFn (x ξ)) :: (a : ℝ) :: List.ofFn (x a)) =
+        x b i := by
+      simp only [taylorE, shift2, IExpr.denote]
+      rw [denote_subst _ hσ, hT]
+      have : ((a : ℝ) :: List.ofFn (x a)).getD (i + 1) 0 = x a i := getD_ofFn_succ _ _ i
+      simp only [List.getD_cons_succ, List.getD_cons_zero] at this ⊢
+      rw [this]; push_cast; ring
+    rw [e2] at hm
+    exact meet_mem e1.2 hm.2 e1.1 hm.1
 
 end step
 
