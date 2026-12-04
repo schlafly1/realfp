@@ -14,6 +14,18 @@ between minor versions.
   Taylor-2 end boxes, `IExpr.tdiff` chain rule) and `taylor2_exists`. Second-order helper
   `ode2Fs` / `ode2_field`. Examples: `x' = x`, harmonic oscillator (kernel), pendulum, Van der Pol
   (native). Boxes only: wrapping limits long or unstable runs.
+- **ODE: Lohner-style steps and Taylor order `p`** (branch `wip-ode`). `Interval64.KF.lohCheck`
+  (+ `loh_cert%`, `lohSearch`) keeps the state as `x = c + A·r` (rational `c`, `A`, exact checked
+  `A·A⁻¹ = I`, box `R`), with a Taylor step of any order `p ≥ 1` over iterated Lie derivatives, and
+  the Mathlib theorem `RealFP.loh_sound` (same statement as `ode_sound`; built from
+  `lohStep_sound`, `loh_mvt_box` (mean value theorem on a box by coordinate telescoping),
+  `taylor_exists` (Taylor–Lagrange of any order) and `lie_taylor`; standard axioms only).
+  Compiled evaluation of the interval expressions through the C kernels is
+  `@[implemented_by evalKFast]` with `RealFP.evalKFast_eq : evalKFast = evalK` (up to ~70× faster
+  interval evaluation in the search and `native_decide` checks; the kernel path is unchanged). Examples: `cos 1`/`sin 1` to
+  `1e-8` (kernel), pendulum and Van der Pol at `t = 10`, Lorenz at `t = 1` (native). Widths vs
+  an mpmath reference: harmonic at `t = 20` `4.6e3 → 4e-8`, Van der Pol at `t = 5` `1.2 → 2.4e-7`,
+  pendulum at `t = 10` `2.4e-3 → 1.4e-8` (table in docs/ODE.md).
 - **Trust story made explicit.** README headline and `docs/SOUNDNESS.md` now say which features
   are kernel-checked and which are `native_decide` only: new per-feature table
   ([docs/SOUNDNESS.md](docs/SOUNDNESS.md#which-features-the-kernel-checks)); the native trust

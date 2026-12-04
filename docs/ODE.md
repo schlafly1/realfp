@@ -1,6 +1,6 @@
 # Verified ODE enclosures
 
-*On `main` after merge, not yet in a release.*
+*On branch `wip-ode`, not yet merged or released.*
 
 Given a first-order system `x' = f(t, x)`, `x ∈ ℝⁿ`, an initial box for `x(t₀)` and a time `t₁`, the
 checker proves bounds on `x(t₁)` — and on `x(t)` for **all** `t ∈ [t₀, t₁]` — for **every**
@@ -102,16 +102,122 @@ than order 2 (`3.6e-3` vs `2e-6`).
 Kernel mode (`odeCheckC`, `decide +kernel`, type-checking time on one core): `x' = x` 200 steps
 9 s; Van der Pol 100 steps 29 s; a 50-step pendulum (`sin`) did not finish in 10 minutes.
 
+## Lohner-style steps and Taylor order `p` (`lohCheck`)
+
+`odeCheck` keeps the state as a box, which loses width on rotations and unstable flows. `lohCheck`
+(`Interval64/Kernel/ODELohner.lean`, soundness in `RealFPMathlib/ODELohner.lean`) keeps it as
+`x(t) = c + A·r`, `r ∈ R`, with `c` a rational vector, `A` a rational matrix and `R` a box, and
+uses a Taylor step of any order `p ≥ 1` on a uniform grid of step `h`:
+
+```lean
+theorem RealFP.loh_sound {fs : List IExpr} {p : Nat} {t0 h : ℚ} {bs0 : List (ℚ × ℚ)}
+    {cs : List LStep} {t1 : ℚ} {goal tube : List (ℚ × ℚ)}
+    (hc : lohCheck fs p t0 h bs0 cs t1 goal tube = true) {n : ℕ} (hn : fs.length = n)
+    (x : ℝ → Fin n → ℝ) (hsol : ∀ t ∈ Icc t0 t1, HasDerivAt x (odeField fs t (x t)) t)
+    (hx0 : ∀ i : Fin n, bs0[i].1 ≤ x t0 i ∧ x t0 i ≤ bs0[i].2) :
+    (∀ i : Fin n, goal[i].1 ≤ x t1 i ∧ x t1 i ≤ goal[i].2) ∧
+    (tube ≠ [] → ∀ t ∈ Icc t0 t1, ∀ i : Fin n, tube[i].1 ≤ x t i ∧ x t i ≤ tube[i].2)
+```
+
+Same statement as `ode_sound` (any solution, no existence or Lipschitz assumption). No flow
+derivatives are needed. One step `[a, a+h]`, with `φₖ(y) = Σ_{q<p} h^q/q!·(L^q yₖ)(a, y)` (`L` =
+`lieDeriv`, the derivative along the field) and `Eₖ = h^p/p!·(L^p yₖ)([a,b] × B)`:
+
+1. **A priori box** `B` by `picardOK` (as before; `picard_sound`).
+2. **Taylor–Lagrange of order `p`** (`taylor_exists`, `lie_taylor`): `xₖ(b) = φₖ(x(a)) + eₖ`,
+   `eₖ ∈ Eₖ`. The `L^q yₖ` must be differentiable on `[a,b] × B` (`domOK`, checked).
+3. **Mean value theorem on a box, one coordinate at a time** (`loh_mvt_box`, `mvt_shift`):
+   `φ(x(a)) − φ(c) = J·(x(a) − c)` with `Jₖⱼ ∈ ∂φₖ/∂yⱼ ([a] × hull(X, c))` (`IExpr.deriv`), so
+   `x(a) − c = A·r` gives `x(b) = φ(c) + e + J·A·r`.
+4. **New state** `(c', A', R')`: `c'` ≈ midpoint of `φ(c) + E`, `A'` ≈ `mid(J)·A` or its
+   Gram–Schmidt orthonormalization (QR; mode 1), `A'⁻¹` a rational matrix. The checker verifies
+   `A'·A'⁻¹ = I` exactly in `ℚ` and `R' ⊇ A'⁻¹·(φ(c) − c' + E) + (A'⁻¹·J·A)·R` by interval
+   arithmetic; `lohStep_sound` proves `x(b) = c' + A'·r'` with `r' ∈ R'`, using
+   `x(b) − c' = A'·A'⁻¹·(x(b) − c')`. The enclosure `X'` is `c' + A'·R'` met with `φ(X) + E`.
+
+The search (`lohSearch`, untrusted) proposes `(B, X', R', c', A', A'⁻¹)` per step; `lohCheck`
+recomputes everything and only checks inclusions. Two modes as before: `loh_cert%` (the steps as a
+literal, `decide +kernel`) and `lohSearch` inside the checked term (`native_decide`).
+
+**Fast evaluation.** Compiled code evaluates the expressions with `evalKO`, which is
+`@[implemented_by evalKFast]`: the hardware `Interval64` operations (C kernels) on the same
+`IExpr`, converted back to bit patterns, with a fallback to `evalK` for ill-formed input or NaN.
+`RealFP.evalKFast_eq` proves `evalKFast env e = evalK env e` (from `evalK_toI`), so the two agree bit
+for bit; the kernel and every soundness proof use `evalK`. Only `native_decide` trusts that the C
+kernels implement the `Interval64` specification (the same trust as the other native checks); the
+equality of the two evaluators is a theorem, not an assumption. Speed: the
+interval evaluation of the field and its derivatives is up to about 70× faster than the interpreted `evalK`
+(profiled on one pendulum step at order 4: the step's interval evaluations 72 ms → 1.7 ms; the Picard search 5.5 ms). `odeCheck` /
+`odeCheckC` still use `evalK`.
+
+### Examples (`RealFPMathlib/Examples/ODELohner.lean`)
+
+| theorem | system | check |
+|---|---|---|
+| `cos_sin_one_9` | `cos 1`, `sin 1` to `1e-8` from `y'' = -y` | kernel, order 6, 10 steps |
+| `pendulum_T10` | `θ'' = -sin θ`, `θ(0)=1`: every solution at `t = 10` (4 digits) and on `[0, 10]` | native, order 4, 200 steps |
+| `vanderpol_T10` | Van der Pol `μ = 1`, `y(0) = 2`: every solution at `t = 10` (6–7 digits) | native, order 4, 2000 steps |
+| `lorenz_T1` | Lorenz `σ=10, ρ=28, β=8/3` from `(15,15,36)` at `t = 1` (4 digits) | native, order 4, 1000 steps |
+
+### Before / after
+
+Enclosure at the final time against the 40-digit `mpmath.odefun` reference
+(`scripts/ode_reference.py`; the exact `cos`, `sin` for the harmonic oscillator); the reference
+lies inside every enclosure. "width" = `hi − lo` per component. "before" is `odeRun` (boxes, order
+2, `iters = 8`, `Interval64.KF.odeCheck`'s search), "after" is `lohSearch` (mode 1 = QR) plus
+`lohCheck`, both compiled (`lake exe`), one core, `evalK` for before and `evalKO` for after; time
+= search + check for after, search only for before.
+
+| system, `t₁` | before: N, widths, time | after: p, N, widths, time |
+|---|---|---|
+| harmonic, 2π | 1000, (8.0e-3, 8.0e-3), 2.4 s | 4, 200, (2.0e-7, 3.1e-7), 0.5 s; 6, 100, (4e-10, 6e-10), 0.3 s |
+| harmonic, 20 | 4000, (4.6e3, 4.6e3) (1000 steps: 7.6e4), 8 s | 4, 400, (7.4e-6, 6.3e-6), 1.4 s; 6, 200, (4e-8, 4e-8), 0.7 s |
+| harmonic, 100 | not attempted (blows up) | 6, 1000, (1.9e-7, 2.1e-7), 3.1 s |
+| pendulum, 10 | 10000, (2.4e-3, 2.0e-3), 114 s | 2, 2000, (1.1e-4, 1.9e-4), 6.2 s; 4, 200, (1.6e-5, 1.6e-5), 1.2 s; 4, 1000, (1.4e-8, 2.2e-8), 6.3 s |
+| Van der Pol, 4 | 4000, (7.7e-2, 2.6e-1), 26 s | 2, 2000, (2.4e-4, 2.0e-4), 5.5 s; 4, 400, (2.0e-6, 1.6e-6), 2.9 s |
+| Van der Pol, 5 | 5000, (1.2, 2.7), 32 s | 4, 1000, (2.4e-7, 2.3e-7), 6.9 s |
+| Van der Pol, 10 | 20000: fails (70 s) | 2, 4000, (2.9e-4, 3.1e-3), 9.9 s; 4, 2000, (6.9e-8, 8.3e-7), 13 s |
+| Lorenz, 1 | 10000: fails (67 s) | 2, 2000, (0.09, 0.04, 0.11), 15 s; 4, 1000, (2.4e-5, 9.5e-6, 3.0e-5), 19 s |
+
+References: harmonic 20: (0.4080820618, −0.9129452507); harmonic 100: (0.8623188723, 0.5063656411);
+pendulum 10: (−0.9989498146, −0.0420333775); Van der Pol 4: (−1.7417683244, 0.6246661637), 5:
+(−0.8370774503, 1.3070889378), 10: (−2.0083407826, 0.0329070659); Lorenz 1:
+(−6.9453541599, 2.9971546266, 35.1443503057). The earlier before-timings (table above) were under
+the interpreter and are slower still. The "before" harmonic-20 row shows the wrapping effect in its
+pure form (a box around a rotating state grows at every step); the QR step keeps the width at the
+discretization error. Order 2 with the Lohner step alone is already 20–300× narrower than boxes
+at half or fewer of the steps (pendulum 10, Van der Pol 4); order 4 needs 5–10× fewer steps than
+order 2 and gains 3–5 more digits.
+
+Kernel timing for `cos_sin_one_9` (order 6, 10 steps): part of the 40 s build of
+`Examples/ODELohner.lean` together with three native checks.
+
+### Limitations of `lohCheck`
+
+- Fixed uniform step; the uniform `h` and the order are inputs. No adaptive steps.
+- The Lie derivatives `L^q yₖ` (`q < p`, and `p` for the remainder) are symbolic `IExpr`s: their size
+  grows quickly with `p` and the dimension (Lorenz at order 4 takes 10 s for 1000 steps; higher orders were not tried), and `f`
+  must be differentiable on the a priori box (no `|·|`, `atan2`, zero denominators); otherwise the
+  step is rejected (the box checker falls back to Euler instead).
+- The mean value step uses the interval Jacobian of the Taylor map on `hull(X, c)` (the box, not
+  `c + A·R`), so the Jacobian is slightly pessimistic when the box is much wider than the
+  parallelepiped; no Taylor models. `A'` is a floating-point QR rounded to rationals, `A'⁻¹` exact.
+- Kernel mode is limited by the cost of kernel evaluation of the expressions, as before
+  (`sin`/`exp` fields: use native mode). In native mode the C interval kernels are trusted (as for
+  the other native checks); `evalKFast_eq` shows the dispatch itself adds nothing.
+- Chaotic systems still lose width exponentially (Lorenz over `t = 1` is fine; longer horizons
+  were not tried).
+
 ## Limitations
 
 - **Wrapping effect.** The state is an axis-aligned box and each step is an Euler / Taylor-2 box,
   so the error grows with the sensitivity of the flow: the global error is `O(h²)` per unit time
   (order 2) times the growth of the box under the dynamics. Rotations (harmonic oscillator) gain
   width from the box wrapping, and unstable or chaotic systems blow up quickly (see the table).
-  The remedy is a Lohner / QR step or Taylor models (not implemented), or smaller steps.
+  `odeCheck` keeps this behaviour; the remedy is `lohCheck` (above), which keeps `x = c + A·r`.
 - Fixed steps from a uniform grid (`odeGrid`); no adaptive step control (the grid is an input, so
   an untrusted search can pick it).
-- Order 1 or 2 only. The second-order step needs `f` to be differentiable on the whole a priori box
+- `odeCheck`: order 1 or 2 only (`lohCheck`: any order). The second-order step needs `f` to be differentiable on the whole a priori box
   (no `|·|`, no `atan2`, no zero denominators); otherwise the order-1 enclosure is used.
 - Initial value problems with a box of initial data (or a point); parameters are not boxed
   (put a parameter in the state with `p' = 0`).
