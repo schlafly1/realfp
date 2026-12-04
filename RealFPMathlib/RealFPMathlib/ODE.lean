@@ -503,6 +503,145 @@ theorem nextXi_sound (hn : fs.length = n) (ord : Nat) {a b : ℚ} (hab : (a : �
     rw [e2] at hm
     exact meet_mem e1.2 hm.2 e1.1 hm.1
 
+omit [ExtSem] in
+theorem findB_spec {T S : KI} {X : List KI} :
+    ∀ (k : Nat) (B0 B : List KI), findB fs T S X k B0 = some B → picardOK fs T S X B = true
+  | 0, _, _, h => by simp [findB] at h
+  | k + 1, B0, B, h => by
+    simp only [findB] at h
+    cases hc : picardOK fs T S X B0 with
+    | true =>
+      rw [hc] at h
+      simp only [Bool.cond_true, Option.some.injEq] at h
+      subst h; exact hc
+    | false =>
+      rw [hc] at h
+      simp only [Bool.cond_false] at h
+      exact findB_spec k _ _ h
+
+omit [ExtSem] in
+theorem nextX_getD {ord : Nat} {T0 T H : KI} {X B : List KI} {i : Nat} (hi : i < fs.length) :
+    (nextX fs ord T0 T H X B).getD i zeroK = nextXi fs ord T0 T H X B i := by
+  simp [nextX, List.getD_eq_getElem?_getD, hi]
+
+/-- One step of the run. -/
+theorem odeStep_sound (hn : fs.length = n) {ord iters : Nat} {a b : ℚ} (hab : (a : ℝ) < b)
+    {X B X' : List KI} (h : odeStep fs ord iters a b X = some (B, X'))
+    (hXw : ∀ K ∈ X, WF K) (hXl : X.length = n)
+    (hsol : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t)
+    (hx0 : InBox (x a) X) :
+    (∀ K ∈ B, WF K) ∧ B.length = n ∧ (∀ t ∈ Icc (a : ℝ) b, InBox (x t) B) ∧
+      (∀ K ∈ X', WF K) ∧ X'.length = n ∧ InBox (x b) X' := by
+  simp only [odeStep] at h
+  split at h
+  · exact absurd h (by simp)
+  · rename_i B1 hB1
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    have hP := findB_spec _ _ _ hB1
+    obtain ⟨hBw, hBl, hB⟩ := picard_sound hn hP hsol hx0
+    have hs := fun i : Fin n => nextXi_sound hn ord hab hXw hXl hBw hBl hsol hx0 hB i
+    refine ⟨hBw, hBl, hB, ?_, by simp [nextX, hn], fun i => ?_⟩
+    · apply all_wf_of_getD
+      intro i hi
+      have hi' : i < n := by simpa [nextX, hn] using hi
+      rw [nextX_getD (by omega)]
+      exact (hs ⟨i, hi'⟩).2
+    · rw [nextX_getD (by omega)]
+      exact (hs i).1
+
+omit [ExtTbl] [ExtSem] in
+theorem hullL_getD {A B : List KI} {i : Nat} (hA : i < A.length) (hB : i < B.length) :
+    (hullL A B).getD i zeroK = KI.hull (A.getD i zeroK) (B.getD i zeroK) := by
+  simp [hullL, List.getD_eq_getElem?_getD, hA, hB]
+
+omit [ExtTbl] [ExtSem] in
+theorem hullL_spec {A B : List KI} (hAw : ∀ K ∈ A, WF K) (hBw : ∀ K ∈ B, WF K)
+    (hAl : A.length = n) (hBl : B.length = n) :
+    (∀ K ∈ hullL A B, WF K) ∧ (hullL A B).length = n ∧
+      (∀ y : Fin n → ℝ, InBox y A → InBox y (hullL A B)) ∧
+      (∀ y : Fin n → ℝ, InBox y B → InBox y (hullL A B)) := by
+  have hl : (hullL A B).length = n := by simp [hullL, hAl, hBl]
+  have hg : ∀ i : Nat, i < n → (hullL A B).getD i zeroK = KI.hull (A.getD i zeroK) (B.getD i zeroK) :=
+    fun i hi => hullL_getD (by omega) (by omega)
+  refine ⟨all_wf_of_getD fun i hi => ?_, hl, fun y hy i => ?_, fun y hy i => ?_⟩
+  · rw [hg i (by omega)]; exact hull_wf (getD_wf hAw i) (getD_wf hBw i)
+  · rw [hg i i.2, hull_toI (getD_wf hAw i) (getD_wf hBw i)]
+    exact union_subset_toSet_hull _ _ (Or.inl (hy i))
+  · rw [hg i i.2, hull_toI (getD_wf hAw i) (getD_wf hBw i)]
+    exact union_subset_toSet_hull _ _ (Or.inr (hy i))
+
+omit [ExtSem] in
+/-- The final time is after the start. -/
+theorem odeRun_le {ord iters : Nat} :
+    ∀ (ts : List ℚ) (a : ℚ) (X tube : List KI) (te : ℚ) (Xf Tf : List KI),
+      odeRun fs ord iters a X tube ts = some (te, Xf, Tf) → (a : ℝ) ≤ te := by
+  intro ts
+  induction ts with
+  | nil =>
+    intro a X tube te Xf Tf h
+    simp only [odeRun, Option.some.injEq, Prod.mk.injEq] at h
+    rw [h.1]
+  | cons c ts ih =>
+    intro a X tube te Xf Tf h
+    simp only [odeRun] at h
+    cases hlt : decide (a < c) with
+    | false => rw [hlt] at h; simp at h
+    | true =>
+      rw [hlt] at h
+      simp only [Bool.cond_true] at h
+      have hac : (a : ℝ) < c := by exact_mod_cast (of_decide_eq_true hlt)
+      split at h
+      · exact absurd h (by simp)
+      · exact hac.le.trans (ih c _ _ te Xf Tf h)
+
+/-- **The run.** Every solution starting in `X` at `a` ends in `Xf` at the final time `te`, and
+stays in the tube `Tf` on `[a, te]`. -/
+theorem odeRun_sound (hn : fs.length = n) (ord iters : Nat) :
+    ∀ (ts : List ℚ) (a : ℚ) (X tube : List KI) (te : ℚ) (Xf Tf : List KI),
+      odeRun fs ord iters a X tube ts = some (te, Xf, Tf) →
+      (∀ K ∈ X, WF K) → X.length = n → (∀ K ∈ tube, WF K) → tube.length = n →
+      (∀ t ∈ Icc (a : ℝ) te, HasDerivAt x (odeField fs t (x t)) t) →
+      InBox (x a) X → InBox (x a) tube →
+      (a : ℝ) ≤ te ∧ InBox (x te) Xf ∧ (∀ y : Fin n → ℝ, InBox y tube → InBox y Tf) ∧
+        (∀ t ∈ Icc (a : ℝ) te, InBox (x t) Tf) := by
+  intro ts
+  induction ts with
+  | nil =>
+    intro a X tube te Xf Tf h _ _ _ _ _ hx0 hxt
+    simp only [odeRun, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    refine ⟨le_rfl, hx0, fun y hy => hy, fun t ht => ?_⟩
+    have : t = a := le_antisymm ht.2 ht.1
+    rw [this]; exact hxt
+  | cons b ts ih =>
+    intro a X tube te Xf Tf h hXw hXl hTw hTl hsol hx0 hxt
+    simp only [odeRun] at h
+    cases hlt : decide (a < b) with
+    | false => rw [hlt] at h; simp at h
+    | true =>
+      rw [hlt] at h
+      simp only [Bool.cond_true] at h
+      have hab : a < b := of_decide_eq_true hlt
+      have hab' : (a : ℝ) < b := by exact_mod_cast hab
+      split at h
+      · exact absurd h (by simp)
+      · rename_i B X' hst
+        -- the run from `b` needs `b ≤ te` first: get it from a weak induction on the rest
+        have hrest := ih b X' (hullL tube B) te Xf Tf h
+        -- need the solution on `[a, b]`; `b ≤ te` comes from the tail run
+        have hbte : (b : ℝ) ≤ te := odeRun_le ts b X' (hullL tube B) te Xf Tf h
+        have hsolab : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t :=
+          fun t ht => hsol t ⟨ht.1, ht.2.trans hbte⟩
+        obtain ⟨hBw, hBl, hB, hX'w, hX'l, hxb⟩ := odeStep_sound hn hab' hst hXw hXl hsolab hx0
+        obtain ⟨hHw, hHl, hHA, hHB⟩ := hullL_spec hTw hBw hTl hBl
+        obtain ⟨-, hxe, hmono, htube⟩ := hrest hX'w hX'l hHw hHl
+          (fun t ht => hsol t ⟨hab'.le.trans ht.1, ht.2⟩) hxb (hHB _ (hB b ⟨hab'.le, le_rfl⟩))
+        refine ⟨hab'.le.trans hbte, hxe, fun y hy => hmono y (hHA y hy), fun t ht => ?_⟩
+        rcases le_total t b with htb | htb
+        · exact hmono _ (hHB _ (hB t ⟨ht.1, htb⟩))
+        · exact htube t ⟨htb, ht.2⟩
+
 end step
 
 end RealFP
