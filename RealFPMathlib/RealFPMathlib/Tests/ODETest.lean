@@ -3,6 +3,7 @@ Tests for the ODE checker: accepted and rejected certificates, and the shape che
 -/
 import RealFPMathlib.ODE
 import RealFPMathlib.ODELohner
+import Interval64.Kernel.ODEPolyCert
 
 open Interval64.KF
 
@@ -119,5 +120,37 @@ example : lipOK [.var 1] 0 1 [(0, 3)] 1 2 = false := by decide +kernel
 example : lipOK [.var 1] 0 1 [(0, 3), (0, 3)] 1 3 = false := by decide +kernel
 -- lipOK fails where the field is undefined on the tube (1/x at 0)
 example : lipOK [.inv (.var 1)] 0 1 [(-1, 1)] 100 100 = false := by decide +kernel
+
+/-! ### Polynomial fields (`lohCheckP`) -/
+
+-- accepted: x' = x to order 12 with steps from [1/2, 1/4]: e to 10⁻¹⁰
+example : lohCheckP [.var 1] 12 0 [1 / 2, 1 / 4] [(1, 1)]
+    (loh_certP% [.var 1] 12 1 8 0 1 [1 / 2, 1 / 4] 1e-12 [(1, 1)] 100) 1
+    [(27182818284 / 10000000000, 27182818286 / 10000000000)] [(9 / 10, 3)] = true := by
+  decide +kernel
+-- rejected: a wrong goal, a wrong final time, a changed step, order 0
+example : lohCheckP [.var 1] 12 0 [1 / 2, 1 / 4] [(1, 1)]
+    (loh_certP% [.var 1] 12 1 8 0 1 [1 / 2, 1 / 4] 1e-12 [(1, 1)] 100) 1
+    [(27182818285 / 10000000000, 27182818286 / 10000000000)] [] = false := by decide +kernel
+example : lohCheckP [.var 1] 12 0 [1 / 2, 1 / 4] [(1, 1)]
+    (loh_certP% [.var 1] 12 1 8 0 1 [1 / 2, 1 / 4] 1e-12 [(1, 1)] 100) 2
+    [(0, 100)] [] = false := by decide +kernel
+example : lohCheckP [.var 1] 12 0 [1 / 2, 1 / 4] [(1, 1)]
+    ((loh_certP% [.var 1] 12 1 8 0 1 [1 / 2, 1 / 4] 1e-12 [(1, 1)] 100).modifyHead
+      fun s => (s.1 + 1, s.2)) 1 [(0, 100)] [] = false := by decide +kernel
+example : lohCheckP [.var 1] 0 0 [1 / 2, 1 / 4] [(1, 1)]
+    (loh_certP% [.var 1] 12 1 8 0 1 [1 / 2, 1 / 4] 1e-12 [(1, 1)] 100) 1
+    [(0, 100)] [] = false := by decide +kernel
+-- the same certificate for the order-12 checker is rejected at order 2
+example : lohCheckP [.var 1] 2 0 [1 / 2, 1 / 4] [(1, 1)]
+    (loh_certP% [.var 1] 12 1 8 0 1 [1 / 2, 1 / 4] 1e-12 [(1, 1)] 100) 1
+    [(0, 100)] [] = false := by decide +kernel
+-- rejected: a field that is not a polynomial
+example : lohCheckP [.sin (.var 1)] 4 0 [1 / 2] [(1, 1)] [] 0 [(0, 2)] [] = false := by
+  decide +kernel
+-- polynomial arithmetic: (y₀ + 2)² - y₀² = 4 y₀ + 4, and d/dy₀ of it is 4
+example : pClean (pAdd (pPow (pAdd (pVar 0) (pConst 2)) 2) (pScale (-1) (pPow (pVar 0) 2))) =
+    [(4, [1]), (4, [])] := by decide +kernel
+example : pDeriv [(4, []), (4, [1])] 0 = [(4, [0])] := by decide +kernel
 
 end RealFP.Tests.ODE

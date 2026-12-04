@@ -50,6 +50,7 @@ import RealFPMathlib.Examples.Sparse
 import RealFPMathlib.Examples.ODE
 import RealFPMathlib.Examples.ODELohner
 import RealFPMathlib.Examples.ODEExist
+import RealFPMathlib.Examples.ODEPoly
 import RealFPMathlib.Examples.LinSV
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo
