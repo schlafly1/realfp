@@ -297,6 +297,74 @@ Adaptive steps matter most where the needed step changes along the orbit (Lorenz
 Van der Pol (`μ = 1`) and the pendulum a well-chosen uniform step is about as good. The step sizes
 the search picked are recorded in the certificate and only checked.
 
+## Polynomial fields, high order (`lohCheckP`, `RealFPMathlib/ODEPoly.lean`)
+
+For chaotic systems the width of a `lohCheck`/`lohCheckV` enclosure is the accumulated local
+Taylor error times the growth of the flow (Lorenz, order 4, `h = 1/1000`: the remainder box is
+`1e-9 … 1e-8` per step, the rounding of `φ(c)` about `1e-14`, and the interval Jacobian adds
+little). So the lever is a much higher Taylor order, and the symbolic Lie derivatives of
+`lohCheck` grow too fast for that (order 6: about 10⁴ nodes for the Lorenz remainder).
+
+`Interval64.KF.lohCheckP fs p t0 hs bs0 cs t1 goal tube` has the same inputs and meaning as
+`lohCheckV`, but **only accepts polynomial fields**: every `fᵢ` must be built from `var`, `rat`,
+`+`, `-`, `·`, negation and natural powers (`polyOf`; otherwise the check returns `false`).
+The Lie derivatives `L^q yₖ` are then sparse polynomials with rational coefficients (collected
+monomials, computed once per run), the Taylor map `φ`, the remainder `h^p/p!·L^p yₖ` and the
+partials `∂φₖ/∂yⱼ` are polynomials, and each is turned into an expression whose coefficients are
+variables, evaluated on `K ++ env` where `K` holds the coefficients as intervals (rounded once per
+step size, not at every evaluation). The step check is otherwise that of `lohCheckV`: Picard box,
+`R' ⊇ A'⁻¹(φ(c) − c' + E) + (A'⁻¹·J·A)·R`, `X'`, `A'·A'⁻¹ = I`; no domain checks are needed.
+Search: `lohSearchP` (adaptive, as `lohSearchV`); elaborator `loh_certP%` (kernel mode).
+
+Theorems (standard axioms only):
+
+- `polyOf_sound`: the polynomial of an expression has the same real value.
+- `evalP_hasDeriv` (chain rule), `poly_lie_along` (along a solution `d/dt P(t, x(t)) = (L P)(t,
+  x(t))`), `poly_taylor` (Taylor–Lagrange of any order with the polynomial Lie derivatives).
+- `ce_mem`: the interval evaluation with constants in the environment encloses the polynomial.
+- `poly_mvt_box`, `poly_mvt_shift`: mean value theorem on a box with the polynomial partials.
+- `lohStepP_sound`, `lohRunP_sound`, `lohP_sound`: the same statement as `lohV_sound` (every
+  solution starting in `bs0` ends in `goal`, stays in `tube` if one is given).
+- `RealFPMathlib/ODEPolyExist.lean`: `lohP_follow`, `lohP_unique`, `lohP_exists`,
+  `lohP_exists_unique` (as for `lohCheckV`, with a nonempty tube and `lipOK`).
+
+Examples (`RealFPMathlib/Examples/ODEPoly.lean`): `harmonic_exuP` (kernel, order 10, steps `1/4`,
+`1/8`: `x(1)` to `1e-9`, unique solution); `lorenz_T10` (native, order 16: every Lorenz solution
+from `(15, 15, 36)` is at `t = 10` in a box of width `3e-5`, the computed enclosure has width
+`2.5e-6`); `lorenz_exu10` (existence, uniqueness and the tube `[-20,20]×[-25,25]×[5,45]` on
+`[0, 10]`, `lipOK` with `M = 25`, `L = 700`).
+
+### High order: measurements
+
+Compiled, search + check (`lohSearchP` + `lohCheckP`), adaptive with `hs = dyadicSteps H 6`.
+Before = best `lohCheckV`/`lohCheck` runs above (`bench_phase4`). The high-precision reference
+(`scripts/lorenz_reference.py`, `scripts/rossler_reference.py`: Taylor series in mpmath, 80/60
+digits; agrees with `mpmath.odefun` at Lorenz `t = 1, 2, 3, 5` to 20 digits) lies inside every box.
+
+| system, `t₁` | before: p, steps, widths, time | `lohCheckP`: p, `H`, `tol`, steps, widths, time |
+|---|---|---|
+| Lorenz, 1 | 4, 1505, (6.3e-6, 2.1e-6, 7.9e-6), 23 s | 12, 1/50, 1e-14, 371, (4.4e-11, 1.6e-11, 5.6e-11), 5.6 s; 16, 1/50, 1e-16, 231, (3.0e-11, 1.1e-11, 3.8e-11), 7.4 s |
+| Lorenz, 2 | 4, 4535, (5.2e-7, 7.1e-7, 8.6e-7), 69 s | 12, 734, (4.6e-11, 6.4e-11, 6.4e-11), 10 s; 16, 466, (2.6e-11, 3.6e-11, 3.9e-11), 14 s |
+| Lorenz, 3 | 4, 6588, (1.3e-5, 1.8e-5, 2.4e-5), 96 s | 12, 1070, (1.1e-9, 1.5e-9, 2.0e-9), 15 s; 16, 685, (6.7e-10, 9.2e-10, 1.2e-9), 19 s |
+| Lorenz, 5 | 4, 20084, (1.2e-6, 1.8e-6, 2.4e-6), 361 s | 12, 1833, (9.7e-10, 1.5e-9, 2.0e-9), 24 s; 16, 1186, (6.2e-10, 9.9e-10, 1.3e-9), 32 s |
+| Lorenz, 10 | not reached | 16, 2341, (1.4e-6, 2.5e-6, 1.6e-6), 62 s |
+| Lorenz, 15 | — | 16, 3560, (1.4e-5, 2.4e-5, 1.2e-5), 96 s |
+| Lorenz, 16 | — | 20, 2501, (7.1e-6, 2.4e-5, 1.5e-5), 137 s |
+| Lorenz, 18 | — | 20, 2810, (1.0e-4, 1.6e-4, 1.7e-4), 159 s |
+| Lorenz, 19 | — | 20, 2954, (8.4e-4, 1.4e-3, 1.0e-3), 162 s; 24, 2134, (6.4e-4, 1.0e-3, 7.7e-4), 238 s |
+| Lorenz, 20 | — | 24, 2258, (1.4e-3, 3.3e-3, 3.7e-4), 252 s |
+| Rössler, 10 / 20 / 50 | not run | 12, `H = 1/5`, 1e-14: 345 / 825 / 2399 steps, max width 7.7e-13 / 6.0e-12 / 7.6e-10, 7.5 / 18 / 46 s |
+| Van der Pol, 20 | 4, 3955, (7.5e-8, 1.9e-6), 24 s | 12, `H = 1/2`, 986, (8.0e-14, 1.7e-12), 5.6 s |
+| harmonic, 100 | 6, 800, (7.2e-7, 8.0e-7), 2.0 s | 16, `H = 2`, 200, (8.4e-14, 8.2e-14), 0.5 s |
+
+`H = 1/50` per unit time for Lorenz (`H = T/(50T)`), `p = 20/24` use `tol = 1e-18`.
+**Lorenz stays under width `1e-3` up to `t = 18`** (max width `1.7e-4`); at `t = 19` the best run
+is at `1.0e-3`. From `t ≈ 2` on the width grows like the flow's own sensitivity
+(about `e^{0.9 t}`) from a floor of about `1e-11` set by double rounding (the width at `t = 1, 2`
+hardly changes with `p` or `tol`); going much further needs more than double precision.
+Rössler (from `(1, 1, 1)`, `a = b = 1/5`, `c = 5.7`) is mildly chaotic: `7.6e-10` at `t = 50`.
+The pendulum is not polynomial (`sin`): it keeps using `lohCheckV`.
+
 ## Limitations
 
 - **Wrapping effect.** The state is an axis-aligned box and each step is an Euler / Taylor-2 box,
@@ -311,6 +379,12 @@ the search picked are recorded in the certificate and only checked.
 - Initial value problems with a box of initial data (or a point); parameters are not boxed
   (put a parameter in the state with `p' = 0`).
 - Kernel mode is slow for transcendental right-hand sides (see above); use native mode.
-- Existence and uniqueness are proved for `lohCheckV` with a tube and `lipOK`
-  (`lohV_exists_unique`); not for `odeCheck`/`odeCheckC`/`lohCheck` (uniform steps), though the
+- `lohCheckP` (high order) accepts polynomial fields only; transcendental fields use
+  `lohCheckV` (symbolic Lie derivatives, practical to order about 6).
+- Chaotic systems: with `lohCheckP` the width starts at about `1e-11` (double rounding) and then
+  grows with the flow's sensitivity; Lorenz from `(15, 15, 36)` stays under `1e-3` to `t = 18`.
+  More would need higher-precision arithmetic in the step. No Taylor models: the initial box enters
+  through the interval Jacobian on the hull box (fine for point or small initial boxes).
+- Existence and uniqueness are proved for `lohCheckV` and `lohCheckP` with a tube and `lipOK`
+  (`lohV_exists_unique`, `lohP_exists_unique`); not for `odeCheck`/`odeCheckC`/`lohCheck` (uniform steps), though the
   same proof applies (a uniform run is a `lohCheckV` run with one step size).

@@ -34,6 +34,14 @@ between minor versions.
   uniqueness (`ODE_solution_unique_of_mem_Icc_right`, Lipschitz constant `n·M` from the checked
   Jacobian) and the enclosure. Examples `harmonic_exu` (kernel), `pendulum_exu` (native). Van der
   Pol to `t = 20` and Lorenz to `t = 5` (widths in docs/ODE.md).
+- **ODE: high-order steps for polynomial fields, chaotic systems** (branch `wip-ode`).
+  `lohCheckP` (+ `lohSearchP`, `loh_certP%`) takes Lie derivatives as sparse rational polynomials
+  (constants evaluated once, kept in the environment), so orders 12–24 are cheap; polynomial fields
+  only. `RealFP.lohP_sound` (same statement as `lohV_sound`) and `lohP_exists_unique`
+  (`RealFPMathlib/ODEPoly.lean`, `ODEPolyExist.lean`), standard axioms. Lorenz widths at
+  `t = 1 / 5`: `7.9e-6 → 3.8e-11` (23 s → 7 s), `2.4e-6 → 1.3e-9` (361 s → 32 s); under `1e-3`
+  up to `t = 18`. Examples: harmonic (kernel), Lorenz to `t = 10` with existence and uniqueness
+  (native). Rössler to `t = 50` at `7.6e-10`.
 - **Trust story made explicit.** README headline and `docs/SOUNDNESS.md` now say which features
   are kernel-checked and which are `native_decide` only: new per-feature table
   ([docs/SOUNDNESS.md](docs/SOUNDNESS.md#which-features-the-kernel-checks)); the native trust
