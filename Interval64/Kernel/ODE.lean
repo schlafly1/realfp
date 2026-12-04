@@ -163,11 +163,11 @@ def allInRat (Ks : List KI) (bs : List (Rat × Rat)) : Bool :=
 `x(t) ∈ tube` for all `t ∈ [t₀, t1]`. Pass `tube = []` to skip the tube check. -/
 def odeCheck (fs : List IExpr) (ord iters : Nat) (t0 : Rat) (bs0 : List (Rat × Rat))
     (ts : List Rat) (t1 : Rat) (goal tube : List (Rat × Rat)) : Bool :=
-  Nat.beq bs0.length fs.length &&
+  Nat.beq bs0.length fs.length && Nat.beq goal.length fs.length &&
   match odeRun fs ord iters t0 (boxes bs0) (boxes bs0) ts with
   | none => false
   | some (te, X, Tb) =>
     decide (te = t1) && allInRat X goal &&
-      (tube.isEmpty || allInRat Tb tube)
+      (tube.isEmpty || (Nat.beq tube.length fs.length && allInRat Tb tube))
 
 end Interval64.KF

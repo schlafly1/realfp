@@ -644,4 +644,82 @@ theorem odeRun_sound (hn : fs.length = n) (ord iters : Nat) :
 
 end step
 
+/-! ### The checker -/
+
+omit [ExtTbl] [ExtSem] in
+theorem boxes_length (bs : List (ℚ × ℚ)) : (boxes bs).length = bs.length := by
+  induction bs with
+  | nil => rfl
+  | cons b t ih => simp [boxes, ih]
+
+omit [ExtTbl] [ExtSem] in
+theorem boxes_getD : ∀ (bs : List (ℚ × ℚ)) (i : Nat), i < bs.length →
+    (boxes bs).getD i zeroK = KI.ofRatInterval (bs.getD i (0, 0)).1 (bs.getD i (0, 0)).2
+  | [], _, h => by simp at h
+  | b :: t, 0, _ => by simp [boxes]
+  | b :: t, i + 1, h => by
+    simp only [boxes, List.getD_cons_succ]
+    exact boxes_getD t i (by simpa using h)
+
+omit [ExtTbl] [ExtSem] in
+theorem inBox_boxes {n : ℕ} {bs : List (ℚ × ℚ)} (hl : bs.length = n) {y : Fin n → ℝ}
+    (hy : ∀ i : Fin n, ((bs.getD i (0, 0)).1 : ℝ) ≤ y i ∧ y i ≤ (bs.getD i (0, 0)).2) :
+    InBox y (boxes bs) := fun i => by
+  rw [boxes_getD bs i (by omega)]
+  exact mem_ofRatIntervalK (hy i).1 (hy i).2
+
+omit [ExtTbl] [ExtSem] in
+theorem allInRat_sound {Ks : List KI} {bs : List (ℚ × ℚ)} (h : allInRat Ks bs = true)
+    {n : ℕ} (hl : bs.length = n) {y : Fin n → ℝ} (hy : InBox y Ks) :
+    ∀ i : Fin n, ((bs.getD i (0, 0)).1 : ℝ) ≤ y i ∧ y i ≤ (bs.getD i (0, 0)).2 := by
+  simp only [allInRat, Bool.and_eq_true, List.all_eq_true, id] at h
+  obtain ⟨hlen, hall⟩ := h
+  have hKl : Ks.length = bs.length := Nat.eq_of_beq_eq_true hlen
+  intro i
+  have hi1 : (i : ℕ) < Ks.length := by omega
+  have hi2 : (i : ℕ) < bs.length := by omega
+  have hz : (i : ℕ) < (List.zipWith inRat Ks bs).length := by simp; omega
+  have hr := hall _ (List.getElem_mem hz)
+  rw [List.getElem_zipWith] at hr
+  simp only [inRat, Bool.and_eq_true] at hr
+  obtain ⟨⟨hw, hge⟩, hle⟩ := hr
+  have hK : Ks.getD i zeroK = Ks[(i : ℕ)] := by simp [List.getD_eq_getElem?_getD, hi1]
+  have hb : bs.getD i (0, 0) = bs[(i : ℕ)] := by simp [List.getD_eq_getElem?_getD, hi2]
+  have hyi := hy i
+  rw [hK] at hyi
+  rw [hb]
+  exact ⟨gGe_sound _ _ (wfK_wf hw) hge _ hyi, gLe_sound _ _ (wfK_wf hw) hle _ hyi⟩
+
+/-- **Soundness of `odeCheck`.** If the checker accepts, then for **every** `x` solving
+`x' = odeField fs t x` on `[t₀, t₁]` with `x(t₀)` in the initial box `bs0`:
+`x(t₁)` lies in the box `goal`, and (when `tube ≠ []`) `x(t)` lies in `tube` for all
+`t ∈ [t₀, t₁]`. -/
+theorem ode_sound {fs : List IExpr} {ord iters : Nat} {t0 : ℚ} {bs0 : List (ℚ × ℚ)}
+    {ts : List ℚ} {t1 : ℚ} {goal tube : List (ℚ × ℚ)}
+    (h : odeCheck fs ord iters t0 bs0 ts t1 goal tube = true) {n : ℕ} (hn : fs.length = n)
+    (x : ℝ → Fin n → ℝ)
+    (hsol : ∀ t ∈ Icc (t0 : ℝ) t1, HasDerivAt x (odeField fs t (x t)) t)
+    (hx0 : ∀ i : Fin n, ((bs0.getD i (0, 0)).1 : ℝ) ≤ x t0 i ∧ x t0 i ≤ (bs0.getD i (0, 0)).2) :
+    (∀ i : Fin n, ((goal.getD i (0, 0)).1 : ℝ) ≤ x t1 i ∧ x t1 i ≤ (goal.getD i (0, 0)).2) ∧
+    (tube ≠ [] → ∀ t ∈ Icc (t0 : ℝ) t1, ∀ i : Fin n,
+      ((tube.getD i (0, 0)).1 : ℝ) ≤ x t i ∧ x t i ≤ (tube.getD i (0, 0)).2) := by
+  simp only [odeCheck, Bool.and_eq_true] at h
+  obtain ⟨⟨hlen, hglen⟩, h⟩ := h
+  have hbl : bs0.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hlen
+  have hgl : goal.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hglen
+  split at h
+  · exact absurd h (by simp)
+  · rename_i te Xf Tf hrun
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, hgoal⟩, htube⟩ := h
+    have hwf := boxes_wf bs0
+    have hl : (boxes bs0).length = n := by rw [boxes_length, hbl]
+    have hxb := inBox_boxes hbl hx0
+    obtain ⟨-, hxe, -, htb⟩ := odeRun_sound hn ord iters ts t0 _ _ te Xf Tf hrun hwf hl hwf hl
+      hsol hxb hxb
+    refine ⟨allInRat_sound hgoal hgl hxe, fun hne t ht => ?_⟩
+    rcases htube with he | ht'
+    · exact absurd (List.isEmpty_iff.1 he) hne
+    · exact allInRat_sound ht'.2 (by rw [← hn]; exact Nat.eq_of_beq_eq_true ht'.1) (htb t ht)
+
 end RealFP
