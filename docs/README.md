@@ -7,6 +7,7 @@
 - [Comparisons](COMPARISONS.md) — measured comparisons with FloatLib, LeanCert, and two research showcases
 - [Limitations](LIMITATIONS.md) — known gaps (not soundness bugs), including the limits of precision 128
 - [Verified linear algebra](LINALG.md) — certified `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures (Gershgorin, spectral radius, Hurwitz, Schur) for nonsymmetric ones; multithreaded CPU kernels; benchmarks against interval Gaussian elimination and naive Gershgorin
+- [Verified ODE enclosures](ODE.md) — first-order vector systems `x' = f(t, x)` (second order by reduction): every solution's value at a time and on a whole range, Picard a priori boxes + Euler/Taylor-2 steps, theorem in terms of Mathlib's `HasDerivAt`; on `main`, not yet in a release
 - [Sum-of-squares certificates](SOS.md) — `realfp_sos`: exact rational SOS / Positivstellensatz certificates for polynomial inequalities; the `sos/` search tool
 - [Finite sums](FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: bounds on `∑ i ∈ Finset.range N, f i` for concrete `N`, kernel or native, pairwise-tree enclosures, harmonic/Basel/`exp`/`sin` examples
 - [Eventual bounds](EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: `∀ n ≥ N`, `∀ x ≥ X`, `∀ᶠ`, `∃ N` bounds; half-line certificates, `log`/`exp`/`1/t` substitutions, step method for sums and factorials, least cut-off; limits and LeanCert comparison

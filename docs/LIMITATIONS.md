@@ -131,6 +131,14 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   binary64 eigenvectors limits the smallest Hilbert eigenvalues: `H₁₁` is certified
   positive definite, `H₁₂` and larger get a slightly negative lower bound on `λ_min`.
 
+## ODE enclosures
+- Boxes only (axis-aligned), order 1 or 2 Taylor steps on a fixed uniform grid: wrapping makes
+  rotations and unstable flows lose width quickly (harmonic oscillator over one period: width
+  `8e-3` with 1000 steps; Van der Pol beyond `t ≈ 4` fails or blows up with a few thousand steps).
+  No Lohner / QR step, no Taylor models, no adaptive steps. Kernel mode (`decide +kernel`) is slow
+  for `sin`/`exp` right-hand sides; use `native_decide`. No existence/uniqueness theorem.
+  Details: [ODE.md](ODE.md#limitations).
+
 ## Tooling and API
 - Plain `lake env lean` needs `--load-dynlib` and `--plugin` flags for the C runtime; without them
   tactics give a clear error, but `#eval` gives Lean's own error.

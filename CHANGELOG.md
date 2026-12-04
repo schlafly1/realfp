@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **Verified ODE enclosures** ([docs/ODE.md](docs/ODE.md)). First-order vector systems
+  `x' = f(t, x)`: `Interval64.KF.odeCheck` / `odeCheckC` (+ `ode_cert%`) and the Mathlib theorems
+  `RealFP.ode_sound` / `odeC_sound` (every solution `x` with `HasDerivAt x (f t (x t)) t` and
+  `x t₀` in the initial box stays in the computed tube on `[t₀, t₁]` and ends in the goal box),
+  built from `picard_sound` (a priori boxes, first-exit argument), `nextXi_sound` (Euler and
+  Taylor-2 end boxes, `IExpr.tdiff` chain rule) and `taylor2_exists`. Second-order helper
+  `ode2Fs` / `ode2_field`. Examples: `x' = x`, harmonic oscillator (kernel), pendulum, Van der Pol
+  (native). Boxes only: wrapping limits long or unstable runs.
 - **Trust story made explicit.** README headline and `docs/SOUNDNESS.md` now say which features
   are kernel-checked and which are `native_decide` only: new per-feature table
   ([docs/SOUNDNESS.md](docs/SOUNDNESS.md#which-features-the-kernel-checks)); the native trust
