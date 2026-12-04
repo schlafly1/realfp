@@ -2,6 +2,7 @@
 Tests for the ODE checker: accepted and rejected certificates, and the shape checks.
 -/
 import RealFPMathlib.ODE
+import RealFPMathlib.ODELohner
 
 open Interval64.KF
 
@@ -43,6 +44,52 @@ example : odeCheckC [.var 1] 2 0 [(1, 1)] (odeGrid 0 1 20)
   decide +kernel
 -- certificate mode rejects an empty certificate
 example : odeCheckC [.var 1] 2 0 [(1, 1)] (odeGrid 0 1 20) [] 1 [(0, 10)] [] = false := by
+  decide +kernel
+
+/-! ### Lohner / Taylor-`p` checker (`lohCheck`) -/
+
+-- accepted: x' = x, order 4, 5 steps
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)] (loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5) 1
+    [(2718 / 1000, 27186 / 10000)] [] = true := by decide +kernel
+-- rejected: bound too tight
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)] (loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5) 1
+    [(271828182 / 100000000, 271828183 / 100000000)] [] = false := by decide +kernel
+-- rejected: wrong value
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)] (loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5) 1
+    [(2, 27 / 10)] [] = false := by decide +kernel
+-- rejected: final time is not `t₀ + N·h`
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)] (loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5) 2
+    [(0, 100)] [] = false := by decide +kernel
+-- rejected: order 0
+example : lohCheck [.var 1] 0 0 (1 / 5) [(1, 1)] (loh_cert% [.var 1] 1 1 8 0 (1 / 5) [(1, 1)] 5) 1
+    [(0, 100)] [] = false := by decide +kernel
+-- rejected: wrong number of initial / goal boxes
+example : lohCheck hoFs 4 0 (1 / 5) [(1, 1)] [] 0 [(0, 2), (-2, 2)] [] = false := by
+  decide +kernel
+example : lohCheck hoFs 4 0 (1 / 5) [(1, 1), (0, 0)] [] 0 [(0, 2)] [] = false := by
+  decide +kernel
+-- no steps: the initial box itself
+example : lohCheck hoFs 4 0 (1 / 5) [(1, 1), (0, 0)] [] 0 [(1, 1), (0, 0)] [] = true := by
+  decide +kernel
+-- order 1 (Euler map, remainder `h·f(B)`) with a wider goal
+example : lohCheck [.var 1] 1 0 (1 / 20) [(1, 1)] (loh_cert% [.var 1] 1 1 8 0 (1 / 20) [(1, 1)] 20)
+    1 [(25 / 10, 29 / 10)] [] = true := by decide +kernel
+-- harmonic oscillator, order 4, 5 steps: cos 1, -sin 1
+example : lohCheck hoFs 4 0 (1 / 5) [(1, 1), (0, 0)]
+    (loh_cert% hoFs 4 1 8 0 (1 / 5) [(1, 1), (0, 0)] 5) 1
+    [(5402 / 10000, 5404 / 10000), (-8416 / 10000, -8414 / 10000)] [] = true := by decide +kernel
+-- tube: accepted, and rejected when it misses the start
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)] (loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5) 1
+    [(2718 / 1000, 27186 / 10000)] [(9 / 10, 3)] = true := by decide +kernel
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)] (loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5) 1
+    [(2718 / 1000, 27186 / 10000)] [(15 / 10, 3)] = false := by decide +kernel
+-- tampered certificates are rejected: a wrong end box, a matrix that is not the inverse
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)]
+    ((loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5).modifyHead
+      fun s => (s.1, [KI.ofRatInterval 5 6], s.2.2)) 1 [(0, 100)] [] = false := by decide +kernel
+example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)]
+    ((loh_cert% [.var 1] 4 1 8 0 (1 / 5) [(1, 1)] 5).modifyHead
+      fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, [[2]], [[1]])) 1 [(0, 100)] [] = false := by
   decide +kernel
 
 end RealFP.Tests.ODE

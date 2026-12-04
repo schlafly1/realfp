@@ -272,8 +272,12 @@ def lohSearchStep (fs : List IExpr) (D : LohData) (mode iters : Nat) (a b : Rat)
     let (A', Ai') := match invQ n A1 with
       | some Ai => (A1, Ai)
       | none => (idM n, idM n)
-    let R' := (lohBoxes n D a b X c A R B [] c' A' Ai').1
-    let X' := (lohBoxes n D a b X c A R B R' c' A' Ai').2
+    -- the same computations as `lohBoxes` (so the checker's inclusions hold exactly)
+    let envR := P ++ E ++ R ++ J
+    let R' := (List.range n).map fun i => evalKO envR (rexpE n A Ai' c' i)
+    let X' := (List.range n).map fun i =>
+      KI.meet (evalKO R' (affE n c' A' i))
+        (evalKO [evalKO (T0 :: X) (D.phi.getD i (.rat 0)), E.getD i zeroK] (.add (.var 0) (.var 1)))
     some (B, X', R', c', A', Ai')
 
 /-- The search: `N` steps of size `h` from `t0`. -/
