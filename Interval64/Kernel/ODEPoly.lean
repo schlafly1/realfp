@@ -123,14 +123,23 @@ structure LohDataP where
 def liePolys (F : List Poly) (p : Nat) : List (List Poly) :=
   (List.range F.length).map fun k => (List.range (p + 1)).map fun q => pIter F q (pVar (k + 1))
 
+/-- Taylor polynomial of coordinate `k` from the Lie polynomials `Ls[k][q] = L^q yₖ`. -/
+def phiL (Ls : List (List Poly)) (p : Nat) (h : Rat) (k : Nat) : Poly :=
+  pClean ((List.range p).foldl
+    (fun acc q => pAdd acc (pScale (h ^ q / (factN q : Rat)) ((Ls.getD k []).getD q []))) [])
+
+/-- Remainder polynomial of coordinate `k`. -/
+def remL (Ls : List (List Poly)) (p : Nat) (h : Rat) (k : Nat) : Poly :=
+  pScale (h ^ p / (factN p : Rat)) ((Ls.getD k []).getD p [])
+
 /-- `lohDataP` from precomputed Lie polynomials `Ls[k][q]`. -/
 def lohDataPL (n : Nat) (Ls : List (List Poly)) (p : Nat) (h : Rat) : LohDataP :=
-  let phis := (List.range n).map fun k => pClean ((List.range p).foldl
-    (fun acc q => pAdd acc (pScale (h ^ q / (factN q : Rat)) ((Ls.getD k []).getD q []))) [])
+  let phis := (List.range n).map (phiL Ls p h)
   { phi := phis.map toCE
-    rem := (List.range n).map fun k =>
-      toCE (pScale (h ^ p / (factN p : Rat)) ((Ls.getD k []).getD p []))
+    rem := (List.range n).map fun k => toCE (remL Ls p h k)
     dphi := (List.range (n * n)).map fun q => toCE (pDeriv (phis.getD (q / n) []) (q % n + 1)) }
+
+variable [ExtTbl]
 
 /-- Evaluate a `CE` on a base environment. -/
 def ceval (env : List KI) (e : CE) : KI := evalKO (e.2.2 ++ env) e.1
