@@ -160,7 +160,7 @@ theorem taylor_partial_deriv {g : ℕ → ℝ → ℝ} {b t : ℝ} :
       have hb : HasDerivAt (fun s => (b - s) ^ (m + 1))
           (((m + 1 : ℕ) : ℝ) * (b - t) ^ m * (-1)) t := by
         have := ((hasDerivAt_id' t).const_sub b).pow (m + 1)
-        convert this using 1
+        convert this using 1; simp
       have := (hb.div_const ((m + 1).factorial : ℝ)).mul (h (m + 1) le_rfl)
       convert this using 1; ring
     have h3 := h1.add h2
@@ -187,7 +187,7 @@ theorem taylor_exists {g : ℕ → ℝ → ℝ} {a b : ℝ} (hab : a < b) (m : �
       (((m + 1 : ℕ) : ℝ) * (b - t) ^ m * (-1)) t := by
     intro t
     have := ((hasDerivAt_id' t).const_sub b).pow (m + 1)
-    convert this using 1
+    convert this using 1; simp
   obtain ⟨ξ, hξ, h1⟩ := exists_ratio_hasDerivAt_eq_ratio_slope F
     (fun t => (b - t) ^ m / m.factorial * g (m + 1) t) hab
     (fun t ht => (hD t ht).continuousAt.continuousWithinAt)
@@ -218,5 +218,149 @@ theorem taylor_exists {g : ℕ → ℝ → ℝ} {a b : ℝ} (hab : a < b) (m : �
   linarith [h3, show F a = ∑ q ∈ Finset.range (m + 1), (b - a) ^ q / q.factorial * g q a from rfl,
     show (b - a) ^ (m + 1) * G / (((m : ℝ) + 1) * m.factorial) =
       G * (b - a) ^ (m + 1) / (((m : ℝ) + 1) * m.factorial) by ring]
+
+/-! ### Builders -/
+
+theorem denote_sumN (xs : List ℝ) :
+    ∀ (k : Nat) (f : Nat → IExpr), (sumN k f).denote xs = ∑ i ∈ Finset.range k, (f i).denote xs
+  | 0, f => by simp [sumN, IExpr.denote]
+  | k + 1, f => by simp [sumN, IExpr.denote, Finset.sum_range_succ, denote_sumN xs k]
+
+omit [ExtTbl] [ExtSem] in
+theorem qsum_cast : ∀ (k : Nat) (f : Nat → ℚ), ((qsum k f : ℚ) : ℝ) = ∑ i ∈ Finset.range k, (f i : ℝ)
+  | 0, f => by simp [qsum]
+  | k + 1, f => by simp [qsum, Finset.sum_range_succ, qsum_cast k]
+
+omit [ExtTbl] [ExtSem] in
+theorem factN_eq : ∀ k, factN k = k.factorial
+  | 0 => rfl
+  | k + 1 => by simp [factN, Nat.factorial, factN_eq k]
+
+omit [ExtTbl] [ExtSem] in
+/-- `A·B = I` over `ℝ`. -/
+theorem matIdOK_sound {n : ℕ} {A B : List (List ℚ)} (h : matIdOK n A B = true) (i j : Fin n) :
+    ∑ k : Fin n, (mget A i k : ℝ) * mget B k j = if i = j then 1 else 0 := by
+  simp only [matIdOK, List.all_eq_true, List.mem_range, decide_eq_true_eq] at h
+  have h1 := congrArg (fun q : ℚ => (q : ℝ)) (h i i.2 j j.2)
+  simp only [qsum_cast] at h1
+  push_cast at h1
+  rw [← Finset.sum_range (fun k => (mget A i k : ℝ) * (mget B k j : ℝ)), h1]
+  by_cases hij : i = j
+  · simp [hij]
+  · have : (i : ℕ) ≠ j := fun h => hij (Fin.ext h)
+    simp [hij, this]
+
+omit [ExtTbl] [ExtSem] in
+theorem matvec_id {n : ℕ} {A B : Fin n → Fin n → ℝ}
+    (hid : ∀ i j, ∑ k, A i k * B k j = if i = j then 1 else 0) (v : Fin n → ℝ) (i : Fin n) :
+    ∑ l, A i l * ∑ k, B l k * v k = v i := by
+  simp only [Finset.mul_sum]
+  rw [Finset.sum_comm]
+  simp only [← mul_assoc, ← Finset.sum_mul, hid]
+  simp
+
+omit [ExtTbl] [ExtSem] in
+theorem getD_ofFn' {N : ℕ} (g : Fin N → ℝ) (i : ℕ) (hi : i < N) :
+    (List.ofFn g).getD i 0 = g ⟨i, hi⟩ := by
+  simp [List.getD_eq_getElem?_getD, hi]
+
+omit [ExtTbl] [ExtSem] in
+theorem forall2_ofFn_map {N : ℕ} {g : Fin N → ℝ} {G : ℕ → KI}
+    (h : ∀ i : Fin N, g i ∈ (toI (G i)).toSet) :
+    List.Forall₂ (fun x X => x ∈ (toI X).toSet) (List.ofFn g) ((List.range N).map G) := by
+  rw [List.forall₂_iff_get]
+  refine ⟨by simp, fun i h1 h2 => ?_⟩
+  have := h ⟨i, by simpa using h1⟩
+  simpa using this
+
+omit [ExtTbl] [ExtSem] in
+theorem forall2_cmap {n : ℕ} {c : List ℚ} (hc : c.length = n) :
+    List.Forall₂ (fun x X => x ∈ (toI X).toSet) (List.ofFn fun i : Fin n => (qget c i : ℝ))
+      (c.map KI.ofRat) := by
+  rw [List.forall₂_iff_get]
+  refine ⟨by simp [hc], fun i h1 h2 => ?_⟩
+  have hi : i < c.length := by simpa using h2
+  simp only [List.get_eq_getElem, List.getElem_ofFn, List.getElem_map, qget,
+    List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
+  exact mem_ofRatK _
+
+omit [ExtTbl] [ExtSem] in
+theorem cmap_wf (c : List ℚ) : ∀ K ∈ c.map KI.ofRat, WF K := by
+  intro K hK
+  obtain ⟨q, -, rfl⟩ := List.mem_map.1 hK
+  exact (ofRat_toI _).2
+
+/-! ### Taylor along a solution -/
+
+section lstep
+
+variable {fs : List IExpr} {n : ℕ} {x : ℝ → Fin n → ℝ}
+
+theorem lie_deriv_along (hn : fs.length = n) {a b : ℚ}
+    (hsol : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t) {B : List KI}
+    (hBl : B.length = n) (hBw : ∀ K ∈ B, WF K) (hB : ∀ t ∈ Icc (a : ℝ) b, InBox (x t) B)
+    {e : IExpr} (hd : domOK (KI.ofRatInterval a b :: B) e = true) {t : ℝ}
+    (ht : t ∈ Icc (a : ℝ) b) :
+    HasDerivAt (fun s => e.denote (s :: List.ofFn (x s)))
+      ((lieDeriv fs e).denote (t :: List.ofFn (x t))) t := by
+  have hTw : ∀ K ∈ KI.ofRatInterval a b :: B, WF K := by
+    intro K hK
+    rcases List.mem_cons.1 hK with rfl | hK
+    · exact (ofRatInterval_toI _ _).2
+    · exact hBw K hK
+  have henv : List.Forall₂ (fun x X => x ∈ (toI X).toSet) (t :: List.ofFn (x t))
+      (KI.ofRatInterval a b :: B) :=
+    List.Forall₂.cons (mem_ofRatIntervalK ht.1 ht.2) (forall2_ofFn hBl (hB t ht))
+  have hdom : Dom (t :: List.ofFn (x t)) e := domOK_sound hTw henv e hd
+  have := hasDerivAt_tdiff (u := fun s => s :: List.ofFn (x s)) (vel := .rat 1 :: fs)
+    (t0 := t) (vel_deriv hn hsol ht) e hdom
+  rw [lieDeriv, denote_dsimp]; exact this
+
+/-- Taylor–Lagrange of order `p` for coordinate `k` of a solution. -/
+theorem lie_taylor (hn : fs.length = n) {a b h : ℚ} (hab : (a : ℝ) < b)
+    (hh : ((h : ℚ) : ℝ) = (b : ℝ) - a)
+    (hsol : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t) {B : List KI}
+    (hBl : B.length = n) (hBw : ∀ K ∈ B, WF K) (hB : ∀ t ∈ Icc (a : ℝ) b, InBox (x t) B)
+    {p : ℕ} (hp : 0 < p) (k : Fin n)
+    (hd : ∀ q < p, domOK (KI.ofRatInterval a b :: B) (iterL fs q (.var (k + 1))) = true) :
+    ∃ ξ ∈ Ioo (a : ℝ) b, x b k = (phiE fs p h k).denote ((a : ℝ) :: List.ofFn (x a)) +
+      (remE fs p h k).denote (ξ :: List.ofFn (x ξ)) := by
+  obtain ⟨m, rfl⟩ : ∃ m, p = m + 1 := ⟨p - 1, by omega⟩
+  set g : ℕ → ℝ → ℝ := fun j t => (iterL fs j (.var (k + 1))).denote (t :: List.ofFn (x t))
+    with hg
+  have hgd : ∀ j ≤ m, ∀ t ∈ Icc (a : ℝ) b, HasDerivAt (g j) (g (j + 1) t) t :=
+    fun j hj t ht => lie_deriv_along hn hsol hBl hBw hB (hd j (by omega)) ht
+  obtain ⟨ξ, hξ, hT⟩ := taylor_exists hab m hgd
+  refine ⟨ξ, hξ, ?_⟩
+  have g0 : g 0 b = x b k := by
+    simp only [hg, iterL, IExpr.denote]; exact getD_ofFn_succ _ _ k
+  rw [← g0, hT]
+  simp only [phiE, remE, denote_sumN, IExpr.denote, factN_eq]
+  push_cast
+  rw [hh]
+
+/-- Mean value theorem for `e(t, ·)` between two points of a box `E`. -/
+theorem mvt_shift {E : List KI} (hEw : ∀ K ∈ E, WF K) (hEl : E.length = n) {T0 : KI}
+    (hT0 : WF T0) {e : IExpr} (hd : domOK (T0 :: E) e = true) {t : ℝ}
+    (ht : t ∈ (toI T0).toSet) {u v : Fin n → ℝ} (hu : InBox u E) (hv : InBox v E) :
+    ∃ d : Fin n → ℝ, (∀ j : Fin n, d j ∈ (toI (evalK (T0 :: E) (e.deriv (j + 1)))).toSet) ∧
+      e.denote (t :: List.ofFn v) - e.denote (t :: List.ofFn u) = ∑ j, d j * (v j - u j) := by
+  have hw : ∀ K ∈ T0 :: E, WF K := by
+    intro K hK
+    rcases List.mem_cons.1 hK with rfl | hK
+    · exact hT0
+    · exact hEw K hK
+  obtain ⟨D, hD1, hD2⟩ := mvt_box hw hd (List.Forall₂.cons ht (forall2_ofFn hEl hu))
+    (List.Forall₂.cons ht (forall2_ofFn hEl hv))
+  refine ⟨fun j => D (j + 1), fun j => hD1 _ (by simp [hEl]), ?_⟩
+  rw [hD2]
+  simp only [List.length_cons, hEl]
+  rw [Finset.sum_range_succ', Finset.sum_range (fun i => D (i + 1) *
+    ((t :: List.ofFn v).getD (i + 1) 0 - (t :: List.ofFn u).getD (i + 1) 0))]
+  simp only [List.getD_cons_zero, sub_self, mul_zero, add_zero]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [getD_ofFn_succ, getD_ofFn_succ]
+
+end lstep
 
 end RealFP
