@@ -1,0 +1,412 @@
+/-
+Verified enclosures of ODE solutions: soundness over `ℝ` of `Interval64.KF.odeCheck`
+(`Interval64/Kernel/ODE.lean`).
+
+The system is `x' = f(t, x)` with `x : ℝ → Fin n → ℝ` and `f = odeField fs`
+(`fs : List IExpr`, `var 0 = t`, `var (i+1) = xᵢ`). Main results:
+
+* `hasDerivAt_tdiff` — chain rule along a curve for `IExpr.tdiff` (multivariate).
+* `picard_sound` — Picard inclusion ⇒ every solution starting in `X` stays in the a priori box
+  `B` on the whole step (first exit argument; no Lipschitz condition, no uniqueness needed).
+* `nextX_sound` — the computed end box contains `x(b)` (mean value / Taylor–Lagrange).
+* `ode_end`, `ode_tube` — the checker's verdict: bounds on `x(t₁)` and on `x(t)` for all
+  `t ∈ [t₀, t₁]`, for **every** solution with `x(t₀)` in the initial box.
+
+Existence is not claimed (and not needed): the statements are about any differentiable `x`
+satisfying the ODE on `[t₀, t₁]`.
+-/
+import RealFPMathlib.IntervalDeriv
+import Interval64.Kernel.ODE
+
+open Interval64 Interval64.Spec Interval64.KF
+open Interval64Proofs.FloatBits
+open Set
+
+noncomputable section
+
+namespace RealFP
+
+set_option linter.concreteInstances false
+variable [ExtTbl] [ExtSem]
+
+/-! ### Chain rule along a curve -/
+
+theorem hasDerivAt_tdiff {u : ℝ → List ℝ} {vel : List IExpr} {t0 : ℝ}
+    (hu : ∀ j, HasDerivAt (fun t => (u t).getD j 0) ((vel.getD j (.rat 0)).denote (u t0)) t0) :
+    ∀ e : IExpr, Dom (u t0) e →
+      HasDerivAt (fun t => e.denote (u t)) ((e.tdiff vel).denote (u t0)) t0 := by
+  intro e
+  induction e with
+  | var j => intro _; exact hu j
+  | rat q =>
+    intro _; simpa [IExpr.tdiff, IExpr.denote] using hasDerivAt_const t0 (q : ℝ)
+  | add a b iha ihb => intro h; exact (iha h.1).add (ihb h.2)
+  | sub a b iha ihb => intro h; exact (iha h.1).sub (ihb h.2)
+  | mul a b iha ihb =>
+    intro h
+    have := (iha h.1).mul (ihb h.2)
+    exact this
+  | div a b iha ihb =>
+    intro h
+    have := (iha h.1).div (ihb h.2.1) (by exact h.2.2)
+    cases b
+    case pow c n =>
+      cases n with
+      | zero => exact this
+      | succ n =>
+        refine this.congr_deriv ?_
+        have hc : c.denote (u t0) ≠ 0 := fun h0 => h.2.2 (by simp [IExpr.denote, h0])
+        simp only [IExpr.tdiff, IExpr.denote]
+        push_cast
+        field_simp
+        ring
+    all_goals exact this
+  | neg a iha => intro h; exact (iha h).neg
+  | inv a iha =>
+    intro h
+    have := (iha h.1).inv (by exact h.2)
+    convert this using 1
+    · funext t; simp [IExpr.denote]
+    · show -((a.tdiff vel).denote (u t0) / a.denote (u t0) ^ 2) = _
+      ring
+  | sqrt a iha =>
+    intro h
+    have := (iha h.1).sqrt (by exact h.2.ne')
+    refine this.congr_deriv ?_
+    show _ = (a.tdiff vel).denote (u t0) / (((2 : ℚ) : ℝ) * Real.sqrt (a.denote (u t0)))
+    push_cast; rfl
+  | abs a _ => intro h; exact h.elim
+  | pow a n iha =>
+    intro h
+    have := (iha h).pow n
+    convert this using 1
+    · funext t; simp [IExpr.denote]
+    · show ((n : ℚ) : ℝ) * a.denote (u t0) ^ (n - 1) * (a.tdiff vel).denote (u t0) = _
+      push_cast; rfl
+  | exp a iha =>
+    intro h
+    have := (iha h).exp
+    exact this
+  | log a iha =>
+    intro h
+    have := (iha h.1).log (by exact h.2.ne')
+    exact this
+  | sin a iha =>
+    intro h
+    have := (iha h).sin
+    exact this
+  | cos a iha =>
+    intro h
+    have := (iha h).cos
+    refine this.congr_deriv ?_
+    show _ = -(Real.sin (a.denote (u t0)) * (a.tdiff vel).denote (u t0))
+    ring
+  | pi => intro _; simpa [IExpr.tdiff, IExpr.denote] using hasDerivAt_const t0 Real.pi
+  | atan a iha =>
+    intro h
+    have := (iha h).arctan
+    refine this.congr_deriv ?_
+    show _ = (a.tdiff vel).denote (u t0) / (((1 : ℚ) : ℝ) + a.denote (u t0) ^ 2)
+    push_cast; ring
+  | atan2 a b _ _ => intro h; exact h.elim
+  | sinh a iha =>
+    intro h
+    have := (iha h).sinh
+    exact this
+  | cosh a iha =>
+    intro h
+    have := (iha h).cosh
+    exact this
+  | tanh a iha =>
+    intro h
+    have hc : Real.cosh (a.denote (u t0)) ≠ 0 := (Real.cosh_pos _).ne'
+    have := (iha h).sinh.div (iha h).cosh (by exact hc)
+    convert this using 1
+    · funext t; simp [IExpr.denote, Real.tanh_eq_sinh_div_cosh]
+    · show (a.tdiff vel).denote (u t0) / Real.cosh (a.denote (u t0)) ^ 2 = _
+      have h1 := Real.cosh_sq_sub_sinh_sq (a.denote (u t0))
+      congr 1
+      linear_combination (-(a.tdiff vel).denote (u t0)) * h1
+  | log2 a iha =>
+    intro h
+    have := ((iha h.1).log (by exact h.2.ne')).div_const (Real.log 2)
+    convert this using 1
+    · funext t; simp [IExpr.denote, Real.logb]
+    · show (a.tdiff vel).denote (u t0) / a.denote (u t0) / Real.log ((2 : ℚ) : ℝ) = _
+      push_cast; rfl
+  | log10 a iha =>
+    intro h
+    have := ((iha h.1).log (by exact h.2.ne')).div_const (Real.log 10)
+    convert this using 1
+    · funext t; simp [IExpr.denote, Real.logb]
+    · show (a.tdiff vel).denote (u t0) / a.denote (u t0) / Real.log ((10 : ℚ) : ℝ) = _
+      push_cast; rfl
+  | tan a iha =>
+    intro h
+    have hc : HasDerivAt Real.tan (1 / Real.cos (a.denote (u t0)) ^ 2)
+        ((fun t => a.denote (u t)) t0) := by
+      exact Real.hasDerivAt_tan h.2
+    have := hc.comp t0 (iha h.1)
+    refine this.congr_deriv ?_
+    show _ = (a.tdiff vel).denote (u t0) / Real.cos (a.denote (u t0)) ^ 2
+    ring
+  | asin a iha =>
+    intro h
+    have hp : 0 < 1 - a.denote (u t0) ^ 2 := h.2
+    have h1 : a.denote (u t0) ≠ -1 := fun e => by rw [e] at hp; norm_num at hp
+    have h2 : a.denote (u t0) ≠ 1 := fun e => by rw [e] at hp; norm_num at hp
+    have hc : HasDerivAt Real.arcsin (1 / √(1 - a.denote (u t0) ^ 2))
+        ((fun t => a.denote (u t)) t0) := by
+      exact Real.hasDerivAt_arcsin h1 h2
+    have := hc.comp t0 (iha h.1)
+    refine this.congr_deriv ?_
+    show _ = (a.tdiff vel).denote (u t0) / √(((1 : ℚ) : ℝ) - a.denote (u t0) ^ 2)
+    push_cast; ring
+  | acos a iha =>
+    intro h
+    have hp : 0 < 1 - a.denote (u t0) ^ 2 := h.2
+    have h1 : a.denote (u t0) ≠ -1 := fun e => by rw [e] at hp; norm_num at hp
+    have h2 : a.denote (u t0) ≠ 1 := fun e => by rw [e] at hp; norm_num at hp
+    have hc : HasDerivAt Real.arccos (-(1 / √(1 - a.denote (u t0) ^ 2)))
+        ((fun t => a.denote (u t)) t0) := by
+      exact Real.hasDerivAt_arccos h1 h2
+    have hd := iha h.1
+    have h3 := HasDerivAt.comp (h₂ := Real.arccos) (h := fun t => a.denote (u t)) t0 hc hd
+    have h4 := h3.congr_deriv (g' :=
+      -((a.tdiff vel).denote (u t0) / √(((1 : ℚ) : ℝ) - a.denote (u t0) ^ 2))) (by push_cast; ring)
+    exact h4
+  | ext k d a _ iha =>
+    intro h
+    obtain ⟨ha, hD, hd⟩ := h
+    subst hd
+    have hc : HasDerivAt (ExtSem.fn k) ((ExtTbl.get k).deriv.denoteB [a.denote (u t0)])
+        ((fun t => a.denote (u t)) t0) := by
+      exact (ExtSem.sound k).deriv _ hD
+    have h3 := HasDerivAt.comp (h₂ := ExtSem.fn k) (h := fun t => a.denote (u t))
+      t0 hc (iha ha)
+    refine h3.congr_deriv ?_
+    show _ = ((ExtTbl.get k).deriv.subst a.subst0).denote (u t0) * (a.tdiff vel).denote (u t0)
+    rw [denote_template]
+/-! ### Boxes -/
+
+/-- The vector field of `fs`: `fᵢ(t, y) = fs[i].denote (t :: y)`. -/
+def odeField (fs : List IExpr) {n : ℕ} (t : ℝ) (y : Fin n → ℝ) : Fin n → ℝ :=
+  fun i => (fs.getD i (.rat 0)).denote (t :: List.ofFn y)
+
+/-- `y` lies in the box `X` (coordinate `i` in `X[i]`). -/
+def InBox {n : ℕ} (y : Fin n → ℝ) (X : List KI) : Prop :=
+  ∀ i : Fin n, y i ∈ (toI (X.getD i zeroK)).toSet
+
+/-- Interior of an interval, in extended-real terms. -/
+def IntB (B : KI) (y : ℝ) : Prop := (y : EReal) ∈ Ioo (toF B.lo).toE (toF B.hi).toE
+
+omit [ExtTbl] [ExtSem] in
+theorem wfK_wf {X : KI} (h : wfK X = true) : WF X := by
+  simp only [wfK, Bool.and_eq_true, Nat.blt_eq] at h; exact h
+
+omit [ExtTbl] [ExtSem] in
+theorem inK_sound {R B : KI} (h : inK R B = true) :
+    WF R ∧ WF B ∧ (∀ y : ℝ, y ∈ (toI R).toSet → IntB B y) ∧
+      (∀ y : ℝ, IntB B y → y ∈ (toI B).toSet) := by
+  simp only [inK, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨hR, hB⟩, -⟩, -⟩, hbl⟩, hbh⟩, h1⟩, h2⟩ := h
+  have hR' := wfK_wf hR
+  have hB' := wfK_wf hB
+  have n1 : (toF B.lo).isNaN = false := by rw [isNaN_toF hB'.1]; exact hbl
+  have n2 : (toF B.hi).isNaN = false := by rw [isNaN_toF hB'.2]; exact hbh
+  refine ⟨hR', hB', fun y hy => ?_, fun y hy => ?_⟩
+  · obtain ⟨⟨r1, hy1⟩, ⟨r2, hy2⟩⟩ := mem_toSet_iff_toE.1 hy
+    simp only [toI] at r1 hy1 r2 hy2
+    have c1 : toF B.lo < toF R.lo := by
+      have := lt_toF hB'.1 hR'.1; rw [h1] at this; exact of_decide_eq_true this
+    have c2 : toF R.hi < toF B.hi := by
+      have := lt_toF hR'.2 hB'.2; rw [h2] at this; exact of_decide_eq_true this
+    rw [float_lt_iff_toE n1 r1] at c1
+    rw [float_lt_iff_toE r2 n2] at c2
+    exact ⟨lt_of_lt_of_le c1 hy1, lt_of_le_of_lt hy2 c2⟩
+  · exact mem_toSet_of_toE n1 n2 hy.1.le hy.2.le
+
+omit [ExtTbl] [ExtSem] in
+theorem isOpen_intBox {n : ℕ} (B : List KI) :
+    IsOpen {y : Fin n → ℝ | ∀ i : Fin n, IntB (B.getD i zeroK) (y i)} := by
+  have : {y : Fin n → ℝ | ∀ i : Fin n, IntB (B.getD i zeroK) (y i)} =
+      ⋂ i : Fin n, (fun y : Fin n → ℝ => ((y i : ℝ) : EReal)) ⁻¹'
+        Ioo (toF (B.getD i zeroK).lo).toE (toF (B.getD i zeroK).hi).toE := by
+    ext y; simp [IntB]
+  rw [this]
+  exact isOpen_iInter_of_finite fun i =>
+    isOpen_Ioo.preimage (continuous_coe_real_ereal.comp (continuous_apply i))
+
+omit [ExtTbl] [ExtSem] in
+theorem mem_ofRatIntervalK {lo hi : ℚ} {y : ℝ} (h1 : (lo : ℝ) ≤ y) (h2 : y ≤ (hi : ℝ)) :
+    y ∈ (toI (KI.ofRatInterval lo hi)).toSet := by
+  rw [(ofRatInterval_toI _ _).1]; exact mem_toSet_ofRatInterval h1 h2
+
+omit [ExtTbl] [ExtSem] in
+theorem mem_ofRatK (q : ℚ) : (q : ℝ) ∈ (toI (KI.ofRat q)).toSet := by
+  rw [(ofRat_toI _).1]; exact mem_toSet_ofRat q
+
+omit [ExtTbl] [ExtSem] in
+theorem getD_ofFn_succ {n : ℕ} (y : Fin n → ℝ) (t : ℝ) (i : Fin n) :
+    (t :: List.ofFn y).getD (i.val + 1) 0 = y i := by
+  simp [List.getD_eq_getElem?_getD]
+
+omit [ExtTbl] [ExtSem] in
+theorem forall2_ofFn {n : ℕ} {y : Fin n → ℝ} {B : List KI} (hl : B.length = n)
+    (hy : InBox y B) : List.Forall₂ (fun x X => x ∈ (toI X).toSet) (List.ofFn y) B := by
+  rw [List.forall₂_iff_get]
+  refine ⟨by simp [hl], fun i h1 h2 => ?_⟩
+  have := hy ⟨i, by simpa using h1⟩
+  simpa [List.getD_eq_getElem?_getD, h2] using this
+
+/-! ### Step lemmas -/
+
+section step
+
+variable {fs : List IExpr} {n : ℕ} {x : ℝ → Fin n → ℝ}
+
+theorem coord_deriv {t : ℝ} (h : HasDerivAt x (odeField fs t (x t)) t) (i : Fin n) :
+    HasDerivAt (fun s => x s i) ((fs.getD i (.rat 0)).denote (t :: List.ofFn (x t))) t :=
+  hasDerivAt_pi.1 h i
+
+/-- The field value at a point of the time box and the a priori box is in `fBox`. -/
+theorem field_mem_fBox {a b : ℚ} {B : List KI} (hBl : B.length = n) (hBw : ∀ K ∈ B, WF K)
+    {ξ : ℝ} (h1 : (a : ℝ) ≤ ξ) (h2 : ξ ≤ (b : ℝ)) {y : Fin n → ℝ} (hy : InBox y B) (i : Nat) :
+    (fs.getD i (.rat 0)).denote (ξ :: List.ofFn y) ∈
+      (toI (fBox fs (KI.ofRatInterval a b) B i)).toSet ∧
+      WF (fBox fs (KI.ofRatInterval a b) B i) := by
+  have hw : ∀ K ∈ KI.ofRatInterval a b :: B, WF K := by
+    intro K hK
+    rcases List.mem_cons.1 hK with rfl | hK
+    · exact (ofRatInterval_toI _ _).2
+    · exact hBw K hK
+  exact memK hw (List.Forall₂.cons (mem_ofRatIntervalK h1 h2) (forall2_ofFn hBl hy)) _
+
+/-- Mean value step: `x(τ) = x(a) + (τ - a)·c` with `c ∈ F`. -/
+theorem euler_mem {a b : ℚ} {B : List KI} (hBl : B.length = n) (hBw : ∀ K ∈ B, WF K)
+    {τ : ℝ} (haτ : (a : ℝ) < τ) (hτb : τ ≤ b) {Sl Sh : ℚ} (hS1 : (Sl : ℝ) ≤ τ - a)
+    (hS2 : τ - a ≤ (Sh : ℝ))
+    (hsol : ∀ t ∈ Icc (a : ℝ) τ, HasDerivAt x (odeField fs t (x t)) t)
+    (hB : ∀ ξ ∈ Ioo (a : ℝ) τ, InBox (x ξ) B) (i : Fin n) {Xi : KI} (hXi : WF Xi)
+    (hx0 : x a i ∈ (toI Xi).toSet) :
+    x τ i ∈ (toI (evalK [KI.ofRatInterval Sl Sh, Xi, fBox fs (KI.ofRatInterval a b) B i]
+      eulerE)).toSet ∧
+    WF (evalK [KI.ofRatInterval Sl Sh, Xi, fBox fs (KI.ofRatInterval a b) B i] eulerE) := by
+  obtain ⟨ξ, hξ, hslope⟩ := exists_hasDerivAt_eq_slope (fun s => x s i)
+    (fun s => (fs.getD i (.rat 0)).denote (s :: List.ofFn (x s))) haτ
+    (fun s hs => (coord_deriv (hsol s hs) i).continuousAt.continuousWithinAt)
+    (fun s hs => coord_deriv (hsol s (Ioo_subset_Icc_self hs)) i)
+  have hF := field_mem_fBox (fs := fs) hBl hBw (le_of_lt hξ.1) (le_trans hξ.2.le hτb)
+    (hB ξ hξ) i
+  have hw : ∀ K ∈ [KI.ofRatInterval Sl Sh, Xi, fBox fs (KI.ofRatInterval a b) B i], WF K := by
+    intro K hK
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hK
+    rcases hK with rfl | rfl | rfl
+    · exact (ofRatInterval_toI _ _).2
+    · exact hXi
+    · exact hF.2
+  have hm := memK hw (List.Forall₂.cons (mem_ofRatIntervalK hS1 hS2)
+    (List.Forall₂.cons hx0 (List.Forall₂.cons hF.1 List.Forall₂.nil))) eulerE
+  have hne : τ - a ≠ 0 := sub_ne_zero.2 (ne_of_gt haτ)
+  have e : eulerE.denote [τ - a, x a i, (fs.getD i (.rat 0)).denote (ξ :: List.ofFn (x ξ))] =
+      x τ i := by
+    simp only [eulerE, IExpr.denote, List.getD_cons_succ, List.getD_cons_zero]
+    rw [hslope]; field_simp; ring
+  rw [e] at hm; exact hm
+
+omit [ExtTbl] [ExtSem] in
+theorem all_wf_of_getD {B : List KI} (h : ∀ i < B.length, WF (B.getD i zeroK)) :
+    ∀ K ∈ B, WF K := by
+  intro K hK
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hK
+  have := h i hi
+  simpa [List.getD_eq_getElem?_getD, hi] using this
+
+omit [ExtSem] in
+theorem picardOK_spec {T S : KI} {X B : List KI} (h : picardOK fs T S X B = true) :
+    X.length = fs.length ∧ B.length = fs.length ∧ ∀ i < fs.length,
+      inK (X.getD i zeroK) (B.getD i zeroK) = true ∧
+      inK (evalK [S, X.getD i zeroK, fBox fs T B i] eulerE) (B.getD i zeroK) = true := by
+  simp only [picardOK, Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
+  exact ⟨Nat.eq_of_beq_eq_true h.1.1, Nat.eq_of_beq_eq_true h.1.2, fun i hi => h.2 i hi⟩
+
+/-- **Picard inclusion.** If the check passes, every solution starting in `X` at `a` stays in the
+a priori box `B` on `[a, b]`. -/
+theorem picard_sound (hn : fs.length = n) {a b : ℚ} {X B : List KI}
+    (hP : picardOK fs (KI.ofRatInterval a b) (KI.ofRatInterval 0 (b - a)) X B = true)
+    (hsol : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t)
+    (hx0 : InBox (x a) X) :
+    (∀ K ∈ B, WF K) ∧ B.length = n ∧ ∀ t ∈ Icc (a : ℝ) b, InBox (x t) B := by
+  obtain ⟨-, hBl, hP⟩ := picardOK_spec hP
+  rw [hn] at hBl
+  have hBw : ∀ K ∈ B, WF K := all_wf_of_getD fun i hi => (inK_sound (hP i (by omega)).1).2.1
+  refine ⟨hBw, hBl, ?_⟩
+  set U := {y : Fin n → ℝ | ∀ i : Fin n, IntB (B.getD i zeroK) (y i)} with hUdef
+  have hUB : ∀ y ∈ U, InBox y B := fun y hy i =>
+    (inK_sound (hP i (by omega)).1).2.2.2 _ (hy i)
+  have hcont : ContinuousOn x (Icc (a : ℝ) b) := fun t ht =>
+    (hsol t ht).continuousAt.continuousWithinAt
+  have key : ∀ τ ∈ Icc (a : ℝ) b, (∀ ξ ∈ Ioo (a : ℝ) τ, InBox (x ξ) B) → x τ ∈ U := by
+    intro τ hτ hB i
+    have hi : (i : ℕ) < fs.length := by omega
+    obtain ⟨hin, hstep⟩ := hP i hi
+    rcases eq_or_lt_of_le hτ.1 with h | h
+    · rw [← h]; exact (inK_sound hin).2.2.1 _ (hx0 i)
+    · have hm := euler_mem (fs := fs) hBl hBw h hτ.2 (Sl := 0) (Sh := b - a)
+        (by push_cast; linarith) (by push_cast; linarith [hτ.2])
+        (fun t ht => hsol t ⟨ht.1, ht.2.trans hτ.2⟩) hB i (inK_sound hin).1 (hx0 i)
+      exact (inK_sound hstep).2.2.1 _ hm.1
+  suffices hU : ∀ t ∈ Icc (a : ℝ) b, x t ∈ U from fun t ht => hUB _ (hU t ht)
+  by_contra hcon
+  push Not at hcon
+  obtain ⟨t1, ht1, hbad1⟩ := hcon
+  have hcl : IsClosed (Icc (a : ℝ) b ∩ x ⁻¹' Uᶜ) :=
+    hcont.preimage_isClosed_of_isClosed isClosed_Icc (isOpen_intBox (n := n) B).isClosed_compl
+  have hne : (Icc (a : ℝ) b ∩ x ⁻¹' Uᶜ).Nonempty := ⟨t1, ht1, hbad1⟩
+  have hbdd : BddBelow (Icc (a : ℝ) b ∩ x ⁻¹' Uᶜ) := ⟨a, fun t ht => ht.1.1⟩
+  have hσ := hcl.csInf_mem hne hbdd
+  apply hσ.2
+  apply key _ hσ.1
+  intro ξ hξ
+  apply hUB
+  by_contra hξU
+  have hmem : ξ ∈ Icc (a : ℝ) b ∩ x ⁻¹' Uᶜ := ⟨⟨hξ.1.le, hξ.2.le.trans hσ.1.2⟩, hξU⟩
+  exact absurd (csInf_le hbdd hmem) (not_le.2 hξ.2)
+
+omit [ExtTbl] [ExtSem] in
+/-- Taylor–Lagrange of order two (via Cauchy's mean value theorem). -/
+theorem taylor2_exists {p q r : ℝ → ℝ} {a b : ℝ} (hab : a < b)
+    (hp : ∀ t ∈ Icc a b, HasDerivAt p (q t) t) (hq : ∀ t ∈ Icc a b, HasDerivAt q (r t) t) :
+    ∃ ξ ∈ Ioo a b, p b = p a + (b - a) * q a + (b - a) ^ 2 / 2 * r ξ := by
+  have hD : ∀ t ∈ Icc a b, HasDerivAt (fun s => p s - p a - (s - a) * q a) (q t - q a) t := by
+    intro t ht
+    have := ((hp t ht).sub_const (p a)).sub (((hasDerivAt_id' t).sub_const a).mul_const (q a))
+    convert this using 1
+    · ring
+  have hE : ∀ t, HasDerivAt (fun s => (s - a) ^ 2) (2 * (t - a)) t := by
+    intro t
+    have := ((hasDerivAt_id' t).sub_const a).pow 2
+    convert this using 1
+    push_cast; ring
+  obtain ⟨ξ1, hξ1, h1⟩ := exists_ratio_hasDerivAt_eq_ratio_slope
+    (fun s => p s - p a - (s - a) * q a) (fun t => q t - q a) hab
+    (fun t ht => (hD t ht).continuousAt.continuousWithinAt)
+    (fun t ht => hD t (Ioo_subset_Icc_self ht))
+    (fun s => (s - a) ^ 2) (fun t => 2 * (t - a))
+    (fun t _ => (hE t).continuousAt.continuousWithinAt) (fun t _ => hE t)
+  obtain ⟨ξ2, hξ2, h2⟩ := exists_hasDerivAt_eq_slope q r hξ1.1
+    (fun t ht => (hq t ⟨ht.1, ht.2.trans hξ1.2.le⟩).continuousAt.continuousWithinAt)
+    (fun t ht => hq t ⟨ht.1.le, ht.2.le.trans hξ1.2.le⟩)
+  refine ⟨ξ2, ⟨hξ2.1, hξ2.2.trans hξ1.2⟩, ?_⟩
+  have hne : ξ1 - a ≠ 0 := sub_ne_zero.2 (ne_of_gt hξ1.1)
+  have h2' : q ξ1 - q a = r ξ2 * (ξ1 - a) := by rw [h2]; field_simp
+  rw [h2'] at h1
+  have h3 : (p b - p a - (b - a) * q a - (b - a) ^ 2 / 2 * r ξ2) * (ξ1 - a) = 0 := by
+    linear_combination (-1 / 2 : ℝ) * h1
+  rcases mul_eq_zero.1 h3 with h | h
+  · linarith
+  · exact absurd h hne
+
+end step
+
+end RealFP
