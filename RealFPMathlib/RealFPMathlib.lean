@@ -41,6 +41,7 @@ import RealFPMathlib.ODE
 import RealFPMathlib.ODELohner
 import RealFPMathlib.ODEExist
 import RealFPMathlib.ODEPoly
+import RealFPMathlib.ODEPolyExist
 import RealFPMathlib.LinSVAlg
 import RealFPMathlib.LinSV
 import RealFPMathlib.LinSolve128
