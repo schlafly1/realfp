@@ -135,7 +135,8 @@ term (against 0.7–17 µs): fine for a few thousand terms, use the C backend fo
 pure backend the interpreter's allocations count as heartbeats, so a native `sum_bound` with
 `N ≥ 10⁵` may need a raised `set_option maxHeartbeats N in` there (this was not re-measured for
 the pure backend; the examples and tests carry budgets measured with the C backend, about 3× the
-count from `#count_heartbeats in`, and `set_option maxHeartbeats 0 in` removes the limit).
+count from `#count_heartbeats in`). `sum_bound` uses the surrounding declaration's `maxHeartbeats`
+(the Lean default is 200000); it no longer clears that limit.
 
 So the kernel is practical up to a few hundred terms of rational summands and tens of terms of
 transcendental ones; use `(trust := native)` for thousands to millions of terms

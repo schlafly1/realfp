@@ -48,8 +48,8 @@ def closeCheckEager : TacticM Unit := do
   if realfp.native.get (← getOptions) then
     evalTactic (← `(tactic| native_decide))
   else
-    -- large kernel evaluations: no heartbeat limit for this one check
-    withTheReader Core.Context (fun c => { c with maxHeartbeats := 0 }) kernelEager
+    -- uses the surrounding declaration's `maxHeartbeats` (raise it for a large kernel check)
+    kernelEager
 
 
 /-- Run `k` with the trust option given by an identifier (`kernel` or `native`); `inherit`

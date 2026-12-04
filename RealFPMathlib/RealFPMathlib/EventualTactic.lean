@@ -833,9 +833,8 @@ def parseECfg (opts : Array Syntax) : TacticM (ECfg × Name) := do
   let cfg := if cfg.timeout == 0 then cfg else { cfg with deadline := now + 1000 * cfg.timeout }
   RealFP.requireNative
   RealFP.withTrust trust do
-  -- no overall heartbeat limit: the tactic is bounded by `cfg.timeout` (wall clock) and each
-  -- strategy by its own heartbeat budget (`attemptHB`)
-  withTheReader Core.Context (fun c => { c with maxHeartbeats := 0 }) do
+  -- each strategy has its own heartbeat budget (`attemptHB`); the whole tactic still counts
+  -- against the surrounding declaration's `maxHeartbeats`, and is also bounded by `cfg.timeout`
   withRegistered (coreGoal cfg trust)
 
 /-! ### `#realfp_eventually` -/

@@ -35,8 +35,12 @@ between minor versions.
   `Tests/FiniteSumTest.lean` (5), `Tests/IntervalTest.lean` (global option removed; one local
   budget for `d09`), `RealFPMathlibSlow/IntegralTactic.lean` (global option removed; three local
   budgets) and `paper/snippets/PaperSnippets.lean` (1). 126 remain, all in benchmark and stress
-  inputs (`paper/bench` 52, `experimental` 74), documented in their READMEs. The programmatic
-  `maxHeartbeats := 0` in `sum_bound`, `eventually_bound` and the eager kernel check is unchanged.
+  inputs (`paper/bench` 52, `experimental` 74), documented in their READMEs.
+- **`sum_bound`, `eventually_bound` and `closeCheckEager` honor the declaration's `maxHeartbeats`.**
+  They no longer clear the limit with a programmatic `maxHeartbeats := 0`. Raise
+  `set_option maxHeartbeats N in` on a large check if needed (the Lean default is 200000). Each
+  `eventually_bound` strategy still has its own `attemptHB` budget; the tactic is also bounded by
+  `(timeout := …)`. Existing example and test budgets were enough; no new ones were added.
 
 - **GPU paths for counting, singular values, nonsymmetric eigenvalues and least squares**
   (`Interval64/LinGpu2.lean`): `countsOKGpu`, `eigSeparatedGpu`, `eigBndsGpu`,

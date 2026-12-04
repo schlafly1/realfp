@@ -126,9 +126,10 @@ partial sums 4.0 s, `n³ ≤ 2ⁿ` 7.2 s, `1 − n/(n+1) ≤ 1/n` 4.2 s, `x³ �
   sum-of-factorials are not handled.
 * **Kernel cost.** Kernel checks of large `exp`/`log` certificates are slow (≈0.5 s per
   transcendental term); use `(trust := native)` for big ones.
-* Heartbeats: the tactic runs with `maxHeartbeats 0`, but long searches are still counted
-  against the surrounding declaration; raise `maxHeartbeats` if a successful search is followed
-  by a `(deterministic) timeout` in the same declaration.
+* Heartbeats: each strategy has its own budget (`attemptHB`), but the whole tactic still counts
+  against the surrounding declaration's `maxHeartbeats` (the Lean default is 200000). Raise
+  `set_option maxHeartbeats N in` if a search (or a search followed by more work in the same
+  declaration) hits a `(deterministic) timeout`.
 
 ## Comparison with LeanCert `eventual_bound` (alerad/leancert `44b323a`)
 

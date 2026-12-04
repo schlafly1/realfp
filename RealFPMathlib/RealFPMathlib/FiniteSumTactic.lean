@@ -341,8 +341,8 @@ def parseCfg (opts : Array Syntax) : TacticM (SCfg × Name) := do
   RealFP.withTrust trust do
   evalTactic (← `(tactic| try simp only [Set.mem_Icc, ge_iff_le, gt_iff_lt]))
   evalTactic (← `(tactic| try push_cast))
-  -- long evaluations (`native_decide` over 10^6 terms, big kernel checks): no heartbeat limit
-  withTheReader Core.Context (fun c => { c with maxHeartbeats := 0 }) (withRegistered (core cfg))
+  -- uses the surrounding declaration's `maxHeartbeats` (raise it for large `N` or kernel checks)
+  withRegistered (core cfg)
 
 /-! ### `#realfp_sum` -/
 
