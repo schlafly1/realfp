@@ -25,6 +25,7 @@ import Interval64.Kernel.Deriv
 import Interval64.Kernel.ODE
 import Interval64.Kernel.ODECert
 import Interval64.Kernel.ODELohner
+import Interval64.Kernel.ODEPoly
 import Interval64.Kernel.ODELohnerCert
 import Interval64.Tape
 import Interval64.Matrix
