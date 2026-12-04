@@ -127,6 +127,16 @@ def lohBoxes (n : Nat) (D : LohData) (a b : Rat) (X : List KI) (c : List Rat)
       (evalKO [evalKO (T0 :: X) (D.phi.getD i (.rat 0)), E.getD i zeroK] (.add (.var 0) (.var 1)))
   (Rc, Xc)
 
+/-- `picardOK` with the fast evaluation (`picardOKO_eq`: it is `picardOK`). -/
+def picardOKO (fs : List IExpr) (T S : KI) (X B : List KI) : Bool :=
+  Nat.beq X.length fs.length && Nat.beq B.length fs.length &&
+    (List.range fs.length).all fun i =>
+      inK (X.getD i zeroK) (B.getD i zeroK) &&
+      inK (evalKO [S, X.getD i zeroK, evalKO (T :: B) (fs.getD i (.rat 0))] eulerE) (B.getD i zeroK)
+
+theorem picardOKO_eq (fs : List IExpr) (T S : KI) (X B : List KI) :
+    picardOKO fs T S X B = picardOK fs T S X B := rfl
+
 /-- **Step check.** -/
 def lohStepOK (fs : List IExpr) (D : LohData) (a b : Rat) (X : List KI) (c : List Rat)
     (A : List (List Rat)) (R : List KI) (s : LStep) : Bool :=
@@ -136,7 +146,7 @@ def lohStepOK (fs : List IExpr) (D : LohData) (a b : Rat) (X : List KI) (c : Lis
   let envM := KI.ofRat a :: hullL X (c.map KI.ofRat)
   let bx := lohBoxes n D a b X c A R B R' c' A' Ai'
   decide (a < b) && Nat.beq c.length n && Nat.beq R.length n &&
-    picardOK fs (KI.ofRatInterval a b) (KI.ofRatInterval 0 (b - a)) X B &&
+    picardOKO fs (KI.ofRatInterval a b) (KI.ofRatInterval 0 (b - a)) X B &&
     D.lies.all (domOK envT) && D.phi.all (domOK envM) &&
     allSub bx.1 R' && allSub bx.2 X' && matIdOK n A' Ai'
 
@@ -227,13 +237,7 @@ def qrRound (n : Nat) (M : List (List Rat)) (w : Nat → Float) : List (List Rat
     Q := Q.push (if nv > 0 then v.map (· / nv) else v)
   return (List.range n).map fun i => (List.range n).map fun l => fRat ((Q[l]!)[i]!)
 
-/-- `picardOK` / `findB` with the fast evaluation (search only). -/
-def picardOKO (fs : List IExpr) (T S : KI) (X B : List KI) : Bool :=
-  Nat.beq X.length fs.length && Nat.beq B.length fs.length &&
-    (List.range fs.length).all fun i =>
-      inK (X.getD i zeroK) (B.getD i zeroK) &&
-      inK (evalKO [S, X.getD i zeroK, evalKO (T :: B) (fs.getD i (.rat 0))] eulerE) (B.getD i zeroK)
-
+/-- `findB` with the fast evaluation (search only). -/
 def findBO (fs : List IExpr) (T S : KI) (X : List KI) : Nat → List KI → Option (List KI)
   | 0, _ => none
   | k + 1, B =>

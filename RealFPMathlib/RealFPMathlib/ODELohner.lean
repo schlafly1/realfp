@@ -4,6 +4,7 @@ Lohner-style (affine) ODE enclosures with Taylor steps of any order: soundness o
 -/
 import RealFPMathlib.ODE
 import Interval64.Kernel.ODELohner
+import Interval64.Kernel.ODELohnerCert
 
 open Interval64 Interval64.Spec Interval64.KF
 open Interval64Proofs.FloatBits
@@ -432,7 +433,7 @@ theorem lohStep_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {a b h : ℚ}
       InBox (x b) s.2.1 ∧ (∀ K ∈ s.2.2.1, WF K) ∧
       AffIn (x b) s.2.2.2.1 s.2.2.2.2.1 s.2.2.1 := by
   obtain ⟨B, X', R', c', A', Ai'⟩ := s
-  simp only [lohStepOK, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hck
+  simp only [lohStepOK, picardOKO_eq, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hck
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨habq, hcl⟩, hRl⟩, hP⟩, hlies⟩, hphis⟩, hRs⟩, hXs⟩, hid⟩ := hck
   have hab : (a : ℝ) < b := by exact_mod_cast habq
   have hcl' : c.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hcl
