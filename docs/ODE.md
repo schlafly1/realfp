@@ -194,9 +194,10 @@ Kernel timing for `cos_sin_one_9` (order 6, 10 steps): part of the 40 s build of
 
 ### Limitations of `lohCheck`
 
-- Fixed uniform step; the uniform `h` and the order are inputs. No adaptive steps.
+- `lohCheck` uses one uniform step; `lohCheckV` (below) takes a step size per step.
 - The Lie derivatives `L^q yₖ` (`q < p`, and `p` for the remainder) are symbolic `IExpr`s: their size
-  grows quickly with `p` and the dimension (Lorenz at order 4 takes 10 s for 1000 steps; higher orders were not tried), and `f`
+  grows quickly with `p` and the dimension (Lorenz at order 4 takes 10 s for 1000 steps; order 6
+  costs 5–10× more per step than order 4), and `f`
   must be differentiable on the a priori box (no `|·|`, `atan2`, zero denominators); otherwise the
   step is rejected (the box checker falls back to Euler instead).
 - The mean value step uses the interval Jacobian of the Taylor map on `hull(X, c)` (the box, not
@@ -205,8 +206,96 @@ Kernel timing for `cos_sin_one_9` (order 6, 10 steps): part of the 40 s build of
 - Kernel mode is limited by the cost of kernel evaluation of the expressions, as before
   (`sin`/`exp` fields: use native mode). In native mode the C interval kernels are trusted (as for
   the other native checks); `evalKFast_eq` shows the dispatch itself adds nothing.
-- Chaotic systems still lose width exponentially (Lorenz over `t = 1` is fine; longer horizons
-  were not tried).
+- Chaotic systems still lose width exponentially (Lorenz: `2e-5` at `t = 3` with 6600 steps,
+  `2e-6` at `t = 5` with 20000 steps and a tighter `tol`; see the adaptive table).
+
+## Variable steps (`lohCheckV`)
+
+`Interval64.KF.lohCheckV fs p t0 hs bs0 cs t1 goal tube` is `lohCheck` with a list of step sizes
+`hs` (any positive rationals). Each certificate step is `(k, step)`: the step goes from `a` to
+`a + hs[k]` and is checked by the same `lohStepOK` as before, with the Taylor data
+`lohData fs p hs[k]` built once per step size. The check fails if `k` is out of range or the steps
+do not end exactly at `t1`.
+
+**Theorem** `RealFP.lohV_sound`: the same statement as `loh_sound` (every solution with `x(t₀)` in
+`bs0` ends in `goal` and, if `tube ≠ []`, stays in `tube`). It is proved from the unchanged
+`lohStep_sound` (`lohRunV_sound`), so the step proof is shared.
+
+**Search** (untrusted): `lohSearchV fs p mode iters t0 t1 hs tol bs0 maxSteps`, with
+`hs = dyadicSteps H J = [H, H/2, …, H/2^J]`. At each step it takes the largest step size not
+larger than the remaining time and not larger than one level above the previous step; it moves to
+the next smaller size when the Picard search fails or when the Taylor remainder box is wider than
+`tol·h`, and allows the next larger size after a step whose remainder is below `tol·h/16`. `t1 − t0`
+must be a multiple of `H/2^J`. Elaborator: `loh_certV% fs p mode iters t0 t1 hs tol bs0 N`
+(kernel mode).
+
+## Existence and uniqueness (`lipOK`, `RealFPMathlib/ODEExist.lean`)
+
+`Interval64.KF.lipOK fs t0 t1 tube M L` checks, on `[t0, t1] × tube`, that every `fᵢ` is defined
+(`domOK`), `|fᵢ| ≤ L`, and every partial derivative `|∂fᵢ/∂yⱼ| ≤ M` (interval evaluation of the
+symbolic derivative). `lipFind` (untrusted) suggests powers of two for `M`, `L`.
+
+Theorems (standard axioms only):
+
+- `field_lipschitzOn`: if `lipOK` holds, for each `t ∈ [t0, t1]` the field `f(t, ·)` is
+  Lipschitz on the tube with constant `n·M` (sup norm). Proof: mean value theorem on the box
+  (`mvt_shift`) with the checked derivative bounds.
+- `picard_stay`, `lohRunV_follow`, `lohV_follow`: a continuous `x` with `x(t₀) ∈ bs0` that satisfies
+  `x' = f(t, x)` **only at times when `x(t)` is in the tube** satisfies it on all of `[t₀, t1]`,
+  if `lohCheckV` passes with that tube (first-exit argument as in `picard_sound`, with the ODE
+  assumed only inside the a priori boxes, which the checker puts inside the tube).
+- `lohV_unique`: if `lohCheckV` passes with a nonempty tube and `lipOK` holds, two solutions on
+  `[t₀, t1]` with the same start in `bs0` are equal on `[t₀, t1]`. (Both stay in the tube by
+  `lohV_sound`; then Mathlib's `ODE_solution_unique_of_mem_Icc_right`.)
+- `lohV_exists`: under the same hypotheses, for every `x₀ ∈ bs0` there is a solution on
+  `[t₀, t1]` with `x(t₀) = x₀`. Proof: the field with `t` clamped to `[t0, t1]` and `y` clamped to
+  the tube is globally Lipschitz (`n·M`), bounded (`L`) and continuous in `t`, so Mathlib's
+  `IsPicardLindelof.exists_eq_forall_mem_Icc_hasDerivWithinAt₀` gives a solution `α` of the
+  clamped equation on `[t₀ − 1, t1 + 1]`; where `α(t)` is in the tube it solves the real equation,
+  so `lohV_follow` shows it solves it on all of `[t₀, t1]`.
+- `lohV_exists_unique`: both together, plus the enclosure: there is a solution `x` with
+  `x(t₀) = x₀`, it stays in the tube, `x(t1) ∈ goal`, and every solution with the same start equals
+  `x` on `[t₀, t1]`.
+
+Nothing is assumed beyond the two checks: no Lipschitz or smoothness hypothesis on `f` (the
+expression language is smooth where `domOK` holds, and `lipOK` checks it on the tube). A
+nonempty tube is required (with `tube = []` only `lohV_sound` applies).
+
+Examples (`RealFPMathlib/Examples/ODEExist.lean`):
+
+| theorem | system | check |
+|---|---|---|
+| `harmonic_exu` | `y'' = -y`, `y(0)=1`, `y'(0)=0`: a unique solution on `[0, 1]`, value at 1 to `2e-7` | kernel, order 6, steps from `[1/4, 1/8, 1/16]` |
+| `pendulum_exu` | `θ'' = -sin θ`, `θ(0)=1`: a unique solution on `[0, 10]`, its state at 10 (5 digits), tube | native, order 4, adaptive (`dyadicSteps 1 10`, `tol = 1e-6`) |
+
+### Adaptive steps: measurements
+
+Same setup as the table above (compiled, one core, search + check). "uniform" is `lohSearch` +
+`lohCheck`; "adaptive" is `lohSearchV` + `lohCheckV` with `hs = dyadicSteps (T/k) J`.
+The reference lies inside every enclosure.
+
+| system, `t₁` | uniform: p, N, widths, time | adaptive: p, `tol`, steps, widths, time |
+|---|---|---|
+| harmonic, 2π | 6, 100, (4e-10, 6e-10), 0.3 s | 6, 1e-9, 128, (9.6e-11, 1.5e-10), 0.5 s |
+| harmonic, 100 | 6, 1000, (1.9e-7, 2.1e-7), 3.1 s | 6, 1e-8, 800, (7.2e-7, 8.0e-7), 2.0 s |
+| pendulum, 10 | 4, 200, (1.6e-5, 1.6e-5), 1.2 s; 4, 1000, (1.4e-8, 2.2e-8), 6.3 s | 4, 1e-6, 320, (2.5e-6, 2.5e-6), 1.3 s; 6, 1e-8, 160, (4.4e-8, 4.4e-8), 4.3 s |
+| Van der Pol, 5 | 4, 1000, (2.4e-7, 2.3e-7), 6.9 s | 4, 1e-6, 533, (3.4e-6, 3.4e-6), 3.2 s; 6, 1e-7, 197, (1.9e-7, 1.8e-7), 18 s |
+| Van der Pol, 10 | 4, 2000, (6.9e-8, 8.3e-7), 13 s | 4, 1e-6, 1197, (4.4e-7, 9.3e-6), 7.3 s; 6, 1e-7, 430, (2.7e-8, 5.4e-7), 44 s |
+| Van der Pol, 20 | 4, 4000, (9.5e-8, 1.8e-6), 21 s | 4, 1e-6, 2393, (7.2e-7, 1.9e-5), 14 s; 4, 1e-7, 3955, (7.5e-8, 1.9e-6), 24 s |
+| Lorenz, 1 | 4, 1000, (2.4e-5, 9.5e-6, 3.0e-5), 19 s | 4, 1e-4, 440, (5.4e-4, 1.9e-4, 6.8e-4), 6.7 s; 4, 1e-6, 1505, (6.3e-6, 2.1e-6, 7.9e-6), 23 s; 6, 1e-5, 194, (4.3e-5, 1.5e-5, 5.5e-5), 53 s |
+| Lorenz, 2 | 4, 4000, (1.5e-6, 2.0e-6, 2.5e-6), 80 s | 4, 1e-7, 4535, (5.2e-7, 7.1e-7, 8.6e-7), 69 s |
+| Lorenz, 3 | not run | 4, 1e-7, 6588, (1.3e-5, 1.8e-5, 2.4e-5), 96 s |
+| Lorenz, 5 | not run | 4, 1e-8, 20084, (1.2e-6, 1.8e-6, 2.4e-6), 361 s |
+
+`H = T/k`, `J = 10` (Lorenz 5: `J = 12`). References (mpmath, 40 digits): Van der Pol 20:
+(2.0081497622, −0.0425088753); Lorenz 2: (3.4397214644, 5.3048525844, 15.6242850390); 3:
+(9.1558901186, 16.2085600253, 14.8595736862); 5: (1.3659218049, 2.4089439094, 16.5371315454).
+The box method (`odeCheck`) fails on Lorenz already at `t = 1`.
+
+Adaptive steps matter most where the needed step changes along the orbit (Lorenz: steps from
+`T/640` to `T/5120` in one run) and for reaching longer horizons without tuning `h`; for
+Van der Pol (`μ = 1`) and the pendulum a well-chosen uniform step is about as good. The step sizes
+the search picked are recorded in the certificate and only checked.
 
 ## Limitations
 
@@ -215,13 +304,13 @@ Kernel timing for `cos_sin_one_9` (order 6, 10 steps): part of the 40 s build of
   (order 2) times the growth of the box under the dynamics. Rotations (harmonic oscillator) gain
   width from the box wrapping, and unstable or chaotic systems blow up quickly (see the table).
   `odeCheck` keeps this behaviour; the remedy is `lohCheck` (above), which keeps `x = c + A·r`.
-- Fixed steps from a uniform grid (`odeGrid`); no adaptive step control (the grid is an input, so
-  an untrusted search can pick it).
+- `odeCheck`: fixed steps from a grid (`odeGrid`; the grid is an input, so an untrusted search can
+  pick it). `lohCheckV` takes per-step sizes chosen by an adaptive search.
 - `odeCheck`: order 1 or 2 only (`lohCheck`: any order). The second-order step needs `f` to be differentiable on the whole a priori box
   (no `|·|`, no `atan2`, no zero denominators); otherwise the order-1 enclosure is used.
 - Initial value problems with a box of initial data (or a point); parameters are not boxed
   (put a parameter in the state with `p' = 0`).
 - Kernel mode is slow for transcendental right-hand sides (see above); use native mode.
-- No existence or uniqueness theorem is proved (not needed for the enclosure). Uniqueness of the
-  solution would follow from Mathlib's `IsPicardLindelof` / `ODE_solution_unique` when `f` is
-  Lipschitz on the tube; not wired up.
+- Existence and uniqueness are proved for `lohCheckV` with a tube and `lipOK`
+  (`lohV_exists_unique`); not for `odeCheck`/`odeCheckC`/`lohCheck` (uniform steps), though the
+  same proof applies (a uniform run is a `lohCheckV` run with one step size).

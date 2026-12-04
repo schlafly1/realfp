@@ -132,15 +132,16 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   positive definite, `H₁₂` and larger get a slightly negative lower bound on `λ_min`.
 
 ## ODE enclosures
-- `odeCheck`: boxes only, order 1 or 2 on a fixed uniform grid; wrapping makes rotations and
+- `odeCheck`: boxes only, order 1 or 2 on a fixed grid; wrapping makes rotations and
   unstable flows lose width quickly (harmonic oscillator over one period: width `8e-3` with 1000
-  steps; Van der Pol beyond `t ≈ 4.5` fails). `lohCheck` (Lohner/QR step, any Taylor order) removes
-  this for the tested systems (harmonic to `t = 100`, pendulum and Van der Pol to `t = 10`, Lorenz
-  to `t = 1`) but is still a fixed-step method with an interval Jacobian on the hull box: no Taylor
-  models, no adaptive steps, symbolic Lie derivatives grow fast with the order, chaotic systems
-  still lose width exponentially. Kernel mode (`decide +kernel`) is slow for
-  `sin`/`exp` right-hand sides; use `native_decide`, which trusts the C interval kernels (the fast
-  `evalKO` is proved equal to `evalK`). No existence/uniqueness theorem.
+  steps; Van der Pol beyond `t ≈ 4.5` fails). `lohCheck` / `lohCheckV` (Lohner/QR step, any Taylor
+  order; `lohCheckV` with per-step sizes from an adaptive search) remove this for the tested systems
+  (harmonic to `t = 100`, pendulum to `t = 10`, Van der Pol to `t = 20`, Lorenz to `t = 5`) but use
+  an interval Jacobian on the hull box: no Taylor models, symbolic Lie derivatives grow fast with
+  the order, chaotic systems still lose width exponentially. Kernel mode (`decide +kernel`) is slow
+  for `sin`/`exp` right-hand sides; use `native_decide`, which trusts the C interval kernels (the
+  fast `evalKO` is proved equal to `evalK`). Existence and uniqueness (`lohV_exists_unique`) need a
+  nonempty tube and the Jacobian check `lipOK`; they are stated for `lohCheckV` only.
   Details: [ODE.md](ODE.md#limitations).
 
 ## Tooling and API

@@ -26,6 +26,14 @@ between minor versions.
   `1e-8` (kernel), pendulum and Van der Pol at `t = 10`, Lorenz at `t = 1` (native). Widths vs
   an mpmath reference: harmonic at `t = 20` `4.6e3 → 4e-8`, Van der Pol at `t = 5` `1.2 → 2.4e-7`,
   pendulum at `t = 10` `2.4e-3 → 1.4e-8` (table in docs/ODE.md).
+- **ODE: variable steps, existence and uniqueness** (branch `wip-ode`). `lohCheckV` (+ `loh_certV%`,
+  adaptive `lohSearchV`, `dyadicSteps`) records a step size per step; `RealFP.lohV_sound` has the
+  same statement as `loh_sound`. `lipOK` checks field and Jacobian bounds on the tube;
+  `RealFP.lohV_exists_unique` (`RealFPMathlib/ODEExist.lean`) then gives a solution on `[t₀, t₁]`
+  for every start in the initial box (Mathlib's `IsPicardLindelof` on a clamped field), its
+  uniqueness (`ODE_solution_unique_of_mem_Icc_right`, Lipschitz constant `n·M` from the checked
+  Jacobian) and the enclosure. Examples `harmonic_exu` (kernel), `pendulum_exu` (native). Van der
+  Pol to `t = 20` and Lorenz to `t = 5` (widths in docs/ODE.md).
 - **Trust story made explicit.** README headline and `docs/SOUNDNESS.md` now say which features
   are kernel-checked and which are `native_decide` only: new per-feature table
   ([docs/SOUNDNESS.md](docs/SOUNDNESS.md#which-features-the-kernel-checks)); the native trust
