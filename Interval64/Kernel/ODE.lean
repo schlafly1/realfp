@@ -170,4 +170,54 @@ def odeCheck (fs : List IExpr) (ord iters : Nat) (t0 : Rat) (bs0 : List (Rat × 
     decide (te = t1) && allInRat X goal &&
       (tube.isEmpty || (Nat.beq tube.length fs.length && allInRat Tb tube))
 
+/-! ### Certificate mode (for `decide +kernel`)
+
+With the search inside the checked term, the kernel's lazy evaluation passes each step's end box on
+as an unevaluated term, which gets slow for long runs. In certificate mode the a priori boxes `B`
+and the end boxes `X'` are literals (from `odeSearchC`, run natively by `ode_cert%`); each step
+checks the Picard inclusion for `B` and that the computed end box lies in `X'`, then continues
+from `X'`. -/
+
+/-- `R ⊆ X` (both non-NaN). -/
+def subK (R X : KI) : Bool :=
+  wfK R && wfK X && !isNaN R.lo && !isNaN R.hi && !isNaN X.lo && !isNaN X.hi &&
+    le X.lo R.lo && le R.hi X.hi
+
+/-- Coordinatewise `⊆`, same lengths. -/
+def allSub (R X : List KI) : Bool :=
+  Nat.beq R.length X.length && (List.zipWith subK R X).all id
+
+/-- Certificate run: steps to the times `ts` with the boxes `(B, X')` of `cs`. -/
+def odeRunC (fs : List IExpr) (ord : Nat) :
+    Rat → List KI → List Rat → List (List KI × List KI) → Option (Rat × List KI)
+  | a, X, [], [] => some (a, X)
+  | a, X, b :: ts, (B, X') :: cs =>
+    bif decide (a < b) &&
+        picardOK fs (KI.ofRatInterval a b) (KI.ofRatInterval 0 (b - a)) X B &&
+        allSub (nextX fs ord (KI.ofRat a) (KI.ofRatInterval a b)
+          (KI.ofRatInterval (b - a) (b - a)) X B) X'
+    then odeRunC fs ord b X' ts cs
+    else none
+  | _, _, _, _ => none
+
+/-- The untrusted search for `odeRunC` (run natively). -/
+def odeSearchC (fs : List IExpr) (ord iters : Nat) :
+    Rat → List KI → List Rat → List (List KI × List KI)
+  | _, _, [] => []
+  | a, X, b :: ts =>
+    match odeStep fs ord iters a b X with
+    | none => []
+    | some (B, X') => (B, X') :: odeSearchC fs ord iters b X' ts
+
+/-- **Certificate checker**: as `odeCheck`, with the boxes given by `cs`. -/
+def odeCheckC (fs : List IExpr) (ord : Nat) (t0 : Rat) (bs0 : List (Rat × Rat))
+    (ts : List Rat) (cs : List (List KI × List KI)) (t1 : Rat) (goal tube : List (Rat × Rat)) :
+    Bool :=
+  Nat.beq bs0.length fs.length && Nat.beq goal.length fs.length &&
+  (tube.isEmpty || (Nat.beq tube.length fs.length && allInRat (boxes bs0) tube &&
+    cs.all fun c => allInRat c.1 tube)) &&
+  match odeRunC fs ord t0 (boxes bs0) ts cs with
+  | none => false
+  | some (te, X) => decide (te = t1) && allInRat X goal
+
 end Interval64.KF

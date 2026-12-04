@@ -17,6 +17,7 @@ satisfying the ODE on `[t₀, t₁]`.
 -/
 import RealFPMathlib.IntervalDeriv
 import Interval64.Kernel.ODE
+import Interval64.Kernel.ODECert
 import Mathlib.Data.List.GetD
 
 open Interval64 Interval64.Spec Interval64.KF
@@ -721,5 +722,168 @@ theorem ode_sound {fs : List IExpr} {ord iters : Nat} {t0 : ℚ} {bs0 : List (�
     rcases htube with he | ht'
     · exact absurd (List.isEmpty_iff.1 he) hne
     · exact allInRat_sound ht'.2 (by rw [← hn]; exact Nat.eq_of_beq_eq_true ht'.1) (htb t ht)
+
+/-! ### Certificate mode -/
+
+omit [ExtTbl] [ExtSem] in
+theorem subK_sound {R X : KI} (h : subK R X = true) :
+    WF R ∧ WF X ∧ ∀ y : ℝ, y ∈ (toI R).toSet → y ∈ (toI X).toSet := by
+  simp only [subK, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨hR, hX⟩, -⟩, -⟩, hxl⟩, hxh⟩, h1⟩, h2⟩ := h
+  have hR' := wfK_wf hR
+  have hX' := wfK_wf hX
+  have n1 : (toF X.lo).isNaN = false := by rw [isNaN_toF hX'.1]; exact hxl
+  have n2 : (toF X.hi).isNaN = false := by rw [isNaN_toF hX'.2]; exact hxh
+  refine ⟨hR', hX', fun y hy => ?_⟩
+  obtain ⟨⟨r1, hy1⟩, ⟨r2, hy2⟩⟩ := mem_toSet_iff_toE.1 hy
+  simp only [toI] at r1 hy1 r2 hy2
+  have c1 : toF X.lo ≤ toF R.lo := by
+    have := le_toF hX'.1 hR'.1; rw [h1] at this; exact of_decide_eq_true this
+  have c2 : toF R.hi ≤ toF X.hi := by
+    have := le_toF hR'.2 hX'.2; rw [h2] at this; exact of_decide_eq_true this
+  rw [float_le_iff_toE n1 r1] at c1
+  rw [float_le_iff_toE r2 n2] at c2
+  exact mem_toSet_of_toE n1 n2 (le_trans c1 hy1) (le_trans hy2 c2)
+
+omit [ExtTbl] [ExtSem] in
+theorem allSub_sound {R X : List KI} (h : allSub R X = true) {n : ℕ} (hl : R.length = n)
+    {y : Fin n → ℝ} (hy : InBox y R) :
+    X.length = n ∧ (∀ K ∈ X, WF K) ∧ InBox y X := by
+  simp only [allSub, Bool.and_eq_true, List.all_eq_true, id] at h
+  obtain ⟨hlen, hall⟩ := h
+  have hXl : X.length = n := by rw [← hl]; exact (Nat.eq_of_beq_eq_true hlen).symm
+  have hsub : ∀ i < n, subK (R.getD i zeroK) (X.getD i zeroK) = true := by
+    intro i hi
+    have hz : i < (List.zipWith subK R X).length := by simp; omega
+    have hr := hall _ (List.getElem_mem hz)
+    rw [List.getElem_zipWith] at hr
+    simpa [List.getD_eq_getElem?_getD, show i < R.length by omega,
+      show i < X.length by omega] using hr
+  refine ⟨hXl, all_wf_of_getD fun i hi => (subK_sound (hsub i (by omega))).2.1,
+    fun i => (subK_sound (hsub i i.2)).2.2 _ (hy i)⟩
+
+section certrun
+
+variable {fs : List IExpr} {n : ℕ} {x : ℝ → Fin n → ℝ}
+
+omit [ExtSem] in
+theorem odeRunC_le {ord : Nat} :
+    ∀ (ts : List ℚ) (cs : List (List KI × List KI)) (a : ℚ) (X : List KI) (te : ℚ)
+      (Xf : List KI), odeRunC fs ord a X ts cs = some (te, Xf) → (a : ℝ) ≤ te := by
+  intro ts
+  induction ts with
+  | nil =>
+    intro cs a X te Xf h
+    cases cs with
+    | nil =>
+      simp only [odeRunC, Option.some.injEq, Prod.mk.injEq] at h
+      rw [h.1]
+    | cons c cs => simp [odeRunC] at h
+  | cons b ts ih =>
+    intro cs a X te Xf h
+    cases cs with
+    | nil => simp [odeRunC] at h
+    | cons c cs =>
+      obtain ⟨B, X'⟩ := c
+      simp only [odeRunC] at h
+      cases hc : (decide (a < b) &&
+          picardOK fs (KI.ofRatInterval a b) (KI.ofRatInterval 0 (b - a)) X B &&
+          allSub (nextX fs ord (KI.ofRat a) (KI.ofRatInterval a b)
+            (KI.ofRatInterval (b - a) (b - a)) X B) X') with
+      | false => rw [hc] at h; simp at h
+      | true =>
+        rw [hc] at h
+        simp only [Bool.cond_true] at h
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        have hab : (a : ℝ) < b := by exact_mod_cast hc.1.1
+        exact hab.le.trans (ih cs b X' te Xf h)
+
+theorem odeRunC_sound (hn : fs.length = n) (ord : Nat) :
+    ∀ (ts : List ℚ) (cs : List (List KI × List KI)) (a : ℚ) (X : List KI) (te : ℚ)
+      (Xf : List KI), odeRunC fs ord a X ts cs = some (te, Xf) →
+      (∀ K ∈ X, WF K) → X.length = n →
+      (∀ t ∈ Icc (a : ℝ) te, HasDerivAt x (odeField fs t (x t)) t) → InBox (x a) X →
+      InBox (x te) Xf ∧ ∀ t ∈ Icc (a : ℝ) te, t ≠ a → ∃ c ∈ cs, InBox (x t) c.1 := by
+  intro ts
+  induction ts with
+  | nil =>
+    intro cs a X te Xf h _ _ _ hx0
+    cases cs with
+    | nil =>
+      simp only [odeRunC, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      refine ⟨hx0, fun t ht hta => absurd (le_antisymm ht.2 ht.1) hta⟩
+    | cons c cs => simp [odeRunC] at h
+  | cons b ts ih =>
+    intro cs a X te Xf h hXw hXl hsol hx0
+    cases cs with
+    | nil => simp [odeRunC] at h
+    | cons c cs =>
+      obtain ⟨B, X'⟩ := c
+      simp only [odeRunC] at h
+      cases hc : (decide (a < b) &&
+          picardOK fs (KI.ofRatInterval a b) (KI.ofRatInterval 0 (b - a)) X B &&
+          allSub (nextX fs ord (KI.ofRat a) (KI.ofRatInterval a b)
+            (KI.ofRatInterval (b - a) (b - a)) X B) X') with
+      | false => rw [hc] at h; simp at h
+      | true =>
+        rw [hc] at h
+        simp only [Bool.cond_true] at h
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+        obtain ⟨⟨habq, hP⟩, hS⟩ := hc
+        have hab : (a : ℝ) < b := by exact_mod_cast habq
+        have hbte : (b : ℝ) ≤ te := odeRunC_le ts cs b X' te Xf h
+        have hsolab : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t :=
+          fun t ht => hsol t ⟨ht.1, ht.2.trans hbte⟩
+        obtain ⟨hBw, hBl, hB⟩ := picard_sound hn hP hsolab hx0
+        have hs := fun i : Fin n => nextXi_sound hn ord hab hXw hXl hBw hBl hsolab hx0 hB i
+        have hNl : (nextX fs ord (KI.ofRat a) (KI.ofRatInterval a b)
+            (KI.ofRatInterval (b - a) (b - a)) X B).length = n := by simp [nextX, hn]
+        have hNx : InBox (x b) (nextX fs ord (KI.ofRat a) (KI.ofRatInterval a b)
+            (KI.ofRatInterval (b - a) (b - a)) X B) := fun i => by
+          rw [nextX_getD (by omega)]; exact (hs i).1
+        obtain ⟨hX'l, hX'w, hxb⟩ := allSub_sound hS hNl hNx
+        obtain ⟨hxe, htube⟩ := ih cs b X' te Xf h hX'w hX'l
+          (fun t ht => hsol t ⟨hab.le.trans ht.1, ht.2⟩) hxb
+        refine ⟨hxe, fun t ht _ => ?_⟩
+        rcases le_or_gt t b with htb | htb
+        · exact ⟨(B, X'), List.mem_cons_self .., hB t ⟨ht.1, htb⟩⟩
+        · obtain ⟨c, hc, hct⟩ := htube t ⟨htb.le, ht.2⟩ (ne_of_gt htb)
+          exact ⟨c, List.mem_cons_of_mem _ hc, hct⟩
+
+end certrun
+
+/-- **Soundness of `odeCheckC`** (certificate mode, for `decide +kernel`): same conclusion as
+`ode_sound`. -/
+theorem odeC_sound {fs : List IExpr} {ord : Nat} {t0 : ℚ} {bs0 : List (ℚ × ℚ)}
+    {ts : List ℚ} {cs : List (List KI × List KI)} {t1 : ℚ} {goal tube : List (ℚ × ℚ)}
+    (h : odeCheckC fs ord t0 bs0 ts cs t1 goal tube = true) {n : ℕ} (hn : fs.length = n)
+    (x : ℝ → Fin n → ℝ)
+    (hsol : ∀ t ∈ Icc (t0 : ℝ) t1, HasDerivAt x (odeField fs t (x t)) t)
+    (hx0 : ∀ i : Fin n, ((bs0.getD i (0, 0)).1 : ℝ) ≤ x t0 i ∧ x t0 i ≤ (bs0.getD i (0, 0)).2) :
+    (∀ i : Fin n, ((goal.getD i (0, 0)).1 : ℝ) ≤ x t1 i ∧ x t1 i ≤ (goal.getD i (0, 0)).2) ∧
+    (tube ≠ [] → ∀ t ∈ Icc (t0 : ℝ) t1, ∀ i : Fin n,
+      ((tube.getD i (0, 0)).1 : ℝ) ≤ x t i ∧ x t i ≤ (tube.getD i (0, 0)).2) := by
+  simp only [odeCheckC, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨hlen, hglen⟩, htube⟩, h⟩ := h
+  have hbl : bs0.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hlen
+  have hgl : goal.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hglen
+  split at h
+  · exact absurd h (by simp)
+  · rename_i te Xf hrun
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨rfl, hgoal⟩ := h
+    have hl : (boxes bs0).length = n := by rw [boxes_length, hbl]
+    have hxb := inBox_boxes hbl hx0
+    obtain ⟨hxe, htb⟩ := odeRunC_sound hn ord ts cs t0 _ te Xf hrun (boxes_wf bs0) hl hsol hxb
+    refine ⟨allInRat_sound hgoal hgl hxe, fun hne t ht => ?_⟩
+    simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at htube
+    rcases htube with he | ⟨⟨htl, h0⟩, hall⟩
+    · exact absurd (List.isEmpty_iff.1 he) hne
+    · have htl' : tube.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true htl
+      rcases eq_or_ne t t0 with rfl | hne'
+      · exact allInRat_sound h0 htl' hxb
+      · obtain ⟨c, hc, hct⟩ := htb t ht hne'
+        exact allInRat_sound (hall c hc) htl' hct
 
 end RealFP

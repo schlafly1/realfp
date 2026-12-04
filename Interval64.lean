@@ -23,6 +23,7 @@ import Interval64.Kernel.Reflect
 import Interval64.Kernel.Sum
 import Interval64.Kernel.Deriv
 import Interval64.Kernel.ODE
+import Interval64.Kernel.ODECert
 import Interval64.Tape
 import Interval64.Matrix
 import Interval64.LinSolve
