@@ -92,4 +92,32 @@ example : lohCheck [.var 1] 4 0 (1 / 5) [(1, 1)]
       fun s => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, [[2]], [[1]])) 1 [(0, 100)] [] = false := by
   decide +kernel
 
+/-! ### Variable steps (`lohCheckV`) and Jacobian bounds (`lipOK`) -/
+
+-- accepted: x' = x with steps from [1/5, 1/10, 1/20]
+example : lohCheckV [.var 1] 4 0 [1 / 5, 1 / 10, 1 / 20] [(1, 1)]
+    (loh_certV% [.var 1] 4 1 8 0 1 [1 / 5, 1 / 10, 1 / 20] 1e-3 [(1, 1)] 100) 1
+    [(2718 / 1000, 2719 / 1000)] [(9 / 10, 3)] = true := by decide +kernel
+-- rejected: wrong final time, too tight a goal
+example : lohCheckV [.var 1] 4 0 [1 / 5, 1 / 10, 1 / 20] [(1, 1)]
+    (loh_certV% [.var 1] 4 1 8 0 1 [1 / 5, 1 / 10, 1 / 20] 1e-3 [(1, 1)] 100) 2
+    [(0, 100)] [] = false := by decide +kernel
+example : lohCheckV [.var 1] 4 0 [1 / 5, 1 / 10, 1 / 20] [(1, 1)]
+    (loh_certV% [.var 1] 4 1 8 0 1 [1 / 5, 1 / 10, 1 / 20] 1e-3 [(1, 1)] 100) 1
+    [(271828182 / 100000000, 271828183 / 100000000)] [] = false := by decide +kernel
+-- rejected: a step index outside the step list, a changed step size
+example : lohCheckV [.var 1] 4 0 [1 / 5, 1 / 10, 1 / 20] [(1, 1)]
+    ((loh_certV% [.var 1] 4 1 8 0 1 [1 / 5, 1 / 10, 1 / 20] 1e-3 [(1, 1)] 100).modifyHead
+      fun s => (7, s.2)) 1 [(0, 100)] [] = false := by decide +kernel
+example : lohCheckV [.var 1] 4 0 [1 / 5, 1 / 10, 1 / 20] [(1, 1)]
+    ((loh_certV% [.var 1] 4 1 8 0 1 [1 / 5, 1 / 10, 1 / 20] 1e-3 [(1, 1)] 100).modifyHead
+      fun s => (s.1 + 1, s.2)) 1 [(0, 100)] [] = false := by decide +kernel
+-- lipOK: x' = x on [0, 1] × [0, 3]: |f| ≤ 3, |∂f/∂x| ≤ 1
+example : lipOK [.var 1] 0 1 [(0, 3)] 1 3 = true := by decide +kernel
+example : lipOK [.var 1] 0 1 [(0, 3)] (1 / 2) 3 = false := by decide +kernel
+example : lipOK [.var 1] 0 1 [(0, 3)] 1 2 = false := by decide +kernel
+example : lipOK [.var 1] 0 1 [(0, 3), (0, 3)] 1 3 = false := by decide +kernel
+-- lipOK fails where the field is undefined on the tube (1/x at 0)
+example : lipOK [.inv (.var 1)] 0 1 [(-1, 1)] 100 100 = false := by decide +kernel
+
 end RealFP.Tests.ODE

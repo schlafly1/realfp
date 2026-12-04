@@ -31,6 +31,7 @@ import RealFPMathlib.LinExpm
 import RealFPMathlib.Sparse
 import RealFPMathlib.ODE
 import RealFPMathlib.ODELohner
+import RealFPMathlib.ODEExist
 import RealFPMathlib.LinSV
 import RealFPMathlib.Examples.LinSolve
 import RealFPMathlib.Examples.LinEig
@@ -46,6 +47,7 @@ import RealFPMathlib.Examples.LinExpm
 import RealFPMathlib.Examples.Sparse
 import RealFPMathlib.Examples.ODE
 import RealFPMathlib.Examples.ODELohner
+import RealFPMathlib.Examples.ODEExist
 import RealFPMathlib.Examples.LinSV
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo

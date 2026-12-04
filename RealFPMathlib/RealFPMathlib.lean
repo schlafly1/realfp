@@ -39,6 +39,7 @@ import RealFPMathlib.LinExpm
 import RealFPMathlib.Sparse
 import RealFPMathlib.ODE
 import RealFPMathlib.ODELohner
+import RealFPMathlib.ODEExist
 import RealFPMathlib.LinSVAlg
 import RealFPMathlib.LinSV
 import RealFPMathlib.LinSolve128

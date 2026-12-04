@@ -372,4 +372,27 @@ def lohSearchV (fs : List IExpr) (p mode iters : Nat) (t0 t1 : Rat) (hs : List R
           (if easy && j' > 0 then j' - 1 else j')
   go maxSteps t0 (boxes bs0) (midQ bs0) (idM fs.length) (lohR0 bs0) 0
 
+/-! ### Bounds for existence and uniqueness -/
+
+/-- **Field and Jacobian bounds on the tube.** On `[t0, t1] × tube`, every component `fᵢ` is
+defined and lies in `[-L, L]`, and every partial derivative `∂fᵢ/∂yⱼ` lies in `[-M, M]`. This
+gives a Lipschitz constant `n·M` (sup norm) for the field on the tube. -/
+def lipOK (fs : List IExpr) (t0 t1 : Rat) (tube : List (Rat × Rat)) (M L : Rat) : Bool :=
+  let env := KI.ofRatInterval t0 t1 :: boxes tube
+  Nat.beq tube.length fs.length && decide (t0 ≤ t1) &&
+  fs.all fun f => domOK env f && inRat (evalKO env f) (-L, L) &&
+    (List.range fs.length).all fun j => inRat (evalKO env (f.deriv (j + 1))) (-M, M)
+
+/-- Untrusted helper: the smallest bounds of the form `2^k` (`k ≥ -20`) that `lipOK` accepts,
+as `(M, L)`; `none` if the domain check fails or no bound up to `2^60` works. -/
+def lipFind (fs : List IExpr) (t0 t1 : Rat) (tube : List (Rat × Rat)) : Option (Rat × Rat) :=
+  let pows := (List.range 81).map fun k => (2 : Rat) ^ k / 2 ^ 20
+  let env := KI.ofRatInterval t0 t1 :: boxes tube
+  let okL := fun L => fs.all fun f => domOK env f && inRat (evalKO env f) (-L, L)
+  let okM := fun M => fs.all fun f =>
+    (List.range fs.length).all fun j => inRat (evalKO env (f.deriv (j + 1))) (-M, M)
+  match pows.find? okM, pows.find? okL with
+  | some M, some L => some (M, L)
+  | _, _ => none
+
 end Interval64.KF
