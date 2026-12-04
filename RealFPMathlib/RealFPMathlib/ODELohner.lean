@@ -77,25 +77,25 @@ theorem mvt_box {env : List KI} (hw : ∀ X ∈ env, WF X) {e : IExpr} (hd : dom
   have hmixin : ∀ k, List.Forall₂ (fun x X => x ∈ (toI X).toSet) (mixL xs ys L k) env := by
     intro k
     refine forall2_of_getD (hmixl k) fun i hi => ?_
-    rw [mixL_getD, if_pos hi]
+    rw [mixL_getD, ite_eq_left hi]
     split_ifs
     · exact forall2_getD hy hi
     · exact forall2_getD hx hi
   have hmix0 : mixL xs ys L 0 = xs :=
     list_ext_getD (by rw [hmixl, hxl]) fun i hi => by
-      rw [hmixl] at hi; rw [mixL_getD, if_pos hi]; simp
+      rw [hmixl] at hi; rw [mixL_getD, ite_eq_left hi]; simp
   have hmixL : mixL xs ys L L = ys :=
     list_ext_getD (by rw [hmixl, hyl]) fun i hi => by
-      rw [hmixl] at hi; rw [mixL_getD, if_pos hi, if_pos hi]
+      rw [hmixl] at hi; rw [mixL_getD, ite_eq_left hi, ite_eq_left hi]
   have hstep : ∀ k < L, mixL xs ys L (k + 1) = (mixL xs ys L k).set k (ys.getD k 0) := by
     intro k hk
     refine list_ext_getD (by simp [hmixl]) fun i hi => ?_
     rw [hmixl] at hi
-    rw [mixL_getD, if_pos hi]
+    rw [mixL_getD, ite_eq_left hi]
     by_cases hik : i = k
     · subst hik; rw [getD_set_same (by rw [hmixl]; exact hk)]; simp
     · have hs : ((mixL xs ys L k).set k (ys.getD k 0)).getD i 0 = (mixL xs ys L k).getD i 0 := by
-        simp only [List.getD_eq_getElem?_getD, List.getElem?_set, Ne.symm hik, if_false]
+        simp only [List.getD_eq_getElem?_getD, List.getElem?_set, Ne.symm hik, ite_false]
       rw [hs, mixL_getD]
       by_cases h1 : i < k
       · simp [hi, h1, show i < k + 1 by omega]
@@ -113,7 +113,7 @@ theorem mvt_box {env : List KI} (hw : ∀ X ∈ env, WF X) {e : IExpr} (hd : dom
       have hxk := forall2_getD hx hkL
       have hyk := forall2_getD hy hkL
       have hmk : (mixL xs ys L k).getD k 0 = xs.getD k 0 := by
-        rw [mixL_getD, if_pos hkL, if_neg (lt_irrefl k)]
+        rw [mixL_getD, ite_eq_left hkL, ite_eq_right (lt_irrefl k)]
       have hlen : k < (mixL xs ys L k).length := by rw [hmixl]; exact hkL
       obtain ⟨dk, hdk, hmv⟩ := mvt_uIcc (φ := fun s => e.denote ((mixL xs ys L k).set k s))
         (S := fun d => d ∈ (toI (evalK env (e.deriv k))).toSet) (a := xs.getD k 0)
@@ -125,17 +125,17 @@ theorem mvt_box {env : List KI} (hw : ∀ X ∈ env, WF X) {e : IExpr} (hd : dom
         list_ext_getD (by simp) fun i _ => by
           by_cases hik : i = k
           · subst hik; rw [getD_set_same hlen, hmk]
-          · simp only [List.getD_eq_getElem?_getD, List.getElem?_set, Ne.symm hik, if_false]
+          · simp only [List.getD_eq_getElem?_getD, List.getElem?_set, Ne.symm hik, ite_false]
       rw [hset0, ← hstep k hkL] at hmv
       refine ⟨fun i => if i = k then dk else d i, fun i hi => ?_, ?_⟩
       · by_cases hik : i = k
         · subst hik; simpa using hdk
-        · simp only [hik, if_false]; exact hd1 i (by omega)
-      · rw [Finset.sum_range_succ]; dsimp only; rw [if_pos rfl]
+        · simp only [hik, ite_false]; exact hd1 i (by omega)
+      · rw [Finset.sum_range_succ]; dsimp only; rw [ite_eq_left rfl]
         have : ∑ i ∈ Finset.range k, (if i = k then dk else d i) * (ys.getD i 0 - xs.getD i 0) =
             ∑ i ∈ Finset.range k, d i * (ys.getD i 0 - xs.getD i 0) := by
           refine Finset.sum_congr rfl fun i hi => ?_
-          rw [if_neg (by simp at hi; omega)]
+          rw [ite_eq_right (by simp at hi; omega)]
         rw [this, ← hd2]; linarith
   obtain ⟨d, hd1, hd2⟩ := key L le_rfl
   exact ⟨d, hd1, by rw [← hd2, hmixL]⟩
@@ -222,6 +222,7 @@ theorem taylor_exists {g : ℕ → ℝ → ℝ} {a b : ℝ} (hab : a < b) (m : �
 
 /-! ### The fast evaluation is `evalK` -/
 
+omit [ExtSem] in
 /-- The compiled fast path `evalKFast` (hardware `Interval64` operations) returns exactly the bit
 patterns of `evalK`. -/
 theorem evalKFast_eq (env : List KI) (e : IExpr) : evalKFast env e = evalK env e := by
@@ -446,12 +447,12 @@ theorem lohStep_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {a b h : ℚ}
   set envT := KI.ofRatInterval a b :: B with henvT
   set XH := hullL X C with hXH
   set envM := T0 :: XH with henvM
-  have hCl : C.length = n := by simp [hC, hcl']
+  have hCl : C.length = n := by rw [hC, List.length_map, hcl']
   obtain ⟨hXHw, hXHl, hXH1, hXH2⟩ := hullL_spec hXw (cmap_wf c) hXl hCl
   set cR : Fin n → ℝ := fun i => (qget c i : ℝ) with hcR
   have hcin : InBox cR C := fun i => by
     have := forall2_cmap (n := n) hcl'
-    have h2 := forall2_getD this (i := i) (by simp [hC, hcl'])
+    have h2 := forall2_getD this (i := i) (by simp [hcl'])
     rwa [getD_ofFn' _ _ i.2] at h2
   have hT0w : WF T0 := (ofRat_toI _).2
   have hTw : ∀ K ∈ envT, WF K := by
@@ -501,7 +502,7 @@ theorem lohStep_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {a b h : ℚ}
     · exact absurd q.2 (by simp [h0])
     · exact h0
   set dq : Fin (n * n) → ℝ := fun q =>
-    d ⟨q / n, Nat.div_lt_of_lt_mul (by simp [Nat.mul_comm])⟩
+    d ⟨q / n, Nat.div_lt_of_lt_mul (by simp)⟩
       ⟨q % n, Nat.mod_lt _ (hn0 q)⟩ with hdq
   set envRl := List.ofFn PR ++ List.ofFn eR ++ List.ofFn r ++ List.ofFn dq with henvRl
   obtain ⟨g1, g2, g3, g4⟩ := getD_app4 (z := List.ofFn dq) (List.length_ofFn (f := PR))
@@ -742,7 +743,7 @@ theorem lohInit {n : ℕ} {bs0 : List (ℚ × ℚ)} (hbl : bs0.length = n) {y : 
       · simp [hil]
       · have : (i : ℕ) ≠ l := fun h => hil (Fin.ext h)
         simp [hil, this]
-    simp only [hI, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, if_true]
+    simp only [hI, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
     ring
 
 /-- **Soundness of `lohCheck`** (Lohner/affine steps, Taylor order `p`): for every solution of
