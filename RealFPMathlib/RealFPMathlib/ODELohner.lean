@@ -344,7 +344,7 @@ theorem mvt_shift {E : List KI} (hEw : ∀ K ∈ E, WF K) (hEl : E.length = n) {
     (hT0 : WF T0) {e : IExpr} (hd : domOK (T0 :: E) e = true) {t : ℝ}
     (ht : t ∈ (toI T0).toSet) {u v : Fin n → ℝ} (hu : InBox u E) (hv : InBox v E) :
     ∃ d : Fin n → ℝ, (∀ j : Fin n, d j ∈ (toI (evalK (T0 :: E) (e.deriv (j + 1)))).toSet) ∧
-      e.denote (t :: List.ofFn v) - e.denote (t :: List.ofFn u) = ∑ j, d j * (v j - u j) := by
+      e.denote (t :: List.ofFn v) - e.denote (t :: List.ofFn u) = ∑ j : Fin n, d j * (v j - u j) := by
   have hw : ∀ K ∈ T0 :: E, WF K := by
     intro K hK
     rcases List.mem_cons.1 hK with rfl | hK
@@ -360,6 +360,261 @@ theorem mvt_shift {E : List KI} (hEw : ∀ K ∈ E, WF K) (hEl : E.length = n) {
   simp only [List.getD_cons_zero, sub_self, mul_zero, add_zero]
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [getD_ofFn_succ, getD_ofFn_succ]
+
+omit [ExtTbl] [ExtSem] in
+theorem getD_app4 {u v w z : List ℝ} (hu : u.length = n) (hv : v.length = n)
+    (hw : w.length = n) :
+    (∀ k < n, (u ++ v ++ w ++ z).getD k 0 = u.getD k 0) ∧
+    (∀ k < n, (u ++ v ++ w ++ z).getD (n + k) 0 = v.getD k 0) ∧
+    (∀ k < n, (u ++ v ++ w ++ z).getD (2 * n + k) 0 = w.getD k 0) ∧
+    (∀ q, (u ++ v ++ w ++ z).getD (3 * n + q) 0 = z.getD q 0) := by
+  refine ⟨fun k hk => ?_, fun k hk => ?_, fun k hk => ?_, fun q => ?_⟩
+  · rw [List.getD_append _ _ _ _ (by simp; omega), List.getD_append _ _ _ _ (by simp; omega),
+      List.getD_append _ _ _ _ (by omega)]
+  · rw [List.getD_append _ _ _ _ (by simp; omega), List.getD_append _ _ _ _ (by simp; omega),
+      List.getD_append_right _ _ _ _ (by omega)]
+    congr 1; omega
+  · rw [List.getD_append _ _ _ _ (by simp; omega), List.getD_append_right _ _ _ _ (by simp; omega)]
+    simp only [List.length_append]; congr 1; omega
+  · rw [List.getD_append_right _ _ _ _ (by simp; omega)]
+    simp only [List.length_append]; congr 1; omega
+
+omit [ExtTbl] [ExtSem] in
+theorem getD_map_range {α : Type} (f : ℕ → α) (d : α) {i N : ℕ} (hi : i < N) :
+    ((List.range N).map f).getD i d = f i := by
+  simp [List.getD_eq_getElem?_getD, hi]
+
+/-- The affine invariant `x = c + A·r` with `r ∈ R`. -/
+def AffIn (y : Fin n → ℝ) (c : List ℚ) (A : List (List ℚ)) (R : List KI) : Prop :=
+  ∃ r : Fin n → ℝ, InBox r R ∧ ∀ i : Fin n, y i = (qget c i : ℝ) + ∑ l : Fin n, (mget A i l : ℝ) * r l
+
+omit [ExtTbl] [ExtSem] in
+theorem lohData_phi_getD {p : ℕ} {h : ℚ} {k : ℕ} (hk : k < fs.length) :
+    (lohData fs p h).phi.getD k (.rat 0) = phiE fs p h k := by
+  simp [lohData, List.getD_eq_getElem?_getD, hk]
+
+set_option maxHeartbeats 1000000 in
+/-- **Step soundness.** If the step check passes, every solution through `x(a) ∈ X` with
+`x(a) = c + A·r`, `r ∈ R`, stays in `B` on `[a, b]`, ends in `X'` and satisfies
+`x(b) = c' + A'·r'` with `r' ∈ R'`. -/
+theorem lohStep_sound (hn : fs.length = n) {p : ℕ} (hp : 0 < p) {a b h : ℚ}
+    (hh : ((h : ℚ) : ℝ) = (b : ℝ) - a) {X R : List KI} {c : List ℚ} {A : List (List ℚ)}
+    {s : LStep} (hck : lohStepOK fs (lohData fs p h) a b X c A R s = true)
+    (hsol : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t)
+    (hXw : ∀ K ∈ X, WF K) (hXl : X.length = n) (hRw : ∀ K ∈ R, WF K)
+    (hx0 : InBox (x a) X) (haff : AffIn (x a) c A R) :
+    (∀ t ∈ Icc (a : ℝ) b, InBox (x t) s.1) ∧ (∀ K ∈ s.2.1, WF K) ∧ s.2.1.length = n ∧
+      InBox (x b) s.2.1 ∧ (∀ K ∈ s.2.2.1, WF K) ∧
+      AffIn (x b) s.2.2.2.1 s.2.2.2.2.1 s.2.2.1 := by
+  obtain ⟨B, X', R', c', A', Ai'⟩ := s
+  simp only [lohStepOK, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hck
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨habq, hcl⟩, hRl⟩, hP⟩, hlies⟩, hphis⟩, hRs⟩, hXs⟩, hid⟩ := hck
+  have hab : (a : ℝ) < b := by exact_mod_cast habq
+  have hcl' : c.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hcl
+  have hRl' : R.length = n := by rw [← hn]; exact Nat.eq_of_beq_eq_true hRl
+  obtain ⟨hBw, hBl, hB⟩ := picard_sound hn hP hsol hx0
+  obtain ⟨r, hrR, hxa⟩ := haff
+  set D := lohData fs p h with hD
+  set T0 := KI.ofRat a with hT0
+  set C := c.map KI.ofRat with hC
+  set envT := KI.ofRatInterval a b :: B with henvT
+  set XH := hullL X C with hXH
+  set envM := T0 :: XH with henvM
+  have hCl : C.length = n := by simp [hC, hcl']
+  obtain ⟨hXHw, hXHl, hXH1, hXH2⟩ := hullL_spec hXw (cmap_wf c) hXl hCl
+  set cR : Fin n → ℝ := fun i => (qget c i : ℝ) with hcR
+  have hcin : InBox cR C := fun i => by
+    have := forall2_cmap (n := n) hcl'
+    have h2 := forall2_getD this (i := i) (by simp [hC, hcl'])
+    rwa [getD_ofFn' _ _ i.2] at h2
+  have hT0w : WF T0 := (ofRat_toI _).2
+  have hTw : ∀ K ∈ envT, WF K := by
+    intro K hK
+    rcases List.mem_cons.1 hK with rfl | hK
+    · exact (ofRatInterval_toI _ _).2
+    · exact hBw K hK
+  have hMw : ∀ K ∈ envM, WF K := by
+    intro K hK
+    rcases List.mem_cons.1 hK with rfl | hK
+    · exact hT0w
+    · exact hXHw K hK
+  -- Taylor for every coordinate
+  have hT : ∀ k : Fin n, ∃ ξ ∈ Ioo (a : ℝ) b, x b k =
+      (phiE fs p h k).denote ((a : ℝ) :: List.ofFn (x a)) +
+        (remE fs p h k).denote (ξ :: List.ofFn (x ξ)) := by
+    intro k
+    refine lie_taylor hn hab hh hsol hBl hBw hB hp k fun q hq => hlies _ ?_
+    simp only [hD, lohData, List.mem_flatMap, List.mem_map, List.mem_range]
+    exact ⟨k, by omega, q, hq, rfl⟩
+  choose ξ hξ hTk using hT
+  -- mean value theorem for every coordinate
+  have hM : ∀ k : Fin n, ∃ d : Fin n → ℝ,
+      (∀ j : Fin n, d j ∈ (toI (evalK envM ((phiE fs p h k).deriv (j + 1)))).toSet) ∧
+      (phiE fs p h k).denote ((a : ℝ) :: List.ofFn (x a)) -
+        (phiE fs p h k).denote ((a : ℝ) :: List.ofFn cR) = ∑ j : Fin n, d j * (x a j - cR j) := by
+    intro k
+    refine mvt_shift hXHw hXHl hT0w (hphis _ ?_) (mem_ofRatK a) (hXH2 _ hcin) (hXH1 _ hx0)
+    simp only [hD, lohData, List.mem_map, List.mem_range]
+    exact ⟨k, by omega, rfl⟩
+  choose d hd hmv using hM
+  set PR : Fin n → ℝ := fun k => (phiE fs p h k).denote ((a : ℝ) :: List.ofFn cR) with hPR
+  set eR : Fin n → ℝ := fun k => (remE fs p h k).denote (ξ k :: List.ofFn (x (ξ k))) with heR
+  have hxb : ∀ k : Fin n, x b k = PR k + ∑ j : Fin n, d k j * ∑ l : Fin n, (mget A j l : ℝ) * r l + eR k := by
+    intro k
+    rw [hTk k]
+    have := hmv k
+    have e2 : ∀ j, x a j - cR j = ∑ l : Fin n, (mget A j l : ℝ) * r l := fun j => by
+      rw [hxa j]; simp [hcR]
+    simp only [e2] at this
+    simp only [hPR, heR]; linarith
+  -- the new coordinates
+  set AiR : Fin n → Fin n → ℝ := fun i k => (mget Ai' i k : ℝ) with hAiR
+  set r' : Fin n → ℝ := fun i => ∑ k, AiR i k * (x b k - (qget c' k : ℝ)) with hr'
+  have hn0 : ∀ q : Fin (n * n), 0 < n := fun q => by
+    rcases Nat.eq_zero_or_pos n with h0 | h0
+    · exact absurd q.2 (by simp [h0])
+    · exact h0
+  set dq : Fin (n * n) → ℝ := fun q =>
+    d ⟨q / n, Nat.div_lt_of_lt_mul (by simp [Nat.mul_comm])⟩
+      ⟨q % n, Nat.mod_lt _ (hn0 q)⟩ with hdq
+  set envRl := List.ofFn PR ++ List.ofFn eR ++ List.ofFn r ++ List.ofFn dq with henvRl
+  obtain ⟨g1, g2, g3, g4⟩ := getD_app4 (z := List.ofFn dq) (List.length_ofFn (f := PR))
+    (List.length_ofFn (f := eR)) (List.length_ofFn (f := r))
+  have hkn : ∀ (k j : Fin n), (k : ℕ) * n + j < n * n := fun k j => by
+    have := k.2; have := j.2; nlinarith
+  have hdqk : ∀ k j : Fin n, (List.ofFn dq).getD (k * n + j) 0 = d k j := by
+    intro k j
+    rw [getD_ofFn' _ _ (hkn k j)]
+    have hn' : 0 < n := Fin.pos k
+    simp only [hdq]
+    congr 1 <;> ext <;> simp only
+    · rw [show (k : ℕ) * n + j = j + n * k by ring, Nat.add_mul_div_left _ _ hn',
+        Nat.div_eq_of_lt j.2, zero_add]
+    · rw [show (k : ℕ) * n + j = j + n * k by ring, Nat.add_mul_mod_self_left,
+        Nat.mod_eq_of_lt j.2]
+  have hrexp : ∀ i : Fin n, (rexpE n A Ai' c' i).denote envRl = r' i := by
+    intro i
+    have f1 : ∀ k : Fin n, envRl.getD k 0 = PR k := fun k => by
+      rw [g1 _ k.2, getD_ofFn' _ _ k.2]
+    have f2 : ∀ k : Fin n, envRl.getD (n + k) 0 = eR k := fun k => by
+      rw [g2 _ k.2, getD_ofFn' _ _ k.2]
+    have f3 : ∀ k : Fin n, envRl.getD (2 * n + k) 0 = r k := fun k => by
+      rw [g3 _ k.2, getD_ofFn' _ _ k.2]
+    have f4 : ∀ k j : Fin n, envRl.getD (3 * n + (k * n + j)) 0 = d k j := fun k j => by
+      rw [g4, hdqk]
+    simp only [rexpE, IExpr.denote, denote_sumN]
+    simp only [Finset.sum_range, f1, f2, f3, f4]
+    simp only [hr', hAiR, hxb]
+    have alg : ∀ l : Fin n, (∑ k : Fin n, ∑ j : Fin n, (mget Ai' i k : ℝ) * d k j *
+        (mget A j l : ℝ)) * r l = ∑ k : Fin n, ∑ j : Fin n,
+          (mget Ai' i k : ℝ) * (d k j * ((mget A j l : ℝ) * r l)) := by
+      intro l; rw [Finset.sum_mul]; refine Finset.sum_congr rfl fun k _ => ?_
+      rw [Finset.sum_mul]; refine Finset.sum_congr rfl fun j _ => ?_; ring
+    simp only [alg]
+    rw [Finset.sum_comm]
+    have e3 : ∀ k : Fin n, (∑ y : Fin n, ∑ j : Fin n, (mget Ai' i k : ℝ) *
+        (d k j * ((mget A j y : ℝ) * r y))) =
+        (mget Ai' i k : ℝ) * ∑ j : Fin n, d k j * ∑ l : Fin n, (mget A j l : ℝ) * r l := by
+      intro k
+      rw [Finset.sum_comm, Finset.mul_sum]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      rw [Finset.mul_sum, Finset.mul_sum]
+    simp only [e3, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    ring
+  -- interval environment
+  set E := D.rem.map (evalK envT) with hE
+  set envK := D.phi.map (evalK (T0 :: C)) ++ E ++ R ++ D.dphi.map (evalK envM) with henvK
+  have hfa : List.Forall₂ (fun x X => x ∈ (toI X).toSet) ((a : ℝ) :: List.ofFn cR)
+      (T0 :: C) := List.Forall₂.cons (mem_ofRatK a) (forall2_ofFn hCl hcin)
+  have hTCw : ∀ K ∈ T0 :: C, WF K := by
+    intro K hK
+    rcases List.mem_cons.1 hK with rfl | hK
+    · exact hT0w
+    · exact cmap_wf c K hK
+  have hξenv : ∀ k : Fin n, List.Forall₂ (fun x X => x ∈ (toI X).toSet)
+      (ξ k :: List.ofFn (x (ξ k))) envT := fun k =>
+    List.Forall₂.cons (mem_ofRatIntervalK (hξ k).1.le (hξ k).2.le)
+      (forall2_ofFn hBl (hB _ (Ioo_subset_Icc_self (hξ k))))
+  have hF : List.Forall₂ (fun x X => x ∈ (toI X).toSet) envRl envK := by
+    refine List.rel_append (List.rel_append (List.rel_append ?_ ?_) (forall2_ofFn hRl' hrR)) ?_
+    · rw [hD]; simp only [lohData, List.map_map, hn]
+      exact forall2_ofFn_map (G := fun k => evalK (T0 :: C) (phiE fs p h k))
+        fun k => (memK hTCw hfa _).1
+    · rw [hE, hD]; simp only [lohData, List.map_map, hn]
+      exact forall2_ofFn_map (G := fun k => evalK envT (remE fs p h k))
+        fun k => (memK hTw (hξenv k) _).1
+    · rw [hD]; simp only [lohData, List.map_map, hn]
+      exact forall2_ofFn_map (G := fun q => evalK envM ((phiE fs p h (q / n)).deriv (q % n + 1)))
+        fun q => hd ⟨q / n, Nat.div_lt_of_lt_mul (by simp)⟩ ⟨q % n, Nat.mod_lt _ (hn0 q)⟩
+  have hKw : ∀ K ∈ envK, WF K := by
+    intro K hK
+    simp only [henvK, List.mem_append, hE, List.mem_map] at hK
+    rcases hK with ((⟨e, -, rfl⟩ | ⟨e, he, rfl⟩) | hK) | ⟨e, -, rfl⟩
+    · exact (memK hTCw hfa e).2
+    · rw [hD] at he; simp only [lohData, List.mem_map, List.mem_range] at he
+      obtain ⟨k, hk, -⟩ := he
+      exact (memK hTw (hξenv ⟨k, by omega⟩) e).2
+    · exact hRw K hK
+    · exact (memK hMw (List.Forall₂.cons (mem_ofRatK a) (forall2_ofFn hXHl (hXH1 _ hx0))) e).2
+  have hRc : ∀ i : Fin n, (lohBoxes fs.length D a b X c A R B R' c' A' Ai').1.getD i zeroK =
+      evalK envK (rexpE n A Ai' c' i) := fun i => by
+    simp only [lohBoxes]; rw [hn, getD_map_range _ _ i.2]
+  have hRcl : (lohBoxes fs.length D a b X c A R B R' c' A' Ai').1.length = n := by
+    simp [lohBoxes, hn]
+  have hr'in : InBox r' (lohBoxes fs.length D a b X c A R B R' c' A' Ai').1 := fun i => by
+    rw [hRc i, ← hrexp i]; exact (memK hKw hF _).1
+  obtain ⟨hR'l, hR'w, hr'R'⟩ := allSub_sound hRs hRcl hr'in
+  -- the identity `x(b) = c' + A'·r'`
+  rw [hn] at hid
+  have hxb' : ∀ i : Fin n, x b i = (qget c' i : ℝ) + ∑ l : Fin n, (mget A' i l : ℝ) * r' l := by
+    intro i
+    have := matvec_id (A := fun i l => (mget A' i l : ℝ)) (B := AiR) (matIdOK_sound hid)
+      (fun k => x b k - (qget c' k : ℝ)) i
+    simp only [hr']; rw [this]; ring
+  -- the end box
+  have hE_getD : ∀ i : Fin n, E.getD i zeroK = evalK envT (remE fs p h i) := fun i => by
+    rw [hE, hD]; simp only [lohData, List.map_map]; rw [hn, getD_map_range _ _ i.2]; rfl
+  have hXc : ∀ i : Fin n, (lohBoxes fs.length D a b X c A R B R' c' A' Ai').2.getD i zeroK =
+      KI.meet (evalK R' (affE n c' A' i))
+        (evalK [evalK (T0 :: X) (phiE fs p h i), E.getD i zeroK] (.add (.var 0) (.var 1))) :=
+    fun i => by
+      simp only [lohBoxes]; rw [hn, getD_map_range _ _ i.2, hD,
+        lohData_phi_getD (by rw [hn]; exact i.2)]
+  have hXcl : (lohBoxes fs.length D a b X c A R B R' c' A' Ai').2.length = n := by
+    simp [lohBoxes, hn]
+  have hTXw : ∀ K ∈ T0 :: X, WF K := by
+    intro K hK
+    rcases List.mem_cons.1 hK with rfl | hK
+    · exact hT0w
+    · exact hXw K hK
+  have hxbin : InBox (x b) (lohBoxes fs.length D a b X c A R B R' c' A' Ai').2 := fun i => by
+    rw [hXc i]
+    have m1 := memK hR'w (forall2_ofFn hR'l hr'R') (affE n c' A' i)
+    have e1 : (affE n c' A' i).denote (List.ofFn r') = x b i := by
+      rw [hxb' i]
+      simp only [affE, IExpr.denote, denote_sumN, Finset.sum_range, getD_ofFn' _ _ (Fin.is_lt _),
+        Fin.eta]
+    rw [e1] at m1
+    have mP := memK hTXw (List.Forall₂.cons (mem_ofRatK a) (forall2_ofFn hXl hx0)) (phiE fs p h i)
+    have mE := memK hTw (hξenv i) (remE fs p h i)
+    rw [← hE_getD i] at mE
+    have hw2 : ∀ K ∈ [evalK (T0 :: X) (phiE fs p h i), E.getD i zeroK], WF K := by
+      intro K hK
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hK
+      rcases hK with rfl | rfl
+      · exact mP.2
+      · exact mE.2
+    have m2 := memK hw2 (List.Forall₂.cons mP.1 (List.Forall₂.cons mE.1 List.Forall₂.nil))
+      (.add (.var 0) (.var 1))
+    have e2 : (IExpr.add (.var 0) (.var 1)).denote
+        [(phiE fs p h i).denote ((a : ℝ) :: List.ofFn (x a)),
+          (remE fs p h i).denote (ξ i :: List.ofFn (x (ξ i)))] = x b i := by
+      rw [hTk i]; simp [IExpr.denote]
+    rw [e2] at m2
+    exact (meet_mem m1.2 m2.2 m1.1 m2.1).1
+  obtain ⟨hX'l, hX'w, hX'in⟩ := allSub_sound hXs hXcl hxbin
+  exact ⟨hB, hX'w, hX'l, hX'in, hR'w, r', hr'R', hxb'⟩
 
 end lstep
 
