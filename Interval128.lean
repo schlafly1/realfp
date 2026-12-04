@@ -4,6 +4,7 @@ import Interval128.Interval
 import Interval128.Display
 import Interval128.Reflect
 import Interval128.Dyadic
+import Interval128.ODEPoly
 
 /-!
 Interval128: double-double interval arithmetic (about 106-bit endpoints)
