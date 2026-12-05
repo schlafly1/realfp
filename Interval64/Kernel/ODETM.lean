@@ -23,7 +23,7 @@ import Interval64.Kernel.ODEPoly
 namespace Interval64.KF
 
 /-- Polynomial in `u` with interval coefficients (`Interval64`: the C kernels run the products). -/
-abbrev IPoly := List (Interval64 × Mono)
+abbrev IvPoly := List (Interval64 × Mono)
 
 /-- Total degree. -/
 def monoDeg (m : Mono) : Nat := m.foldl (· + ·) 0
@@ -68,50 +68,50 @@ def kOfI (J : Interval64) : KI := bif J.lo.isNaN || J.hi.isNaN then KI.whole els
 /-- Range of a monomial on `[-1, 1]ⁿ`. -/
 def monoRange (m : Mono) : Interval64 := if m.all (· == 0) then Interval64.ofRat 1 else kUnit
 
-def ipInsert (t : Interval64 × Mono) : IPoly → IPoly
+def ipInsert (t : Interval64 × Mono) : IvPoly → IvPoly
   | [] => [t]
   | s :: P => if s.2 == t.2 then (kAdd s.1 t.1, s.2) :: P else s :: ipInsert t P
 
-def ipAdd (P Q : IPoly) : IPoly := Q.foldl (fun acc t => ipInsert t acc) P
+def ipAdd (P Q : IvPoly) : IvPoly := Q.foldl (fun acc t => ipInsert t acc) P
 
 /-- `t·Q` added to `acc`, terms above degree `M` bounded into the constant term. -/
-def ipMulTerm (M : Nat) (t : Interval64 × Mono) (Q acc : IPoly) : IPoly :=
+def ipMulTerm (M : Nat) (t : Interval64 × Mono) (Q acc : IvPoly) : IvPoly :=
   Q.foldl (fun acc s =>
     let m := monoAdd t.2 s.2
     let C := kMul t.1 s.1
     if monoDeg m ≤ M then ipInsert (C, m) acc else ipInsert (kMul C (monoRange m), []) acc) acc
 
-def ipMul (M : Nat) (P Q : IPoly) : IPoly := P.foldl (fun acc t => ipMulTerm M t Q acc) []
+def ipMul (M : Nat) (P Q : IvPoly) : IvPoly := P.foldl (fun acc t => ipMulTerm M t Q acc) []
 
-def ipOne : IPoly := [(Interval64.ofRat 1, [])]
+def ipOne : IvPoly := [(Interval64.ofRat 1, [])]
 
-def ipOfPoly (T : Poly) : IPoly := T.map fun t => (Interval64.ofRat t.1, t.2)
+def ipOfPoly (T : Poly) : IvPoly := T.map fun t => (Interval64.ofRat t.1, t.2)
 
-def ipScale (q : Rat) (P : IPoly) : IPoly := P.map fun t => (kMul (Interval64.ofRat q) t.1, t.2)
+def ipScale (q : Rat) (P : IvPoly) : IvPoly := P.map fun t => (kMul (Interval64.ofRat q) t.1, t.2)
 
 /-- Range on `[-1, 1]ⁿ`. -/
-def ipRange (P : IPoly) : Interval64 :=
+def ipRange (P : IvPoly) : Interval64 :=
   P.foldl (fun acc t => kAdd acc (kMul t.1 (monoRange t.2))) (Interval64.ofRat 0)
 
 /-- Range on `[-1, 1]ⁿ` as a kernel interval. -/
-def ipRangeK (P : IPoly) : KI := kOfI (ipRange P)
+def ipRangeK (P : IvPoly) : KI := kOfI (ipRange P)
 
 variable [ExtTbl]
 
 /-- `P·bᵏ` (multiplying `k` times). -/
-def ipIter (M : Nat) (b : IPoly) : Nat → IPoly → IPoly
+def ipIter (M : Nat) (b : IvPoly) : Nat → IvPoly → IvPoly
   | 0, P => P
   | k + 1, P => ipIter M b k (ipMul M P b)
 
-def powTabGo (M : Nat) (b : IPoly) : Nat → IPoly → List IPoly
+def powTabGo (M : Nat) (b : IvPoly) : Nat → IvPoly → List IvPoly
   | 0, _ => []
   | k + 1, P => P :: powTabGo M b k (ipMul M P b)
 
 /-- `[1, b, b², …]` (`N` entries). -/
-def powTab (M N : Nat) (b : IPoly) : List IPoly := powTabGo M b N ipOne
+def powTab (M N : Nat) (b : IvPoly) : List IvPoly := powTabGo M b N ipOne
 
 /-- A monomial in the bases `bs` (powers from `tabs`). -/
-def monoIP (M : Nat) : List IPoly → List (List IPoly) → Mono → IPoly
+def monoIP (M : Nat) : List IvPoly → List (List IvPoly) → Mono → IvPoly
   | _, _, [] => ipOne
   | bs, tabs, 0 :: m => monoIP M bs.tail tabs.tail m
   | bs, tabs, e :: m =>
@@ -119,11 +119,11 @@ def monoIP (M : Nat) : List IPoly → List (List IPoly) → Mono → IPoly
       (monoIP M bs.tail tabs.tail m)
 
 /-- A rational polynomial evaluated at the interval polynomials `bs`. -/
-def ipEvalPoly (M : Nat) (bs : List IPoly) (tabs : List (List IPoly)) (Φ : Poly) : IPoly :=
+def ipEvalPoly (M : Nat) (bs : List IvPoly) (tabs : List (List IvPoly)) (Φ : Poly) : IvPoly :=
   Φ.foldl (fun acc t => ipAdd acc (ipScale t.1 (monoIP M bs tabs t.2))) []
 
 /-- The interval polynomials of the step: `φₖ(a, T(u)) - T'ₖ(u)`. -/
-def tmDelta (M N n : Nat) (D : LohDataT) (a : Rat) (T T' : List Poly) : List IPoly :=
+def tmDelta (M N n : Nat) (D : LohDataT) (a : Rat) (T T' : List Poly) : List IvPoly :=
   let bs := [(Interval64.ofRat a, [])] :: (List.range n).map fun i => ipOfPoly (T.getD i [])
   let tabs := bs.map (powTab M N)
   (List.range n).map fun k =>
