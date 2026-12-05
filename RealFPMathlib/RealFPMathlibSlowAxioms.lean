@@ -6,6 +6,7 @@ import RealFPMathlibSlow.PolyQuad
 import RealFPMathlibSlow.MatrixPD
 import RealFPMathlibSlow.Taylor2
 import RealFPMathlibSlow.IntegralTactic
+import RealFPMathlibSlow.ODELong
 #print axioms RealFP.Examples.MatrixPD.isPD_hilbI6
 #print axioms RealFP.Examples.MatrixPD.hilbert_posDef
 #print axioms RealFP.Examples.PolyQuad.e4_check
@@ -22,3 +23,5 @@ import RealFPMathlibSlow.IntegralTactic
 #print axioms RealFP.Examples.IntegralTactic.sinc_icc
 #print axioms RealFP.Examples.IntegralTactic.sin10_icc
 #print axioms RealFP.Examples.IntegralTactic.sinsq_icc
+#print axioms RealFP.Examples.ODELong.lorenz_exuD20
+#print axioms RealFP.Examples.ODELong.lorenz_exuTM
