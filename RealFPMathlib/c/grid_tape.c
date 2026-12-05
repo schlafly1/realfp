@@ -296,6 +296,13 @@ static int kf_cmp(uint64_t a, uint64_t b) {
 static inline int kf_le(uint64_t a, uint64_t b) { return kf_cmp(a, b) < 2; }
 static inline uint64_t bits(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
 
+/* format 4: one atom's tape (`tapeVOf`) and goal */
+struct atom_s {
+  const uint32_t *code; uint32_t n; const double *k; size_t nk;
+  const uint32_t *outs; const uint32_t *conds; uint32_t ncond, ncondAll;
+  int upper; uint64_t c; uint32_t ord;     /* second-order leaves iff ord >= 2 */
+};
+
 typedef struct {
   const uint32_t *code; uint32_t n;         /* tape */
   const double *k; size_t nk;               /* constants (lo, hi pairs) */
@@ -310,6 +317,10 @@ typedef struct {
   int fmt3;                                 /* format 3 (`checkGridQ`): 3-bit leaves */
   uint32_t ncondAll;                        /* fmt3: conds of e, then of every d/dx_k e */
   const double *qk;                         /* fmt3: ofRat 0, ofRat 2, ofRat (1/2) (lo, hi) */
+  /* format 4 (`checkGridV`, disjunctions and monotonicity nodes): per-atom tapes, selected into
+     the fields above by `sel_atom` before every leaf or mono test */
+  const struct atom_s *atoms; uint32_t natoms;
+  uint32_t ord, wk, wd;                     /* ord of the selected atom; index widths */
   iv env[RFG_MAXD];
   iv reg[RFG_MAXREG];
 } st_t;
@@ -555,7 +566,7 @@ static size_t skip_tree(const st_t *S, size_t pos) {
    tests at the splits and the goal at the leaves (`&&` is commutative on these pure values; the
    short-circuit only skips work). The top of the tree is walked serially down to depth `cut`;
    each subtree found there becomes a task, evaluated by `walk` on a private copy of the state. */
-typedef struct { size_t pos; uint32_t l; iv env[RFG_MAXD]; } task_t;
+typedef struct { size_t pos; uint32_t l; int act; iv env[RFG_MAXD]; } task_t;
 typedef struct { task_t *t; size_t n, cap; } tasks_t;
 
 static int top(st_t *S, uint32_t l, uint32_t cut, tasks_t *T) {
@@ -567,7 +578,7 @@ static int top(st_t *S, uint32_t l, uint32_t cut, tasks_t *T) {
       T->t = p; T->cap = nc;
     }
     task_t *t = &T->t[T->n++];
-    t->pos = S->pos; t->l = l;
+    t->pos = S->pos; t->l = l; t->act = -1;
     memcpy(t->env, S->env, sizeof S->env);
     S->pos = skip_tree(S, S->pos);
     return 1;
@@ -588,6 +599,8 @@ static int top(st_t *S, uint32_t l, uint32_t cut, tasks_t *T) {
   return ok;
 }
 
+static int walkV(st_t *S, uint32_t l, int act);
+
 typedef struct {
   const st_t *proto; tasks_t *T;
   size_t *next; int *fail;
@@ -605,7 +618,7 @@ static void *worker(void *arg) {
     const task_t *t = &W->T->t[k];
     S->pos = t->pos;
     memcpy(S->env, t->env, sizeof S->env);
-    if (!walk(S, t->l)) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); break; }
+    if (!(S->atoms ? walkV(S, t->l, t->act) : walk(S, t->l))) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); break; }
   }
   free(S);
   return NULL;
@@ -650,7 +663,7 @@ static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t 
     if (op == 9 && b >= lean_array_size(fns)) return 0;
   }
   S.fmt2 = fmt2 != 0; S.fmt3 = fmt2 == 3; S.outs = NULL; S.conds = NULL; S.ncond = 0;
-  S.ncondAll = 0; S.qk = NULL;
+  S.ncondAll = 0; S.qk = NULL; S.atoms = NULL; S.natoms = 0;
   if (fmt2) {
     /* outs: d + 1 registers (f, then the d partial derivatives; fmt3: then the d*d Hessian
        entries); conds: (kind <= 2, register) */
@@ -745,4 +758,264 @@ LEAN_EXPORT uint8_t rfg_check_q2(b_lean_obj_arg code, b_lean_obj_arg consts, b_l
                                  b_lean_obj_arg fns, b_lean_obj_arg atan2fn) {
   return check_common(code, consts, upper, c, d, l0, hex, box, fns, atan2fn, 3, outs, conds,
                       necond, qk);
+}
+
+/* ===================== format 4: disjunctions and monotonicity nodes =====================
+   TRUSTED (under native_decide): `rfg_check_v` computes
+     checkV as ord act (decodeGridV as d l0 hex act env) env        (RealFPGridNative/Disj.lean)
+   when checkGridVImpl calls it with the atoms' tapes `tapeVOf a.e a.ord d` (as format 3 if
+   a.ord >= 2, else as format 2) and meta = per atom (upper, c low 32 bits, c high 32 bits,
+   necond, ord).
+   Every leaf and mono node names its atom (or inherits it below a mono node); the atom's tape is
+   selected into the format-2/3 fields of the state and the format-2/3 leaf routines run
+   unchanged. */
+
+static inline void sel_atom(st_t *S, uint32_t j) {
+  const struct atom_s *A = &S->atoms[j];
+  S->code = A->code; S->n = A->n; S->k = A->k; S->nk = A->nk;
+  S->outs = A->outs; S->conds = A->conds; S->ncond = A->ncond; S->ncondAll = A->ncondAll;
+  S->upper = A->upper; S->c = A->c; S->ord = A->ord; S->fmt3 = A->ord >= 2;
+}
+
+/* readBits: w bits from S->pos, most significant first */
+static inline uint32_t read_bits(st_t *S, uint32_t w) {
+  uint32_t v = 0;
+  for (uint32_t t = 0; t < w; t++) v = 2 * v + (uint32_t)bit_at(S, S->pos + t);
+  S->pos += w;
+  return v;
+}
+
+/* splitVar d l env: first i in the cyclic order from l % d with lo < hi, else l % d */
+static inline uint32_t split_var(const st_t *S, uint32_t l) {
+  uint32_t i0 = l % S->d;
+  for (uint32_t t = 0; t < S->d; t++) {
+    uint32_t i = (i0 + t) % S->d;
+    if (S->env[i].lo < S->env[i].hi) return i;
+  }
+  return i0;
+}
+
+/* KF.finK (bits of x): not NaN, not infinite */
+static inline int fin_ok(double x) { uint64_t b = bits(x); return !kf_isnan(b) && !kf_isinf(b); }
+
+/* monoOK e upper inc i env (i < d already checked): (domConds e).all (condF env), the sign of
+   bitsOf (evalFE env (compile (e.deriv i))) = register outs[1+i] (gGe zeroHi / gLe zeroLo, with
+   zeroLo = zeroHi = bits of +0.0 = 0), and finK of the face point. */
+static int mono_ok(st_t *S, uint32_t i, int inc, double pt) {
+  uint32_t top = S->outs[1 + i];
+  for (uint32_t j = 0; j < S->ncond; j++) if (S->conds[2 * j + 1] > top) top = S->conds[2 * j + 1];
+  if (!eval_tape(S, top)) return 0;
+  for (uint32_t j = 0; j < S->ncond; j++) {
+    uint32_t kind = S->conds[2 * j];
+    iv X = S->reg[S->conds[2 * j + 1]];
+    if (!(kind == 0 ? posK_iv(X) : kind == 1 ? nzK_iv(X) : 0)) return 0;
+  }
+  iv D = S->reg[S->outs[1 + i]];
+  uint64_t lo = bits(D.lo), hi = bits(D.hi);
+  if (kf_isnan(lo) || kf_isnan(hi)) return 0;
+  if (inc ? !kf_le(0, lo) : !kf_le(hi, 0)) return 0;
+  return fin_ok(pt);
+}
+
+/* decV and checkV fused (act < 0: none) */
+static int walkV(st_t *S, uint32_t l, int act) {
+  if (bit_at(S, S->pos)) {
+    S->pos++;
+    uint32_t i = split_var(S, l);
+    iv save = S->env[i];
+    double m = midF(save.lo, save.hi);
+    if (isnan(m)) return 0;
+    S->env[i].hi = m;
+    int ok = walkV(S, l + 1, act);
+    if (ok) {
+      S->env[i].lo = m; S->env[i].hi = save.hi;
+      ok = walkV(S, l + 1, act);
+    }
+    S->env[i] = save;
+    return ok;
+  }
+  int b1 = bit_at(S, S->pos + 1), b2 = bit_at(S, S->pos + 2);
+  S->pos += 3;
+  uint32_t j = act < 0 ? read_bits(S, S->wk) : (uint32_t)act;
+  if (!b1 || !b2) {                                          /* leaves: as[j]? = none -> false */
+    if (j >= S->natoms) return 0;
+    sel_atom(S, j);
+    if (!b1) return b2 ? leaf_cen_ok(S) : leaf_nat_ok(S);
+    return S->ord >= 2 ? leaf_q2_ok(S) : 0;                  /* Nat.ble 2 a.ord */
+  }
+  uint32_t i = read_bits(S, S->wd);                           /* mono */
+  int inc = bit_at(S, S->pos); S->pos++;
+  if (j >= S->natoms || i >= S->d) return 0;                 /* decodes to `bad` */
+  sel_atom(S, j);
+  iv save = S->env[i];
+  double pt = (inc == S->upper) ? save.hi : save.lo;          /* monoPt */
+  if (!mono_ok(S, i, inc, pt)) return 0;
+  S->env[i].lo = pt; S->env[i].hi = pt;
+  int ok = walkV(S, l, (int)j);
+  S->env[i] = save;
+  return ok;
+}
+
+/* skip a format-4 subtree (bits only; past the end every bit is 0, i.e. a natural leaf) */
+static size_t skipV(const st_t *S, size_t pos, int focused) {
+  if (bit_at(S, pos)) return skipV(S, skipV(S, pos + 1, focused), focused);
+  int b1 = bit_at(S, pos + 1), b2 = bit_at(S, pos + 2);
+  pos += 3 + (focused ? 0 : S->wk);
+  if (!(b1 && b2)) return pos;
+  return skipV(S, pos + S->wd + 1, 1);
+}
+
+static int topV(st_t *S, uint32_t l, uint32_t cut, int act, tasks_t *T) {
+  if (l >= cut && bit_at(S, S->pos)) {
+    if (T->n == T->cap) {
+      size_t nc = T->cap ? 2 * T->cap : 1024;
+      task_t *p = (task_t *)realloc(T->t, nc * sizeof(task_t));
+      if (!p) return 0;
+      T->t = p; T->cap = nc;
+    }
+    task_t *t = &T->t[T->n++];
+    t->pos = S->pos; t->l = l; t->act = act;
+    memcpy(t->env, S->env, sizeof S->env);
+    S->pos = skipV(S, S->pos, act >= 0);
+    return 1;
+  }
+  if (!bit_at(S, S->pos)) {
+    /* a leaf: run it here; a mono node: recurse (same level) */
+    int b1 = bit_at(S, S->pos + 1), b2 = bit_at(S, S->pos + 2);
+    if (!(b1 && b2)) return walkV(S, l, act);
+    size_t p0 = S->pos;
+    S->pos += 3;
+    uint32_t j = act < 0 ? read_bits(S, S->wk) : (uint32_t)act;
+    uint32_t i = read_bits(S, S->wd);
+    int inc = bit_at(S, S->pos); S->pos++;
+    (void)p0;
+    if (j >= S->natoms || i >= S->d) return 0;
+    sel_atom(S, j);
+    iv save = S->env[i];
+    double pt = (inc == S->upper) ? save.hi : save.lo;
+    if (!mono_ok(S, i, inc, pt)) return 0;
+    S->env[i].lo = pt; S->env[i].hi = pt;
+    int ok = topV(S, l, cut, (int)j, T);
+    S->env[i] = save;
+    return ok;
+  }
+  S->pos++;
+  uint32_t i = split_var(S, l);
+  iv save = S->env[i];
+  double m = midF(save.lo, save.hi);
+  if (isnan(m)) return 0;
+  S->env[i].hi = m;
+  int ok = topV(S, l + 1, cut, act, T);
+  if (ok) {
+    S->env[i].lo = m; S->env[i].hi = save.hi;
+    ok = topV(S, l + 1, cut, act, T);
+  }
+  S->env[i] = save;
+  return ok;
+}
+
+static uint32_t wOf(uint32_t n) { uint32_t w = 0; if (n <= 1) return 0; n -= 1; while (n) { w++; n >>= 1; } return w; }
+
+/* @[extern "rfg_check_v"] opaque checkTapeVExt (codes : @& Array ByteArray)
+     (kss : @& Array FloatArray) (outss : @& Array ByteArray) (condss : @& Array ByteArray)
+     (meta : @& ByteArray) (qk : @& FloatArray) (d l0 act : UInt32) (hex : @& String)
+     (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
+     (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool */
+LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj_arg outss,
+                                b_lean_obj_arg condss, b_lean_obj_arg meta, b_lean_obj_arg qk,
+                                uint32_t d, uint32_t l0, uint32_t act,
+                                b_lean_obj_arg hex, b_lean_obj_arg box, b_lean_obj_arg fns,
+                                b_lean_obj_arg atan2fn) {
+  static __thread st_t S;
+  static __thread struct atom_s A[64];
+  const uint32_t one = 1;
+  if (*(const uint8_t *)&one != 1) return 0;
+  size_t na = lean_array_size(codes);
+  if (na == 0 || na > 64 || lean_array_size(kss) != na || lean_array_size(outss) != na ||
+      lean_array_size(condss) != na || lean_sarray_size(meta) != 20 * na) return 0;
+  if (d == 0 || d > RFG_MAXD || lean_sarray_size(box) != 2 * (size_t)d) return 0;
+  if (l0 >= (1u << 20) || act > na) return 0;
+  const uint32_t *M = (const uint32_t *)lean_sarray_cptr(meta);
+  int anyq2 = 0;
+  for (size_t a = 0; a < na; a++) {
+    int q2 = M[5 * a + 4] >= 2;
+    anyq2 |= q2;
+    b_lean_obj_arg code = lean_array_get_core(codes, a);
+    size_t nb = lean_sarray_size(code);
+    if (nb % 12 != 0 || nb == 0 || nb / 12 > RFG_MAXREG) return 0;
+    struct atom_s *X = &A[a];
+    X->n = (uint32_t)(nb / 12);
+    X->code = (const uint32_t *)lean_sarray_cptr(code);
+    b_lean_obj_arg ks = lean_array_get_core(kss, a);
+    X->nk = lean_sarray_size(ks) / 2;
+    X->k = lean_float_array_cptr(ks);
+    for (uint32_t k = 0; k < X->n; k++) {
+      uint32_t op = X->code[3 * k], aa = X->code[3 * k + 1], b = X->code[3 * k + 2];
+      if (op > 12) return 0;
+      if (op == 1 && aa >= X->nk) return 0;
+      if ((op >= 2 && op <= 12) && aa >= k) return 0;
+      if (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= k) return 0;
+      if (op == 9 && b >= lean_array_size(fns)) return 0;
+    }
+    b_lean_obj_arg outs = lean_array_get_core(outss, a);
+    size_t no = q2 ? 1 + (size_t)d + (size_t)d * d : (size_t)d + 1;
+    if (lean_sarray_size(outs) != 4 * no) return 0;
+    X->outs = (const uint32_t *)lean_sarray_cptr(outs);
+    for (size_t j = 0; j < no; j++) if (X->outs[j] >= X->n) return 0;
+    b_lean_obj_arg conds = lean_array_get_core(condss, a);
+    size_t cb = lean_sarray_size(conds);
+    if (cb % 8 != 0) return 0;
+    X->ncondAll = (uint32_t)(cb / 8);
+    X->ncond = M[5 * a + 3];
+    if (X->ncond > X->ncondAll) return 0;
+    if (!q2 && X->ncond != X->ncondAll) return 0;
+    X->conds = (const uint32_t *)lean_sarray_cptr(conds);
+    for (uint32_t j = 0; j < X->ncondAll; j++) if (X->conds[2 * j] > 2 || X->conds[2 * j + 1] >= X->n) return 0;
+    if (M[5 * a] > 1) return 0;
+    X->upper = M[5 * a] != 0;
+    X->c = (uint64_t)M[5 * a + 1] | ((uint64_t)M[5 * a + 2] << 32);
+    X->ord = M[5 * a + 4];
+  }
+  memset(&S, 0, offsetof(st_t, env));
+  S.fmt2 = 1;
+  S.qk = NULL;
+  if (anyq2) {
+    if (lean_sarray_size(qk) != 6) return 0;
+    S.qk = lean_float_array_cptr(qk);
+  }
+  S.atoms = A; S.natoms = (uint32_t)na;
+  S.wk = wOf((uint32_t)na); S.wd = wOf(d);
+  S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
+  S.d = d;
+  S.s = (const uint8_t *)lean_string_cstr(hex);
+  S.slen = lean_string_size(hex) - 1;
+  const double *bx = lean_float_array_cptr(box);
+  for (uint32_t j = 0; j < d; j++) { S.env[j].lo = bx[2 * j]; S.env[j].hi = bx[2 * j + 1]; }
+  S.pos = 0;
+  sel_atom(&S, 0);
+  int a0 = act == 0 ? -1 : (int)(act - 1);
+  int nt = n_threads();
+  if (nt == 1 || S.slen < 4096) return (uint8_t)walkV(&S, l0, a0);
+  uint32_t cut = 0; while ((1u << cut) < 64u * (unsigned)nt && cut < 24) cut++;
+  uint32_t L = 0; while (L < 62 && (4 * (uint64_t)S.slen >> (L + 1)) != 0) L++;
+  if (L >= 6 && L - 6 > cut) cut = L - 6;
+  if (cut > 24) cut = 24;
+  const char *ce = getenv("RFG_CUT");
+  if (ce) { long v = atol(ce); if (v >= 0 && v <= 40) cut = (uint32_t)v; }
+  tasks_t T = {NULL, 0, 0};
+  int ok = topV(&S, l0, l0 + cut, a0, &T);
+  if (ok && T.n > 0) {
+    size_t next = 0; int fail = 0;
+    lean_mark_mt((lean_object *)fns); lean_mark_mt((lean_object *)atan2fn);
+    pthread_t th[64]; worker_t W[64]; int started = 0;
+    for (int j = 0; j < nt; j++) {
+      W[j].proto = &S; W[j].T = &T; W[j].next = &next; W[j].fail = &fail;
+      if (pthread_create(&th[j], NULL, worker, &W[j]) != 0) { fail = 1; break; }
+      started++;
+    }
+    for (int j = 0; j < started; j++) pthread_join(th[j], NULL);
+    ok = !fail && next >= T.n;
+  }
+  free(T.t);
+  return (uint8_t)ok;
 }
