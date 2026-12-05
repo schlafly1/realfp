@@ -7,6 +7,7 @@ import Interval64.Kernel.ODEPolyCert
 import Interval64.Kernel.ODETM
 import Interval128.ODEPoly
 import Interval128.ODESplitCert
+import Interval128.ODETMCut
 
 open Interval64.KF
 
@@ -236,5 +237,39 @@ example : lohSplitCheckPD sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
 example : tmSplitCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
     (tmSplitSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3 0.4) 1
     [(334 / 1000, 1001 / 1000)] [] = false := by native_decide
+
+/-! ### Taylor-model domain splits (`tmTreeCheck`) -/
+
+-- the substitution is exact: u₀² + 3u₁ on u₀ ≤ 0 (u₀ = (v₀ - 1)/2) and on u₁ ≥ 0 (u₁ = (v₁ + 1)/2)
+example : tmCutT 0 (-1) [[(1, [2]), (3, [0, 1])]] =
+    [[(1 / 4, [2]), (-1 / 2, [1]), (1 / 4, [0]), (3, [0, 1])]] := by decide +kernel
+example : tmCutT 1 1 [[(1, [2]), (3, [0, 1])]] = [[(1, [2]), (3 / 2, [0, 1]), (3 / 2, [0, 0])]] := by
+  decide +kernel
+
+/-- `x' = x²` from `[1/4, 1/2]` with forced domain cuts (`rlim0 = 1e-30`, depth 2). -/
+def sqTree : TmTree :=
+  tmCutSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 2 1e-30 4 1e3
+
+example : tmTreeSize sqTree = (4, 67) := by native_decide
+example : (match sqTree with | .cut .. => true | _ => false) = true := by native_decide
+-- accepted
+example : tmTreeCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqTree 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
+example : tmTreeSplitCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (.split 0 (3 / 8)
+      (.leaf (tmCutSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 3 / 8)] 100 1 1e-30 4 1e3))
+      (.leaf (tmCutSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(3 / 8, 1 / 2)] 100 1 1e-30 4 1e3)))
+    1 [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by
+  native_decide
+-- rejected: a goal that misses x(1) = 1/3, a missing half, a wider start box, a tube too small
+example : tmTreeCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqTree 1
+    [(334 / 1000, 1001 / 1000)] [] = false := by native_decide
+example : tmTreeCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (match sqTree with | .cut d l _ => .cut d l .done | c => c) 1
+    [(333 / 1000, 1001 / 1000)] [] = false := by native_decide
+example : tmTreeCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 5, 1 / 2)] sqTree 1
+    [(333 / 1000, 1001 / 1000)] [] = false := by native_decide
+example : tmTreeCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqTree 1
+    [(333 / 1000, 1001 / 1000)] [(0, 9 / 10)] = false := by native_decide
 
 end RealFP.Tests.ODE
