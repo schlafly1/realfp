@@ -244,4 +244,19 @@ theorem proveV (as : List GAtom) (bs : List (ℚ × ℚ)) (d : Nat) (hex : Strin
   obtain ⟨j, a, hj, -, hh⟩ := checkV_sound as _ none _ xs (boxes_wf bs) (RealFP.boxes_mem hxs) h
   exact anyHolds_of_mem hj hh
 
+/-! ### Glue for the `interval_grid` tactic (explicit arguments, built by the tactic) -/
+
+theorem anyHolds_or (a b : GAtom) (t : List GAtom) (xs : List ℝ) (P Q : Prop)
+    (h : AnyHolds (a :: b :: t) xs) (hp : a.Holds xs → P) (hq : AnyHolds (b :: t) xs → Q) :
+    P ∨ Q := Or.imp hp hq h
+
+theorem anyHolds_one (a : GAtom) (xs : List ℝ) (P : Prop) (h : AnyHolds [a] xs)
+    (hp : a.Holds xs → P) : P := hp h
+
+theorem holds_le (e : IExpr) (c : ℚ) (o : Nat) (xs : List ℝ)
+    (h : GAtom.Holds ⟨e, true, c, o⟩ xs) : e.denote xs ≤ (c : ℝ) := h
+
+theorem holds_ge (e : IExpr) (c : ℚ) (o : Nat) (xs : List ℝ)
+    (h : GAtom.Holds ⟨e, false, c, o⟩ xs) : (c : ℝ) ≤ e.denote xs := h
+
 end RealFP.Grid

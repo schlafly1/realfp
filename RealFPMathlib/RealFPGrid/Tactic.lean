@@ -1,6 +1,7 @@
 import RealFPGrid.Sound
 import RealFPGrid.TMSound
 import RealFPGrid.TM2Sound
+import RealFPGrid.DisjSound
 
 /-! # `interval_grid`: many-box proofs with an optional GPU search
 
@@ -52,6 +53,13 @@ structure GCfg where
   use? : Option Name := none
   /-- Taylor order of the leaves: 0 (format 1), 1 (format 2), 2 (format 3). -/
   taylor : Nat := 0
+  /-- Monotonicity (face) nodes: `none` = on for disjunctions only. Turning it on for a single
+  inequality switches to format 4. -/
+  mono : Option Bool := none
+  /-- Per-disjunct leaf orders (format 4), e.g. `"2 0 1"`; default `taylor` (or 1 if 0). -/
+  orders : Option String := none
+  /-- Box budget of one face search below a monotonicity node (format 4). -/
+  faceCap : Nat := 128
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -288,6 +296,180 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
     {t1 - t0} ms), check {t2 - t1} ms"
   closeWith false (mkAppN lem #[← instantiateMVars hM, xsE, hxsM])
 
+/-- One disjunct `lhs ≤ rhs`: the reified side, the bound, `upper`, and whether it is
+`lhs - rhs ≤ 0`. -/
+def disjunctOf (P : Expr) : MetaM (Expr × ℚ × Bool × Bool) := do
+  let t ← whnfR (← instantiateMVars P)
+  match t.getAppFnArgs with
+  | (``LE.le, #[ty, _, a, b]) =>
+    unless ← isDefEq ty (mkConst ``Real) do throwError "interval_grid: disjunct is not over ℝ: {P}"
+    if let some c ← ratOf? b then return (a, c, true, false)
+    if let some c ← ratOf? a then return (b, c, false, false)
+    return (← mkAppM ``HSub.hSub #[a, b], 0, true, true)
+  | (``LT.lt, _) => throwError "interval_grid: strict inequalities are not supported (disjunct \
+      {P}); prove a slightly tighter `≤`"
+  | _ => throwError "interval_grid: unsupported disjunct {P}; expected `f ≤ g` or `f ≥ g` over ℝ"
+
+/-- The disjuncts of a right-nested `∨`. -/
+partial def disjuncts (t : Expr) : MetaM (Array Expr) := do
+  let t ← whnfR (← instantiateMVars t)
+  match t.getAppFnArgs with
+  | (``Or, #[a, b]) => return #[a] ++ (← disjuncts b)
+  | _ => return #[t]
+
+/-- Close the main goal `P₁ ∨ … ∨ Pₖ` from `pf : AnyHolds as xs` (atoms `asE`, one per disjunct). -/
+partial def closeDisj (pf xsE : Expr) (asE : List Expr) (subs : List Bool) : TacticM Unit := do
+  let goal ← getMainGoal
+  goal.withContext do
+  let t ← whnfR (← instantiateMVars (← goal.getType))
+  let closeOne (a : Expr) (sub : Bool) (P : Expr) : TacticM Expr := do
+    let hT := mkApp2 (mkConst ``GAtom.Holds) a xsE
+    let m ← mkFreshExprMVar (← mkArrow hT P)
+    let (h, g) ← m.mvarId!.intro1
+    let saved ← getGoals
+    setGoals [g]
+    g.withContext do
+    let args := a.getAppArgs
+    let pf1 := mkAppN (mkConst (if args[1]!.isConstOf ``Bool.true then ``holds_le else ``holds_ge))
+      #[args[0]!, args[2]!, args[3]!, xsE, mkFVar h]
+    if sub then
+      let gs ← g.apply (mkConst ``le_of_sub)
+      setGoals gs
+    closeWith false pf1
+    setGoals saved
+    return m
+  match asE, subs with
+  | [a], [sb] =>
+    let hp ← closeOne a sb t
+    goal.assign (mkAppN (mkConst ``anyHolds_one) #[a, xsE, t, pf, hp])
+  | a :: b :: rest, sb :: subs' =>
+    let args := t.getAppArgs
+    unless t.isAppOfArity ``Or 2 do throwError "interval_grid: internal (disjunction shape)"
+    let P := args[0]!
+    let Q := args[1]!
+    let hp ← closeOne a sb P
+    let tl ← mkListLit (mkConst ``GAtom) (b :: rest)
+    let hq ← mkFreshExprMVar (← mkArrow (mkApp2 (mkConst ``AnyHolds) tl xsE) Q)
+    let (h2, g2) ← hq.mvarId!.intro1
+    goal.assign (mkAppN (mkConst ``anyHolds_or) #[a, b, (← mkListLit (mkConst ``GAtom) rest), xsE, P, Q,
+      pf, hp, hq])
+    setGoals [g2]
+    g2.withContext do closeDisj (mkFVar h2) xsE (b :: rest) subs'
+  | _, _ => throwError "interval_grid: internal (atoms)"
+
+/-- Format 4 (`RealFP.Grid.proveV`): a disjunction `P₁ ∨ … ∨ Pₖ` (or one inequality with
+`(mono := true)`). Every leaf of the certificate records which disjunct it proves; leaves are
+natural, centred (`ord ≥ 1`) or second-order (`ord ≥ 2`), and monotonicity nodes reduce a box to a
+face. -/
+def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
+  let goal ← getMainGoal
+  goal.withContext do
+  let infos ← Ps.mapM (fun P => (disjunctOf P : MetaM _))
+  let mut vars : Array Expr := #[]
+  for (f, _) in infos do
+    for v in ← collectVars f do
+      unless vars.contains v do vars := vars.push v
+  let k := infos.size
+  let ords : Array Nat ← match cfg.orders with
+    | none => pure (Array.replicate k (if cfg.taylor == 0 then 1 else cfg.taylor))
+    | some s =>
+      let ws := (s.split (fun c => c == ' ' || c == ',')).filter (!·.isEmpty) |>.map (·.toString)
+      let ns := ws.filterMap String.toNat?
+      unless ns.length == k && ws.length == k do
+        throwError "interval_grid: (orders := \"{s}\") needs {k} numbers (one per disjunct)"
+      pure ns.toArray
+  let mut atoms : Array GAtom := #[]
+  for i in [0:k] do
+    let (f, c, upper, _) := infos[i]!
+    atoms := atoms.push { e := ← reify vars f, upper := upper, c := c, ord := ords[i]! }
+  let bs ← vars.mapM (fun v => (findBounds v : MetaM (ℚ × ℚ)))
+  let d := vars.size
+  let envK := boxes bs.toList
+  let env := envK.map toIC
+  let as := atoms.toList
+  let mono := cfg.mono.getD true
+  let prob? := problemTextV as env
+  let depth := if cfg.depth == 0 then min 1000 (30 * d) else cfg.depth
+  let asE := atoms.toList.map fun a =>
+    mkApp4 (mkConst ``GAtom.mk) (iexprToExpr a.e) (toExpr a.upper) (toExpr a.c) (toExpr a.ord)
+  let asLE ← mkListLit (mkConst ``GAtom) asE
+  let bsE := toExpr bs.toList
+  let xsE ← mkListLit (mkConst ``Real) vars.toList
+  if let some p := cfg.export? then
+    let some prob := prob? | throwError "interval_grid: this expression has operations the tool \
+      does not implement (registered extension functions)"
+    let path ← relPath p
+    IO.FS.writeFile path prob
+    throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); run \
+      `realfp-grid prove {path} -o CERT`, then use (cert := \"CERT\")"
+  if cfg.explore then
+    throwError "interval_grid: (explore := true) is not available for disjunctions / (mono := true)"
+  if cfg.use?.isSome then
+    throwError "interval_grid: (use := …) is not available for disjunctions / (mono := true)"
+  let asStr ← ppExpr asLE
+  let key := match prob? with
+    | some p => hexU64 (fnv (p ++ s!"mono {mono}"))
+    | none => hexU64 (fnv s!"{bs.toList} {asStr} {mono}")
+  let mut hex? : Option String := none
+  let mut how := ""
+  let certPath? ← cfg.cert.mapM (fun p => (relPath p : MetaM _))
+  if let some cp := certPath? then
+    if ← cp.pathExists then
+      let (kk, line) ← readCert cp
+      if kk == some key && !line.isEmpty then hex? := some line; how := s!"cache {cp}"
+      else logInfo m!"interval_grid: {cp} was made for another problem (fnv {kk}, now {key}); searching again"
+  let t0 ← IO.monoMsNow
+  if hex?.isNone && cfg.tool != `none then
+    if let some prob := prob? then
+      if let some tool ← findTool then
+        let pp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.problem"
+        let cp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.cert"
+        IO.FS.writeFile pp prob
+        let eng := if cfg.tool == `auto then "auto" else cfg.tool.toString
+        let mb := if cfg.maxBoxes == 0 then 1000000000 else cfg.maxBoxes
+        let (code, out) ← runTool tool (#["prove", pp.toString, "-o", cp.toString, "--engine", eng,
+          "--depth", toString depth, "--max-boxes", toString mb, "--face-cap", toString cfg.faceCap] ++
+          (if mono then #[] else #["--no-mono"]))
+        if code == 0 then
+          let (_, line) ← readCert cp
+          hex? := some line; how := s!"realfp-grid: {out.trimAscii}"
+        else if cfg.tool != `auto then
+          throwError "interval_grid: realfp-grid found no certificate:\n{out}"
+        else
+          logInfo m!"interval_grid: realfp-grid failed on the format-4 problem; built-in search:\n{out}"
+      else if cfg.tool != `auto then
+        throwError "interval_grid: (tool := {cfg.tool}) but realfp-grid was not found"
+  if hex?.isNone then
+    let mb := if cfg.maxBoxes == 0 then 10000000 else cfg.maxBoxes
+    match searchGridV as mono d env depth mb cfg.faceCap with
+    | .ok (h, st) =>
+      hex? := some h
+      how := s!"built-in search: {st.boxes} boxes, {st.leaves} leaves ({st.cen} centred, \
+        {st.q2} second-order), {st.mono} monotonicity nodes"
+    | .error n =>
+      throwError "interval_grid: no format-4 certificate within depth {depth} / {mb} boxes \
+        ({n} evaluated, built-in search)"
+  let some hex := hex? | throwError "interval_grid: internal (no certificate)"
+  let t1 ← IO.monoMsNow
+  if let some cp := certPath? then
+    if !how.startsWith "cache" then
+      IO.FS.writeFile cp s!"# realfp-grid certificate v4\n# problem fnv {key}\n# {how}\n{hex}\n"
+  RealFP.requireNative
+  withCurrHeartbeats do
+  let lem := mkAppN (mkConst ``RealFP.Grid.proveV) #[asLE, bsE, toExpr d, mkStrLit hex]
+  let .forallE _ hT _ _ ← whnfR (← inferType lem) | throwError "interval_grid: internal (lemma)"
+  let hM ← mkFreshExprMVar hT
+  let saved ← getGoals
+  setGoals [hM.mvarId!]
+  evalTactic (← `(tactic| native_decide))
+  let t2 ← IO.monoMsNow
+  let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
+  setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
+  trace[interval] "interval_grid: {d} variable(s), {k} disjunct(s), format-4 certificate \
+    {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms"
+  let pf := mkAppN lem #[← instantiateMVars hM, xsE, ← instantiateMVars hxsM]
+  closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
+
 partial def gridCore (cfg : GCfg) : TacticM Unit := do
   let goal ← getMainGoal
   goal.withContext do
@@ -298,9 +480,10 @@ partial def gridCore (cfg : GCfg) : TacticM Unit := do
     for g in gs do
       setGoals [g]; gridCore cfg
     setGoals []
+  | (``Or, #[_, _]) => proveDisj cfg (← disjuncts t)
   | (``LE.le, #[ty, _, a, b]) =>
     unless ← isDefEq ty (mkConst ``Real) do throwError "interval_grid: goal is not over ℝ"
-    proveLe cfg a b
+    if cfg.mono == some true then proveDisj cfg #[t] else proveLe cfg a b
   | (``LT.lt, _) => throwError "interval_grid: strict inequalities are not supported; prove a \
       slightly tighter `≤` (e.g. with interval_grid) and conclude with `lt_of_le_of_lt`"
   | _ => throwError "interval_grid: unsupported goal {t}; expected `f ≤ g` or `f ≥ g` over ℝ \
@@ -345,9 +528,14 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
       cfg := { cfg with taylor := match v.isNatLit? with
         | some n => n
         | none => if v.getId == `false then 0 else 1 }
+    else if k == `mono then cfg := { cfg with mono := some (v.getId != `false) }
+    else if k == `faceCap then cfg := { cfg with faceCap := v.isNatLit?.getD 128 }
+    else if k == `orders then
+      let some s := v.isStrLit? | throwErrorAt o "interval_grid: (orders := \"2 0 1\")"
+      cfg := { cfg with orders := some s }
     else if k == `use then cfg := { cfg with use? := some (← realizeGlobalConstNoOverloadWithInfo v) }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
-      explore, export, use, taylor)"
+      explore, export, use, taylor, mono, orders, faceCap)"
   return cfg
 
 @[tactic intervalGridTac] def evalIntervalGrid : Tactic := fun stx => do
