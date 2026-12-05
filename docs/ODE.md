@@ -597,13 +597,15 @@ can be split at those cuts too, the same conjunction as `tmTreeGo`). Same loaded
 |---|---|---|---|
 | Van der Pol, 0.1, 1, 1/50 | TM 0.157, 0.080 (`vdp_exuTM` goal) | 2 leaves (1 cut): 0.1559, 0.0783 | 0.154, 0.076 |
 | Van der Pol, 0.1, 2, 1/50 | TM 0.351, 0.367 | 4 leaves (`rlim0 = 1e-7`, depth 2): 0.343, 0.357; 48 + 48 s | 0.338, 0.350 |
-| Van der Pol, 0.1, 10, 1/10 | 4 initial TM pieces: 0.0189, 0.383; 456 + 301 s | 16 leaves (`rlim0 = 1e-4`, grow 4): all reach `t = 10` (leaf widths ≤ 0.098), check not done in 20 min | 0.0107, 0.360 |
-| Van der Pol, 0.5, 5, 1/20 | 16 initial TM pieces: 1.36, 1.31; 468 + 613 s | 16 leaves (cuts from `t = 0` to `1.6`, `rlim0 = 1e-9`, grow 8): 1.46, 1.73; 4341 steps; 494 + 417 s (parallel check) | 1.26, 1.19 |
+| Van der Pol, 0.1, 10, 1/10 | 4 initial TM pieces: 0.0189, 0.383; 456 + 301 s | 16 leaves (`rlim0 = 1e-4`, grow 4): 0.0151, 0.378; 29 + 16 s with the faster checker (was: check not done in 20 min) | 0.0107, 0.360 |
+| Van der Pol, 0.5, 5, 1/20 | 16 initial TM pieces: 1.36, 1.31; 468 + 613 s | 16 leaves (cuts from `t = 0` to `1.6`, `rlim0 = 1e-9`, grow 8): 1.46, 1.73; 4341 steps; 494 + 417 s (parallel check), 17 + 15 s with the faster checker | 1.26, 1.19 |
 | Van der Pol, 0.5, 5, 1/20 | | 64 leaves, `rlim0 = 1e-3` (late cuts): every path blows up near `t = 4.2`, fails | |
-| Lorenz, 1e-2, 2, 1/50 | TM 0.0817, 0.108, 0.129 | 2 leaves (one cut at `t = 0.0025`): leaf widths 0.109, 0.108; check not done in 20 min | 0.0809, 0.106, 0.128 |
+| Lorenz, 1e-2, 2, 1/50 | TM 0.0817, 0.108, 0.129 | 2 leaves (one cut at `t = 0.0025`): 0.0814, 0.107, 0.128; 43 + 29 s with the faster checker (was: check not done in 20 min) | 0.0809, 0.106, 0.128 |
 
-Not run (cost): Lorenz `10⁻²` at `t = 3`, Lorenz `10⁻³` at `t = 6` (a single Taylor model already
-needs about 16 minutes of search there), Van der Pol `0.5` at `t = 10`.
+With the faster checker (below): Lorenz `10⁻²` at `t = 3`, 4 leaves (depth 2): 1.50, 2.10, 2.72,
+83 + 53 s; Lorenz `10⁻³` at `t = 6`, single Taylor model: 1.16, 1.85, 1.54 (hull 1.09, 1.71, 1.50),
+106 + 65 s (the check used to time out); Van der Pol `0.5` at `t = 10`, 32 leaves: fails (the
+models blow up; not a speed problem).
 
 What this shows:
 
@@ -617,6 +619,25 @@ What this shows:
 - Small gains at short times (Van der Pol `0.1`: 2–3% narrower at `t = 1`, `t = 2`).
 - So in these tests domain splits did not beat initial-box splits; a better cut rule (or a way
   to split or shrink `R` as well) would be needed.
+
+### Checker speed
+
+Profiled with stack sampling; the Taylor-model step is dominated by interval polynomial products.
+Changes (results are bit-for-bit the same):
+
+- `monoIP` read powers with `List.getD`, whose default `b^e` was computed on every lookup;
+  `tabGet` matches instead (`tabGet_eq`).
+- The power tables were `p + 2` long but the field polynomials need higher powers (Lorenz up to
+  15); `tmTabN` sizes them by the largest exponent.
+- `ipScale` converts its rational once, not once per term.
+- `Interval64.mul`: `accCorner` is `@[inline]` (it allocated a boxed tuple per corner).
+- `parAnd a b` (`Task.spawn` on `a`, then `b`): the two halves of a `splitCheck` split and of a
+  `tmTreeGo` cut are checked in parallel in compiled code. `parAnd a b = (a () && b ())` by `rfl`
+  (`parAnd_eq`), so the kernel and the proofs see `&&`.
+
+Van der Pol `0.1` to `t = 2`, one model: 11.2 + 11.2 s → 1.5 + 1.5 s before the `accCorner` change;
+Lorenz `10⁻²` to `t = 0.5`: 9.1 + 9.2 s → 4.5 + 4.6 s from that change. The table above has the
+long runs (shared box, so times vary by about 2×).
 
 ## Limitations
 

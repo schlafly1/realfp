@@ -147,6 +147,12 @@ between minor versions.
   `tmTree_exists_unique`, `tmTreeSplit_sound`, `tmTreeSplit_exists_unique`. Example `vdp_cut_exu`
   (native). Benchmarks in docs/ODE.md: small gains at short times; not better than initial-box
   splits on the long runs tested.
+- **ODE: faster Taylor-model checker** (branch `wip-ode`). `monoIP` power lookup no longer
+  recomputes the power (`tabGet`), power tables sized by the largest exponent (`tmTabN`),
+  `ipScale` converts once, `Interval64.mul` inlines `accCorner`, and split/cut branches are checked
+  in parallel in compiled code (`parAnd`, equal to `&&` by `rfl`). Same results; Van der Pol box
+  `0.5` to `t = 5` (16 leaves) 494 + 417 s → 17 + 15 s; Van der Pol `0.1` to `t = 10` and Lorenz
+  `10⁻²` to `t = 2` with domain splits now check in under a minute (timed out before).
 
 ## [0.2.0] — 2026-12-02
 
