@@ -8,6 +8,7 @@ import Interval64.Kernel.ODETM
 import Interval128.ODEPoly
 import Interval128.ODESplitCert
 import Interval128.ODETMCut
+import Interval128.ODETM128
 
 open Interval64.KF
 
@@ -271,5 +272,79 @@ example : tmTreeCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 5, 1 / 2)] sqTree
     [(333 / 1000, 1001 / 1000)] [] = false := by native_decide
 example : tmTreeCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqTree 1
     [(333 / 1000, 1001 / 1000)] [(0, 9 / 10)] = false := by native_decide
+
+/-! ### Double-double Taylor models and goals (`ODETM128`) -/
+
+/-- `e` to 27 digits. -/
+def eLo : ℚ := 271828182845904523536028747 / 100000000000000000000000000
+def eHi : ℚ := 271828182845904523536028748 / 100000000000000000000000000
+
+/-- An order-24 `lohSearchPD` certificate for `x' = x` on `[0, 1]`. -/
+def expCertQ : List LStepV := lohSearchPD [.var 1] 24 1 8 0 1 [1 / 8, 1 / 16] 1e-28 [(1, 1)] 100
+
+-- accepted by the double-double goal (width 10⁻²⁶), not by the binary64 output box
+example : lohCheckPQ [.var 1] 24 0 [1 / 8, 1 / 16] [(1, 1)] expCertQ 1 [(eLo, eHi)] [(9 / 10, 3)]
+    = true := by native_decide
+example : lohCheckPD [.var 1] 24 0 [1 / 8, 1 / 16] [(1, 1)] expCertQ 1 [(eLo, eHi)] [(9 / 10, 3)]
+    = false := by native_decide
+-- rejected: a goal just above e, a wrong final time, a changed step
+example : lohCheckPQ [.var 1] 24 0 [1 / 8, 1 / 16] [(1, 1)] expCertQ 1 [(eHi, 3)] [] = false := by
+  native_decide
+example : lohCheckPQ [.var 1] 24 0 [1 / 8, 1 / 16] [(1, 1)] expCertQ 2 [(0, 100)] [] = false := by
+  native_decide
+example : lohCheckPQ [.var 1] 24 0 [1 / 8, 1 / 16] [(1, 1)]
+    (expCertQ.modifyHead fun s => (s.1 + 1, s.2)) 1 [(0, 100)] [] = false := by native_decide
+
+/-- A `tmSearchD` certificate for `x' = x` from the point `1`, order 24. -/
+def expCertTD : List TStepV := tmSearchD [.var 1] 24 1 1 8 0 1 [1 / 8, 1 / 16] 1e-28 [(1, 1)] 100
+
+example : tmCheckPD [.var 1] 24 1 0 [1 / 8, 1 / 16] [(1, 1)] expCertTD 1 [(eLo, eHi)] [(9 / 10, 3)]
+    = true := by native_decide
+example : tmCheckPD [.var 1] 24 1 0 [1 / 8, 1 / 16] [(1, 1)] expCertTD 1 [(eHi, 3)] [] = false := by
+  native_decide
+
+/-- `tmSearchD` from `[1/2, 3/2]`; binary64 certificates (`expCertT`) are accepted as well. -/
+def expCertTD2 : List TStepV :=
+  tmSearchD [.var 1] 12 1 1 8 0 1 [1 / 4, 1 / 8] 1e-14 [(1 / 2, 3 / 2)] 100
+
+example : tmCheckPD [.var 1] 12 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertTD2 1
+    [(1359 / 1000, 4078 / 1000)] [(1 / 4, 5)] = true := by native_decide
+example : tmCheckPD [.var 1] 12 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertT 1
+    [(1359 / 1000, 4078 / 1000)] [(1 / 4, 5)] = true := by native_decide
+-- rejected: a goal inside the true range, order 0, the wrong start box
+example : tmCheckPD [.var 1] 12 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertTD2 1
+    [(1360 / 1000, 4078 / 1000)] [] = false := by native_decide
+example : tmCheckPD [.var 1] 0 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertTD2 1 [(0, 100)] [] =
+    false := by native_decide
+example : tmCheckPD [.var 1] 12 1 0 [1 / 4, 1 / 8] [(0, 2)] expCertTD2 1
+    [(1359 / 1000, 4078 / 1000)] [] = false := by native_decide
+
+/-- `x' = x²` from `[1/4, 1/2]`, double-double steps, forced domain cuts. -/
+def sqTreeD : TmTree :=
+  tmCutSearchD sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 2 1e-30 4 1e3
+
+example : tmTreeSize sqTreeD = (4, 67) := by native_decide
+example : tmTreeCheckD sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqTreeD 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
+example : tmTreeCheckD sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqTreeD 1
+    [(334 / 1000, 1001 / 1000)] [] = false := by native_decide
+example : tmTreeCheckD sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (match sqTreeD with | .cut d l _ => .cut d l .done | c => c) 1
+    [(333 / 1000, 1001 / 1000)] [] = false := by native_decide
+example : tmTreeSplitCheckD sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (.split 0 (3 / 8)
+      (.leaf (tmCutSearchD sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 3 / 8)] 100 1 1e-30 4 1e3))
+      (.leaf (tmCutSearchD sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(3 / 8, 1 / 2)] 100 1 1e-30 4 1e3)))
+    1 [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by
+  native_decide
+example : tmSplitCheckD sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (tmSplitSearchD sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3 0.4) 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
+example : lohSplitCheckPQ sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (lohSplitSearchPD sqFs 8 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 0 3 0.4) 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
+example : lohSplitCheckPQ sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (lohSplitSearchPD sqFs 8 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 0 3 0.4) 1
+    [(334 / 1000, 1001 / 1000)] [] = false := by native_decide
 
 end RealFP.Tests.ODE
