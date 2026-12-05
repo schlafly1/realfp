@@ -23,7 +23,7 @@ inductive SplitCert (C : Type) where
   | leaf (c : C)
   | split (d : Nat) (m : Rat) (l r : SplitCert C)
   | seq (tm : Rat) (X : List (Rat × Rat)) (a b : SplitCert C)
-  deriving Inhabited, Repr
+  deriving Inhabited, Repr, Lean.ToExpr
 
 /-- The box with the upper end of coordinate `d` replaced by `m`. -/
 def boxSetHi (bs : List (Rat × Rat)) (d : Nat) (m : Rat) : List (Rat × Rat) :=

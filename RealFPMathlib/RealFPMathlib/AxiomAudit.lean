@@ -58,6 +58,7 @@ import RealFPMathlib.Examples.ODEExist
 import RealFPMathlib.Examples.ODEPoly
 import RealFPMathlib.Examples.ODEPoly128
 import RealFPMathlib.Examples.ODETM
+import RealFPMathlib.Examples.ODESplit
 import RealFPMathlib.Examples.LinSV
 import RealFPMathlib.Corners
 import RealFPMathlib.Demo

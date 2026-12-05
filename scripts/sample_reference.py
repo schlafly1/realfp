@@ -1,10 +1,11 @@
 # Sampled trajectories (mpmath Taylor series, 30 digits) from a box of initial conditions, for
 # checking wide-box enclosures (docs/ODE.md, Taylor models). Prints the hull of the end points and
 # whether every end point lies in a box given as exact rationals.
-# usage: sample_reference.py sys w T nrand [box-file]
+# usage: sample_reference.py sys w T nrand [box-file ...]
+#   end points are cached in ./samples_<sys>_<w>_<T>_<nrand>.json (delete it to recompute).
 #   sys in lorenz/vdp/ho; centre (15,15,36) / (2,0) / (1,0); box of side w; 2^n corners + nrand
 #   random points (seed 1). box-file: a diag "BOX [(lo, hi), ...]" line (first one is used).
-import mpmath as mp, sys, random, itertools, re
+import mpmath as mp, sys, random, itertools, re, json, os
 from fractions import Fraction as Fr
 mp.mp.dps = 30
 def coeffs(sys_, st, N):
@@ -38,13 +39,18 @@ c = {'lorenz': [15, 15, 36], 'vdp': [2, 0], 'ho': [1, 0]}[sys_]
 pts = [[ci + s * w / 2 for ci, s in zip(c, sg)] for sg in itertools.product([-1, 1], repeat=len(c))]
 random.seed(1)
 pts += [[ci + (Fr(random.random()) - Fr(1, 2)) * w for ci in c] for _ in range(nr)]
-ends = [flow(sys_, [mp.mpf(p.numerator) / p.denominator for p in P], T) for P in pts]
+cache = f"samples_{sys_}_{str(w).replace('/', '_')}_{str(T).replace('/', '_')}_{nr}.json"
+if os.path.exists(cache):
+    ends = [[mp.mpf(v) for v in e] for e in json.load(open(cache))]
+else:
+    ends = [flow(sys_, [mp.mpf(p.numerator) / p.denominator for p in P], T) for P in pts]
+    json.dump([[mp.nstr(v, 30) for v in e] for e in ends], open(cache, 'w'))
 hull = [(min(e[i] for e in ends), max(e[i] for e in ends)) for i in range(len(c))]
 print(f"{sys_} w={w} T={T} samples={len(pts)} hull widths", [mp.nstr(b - a, 6) for a, b in hull])
-if len(sys.argv) > 5:
-    line = next(l for l in open(sys.argv[5]) if l.startswith('BOX'))
+for bf in sys.argv[5:]:
+    line = next(l for l in open(bf) if l.startswith('BOX'))
     box = [(Fr(a), Fr(b)) for a, b in re.findall(r"\((-?\d+(?:/\d+)?), (-?\d+(?:/\d+)?)\)", line)]
     tomp = lambda q: mp.mpf(q.numerator) / q.denominator
     ok = all(tomp(lo) <= e[i] <= tomp(hi) for e in ends for i, (lo, hi) in enumerate(box))
-    print("all samples inside box" if ok else "SAMPLE OUTSIDE BOX", "box widths",
+    print(bf, "all samples inside box" if ok else "SAMPLE OUTSIDE BOX", "box widths",
           [float(hi - lo) for lo, hi in box])

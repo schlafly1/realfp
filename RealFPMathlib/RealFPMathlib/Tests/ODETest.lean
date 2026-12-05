@@ -6,6 +6,7 @@ import RealFPMathlib.ODELohner
 import Interval64.Kernel.ODEPolyCert
 import Interval64.Kernel.ODETM
 import Interval128.ODEPoly
+import Interval128.ODESplitCert
 
 open Interval64.KF
 
@@ -192,5 +193,48 @@ example : tmCheckP [.var 1] 0 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertT 1 [(0
 -- the starting box must match: the certificate does not cover [0, 2]
 example : tmCheckP [.var 1] 12 1 0 [1 / 4, 1 / 8] [(0, 2)] expCertT 1 [(1359 / 1000, 4078 / 1000)]
     [] = false := by native_decide
+
+/-! ### Split certificates (`splitCheck`) -/
+
+/-- `x' = x²`. -/
+def sqFs : List IExpr := [.pow (.var 1) 2]
+
+/-- Box bisection only (`smode = 0`). -/
+def sqSplit0 : SplitCert (List LStepV) :=
+  loh_splitP% sqFs 8 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 0 3
+
+/-- Time cuts and bisection of the enclosure (`smode = 1`). -/
+def sqSplit1 : SplitCert (List LStepV) :=
+  loh_splitP% sqFs 8 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3
+
+-- the certificates really split (and the second one cuts in time)
+example : splitLeaves sqSplit0 = 3 := by decide +kernel
+example : (match sqSplit1 with | .seq .. => true | _ => false) = true := by decide +kernel
+-- accepted: x(1) = x₀ / (1 - x₀) ∈ [1/3, 1] for x₀ ∈ [1/4, 1/2]
+example : lohSplitCheckP sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqSplit0 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by decide +kernel
+example : lohSplitCheckP sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqSplit1 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by decide +kernel
+-- rejected: a goal that misses x(1) = 1/3, a wider start box, a missing half, a time cut
+-- outside [t₀, t₁]
+example : lohSplitCheckP sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)] sqSplit0 1
+    [(334 / 1000, 1001 / 1000)] [] = false := by decide +kernel
+example : lohSplitCheckP sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 5, 1 / 2)] sqSplit0 1
+    [(333 / 1000, 1001 / 1000)] [] = false := by decide +kernel
+example : lohSplitCheckP sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (match sqSplit0 with | .split d m l _ => .split d m l (.leaf []) | c => c) 1
+    [(333 / 1000, 1001 / 1000)] [] = false := by decide +kernel
+example : lohSplitCheckP sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (.seq 2 [(0, 2)] sqSplit0 sqSplit0) 1 [(0, 2)] [] = false := by decide +kernel
+-- native: the same with Taylor-model and double-double leaves
+example : tmSplitCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (tmSplitSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3) 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
+example : lohSplitCheckPD sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (lohSplitSearchPD sqFs 8 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 0 3) 1
+    [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
+example : tmSplitCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
+    (tmSplitSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3) 1
+    [(334 / 1000, 1001 / 1000)] [] = false := by native_decide
 
 end RealFP.Tests.ODE
