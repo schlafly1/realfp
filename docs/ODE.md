@@ -560,6 +560,64 @@ What this shows:
   179 leaves and 6–9× wider than the single Taylor model). A useful version would have to cut the
   Taylor model itself (split `u`), not its box.
 
+## Taylor-model domain splits (`tmTreeCheck`, `RealFPMathlib/ODETMCut.lean`)
+
+Time re-splitting (above) re-boxes the enclosure and loses the Taylor model. `tmCutT d s T`
+(`Interval128/ODETMCut.lean`) instead splits the **domain** of the model `x = T(u) + A·r`: the half
+`s·uᵈ ≥ 0` (`s = ±1`) is reparametrised by `uᵈ = (vᵈ + s)/2`, `vᵈ ∈ [-1, 1]`, and `T` is composed
+with this substitution exactly (rational polynomials: `pSubst` = `pScale`/`pMul`/`pPow`, then
+`pClean`). `A`, `r` and `R` carry over unchanged. The halves `uᵈ ≤ 0` and `uᵈ ≥ 0` cover
+`[-1, 1]`, so no cover check is needed; each half keeps the dependence on the initial point.
+
+A certificate `TmTree` is a tree of `done`, `step s next` (one `tmStepOK` step) and `cut d l r`
+(both halves continue from the same time and boxes). `tmTreeCheck fs p M t0 hs bs0 tr t1 goal tube`
+checks it (every `done` must be at `t1` inside `goal`); `tmTreeSplitCheck` uses it as the leaf
+checker of `splitCheck`, so initial-box splits and domain splits combine. A cut at `t₀` is an
+initial split in `u`. The search `tmCutSearch` (untrusted) steps as `tmSearch` and cuts before a
+step whose remainder width `|A·R|` passes `rlim` (then `rlim := max(rlim, |A·R|)·grow`), in the
+`u`-coordinate with the largest coefficient mass in degree `≥ 2` (`cutDim`), up to `depth` cuts per
+path.
+
+Theorems (standard axioms only): `evalP_cut` (the substituted polynomial at
+`v = u` with `vᵈ = 2uᵈ - s` equals `T(u)`), `tmIn_cut` (a point of the model lies in one of the two
+reparametrised halves), `tmTreeGo_sound`, `tmTreeGo_follow`, `tmTree_piece` (a checked tree is a
+`PieceOK` piece), `tmTree_sound`, `tmTree_exists_unique`, `tmTreeSplit_sound`,
+`tmTreeSplit_exists_unique`. Example: `vdp_cut_exu` (`Examples/ODETMCut.lean`, native): Van der
+Pol from `[1.95, 2.05] × [-0.05, 0.05]` to `t = 1` with one cut; goal `[1.4296, 1.5856] ×
+[-0.8203, -0.7420]` against `[1.4295, 1.5868] × [-0.8204, -0.7400]` for one model.
+
+### Domain splits: measurements
+
+Order 12, `tol = 1e-14`, `hs = dyadicSteps H 6`, degree `M` as before. Bench driver `diag11` (an
+IO copy of `tmCutSearch`; with `par` it runs the halves of the top cuts in parallel, and the check
+can be split at those cuts too, the same conjunction as `tmTreeGo`). Same loaded box and
+20-minute limit as above; every sampled end point lies inside every box listed.
+
+| system, box, `t₁`, `H` | before | domain splits: leaves, cuts, widths, search + check | sampled hull |
+|---|---|---|---|
+| Van der Pol, 0.1, 1, 1/50 | TM 0.157, 0.080 (`vdp_exuTM` goal) | 2 leaves (1 cut): 0.1559, 0.0783 | 0.154, 0.076 |
+| Van der Pol, 0.1, 2, 1/50 | TM 0.351, 0.367 | 4 leaves (`rlim0 = 1e-7`, depth 2): 0.343, 0.357; 48 + 48 s | 0.338, 0.350 |
+| Van der Pol, 0.1, 10, 1/10 | 4 initial TM pieces: 0.0189, 0.383; 456 + 301 s | 16 leaves (`rlim0 = 1e-4`, grow 4): all reach `t = 10` (leaf widths ≤ 0.098), check not done in 20 min | 0.0107, 0.360 |
+| Van der Pol, 0.5, 5, 1/20 | 16 initial TM pieces: 1.36, 1.31; 468 + 613 s | 16 leaves (cuts from `t = 0` to `1.6`, `rlim0 = 1e-9`, grow 8): 1.46, 1.73; 4341 steps; 494 + 417 s (parallel check) | 1.26, 1.19 |
+| Van der Pol, 0.5, 5, 1/20 | | 64 leaves, `rlim0 = 1e-3` (late cuts): every path blows up near `t = 4.2`, fails | |
+| Lorenz, 1e-2, 2, 1/50 | TM 0.0817, 0.108, 0.129 | 2 leaves (one cut at `t = 0.0025`): leaf widths 0.109, 0.108; check not done in 20 min | 0.0809, 0.106, 0.128 |
+
+Not run (cost): Lorenz `10⁻²` at `t = 3`, Lorenz `10⁻³` at `t = 6` (a single Taylor model already
+needs about 16 minutes of search there), Van der Pol `0.5` at `t = 10`.
+
+What this shows:
+
+- The substitution keeps the Taylor model, so a cut does not regrow at once as a re-boxed time cut
+  does, and both are sound and cheap to check (exact rational arithmetic).
+- But a cut does not shrink the remainder `R` already accumulated, and the interval Jacobian keeps
+  multiplying it. Late cuts (when `R` is already large) do not save a run that is about to blow up
+  (Van der Pol `0.5`, `rlim0 = 1e-3`: all 64 paths fail). Early cuts work, but then they are close
+  to initial splits: on Van der Pol `0.5` at `t = 5`, 16 leaves give 1.46 × 1.73 against
+  1.36 × 1.31 for 16 initial pieces (about 10% fewer steps, because early steps are shared).
+- Small gains at short times (Van der Pol `0.1`: 2–3% narrower at `t = 1`, `t = 2`).
+- So in these tests domain splits did not beat initial-box splits; a better cut rule (or a way
+  to split or shrink `R` as well) would be needed.
+
 ## Limitations
 
 - **Wrapping effect.** The state is an axis-aligned box and each step is an Euler / Taylor-2 box,

@@ -139,6 +139,14 @@ between minor versions.
   `t = 10` (single Taylor model failed at `t = 7.3`), box `0.5` reaches `t = 5` (failed at
   `t = 2.4`) and is `0.79 × 0.42` at `t = 1` (was `0.87 × 0.53`, hull `0.78 × 0.41`); table in
   docs/ODE.md.
+- **ODE: Taylor-model domain splits** (branch `wip-ode`). `tmCutT` splits the `u`-domain of a
+  Taylor model mid-run by the exact substitution `uᵈ = (vᵈ ± 1)/2`; certificates `TmTree` (`done`,
+  `step`, `cut`), checkers `tmTreeCheck`, `tmTreeSplitCheck`, search `tmCutSearch`
+  (`Interval128/ODETMCut.lean`). Mathlib (`RealFPMathlib/ODETMCut.lean`, standard axioms):
+  `evalP_cut`, `tmIn_cut`, `tmTreeGo_sound`, `tmTreeGo_follow`, `tmTree_piece`, `tmTree_sound`,
+  `tmTree_exists_unique`, `tmTreeSplit_sound`, `tmTreeSplit_exists_unique`. Example `vdp_cut_exu`
+  (native). Benchmarks in docs/ODE.md: small gains at short times; not better than initial-box
+  splits on the long runs tested.
 
 ## [0.2.0] — 2026-12-02
 

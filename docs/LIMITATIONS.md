@@ -161,7 +161,11 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   is proved sound but re-boxing at the cut drops the Lohner frame/Taylor model, so the pieces
   regrow at once and the leaf count explodes; use `smode = 0`. The search is sequential (the bench
   driver runs the top halves in parallel); the checker is sequential. Only `lohSplitCheckP` has a
-  kernel path (`loh_splitP%`).
+  kernel path (`loh_splitP%`). Taylor-model domain splits (`tmTreeCheck`) keep the model at a
+  cut, but the accumulated remainder `R` is carried into both halves unchanged; in the tests they
+  helped only slightly at short times and did not beat initial-box splits (Van der Pol `0.5`,
+  `t = 5`: 1.46 × 1.73 against 1.36 × 1.31 with 16 pieces each); late cuts do not prevent a blow-up.
+  Native only (`Interval64` C kernels, as `tmCheckP`).
   Details: [ODE.md](ODE.md#limitations).
 
 ## Tooling and API
