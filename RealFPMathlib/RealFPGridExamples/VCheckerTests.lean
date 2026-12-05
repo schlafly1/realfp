@@ -63,3 +63,16 @@ def lse : IExpr :=
 #eval discard <| runV "lse3 ord2" [⟨lse, false, 109/100 - 1/64, 2⟩] false [(-2, 2), (-2, 2), (-2, 2)] 60
 
 end RealFP.Grid.VTests
+
+namespace RealFP.Grid.VTests
+-- Parallel search (`par := 3`: 8 forced subtrees spliced into one preorder certificate).
+#eval do
+  let env := envOf [(-2, 2), (-2, 2), (-2, 2)]
+  let as : List GAtom := [⟨lse, false, 109/100 - 1/64, 1⟩]
+  match searchGridV as true 3 env 60 2000000 128 3 with
+  | .error n => throw <| IO.userError s!"par: no certificate ({n})"
+  | .ok (hex, st) =>
+    unless checkGridVSpec as 3 0 hex none env && checkGridVImpl as 3 0 hex none env do
+      throw <| IO.userError "par: certificate rejected"
+    IO.println s!"lse3 par 3: {hex.length} hex, {st.leaves} leaves"
+end RealFP.Grid.VTests

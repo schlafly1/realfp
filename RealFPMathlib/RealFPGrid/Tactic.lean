@@ -60,6 +60,8 @@ structure GCfg where
   orders : Option String := none
   /-- Box budget of one face search below a monotonicity node (format 4). -/
   faceCap : Nat := 128
+  /-- Format 4: levels searched in parallel after a short sequential try (0: default 5). -/
+  par : Nat := 0
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -441,11 +443,17 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
         throwError "interval_grid: (tool := {cfg.tool}) but realfp-grid was not found"
   if hex?.isNone then
     let mb := if cfg.maxBoxes == 0 then 10000000 else cfg.maxBoxes
-    match searchGridV as mono d env depth mb cfg.faceCap with
+    -- sequential first (small budget: small certificates for easy goals), then the top
+    -- `par` levels in parallel (`Task.spawn`)
+    let par := if cfg.par == 0 then 5 else cfg.par
+    let r := match searchGridV as mono d env depth (min mb 50000) cfg.faceCap with
+      | .ok r => Except.ok r
+      | .error _ => searchGridV as mono d env depth mb cfg.faceCap par
+    match r with
     | .ok (h, st) =>
       hex? := some h
       how := s!"built-in search: {st.boxes} boxes, {st.leaves} leaves ({st.cen} centred, \
-        {st.q2} second-order), {st.mono} monotonicity nodes"
+        {st.q2} second-order; per disjunct {st.perAtom.toList}), {st.mono} monotonicity nodes"
     | .error n =>
       throwError "interval_grid: no format-4 certificate within depth {depth} / {mb} boxes \
         ({n} evaluated, built-in search)"
@@ -529,13 +537,14 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
         | some n => n
         | none => if v.getId == `false then 0 else 1 }
     else if k == `mono then cfg := { cfg with mono := some (v.getId != `false) }
+    else if k == `par then cfg := { cfg with par := v.isNatLit?.getD 0 }
     else if k == `faceCap then cfg := { cfg with faceCap := v.isNatLit?.getD 128 }
     else if k == `orders then
       let some s := v.isStrLit? | throwErrorAt o "interval_grid: (orders := \"2 0 1\")"
       cfg := { cfg with orders := some s }
     else if k == `use then cfg := { cfg with use? := some (← realizeGlobalConstNoOverloadWithInfo v) }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
-      explore, export, use, taylor, mono, orders, faceCap)"
+      explore, export, use, taylor, mono, orders, faceCap, par)"
   return cfg
 
 @[tactic intervalGridTac] def evalIntervalGrid : Tactic := fun stx => do

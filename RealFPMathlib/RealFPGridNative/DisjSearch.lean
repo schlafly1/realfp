@@ -22,6 +22,8 @@ structure SearchVSt where
   cen : Nat := 0
   q2 : Nat := 0
   mono : Nat := 0
+  /-- Leaves per atom (which disjunct each leaf proves). -/
+  perAtom : Array Nat := #[]
 
 def Bits.pushNum (s : Bits) (v w : Nat) : Bits :=
   (List.range w).foldl (fun s t => s.push (v.testBit (w - 1 - t))) s
@@ -47,7 +49,9 @@ partial def searchVAux [ExtTbl] (as : Array VAtomC) (order : List Nat) (mono : B
     | some _ => st
     | none => { st with bits := st.bits.pushNum j (wOf as.size) }
   let leafBits (st : SearchVSt) (b1 b2 : Bool) (j : Nat) : SearchVSt :=
-    idx { st with bits := st.bits.push false |>.push b1 |>.push b2, leaves := st.leaves + 1 } j
+    let bs := (st.bits.push false).push b1 |>.push b2
+    let pa := st.perAtom.modify j (· + 1)
+    idx { st with bits := bs, leaves := st.leaves + 1, perAtom := pa } j
   -- natural
   match js.find? (fun j => let A := as[j]!; A.a.g (bitsOf (evalFE envL A.fe))) with
   | some j => (true, leafBits st false false j)
@@ -104,16 +108,61 @@ partial def searchVAux [ExtTbl] (as : Array VAtomC) (order : List Nat) (mono : B
   if !ok then (false, st) else
   searchVAux as order mono faceCap d maxDepth maxBoxes inFace act (l + 1) (env.set! i ⟨m, X.hi⟩) st
 
+/-- Append the bits of `b` to `a`. -/
+def Bits.append (a b : Bits) : Bits := Id.run do
+  let mut s := a
+  for c in b.out.toList do
+    let v := if c.toNat < 97 then c.toNat - 48 else c.toNat - 87
+    for t in [0:4] do s := s.push (v.testBit (3 - t))
+  for t in [0:b.n] do s := s.push (b.cur.testBit (b.n - 1 - t))
+  return s
+
+/-- The `2 ^ k` boxes of the complete tree of depth `k` below `env` at level `l` (forced splits
+by `splitVar`), left to right. -/
+def forcedBoxes (d k l : Nat) (env : Array Interval64) : List (Array Interval64) :=
+  match k with
+  | 0 => [env]
+  | k + 1 =>
+    let i := splitVar d l env
+    let X := env.getD i zeroI
+    let m := midF X.lo X.hi
+    forcedBoxes d k (l + 1) (env.set! i ⟨X.lo, m⟩) ++ forcedBoxes d k (l + 1) (env.set! i ⟨m, X.hi⟩)
+
+/-- Preorder bits of the complete tree of depth `k` with the given subtree bits at its leaves. -/
+def forcedBits (k : Nat) (subs : Array Bits) : Bits :=
+  go k 0 {}
+where
+  go : Nat → Nat → Bits → Bits
+  | 0, i, b => b.append (subs.getD i {})
+  | k + 1, i, b => go k (2 * i + 1) (go k (2 * i) (b.push true))
+
 /-- A format-4 certificate for `checkGridV as d 0 · none env` (hex and statistics), or the
-number of boxes tried. -/
+number of boxes tried. `par = k > 0`: the top `k` levels are forced splits and the `2 ^ k`
+subtrees are searched in parallel (`Task.spawn`), each with `maxBoxes / 2 ^ k`. -/
 def searchGridV [ExtTbl] (as : List GAtom) (mono : Bool) (d : Nat)
-    (env : List Interval64) (maxDepth maxBoxes : Nat) (faceCap : Nat := 128) : Except Nat (String × SearchVSt) :=
+    (env : List Interval64) (maxDepth maxBoxes : Nat) (faceCap : Nat := 128) (par : Nat := 0) :
+    Except Nat (String × SearchVSt) :=
   let cs := as.toArray.map fun a =>
     { a := a, fe := compile a.e, dfe := (List.range d).toArray.map fun i => compile (a.e.deriv i),
       cost := ((tapeOf (compile a.e)).map (·.1.size)).getD 0 : VAtomC }
   let order := ((List.range cs.size).toArray.qsort fun i j =>
     cs[i]!.cost < cs[j]!.cost || (cs[i]!.cost == cs[j]!.cost && i < j)).toList
-  let (ok, st) := searchVAux cs order mono faceCap d maxDepth maxBoxes none none 0 env.toArray {}
-  if ok then .ok (st.bits.toHex, st) else .error st.boxes
+  let st0 : SearchVSt := { perAtom := Array.replicate cs.size 0 }
+  if par == 0 || maxDepth < par then
+    let (ok, st) := searchVAux cs order mono faceCap d maxDepth maxBoxes none none 0 env.toArray st0
+    if ok then .ok (st.bits.toHex, st) else .error st.boxes
+  else
+    let mb := max 1 (maxBoxes / 2 ^ par)
+    let tasks := (forcedBoxes d par 0 env.toArray).map fun E =>
+      Task.spawn (prio := .dedicated) fun _ =>
+        searchVAux cs order mono faceCap d maxDepth mb none none par E st0
+    let rs := tasks.map Task.get
+    let st : SearchVSt := rs.foldl (fun acc (_, s) =>
+      let pa := (acc.perAtom.zip s.perAtom).map fun (a, b) => a + b
+      { acc with boxes := acc.boxes + s.boxes, leaves := acc.leaves + s.leaves, cen := acc.cen + s.cen,
+                 q2 := acc.q2 + s.q2, mono := acc.mono + s.mono, perAtom := pa }) st0
+    if rs.all (·.1) then
+      .ok ((forcedBits par (rs.map (·.2.bits)).toArray).toHex, { st with boxes := st.boxes + 2 ^ par - 1 })
+    else .error st.boxes
 
 end RealFP.Grid
