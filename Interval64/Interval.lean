@@ -78,7 +78,7 @@ def sub (a b : Interval64) : Interval64 :=
   else ⟨subDown a.lo b.hi, subUp a.hi b.lo⟩
 
 /-- Accumulate one multiplication corner into `[lo, hi]`, skipping `0 * ∞` and NaN. -/
-def accCorner (x y : Float) (lo hi : Float) (got : Bool) : Float × Float × Bool :=
+@[inline] def accCorner (x y : Float) (lo hi : Float) (got : Bool) : Float × Float × Bool :=
   if (x == 0 && y.isInf) || (y == 0 && x.isInf) then
     (lo, hi, got)
   else
