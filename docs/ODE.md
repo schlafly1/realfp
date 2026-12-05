@@ -1,6 +1,6 @@
 # Verified ODE enclosures
 
-*On branch `wip-ode`, not yet merged or released.*
+*On `main`, not yet in a release.*
 
 Given a first-order system `x' = f(t, x)`, `x ∈ ℝⁿ`, an initial box for `x(t₀)` and a time `t₁`, the
 checker proves bounds on `x(t₁)` — and on `x(t)` for **all** `t ∈ [t₀, t₁]` — for **every**
@@ -23,6 +23,282 @@ no Lipschitz condition is used. Systems are written as `fs : List IExpr` over th
 `cos`, `sqrt`, `log`, …, and registered extension functions). `f` must be differentiable on the
 boxes used for the second-order step (the checker verifies this with `domOK`); otherwise it uses
 the first-order step only.
+
+## User guide
+
+This is the short path through the rest of the page. Every Lean snippet below is taken from
+[`Examples/ODEGuide.lean`](../RealFPMathlib/RealFPMathlib/Examples/ODEGuide.lean) (compiled and in
+the axiom audit) or from one of the other `Examples/ODE*.lean` files named next to it. The one
+exception is the general `exists_unique` statement in section 5, which is the statement of those
+theorems with the example's names replaced by variables.
+
+### 1. State the system
+
+A system is `fs : List IExpr`, one right-hand side per component. In `fs[i]`, `var 0` is the time `t`
+and `var (j+1)` is `xⱼ`. `IExpr` has `rat q`, `add`, `sub`, `mul`, `neg`, `pow e n` (natural `n`),
+`div`, `sqrt`, `exp`, `sin`, `cos`, … The high-order checkers (`lohCheckP`, `lohCheckPD`,
+`tmCheckP`, splits and cuts) accept **polynomial fields only**: `var`, `rat`, `+`, `-`, `·`,
+negation and natural powers (anything else makes the check return `false`). Transcendental
+fields go through `odeCheck`, `lohCheck` or `lohCheckV` (above), which are slower and lower order.
+
+```lean
+/-- `x' = x (1 - x)`; `var 0` is `t`, `var 1` is `x`. -/
+def logFs : List IExpr := [.mul (.var 1) (.sub (.rat 1) (.var 1))]
+```
+
+A second-order equation `y'' = g(t, y, y')` is `ode2Fs g`, the system for `(y, y')`:
+
+```lean
+/-- `y'' = -y - y³` as a first-order system for `(y, y')`. -/
+def duffFs : List IExpr := ode2Fs (.neg (.add (.var 1) (.pow (.var 1) 3)))
+```
+
+Other systems: `hoFs` (harmonic oscillator), `vdpFs` (Van der Pol, `μ = 1`), `pendFs`,
+`lorenzFs` (all in `Examples/ODELohner.lean`).
+
+The problem data are exact rationals: the initial box `bs0 : List (ℚ × ℚ)` (one `(lo, hi)` per
+component; a point is `(a, a)`), the time interval `[t₀, t₁]`, and the **goal** box that must contain
+`x(t₁)`. A **tube** is a box that must contain `x(t)` for all `t ∈ [t₀, t₁]`; it is required for
+existence and uniqueness (below). The step sizes are `hs = dyadicSteps H J = [H, H/2, …, H/2^J]`;
+`t₁ − t₀` must be a multiple of `H/2^J`.
+
+### 2. Choose a checker
+
+| situation | checker (`Interval64.KF`) | certificate | kernel? |
+|---|---|---|---|
+| point or small box, polynomial field, moderate length | `lohCheckP fs p t0 hs bs0 cs t1 goal tube` | `List LStepV`, search `lohSearchP`, elaborator `loh_certP%` | **yes** |
+| the same, long or chaotic runs (floor `~1e-15`) | `lohCheckPD` | `List LStepV`, search `lohSearchPD` | native only |
+| wide initial box (the nonlinear terms wrap in a box) | `tmCheckP fs p M t0 hs bs0 cs t1 goal tube` (Taylor model, degree `M`) | `List TStepV`, search `tmSearch` | native only |
+| a wide box that still blows up | `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck` (initial-box splits, `splitCheck`) | `SplitCert (List LStepV)` / `SplitCert (List TStepV)`, searches `lohSplitSearchP`, `lohSplitSearchPD`, `tmSplitSearch`, elaborator `loh_splitP%` | `lohSplitCheckP` yes, others native |
+| the Taylor model's own remainder grows | `tmTreeCheck fs p M t0 hs bs0 tr t1 goal tube` (domain cuts in the middle of the run) | `TmTree`, search `tmCutSearch` | native only |
+| cuts and initial splits together | `tmTreeSplitCheck fs p M t0 hs bs0 cert t1 goal tube` | `SplitCert TmTree` | native only |
+| transcendental field, or a first try | `odeCheck`, `lohCheck`, `lohCheckV` (above) | | `odeCheckC`, `lohCheck` with a cert: yes |
+
+A rule of thumb that matches the measurements below: start with `lohCheckP` (order 8–16); if the
+enclosure is wide because the initial box is wide, use `tmCheckP` (degree 3–4); if a single Taylor
+model fails (a wide box and a long time), cut it: `tmTreeCheck` with `tmCutSearch`, or an
+initial split (`tmSplitCheck`); if you need a floor below `1e-11` on a chaotic system, use
+`lohCheckPD`. Splitting multiplies the work by the number of leaves but each leaf is independent
+(see "Running time" below).
+
+### 3. Run the search, pick the goal, check
+
+The searches are ordinary (untrusted) Lean functions. They return a certificate; the checker
+re-computes everything from it and only accepts if every inclusion holds. A bad parameter makes the
+check fail (return `false`), never a wrong theorem. To pick a goal, print the box the search ends
+in and round it outward:
+
+```lean
+/-- Decimal view of a rational box. -/
+def showBox (b : List (ℚ × ℚ)) : List (Float × Float) :=
+  b.map fun p => (Float.ofInt p.1.num / p.1.den.toFloat, Float.ofInt p.2.num / p.2.den.toFloat)
+
+-- `#eval showBox (ratBox (tmSearch duffFs 12 4 1 8 0 1 duffSteps 1e-14 duffBox 10000).getLast!.2.2.1)`
+-- prints the box the search ends in; round it outward to get `duffGoal`. For a split or cut
+-- certificate use `splitHull` / `tmTreeHull`.
+#eval showBox (splitHull (·.2.2.1) duffSplit)
+#eval showBox (tmTreeHull duffTree (duffBox.map fun _ => KI.ofRat 0))
+```
+
+(`lake lean` loads the compiled C kernels; plain `lean` does not.) Search parameters:
+
+| name | meaning |
+|---|---|
+| `p` | Taylor order of a step (8–16 for `lohCheckP`, 12 for Taylor models; 24–28 with `lohCheckPD`) |
+| `M` | Taylor-model degree in the initial-box variables (3–4; terms above `M` go into the remainder) |
+| `mode` | `1` = Gram–Schmidt (QR) Lohner matrix (use this), `0` = midpoint Jacobian |
+| `iters` | iterations of the a priori box search per step (`8`) |
+| `t0`, `t1` | start and end time (`ℚ`) |
+| `hs` | step sizes, `dyadicSteps H J`; the search takes the largest one that works, so `H` is the maximum step and `H/2^J` the minimum |
+| `tol` (`Float`) | a step is shrunk when its remainder box is wider than `tol·h` (`1e-10` to `1e-14` for `lohSearchP`/`tmSearch`, down to `1e-26` with `lohSearchPD`) |
+| `bs0` | initial box |
+| `maxSteps` | give up after this many steps (e.g. `100000`) |
+| `wmax` (`Float`; splits) | a leaf is accepted when it reaches `t₁` with every final width `≤ wmax` |
+| `wcap` (`Float`; splits, cuts) | a run is abandoned at the first step whose box is wider than `max wmax wcap` (splits) or `wcap` (cuts). Intermediate boxes may grow past `wmax` as long as the end is narrow |
+| `smode` (splits) | `0` = a rejected run bisects the initial box along its widest coordinate and restarts both halves from `t₀`; `1` = time re-splitting (sound, but not useful in practice, see the split measurements) |
+| `depth` (splits, cuts) | at most this many nested splits (`splitSearch`) or cuts per path (`tmCutSearch`) |
+| `rlim0`, `grow` (cuts) | cut before a step when the remainder width `|A·R|` exceeds `rlim`; after a cut `rlim := max(rlim, |A·R|)·grow`. `rlim0 = 1e-30` cuts at once, i.e. an initial split in `u` (as in `duffTree`); the benchmarks below used `rlim0 = 1e-9`, `grow 8`, `depth 4` for Van der Pol `0.5` and `rlim0 = 1e-4`, `grow 4`, `depth 4` for `0.1` to `t = 10` |
+
+There is no thread-count parameter. The searches are single-threaded. In compiled code
+(`native_decide`) the two halves of every split node (`splitCheck`) and cut node (`tmTreeGo`) are
+**checked in parallel** (`parAnd`, a `Task.spawn`): the number of cores is the only knob. It is
+`a && b` by `rfl` (`parAnd_eq`), so the kernel and all proofs see an ordinary conjunction.
+
+### 4. Kernel mode or `native_decide`
+
+- **Kernel mode** (`decide +kernel`): the certificate is a literal (`loh_certP%` for `lohCheckP`,
+  `loh_splitP%` for `lohSplitCheckP`, `loh_certV%`, `loh_cert%`, `ode_cert%` for the lower-order
+  checkers). The search runs natively at elaboration time; the kernel checks the literal. The theorem
+  depends on `propext`, `Classical.choice`, `Quot.sound` only. Practical for polynomial fields and tens
+  to a few hundred steps.
+- **`native_decide`**: the search runs inside the checked term and the compiled checker evaluates it.
+  The theorem additionally depends on `Lean.ofReduceBool` and trusts the compiler and the C kernels (and,
+  for the parallel checks, the Lean task runtime); see [SOUNDNESS.md](SOUNDNESS.md). Needed for
+  `tmCheckP`, `lohCheckPD` and everything built on them, for transcendental fields, and for long runs.
+  Use it only in examples and downstream projects that accept that trust; the library itself uses it
+  in `Examples/` and `Demo` only.
+
+Kernel mode, `x' = x (1 - x)` from `[0.30, 0.35]` to `t = 1`:
+
+```lean
+def logBox : List (ℚ × ℚ) := [(3 / 10, 7 / 20)]
+def logGoal : List (ℚ × ℚ) := [(537 / 1000, 597 / 1000)]
+def logTube : List (ℚ × ℚ) := [(0, 1)]
+
+/-- Order 8, steps `1/4, 1/8, 1/16, 1/32`, certificate inserted by `loh_certP%`. -/
+theorem log_check : lohCheckP logFs 8 0 (dyadicSteps (1 / 4) 3) logBox
+    (loh_certP% logFs 8 1 8 0 1 (dyadicSteps (1 / 4) 3) 1e-10 logBox 100) 1 logGoal logTube =
+    true := by
+  decide +kernel
+
+theorem log_lip : lipOK logFs 0 1 logTube 2 2 = true := by
+  decide +kernel
+```
+
+`lipOK fs t0 t1 tube M L` checks the Lipschitz data needed for uniqueness: every `fᵢ` is bounded by
+`L` and every `∂fᵢ/∂xⱼ` by `M` on `[t0, t1] × tube`. Take any `M`, `L` that make it return `true`
+(`Interval64.KF.lipFind fs t0 t1 tube` is an untrusted helper that returns the smallest powers of two `(M, L)` that `lipOK` accepts; it gives `(1, 1)` for `logTube`).
+
+Native mode, Taylor model for `y'' = -y - y³` from `[0.9, 1.1] × [-0.1, 0.1]`:
+
+```lean
+def duffBox : List (ℚ × ℚ) := [(9 / 10, 11 / 10), (-1 / 10, 1 / 10)]
+def duffGoal : List (ℚ × ℚ) := [(13 / 100, 34 / 100), (-140 / 100, -100 / 100)]
+def duffTube : List (ℚ × ℚ) := [(-2, 2), (-2, 2)]
+def duffSteps : List ℚ := dyadicSteps (1 / 20) 6
+
+/-- Order 12, degree 4, search inside the checked term. -/
+theorem duff_check : tmCheckP duffFs 12 4 0 duffSteps duffBox
+    (tmSearch duffFs 12 4 1 8 0 1 duffSteps 1e-14 duffBox 10000) 1 duffGoal duffTube = true := by
+  native_decide
+
+theorem duff_lip : lipOK duffFs 0 1 duffTube 16 16 = true := by
+  decide +kernel
+```
+
+With a domain cut and with an initial-box split (same goal, same tube, same `duff_lip`):
+
+```lean
+/-- Taylor-model tree: at most one cut per path (`depth = 1`), `rlim0 = 1e-30` cuts at once. -/
+def duffTree : TmTree :=
+  tmCutSearch duffFs 12 4 1 8 0 1 duffSteps 1e-14 duffBox 10000 1 1e-30 4 1e3
+
+theorem duff_cutCheck : tmTreeCheck duffFs 12 4 0 duffSteps duffBox duffTree 1 duffGoal duffTube =
+    true := by
+  native_decide
+
+/-- Initial-box split: leaves are Taylor-model runs, `wmax = 1/4`, `wcap = 1/2`, `smode = 0`, `depth = 2`. -/
+def duffSplit : SplitCert (List TStepV) :=
+  tmSplitSearch duffFs 12 4 1 8 0 1 duffSteps 1e-14 duffBox 10000 0.25 0 2 0.5
+
+theorem duff_splitCheck : tmSplitCheck duffFs 12 4 0 duffSteps duffBox duffSplit 1 duffGoal
+    duffTube = true := by
+  native_decide
+```
+
+Here the single model ends in `[0.1336, 0.3337] × [-1.3988, -1.0044]`, and both the cut and the
+split (2 leaves) in `[0.1371, 0.3240] × [-1.3941, -1.0124]`.
+
+### 5. The theorems you get
+
+Each checker has a soundness theorem (every solution, no existence claimed) and an
+existence-and-uniqueness theorem (needs a non-empty `tube`, `lipOK`, and a point `x0` of the box):
+
+| checker | sound | `exists_unique` |
+|---|---|---|
+| `odeCheck`, `odeCheckC` | `ode_sound`, `odeC_sound` | — |
+| `lohCheck` | `loh_sound` | — (uniform steps; use `lohCheckV` with one step size) |
+| `lohCheckV` | `lohV_sound` | `lohV_exists_unique` |
+| `lohCheckP` | `lohP_sound` | `lohP_exists_unique` |
+| `lohCheckPD` | `lohPD_sound` | `lohPD_exists_unique` |
+| `tmCheckP` | `tmP_sound` | `tmP_exists_unique` |
+| `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck` | `lohSplitP_sound`, `lohSplitPD_sound`, `tmSplit_sound` | `lohSplitP_exists_unique`, `lohSplitPD_exists_unique`, `tmSplit_exists_unique` |
+| `tmTreeCheck` | `tmTree_sound` | `tmTree_exists_unique` |
+| `tmTreeSplitCheck` | `tmTreeSplit_sound` | `tmTreeSplit_exists_unique` |
+
+All of them use `propext`, `Classical.choice`, `Quot.sound` only (the `native_decide` theorems in the
+examples add `Lean.ofReduceBool` through the check, not through the soundness proof). The
+`exists_unique` statement, for `x0` in the initial box (`InRatBox x0 bs0`), is
+
+```lean
+∃ x : ℝ → Fin n → ℝ, x t0 = x0 ∧
+  (∀ t ∈ Icc (t0 : ℝ) t1, HasDerivAt x (odeField fs t (x t)) t) ∧
+  InRatBox (x t1) goal ∧ (∀ t ∈ Icc (t0 : ℝ) t1, InRatBox (x t) tube) ∧
+  ∀ y : ℝ → Fin n → ℝ, (∀ t ∈ Icc (t0 : ℝ) t1, HasDerivAt y (odeField fs t (y t)) t) →
+    y t0 = x0 → EqOn y x (Icc (t0 : ℝ) t1)
+```
+
+and is used as in the examples (one line of `exists_unique`, one of `simpa`):
+
+```lean
+theorem log_exu (x0 : Fin 1 → ℝ) (hx0 : InRatBox x0 logBox) :
+    ∃ x : ℝ → Fin 1 → ℝ, x 0 = x0 ∧
+      (∀ t ∈ Icc (0 : ℝ) 1, HasDerivAt x (odeField logFs t (x t)) t) ∧
+      InRatBox (x 1) logGoal ∧ (∀ t ∈ Icc (0 : ℝ) 1, InRatBox (x t) logTube) ∧
+      ∀ y : ℝ → Fin 1 → ℝ, (∀ t ∈ Icc (0 : ℝ) 1, HasDerivAt y (odeField logFs t (y t)) t) →
+        y 0 = x0 → EqOn y x (Icc (0 : ℝ) 1) := by
+  have h := lohP_exists_unique log_check (by simp [logTube]) log_lip (n := 1) rfl x0 hx0
+  simpa using h
+```
+
+For the Taylor-model, cut and split checkers the line is
+`tmP_exists_unique duff_check …`, `tmTree_exists_unique duff_cutCheck …`,
+`tmSplit_exists_unique duff_splitCheck …` with the same arguments (`(by simp [duffTube]) duff_lip
+(n := 2) rfl x0 hx0`). If you only want the enclosure (a solution given by hypothesis, no tube),
+use the `_sound` theorem, as `lorenz_T10` does in `Examples/ODEPoly.lean`.
+
+### 6. Worked examples
+
+| theorem | file | what | mode |
+|---|---|---|---|
+| `log_exu` | `Examples/ODEGuide.lean` | logistic equation, box `[0.30, 0.35]`, `t = 1`, unique solution | kernel |
+| `duff_exu`, `duff_cut_exu`, `duff_split_exu` | `Examples/ODEGuide.lean` | Duffing from a box of side `0.2` to `t = 1`: single Taylor model, one domain cut, one initial split | native |
+| `sq_split_exu` | `Examples/ODESplit.lean` | `x' = x²`, `x₀ ∈ [1/4, 1/2]`, `t = 1`: 3 pieces by `loh_splitP%`; `x(1) ∈ [0.333, 1.001]` | kernel |
+| `vdp_split_exu` | `Examples/ODESplit.lean` | Van der Pol from `[1.75, 2.25] × [-0.25, 0.25]` to `t = 1`, 64 `lohCheckP` leaves; `x(1) ∈ [1.082, 1.873] × [-1.043, -0.625]` | native |
+| `vdp_cut_exu` | `Examples/ODETMCut.lean` | Van der Pol from `[1.95, 2.05] × [-0.05, 0.05]` to `t = 1`, one Taylor-model cut; `[1.4296, 1.5856] × [-0.8203, -0.7420]` | native |
+| `vdp_exuTM`, `ho_exuTM` | `Examples/ODETM.lean` | Taylor models: Van der Pol (same box, single model, `[1.4295, 1.5868] × [-0.8204, -0.7400]`), harmonic oscillator to `t = 10` | native |
+| `harmonic_exuP`, `lorenz_T10`, `lorenz_exu10` | `Examples/ODEPoly.lean` | `lohCheckP`: `cos 1`, `sin 1` to `1e-9` (kernel); Lorenz at `t = 10` to `3e-5` | kernel / native |
+| `lorenz_exuD2` | `Examples/ODEPoly128.lean` | `lohCheckPD`: Lorenz at `t = 2` to `1e-13` | native |
+| `exp_one_bounds`, `cos_sin_one`, `pendulum_T3`, `vanderpol_T3`, `cos_sin_one_9`, `pendulum_T10`, `vanderpol_T10`, `lorenz_T1` | `Examples/ODE.lean`, `ODELohner.lean` | the lower-order checkers, transcendental fields | kernel / native |
+
+The split and cut examples are the template for long runs: copy `vdp_split_exu` for `lohCheckP`
+leaves, `vdp_cut_exu` for a tree.
+
+### 7. Running time and widths
+
+Order 12, `hs = dyadicSteps H 6`, compiled, wall-clock search + check, on a shared 8-core box (times
+vary by about 2×). "Hull" is the hull of sampled trajectories, a lower bound for any enclosure.
+Full tables, with the baselines and the failures, are in the "measurements" sections below.
+
+| system, box side, `t₁` | method | widths | hull | search + check |
+|---|---|---|---|---|
+| Van der Pol `(2, 0)`, 0.1, 2 | one Taylor model, `M = 4` | 0.351, 0.367 | 0.338, 0.350 | 1.5 + 1.5 s |
+| Van der Pol, 0.1, 10 | 16 leaves (cuts), `rlim0 = 1e-4`, grow 4 | 0.0151, 0.378 | 0.0107, 0.360 | 29 + 16 s |
+| Van der Pol, 0.5, 5 | 16 leaves (cuts), `rlim0 = 1e-9`, grow 8 | 1.46, 1.73 | 1.26, 1.19 | 17 + 15 s |
+| Lorenz `(15, 15, 36)`, 1e-2, 2 | one Taylor model, `M = 3` | 0.0817, 0.108, 0.129 | 0.0809, 0.106, 0.128 | about 1 min each |
+| Lorenz, 1e-2, 2 | 2 leaves (one cut), `M = 3` | 0.0814, 0.107, 0.128 | 0.0809, 0.106, 0.128 | 43 + 29 s |
+| Lorenz, 1e-2, 3 | 4 leaves (cuts, depth 2) | 1.50, 2.10, 2.72 | 1.47, 2.01, 2.69 | 83 + 53 s |
+| Lorenz, 1e-3, 6 | one Taylor model | 1.16, 1.85, 1.54 | 1.09, 1.71, 1.50 | 106 + 65 s |
+| Lorenz `(15, 15, 36)` point, 10 | `lohCheckP`, `p = 16` | 2.5e-6 | | 62 s |
+| Lorenz point, 20 / 55 | `lohCheckPD`, `p = 24` | 7e-15 / 6e-4 | | 382 + 158 s / 1062 + 400 s |
+
+Kernel mode is slower per step (type checking, one core): about 20 s for `log_check` (32 steps, order 8, one variable); the `sq_split_exu` example is similar. Checking time of a
+split or cut certificate is roughly (number of steps in all leaves) × (cost of one step), divided by
+the number of cores in compiled code.
+
+### 8. What it does not do
+
+- Polynomial fields only for everything above `lohCheck`/`lohCheckV`; transcendental fields have
+  low order and kernel mode is slow for them.
+- No parameters as unknowns (put a parameter in the state with `p' = 0`); initial-value problems only.
+- Splitting multiplies the work. A cut late in a run does not save a model whose remainder is already
+  large; early cuts are about as good as initial splits. The chaotic cases still blow up eventually
+  (Lorenz `10⁻¹` box at `t ≈ 1.7`, Van der Pol `0.5` at `t = 10` fail even with 32 leaves).
+- `native_decide` modes trust the compiler, the C kernels and the task runtime ([SOUNDNESS.md](SOUNDNESS.md)).
+- The result is only as tight as the goal you state: the checker accepts a goal that contains the
+  computed box, so print the search's box and round it outward.
+
+The rest of this page describes each checker and its proofs in detail.
 
 ## How it works
 
@@ -662,9 +938,12 @@ long runs (shared box, so times vary by about 2×).
   floor is not lower than that.
 - Wide initial boxes: `tmCheckP` (Taylor models) keeps the dependence on the initial point up to
   degree `M` and is near the true hull on the tested cases, but the Lohner remainder still wraps
-  and the polynomial arithmetic is slow (about 25–45× `lohCheckP` per step); no splitting of the
-  initial box, no symbolic parameters. `lohCheckPD` and `tmCheckP` need `native_decide` (they run on
-  the C kernels).
+  and the polynomial arithmetic is slow (about 25–45× `lohCheckP` per step, before the checker
+  speed-up below); no symbolic parameters. Initial-box splits (`splitCheck`) and Taylor-model domain
+  cuts (`tmTreeCheck`) reach further, at the price of one run per leaf; a cut made late, when the
+  remainder is already large, does not help. `lohCheckPD`, `tmCheckP` and the cut and split
+  checkers built on them need `native_decide` (they run on the C kernels); only `lohSplitCheckP`
+  with `loh_splitP%` is kernel-checkable.
 - Existence and uniqueness are proved for `lohCheckV`, `lohCheckP`, `lohCheckPD` and `tmCheckP` with a tube and `lipOK`
   (`lohV_exists_unique`, `lohP_exists_unique`); not for `odeCheck`/`odeCheckC`/`lohCheck` (uniform steps), though the
   same proof applies (a uniform run is a `lohCheckV` run with one step size).

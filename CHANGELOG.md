@@ -14,7 +14,7 @@ between minor versions.
   Taylor-2 end boxes, `IExpr.tdiff` chain rule) and `taylor2_exists`. Second-order helper
   `ode2Fs` / `ode2_field`. Examples: `x' = x`, harmonic oscillator (kernel), pendulum, Van der Pol
   (native). Boxes only: wrapping limits long or unstable runs.
-- **ODE: Lohner-style steps and Taylor order `p`** (branch `wip-ode`). `Interval64.KF.lohCheck`
+- **ODE: Lohner-style steps and Taylor order `p`**. `Interval64.KF.lohCheck`
   (+ `loh_cert%`, `lohSearch`) keeps the state as `x = c + A·r` (rational `c`, `A`, exact checked
   `A·A⁻¹ = I`, box `R`), with a Taylor step of any order `p ≥ 1` over iterated Lie derivatives, and
   the Mathlib theorem `RealFP.loh_sound` (same statement as `ode_sound`; built from
@@ -26,7 +26,7 @@ between minor versions.
   `1e-8` (kernel), pendulum and Van der Pol at `t = 10`, Lorenz at `t = 1` (native). Widths vs
   an mpmath reference: harmonic at `t = 20` `4.6e3 → 4e-8`, Van der Pol at `t = 5` `1.2 → 2.4e-7`,
   pendulum at `t = 10` `2.4e-3 → 1.4e-8` (table in docs/ODE.md).
-- **ODE: variable steps, existence and uniqueness** (branch `wip-ode`). `lohCheckV` (+ `loh_certV%`,
+- **ODE: variable steps, existence and uniqueness**. `lohCheckV` (+ `loh_certV%`,
   adaptive `lohSearchV`, `dyadicSteps`) records a step size per step; `RealFP.lohV_sound` has the
   same statement as `loh_sound`. `lipOK` checks field and Jacobian bounds on the tube;
   `RealFP.lohV_exists_unique` (`RealFPMathlib/ODEExist.lean`) then gives a solution on `[t₀, t₁]`
@@ -34,7 +34,7 @@ between minor versions.
   uniqueness (`ODE_solution_unique_of_mem_Icc_right`, Lipschitz constant `n·M` from the checked
   Jacobian) and the enclosure. Examples `harmonic_exu` (kernel), `pendulum_exu` (native). Van der
   Pol to `t = 20` and Lorenz to `t = 5` (widths in docs/ODE.md).
-- **ODE: high-order steps for polynomial fields, chaotic systems** (branch `wip-ode`).
+- **ODE: high-order steps for polynomial fields, chaotic systems**.
   `lohCheckP` (+ `lohSearchP`, `loh_certP%`) takes Lie derivatives as sparse rational polynomials
   (constants evaluated once, kept in the environment), so orders 12–24 are cheap; polynomial fields
   only. `RealFP.lohP_sound` (same statement as `lohV_sound`) and `lohP_exists_unique`
@@ -115,7 +115,7 @@ between minor versions.
 - Docs: the README, Python docs and `docs/PYPI.md` now say the Python package is on PyPI
   (`pip install realfp==0.2.0`) and describe how releases are made.
 
-- **ODE: double-double steps and Taylor models** (branch `wip-ode`). `lohCheckPD` (+
+- **ODE: double-double steps and Taylor models**. `lohCheckPD` (+
   `lohSearchPD`, `Interval128/ODEPoly.lean`) checks `lohCheckP` certificates with the Taylor map at
   the centre and the affine Lohner update in `Interval128`; `RealFP.lohPD_sound`,
   `lohPD_exists_unique` (standard axioms). Lorenz from `(15, 15, 36)`: width `7e-15` at `t = 20`
@@ -127,7 +127,7 @@ between minor versions.
   (native); `RealFPMathlibSlow.ODELong`: `lorenz_exuD20`, `lorenz_exuTM`. Both checkers need
   `native_decide` (`Interval128` / `Interval64` C kernels; docs/SOUNDNESS.md). Script
   `scripts/sample_reference.py` (sampled mpmath trajectories).
-- **ODE: splitting wide initial boxes** (branch `wip-ode`). Split certificates
+- **ODE: splitting wide initial boxes**. Split certificates
   `Interval64.KF.SplitCert` (`leaf`, `split d m l r` = bisect the initial box, `seq tm X a b` = cut
   time), checker `splitCheck` with `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck`
   (`Interval128/ODESplit.lean`), untrusted searches `lohSplitSearchP`/`PD`, `tmSplitSearch`
@@ -139,7 +139,7 @@ between minor versions.
   `t = 10` (single Taylor model failed at `t = 7.3`), box `0.5` reaches `t = 5` (failed at
   `t = 2.4`) and is `0.79 × 0.42` at `t = 1` (was `0.87 × 0.53`, hull `0.78 × 0.41`); table in
   docs/ODE.md.
-- **ODE: Taylor-model domain splits** (branch `wip-ode`). `tmCutT` splits the `u`-domain of a
+- **ODE: Taylor-model domain splits**. `tmCutT` splits the `u`-domain of a
   Taylor model mid-run by the exact substitution `uᵈ = (vᵈ ± 1)/2`; certificates `TmTree` (`done`,
   `step`, `cut`), checkers `tmTreeCheck`, `tmTreeSplitCheck`, search `tmCutSearch`
   (`Interval128/ODETMCut.lean`). Mathlib (`RealFPMathlib/ODETMCut.lean`, standard axioms):
@@ -147,12 +147,18 @@ between minor versions.
   `tmTree_exists_unique`, `tmTreeSplit_sound`, `tmTreeSplit_exists_unique`. Example `vdp_cut_exu`
   (native). Benchmarks in docs/ODE.md: small gains at short times; not better than initial-box
   splits on the long runs tested.
-- **ODE: faster Taylor-model checker** (branch `wip-ode`). `monoIP` power lookup no longer
+- **ODE: faster Taylor-model checker**. `monoIP` power lookup no longer
   recomputes the power (`tabGet`), power tables sized by the largest exponent (`tmTabN`),
   `ipScale` converts once, `Interval64.mul` inlines `accCorner`, and split/cut branches are checked
   in parallel in compiled code (`parAnd`, equal to `&&` by `rfl`). Same results; Van der Pol box
   `0.5` to `t = 5` (16 leaves) 494 + 417 s → 17 + 15 s; Van der Pol `0.1` to `t = 10` and Lorenz
   `10⁻²` to `t = 2` with domain splits now check in under a minute (timed out before).
+- **ODE: user guide and worked examples** ([docs/ODE.md](docs/ODE.md#user-guide)). Stating a
+  polynomial system, choosing between `lohCheckP`, `lohCheckPD`, `tmCheckP`, the split checkers
+  and the Taylor-model tree checkers, the searches and their parameters, kernel versus
+  `native_decide`, the soundness and `exists_unique` theorems by name, timings and limitations.
+  New `RealFPMathlib/Examples/ODEGuide.lean` (`log_exu` in kernel mode; `duff_exu`, `duff_cut_exu`,
+  `duff_split_exu` native), registered in the axiom audit. README section updated.
 
 ## [0.2.0] — 2026-12-02
 
