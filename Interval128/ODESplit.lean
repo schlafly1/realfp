@@ -125,21 +125,21 @@ def splitSteps {S : Type} : SplitCert (List S) → Nat
 def lohSplitSearchP (fs : List IExpr) (p mode iters : Nat) (t0 t1 : Rat) (hs : List Rat)
     (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat) :
     SplitCert (List LStepV) :=
-  splitSearch (fun a b c w => lohSearchP fs p mode iters a c hs tol b maxSteps w) (·.1)
+  splitSearch (fun a b c w => lohSearchPW fs p mode iters a c hs tol b maxSteps w) (·.1)
     (·.2.2.1) hs wmax smode t1 depth t0 bs0
 
 /-- Split search with `lohSearchPD` leaves. -/
 def lohSplitSearchPD (fs : List IExpr) (p mode iters : Nat) (t0 t1 : Rat) (hs : List Rat)
     (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat) :
     SplitCert (List LStepV) :=
-  splitSearch (fun a b c w => lohSearchPD fs p mode iters a c hs tol b maxSteps w) (·.1)
+  splitSearch (fun a b c w => lohSearchPDW fs p mode iters a c hs tol b maxSteps w) (·.1)
     (·.2.2.1) hs wmax smode t1 depth t0 bs0
 
 /-- Split search with `tmSearch` leaves. -/
 def tmSplitSearch (fs : List IExpr) (p M mode iters : Nat) (t0 t1 : Rat) (hs : List Rat)
     (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat) :
     SplitCert (List TStepV) :=
-  splitSearch (fun a b c w => tmSearch fs p M mode iters a c hs tol b maxSteps w) (·.1)
+  splitSearch (fun a b c w => tmSearchW fs p M mode iters a c hs tol b maxSteps w) (·.1)
     (·.2.2.1) hs wmax smode t1 depth t0 bs0
 
 end Interval64.KF
