@@ -1,7 +1,7 @@
 /-
 `loh_splitP% fs p mode iters t0 t1 hs tol bs0 N wmax smode depth`: a split certificate
 (`lohSplitSearchP`) computed natively at elaboration time and inserted as a literal, for
-`lohSplitCheckP` in kernel mode. Untrusted: the checker verifies every piece.
+`lohSplitCheckP` in kernel mode (no separate abort width: `wcap = wmax`). Untrusted: the checker verifies every piece.
 -/
 import Interval128.ODESplit
 import Interval64.Kernel.ODEPolyCert
@@ -32,7 +32,7 @@ elab "loh_splitP% " fs:term:max p:term:max mode:term:max iters:term:max t0:term:
   let dE ← elabTermEnsuringType depth natT
   Term.synthesizeSyntheticMVarsNoPostponing
   let e ← instantiateMVars
-    (← mkAppM ``lohSplitSearchP #[fsE, pE, mE, itE, t0E, t1E, hsE, tolE, bsE, nE, wE, smE, dE])
+    (← mkAppM ``lohSplitSearchP #[fsE, pE, mE, itE, t0E, t1E, hsE, tolE, bsE, nE, wE, smE, dE, wE])
   let kl := listT (Lean.mkConst ``KI)
   let ql := listT ratT
   let stepT := prodT natT

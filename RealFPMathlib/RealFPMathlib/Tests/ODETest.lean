@@ -228,13 +228,13 @@ example : lohSplitCheckP sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
     (.seq 2 [(0, 2)] sqSplit0 sqSplit0) 1 [(0, 2)] [] = false := by decide +kernel
 -- native: the same with Taylor-model and double-double leaves
 example : tmSplitCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
-    (tmSplitSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3) 1
+    (tmSplitSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3 0.4) 1
     [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
 example : lohSplitCheckPD sqFs 8 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
-    (lohSplitSearchPD sqFs 8 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 0 3) 1
+    (lohSplitSearchPD sqFs 8 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 0 3 0.4) 1
     [(333 / 1000, 1001 / 1000)] [(0, 2)] = true := by native_decide
 example : tmSplitCheck sqFs 8 2 0 (dyadicSteps (1 / 8) 4) [(1 / 4, 1 / 2)]
-    (tmSplitSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3) 1
+    (tmSplitSearch sqFs 8 2 1 8 0 1 (dyadicSteps (1 / 8) 4) 1e-10 [(1 / 4, 1 / 2)] 100 0.4 1 3 0.4) 1
     [(334 / 1000, 1001 / 1000)] [] = false := by native_decide
 
 end RealFP.Tests.ODE

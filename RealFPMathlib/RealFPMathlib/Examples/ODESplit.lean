@@ -42,7 +42,7 @@ open RealFP.Examples.ODELohner in
 theorem vdp_splitCheck : lohSplitCheckP vdpFs 12 0 (dyadicSteps (1 / 100) 6)
     [(7 / 4, 9 / 4), (-1 / 4, 1 / 4)]
     (lohSplitSearchP vdpFs 12 1 8 0 1 (dyadicSteps (1 / 100) 6) 1e-14
-      [(7 / 4, 9 / 4), (-1 / 4, 1 / 4)] 100000 0.1 0 6) 1
+      [(7 / 4, 9 / 4), (-1 / 4, 1 / 4)] 100000 0.1 0 6 0.1) 1
     [(1082 / 1000, 1873 / 1000), (-1043 / 1000, -625 / 1000)] [(-3, 3), (-3, 3)] = true := by
   native_decide
 

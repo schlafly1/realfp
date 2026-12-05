@@ -77,14 +77,17 @@ def ratHull (a b : List (Rat × Rat)) : List (Rat × Rat) :=
   if a.isEmpty then b else if b.isEmpty then a else
   a.zipWith (fun p q => (min p.1 q.1, max p.2 q.2)) b
 
-/-- **Split search.** `srch t0 b t1 wcap` runs a leaf search (stopping after the first step whose
-enclosure is wider than `wcap`), `lev`/`xOf` read a step's level and enclosure. -/
+/-- **Split search.** `srch t0 b t1 w` runs a leaf search (stopping after the first step whose
+enclosure is wider than `w`), `lev`/`xOf` read a step's level and enclosure. A leaf is accepted
+when it reaches `t1` with a final enclosure of width `≤ wmax`; runs are aborted at width `wcap`
+(`mode = 0`; `wcap ≥ wmax` lets the enclosure grow in between) or at `wmax` (`mode = 1`). -/
 def splitSearch {S : Type} (srch : Rat → List (Rat × Rat) → Rat → Float → List S)
-    (lev : S → Nat) (xOf : S → List KI) (hs : List Rat) (wmax : Float) (mode : Nat) (t1 : Rat) :
+    (lev : S → Nat) (xOf : S → List KI) (hs : List Rat) (wmax wcap : Float) (mode : Nat)
+    (t1 : Rat) :
     Nat → Rat → List (Rat × Rat) → SplitCert (List S)
   | 0, t0, b => .leaf (srch t0 b t1 1e300)
   | f + 1, t0, b =>
-    let cs := srch t0 b t1 wmax
+    let cs := srch t0 b t1 (if mode == 1 then wmax else max wmax wcap)
     let te := cs.foldl (fun a s => a + hs.getD (lev s) 0) t0
     let Xl := match cs.getLast? with | some s => xOf s | none => []
     if te == t1 && maxWidth Xl ≤ wmax then .leaf cs else
@@ -92,8 +95,8 @@ def splitSearch {S : Type} (srch : Rat → List (Rat × Rat) → Rat → Float �
       let d := widestDim B
       let p := B.getD d (0, 0)
       let m := (p.1 + p.2) / 2
-      .split d m (splitSearch srch lev xOf hs wmax mode t1 f t (boxSetHi B d m))
-        (splitSearch srch lev xOf hs wmax mode t1 f t (boxSetLo B d m))
+      .split d m (splitSearch srch lev xOf hs wmax wcap mode t1 f t (boxSetHi B d m))
+        (splitSearch srch lev xOf hs wmax wcap mode t1 f t (boxSetLo B d m))
     -- the longest prefix whose enclosures stay under `wmax`
     let k := (cs.takeWhile fun s => maxWidth (xOf s) ≤ wmax).length
     if mode == 1 && k > 0 then
@@ -123,23 +126,26 @@ def splitSteps {S : Type} : SplitCert (List S) → Nat
 
 /-- Split search with `lohSearchP` leaves. -/
 def lohSplitSearchP (fs : List IExpr) (p mode iters : Nat) (t0 t1 : Rat) (hs : List Rat)
-    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat) :
+    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat)
+    (wcap : Float) :
     SplitCert (List LStepV) :=
   splitSearch (fun a b c w => lohSearchPW fs p mode iters a c hs tol b maxSteps w) (·.1)
-    (·.2.2.1) hs wmax smode t1 depth t0 bs0
+    (·.2.2.1) hs wmax wcap smode t1 depth t0 bs0
 
 /-- Split search with `lohSearchPD` leaves. -/
 def lohSplitSearchPD (fs : List IExpr) (p mode iters : Nat) (t0 t1 : Rat) (hs : List Rat)
-    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat) :
+    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat)
+    (wcap : Float) :
     SplitCert (List LStepV) :=
   splitSearch (fun a b c w => lohSearchPDW fs p mode iters a c hs tol b maxSteps w) (·.1)
-    (·.2.2.1) hs wmax smode t1 depth t0 bs0
+    (·.2.2.1) hs wmax wcap smode t1 depth t0 bs0
 
 /-- Split search with `tmSearch` leaves. -/
 def tmSplitSearch (fs : List IExpr) (p M mode iters : Nat) (t0 t1 : Rat) (hs : List Rat)
-    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat) :
+    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) (wmax : Float) (smode depth : Nat)
+    (wcap : Float) :
     SplitCert (List TStepV) :=
   splitSearch (fun a b c w => tmSearchW fs p M mode iters a c hs tol b maxSteps w) (·.1)
-    (·.2.2.1) hs wmax smode t1 depth t0 bs0
+    (·.2.2.1) hs wmax wcap smode t1 depth t0 bs0
 
 end Interval64.KF
