@@ -132,6 +132,10 @@ theorem PieceOK.seq {t0 tm t1 : ℚ} {b X goal : List (ℚ × ℚ)} (h1 : (t0 : 
     · exact s2 t ⟨h, ht.2⟩
   init := ha.init
 
+omit [ExtTbl] [ExtSem] in
+/-- `parAnd` is `&&` (the task is only an evaluation strategy). -/
+theorem parAnd_eq (a b : Unit → Bool) : parAnd a b = (a () && b ()) := rfl
+
 /-- **Split certificates.** If every accepted leaf is a checked piece, so is every accepted tree. -/
 theorem splitCheck_piece {C : Type}
     {chk : ℚ → List (ℚ × ℚ) → ℚ → List (ℚ × ℚ) → C → Bool}
@@ -143,7 +147,7 @@ theorem splitCheck_piece {C : Type}
   | leaf c => exact fun t0 b t1 goal h => hleaf t0 b t1 goal c h
   | split d m l r ihl ihr =>
     intro t0 b t1 goal h
-    simp only [splitCheck, Bool.and_eq_true] at h
+    simp only [splitCheck, parAnd_eq, Bool.and_eq_true] at h
     exact PieceOK.cut (ihl _ _ _ _ h.1) (ihr _ _ _ _ h.2)
   | seq tm X a c iha ihc =>
     intro t0 b t1 goal h

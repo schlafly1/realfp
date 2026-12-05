@@ -87,7 +87,9 @@ def ipOne : IvPoly := [(Interval64.ofRat 1, [])]
 
 def ipOfPoly (T : Poly) : IvPoly := T.map fun t => (Interval64.ofRat t.1, t.2)
 
-def ipScale (q : Rat) (P : IvPoly) : IvPoly := P.map fun t => (kMul (Interval64.ofRat q) t.1, t.2)
+def ipScale (q : Rat) (P : IvPoly) : IvPoly :=
+  let c := Interval64.ofRat q  -- converted once, not once per term
+  P.map fun t => (kMul c t.1, t.2)
 
 /-- Range on `[-1, 1]ⁿ`. -/
 def ipRange (P : IvPoly) : Interval64 :=
@@ -110,22 +112,34 @@ def powTabGo (M : Nat) (b : IvPoly) : Nat → IvPoly → List IvPoly
 /-- `[1, b, b², …]` (`N` entries). -/
 def powTab (M N : Nat) (b : IvPoly) : List IvPoly := powTabGo M b N ipOne
 
+/-- `bᵉ` from the power table `tab` (computed only when the table is too short: the fallback is
+not evaluated when the entry exists, unlike a `getD` default, which the compiler evaluates
+eagerly). -/
+def tabGet (M : Nat) (b : IvPoly) (tab : List IvPoly) (e : Nat) : IvPoly :=
+  match tab[e]? with
+  | some P => P
+  | none => ipIter M b e ipOne
+
 /-- A monomial in the bases `bs` (powers from `tabs`). -/
 def monoIP (M : Nat) : List IvPoly → List (List IvPoly) → Mono → IvPoly
   | _, _, [] => ipOne
   | bs, tabs, 0 :: m => monoIP M bs.tail tabs.tail m
   | bs, tabs, e :: m =>
-    ipMul M (((tabs.headD []).getD e (ipIter M (bs.headD []) e ipOne)))
-      (monoIP M bs.tail tabs.tail m)
+    ipMul M (tabGet M (bs.headD []) (tabs.headD []) e) (monoIP M bs.tail tabs.tail m)
 
 /-- A rational polynomial evaluated at the interval polynomials `bs`. -/
 def ipEvalPoly (M : Nat) (bs : List IvPoly) (tabs : List (List IvPoly)) (Φ : Poly) : IvPoly :=
   Φ.foldl (fun acc t => ipAdd acc (ipScale t.1 (monoIP M bs tabs t.2))) []
 
+/-- Length of the power tables for `D`: at least `N`, and one more than the largest exponent in
+the Taylor maps (so that `tabGet` never falls back to repeated multiplication). -/
+def tmTabN (N : Nat) (D : LohDataT) : Nat :=
+  D.phiP.foldl (fun acc P => P.foldl (fun acc t => t.2.foldl max acc) acc) N + 1
+
 /-- The interval polynomials of the step: `φₖ(a, T(u)) - T'ₖ(u)`. -/
 def tmDelta (M N n : Nat) (D : LohDataT) (a : Rat) (T T' : List Poly) : List IvPoly :=
   let bs := [(Interval64.ofRat a, [])] :: (List.range n).map fun i => ipOfPoly (T.getD i [])
-  let tabs := bs.map (powTab M N)
+  let tabs := bs.map (powTab M (tmTabN N D))
   (List.range n).map fun k =>
     ipAdd (ipEvalPoly M bs tabs (D.phiP.getD k [])) (ipOfPoly (pScale (-1) (T'.getD k [])))
 

@@ -58,8 +58,8 @@ def tmTreeGo (fs : List IExpr) (M N : Nat) (Ds : List LohDataT) (hs : List Rat) 
       (tube.isEmpty || allInRat s.1 tube) &&
       tmTreeGo fs M N Ds hs t1 goal tube nx (a + hs.getD k 0) s.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.1
   | .cut d l r, a, X, T, A, R =>
-    tmTreeGo fs M N Ds hs t1 goal tube l a X (tmCutT d (-1) T) A R &&
-      tmTreeGo fs M N Ds hs t1 goal tube r a X (tmCutT d 1 T) A R
+    parAnd (fun _ => tmTreeGo fs M N Ds hs t1 goal tube l a X (tmCutT d (-1) T) A R)
+      (fun _ => tmTreeGo fs M N Ds hs t1 goal tube r a X (tmCutT d 1 T) A R)
 
 /-- **Checker, Taylor models with domain splits.** As `tmCheckP`, with a `TmTree`. -/
 def tmTreeCheck (fs : List IExpr) (p M : Nat) (t0 : Rat) (hs : List Rat)

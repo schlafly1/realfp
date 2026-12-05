@@ -33,13 +33,21 @@ def boxSetHi (bs : List (Rat × Rat)) (d : Nat) (m : Rat) : List (Rat × Rat) :=
 def boxSetLo (bs : List (Rat × Rat)) (d : Nat) (m : Rat) : List (Rat × Rat) :=
   bs.mapIdx fun i p => if i = d then (m, p.2) else p
 
+/-- `a () && b ()`, with `a` run in a parallel task in compiled code (`Task.spawn`; in the logic,
+and for the kernel, `Task.get (Task.spawn f) = f ()`, so `parAnd a b = (a () && b ())` by `rfl`). -/
+def parAnd (a b : Unit → Bool) : Bool :=
+  let t := Task.spawn a
+  let y := b ()
+  t.get && y
+
 /-- **The split checker.** `chk t0 b t1 goal c` checks one leaf certificate `c` from the box `b`
 at `t0` to `goal` at `t1`. -/
 def splitCheck {C : Type} (chk : Rat → List (Rat × Rat) → Rat → List (Rat × Rat) → C → Bool) :
     Rat → List (Rat × Rat) → Rat → List (Rat × Rat) → SplitCert C → Bool
   | t0, b, t1, goal, .leaf c => chk t0 b t1 goal c
   | t0, b, t1, goal, .split d m l r =>
-    splitCheck chk t0 (boxSetHi b d m) t1 goal l && splitCheck chk t0 (boxSetLo b d m) t1 goal r
+    parAnd (fun _ => splitCheck chk t0 (boxSetHi b d m) t1 goal l)
+      (fun _ => splitCheck chk t0 (boxSetLo b d m) t1 goal r)
   | t0, b, t1, goal, .seq tm X a c =>
     decide (t0 ≤ tm) && decide (tm ≤ t1) && splitCheck chk t0 b tm X a &&
       splitCheck chk tm X t1 goal c

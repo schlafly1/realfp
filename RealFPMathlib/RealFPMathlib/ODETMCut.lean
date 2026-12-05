@@ -153,7 +153,7 @@ theorem tmTreeGo_le {M N : ℕ} {Ds : List LohDataT} {hs : List ℚ} {t1 : ℚ}
   | step ks nx ih =>
     obtain ⟨k, s⟩ := ks
     intro a X T A R h
-    simp only [tmTreeGo, Bool.and_eq_true] at h
+    simp only [tmTreeGo, parAnd_eq, Bool.and_eq_true] at h
     obtain ⟨⟨⟨_, hc⟩, _⟩, hnx⟩ := h
     have hlt : a < a + hs.getD k 0 := by
       obtain ⟨B, X', R', T', A', Ai'⟩ := s
@@ -163,7 +163,7 @@ theorem tmTreeGo_le {M N : ℕ} {Ds : List LohDataT} {hs : List ℚ} {t1 : ℚ}
     exact this.le.trans (ih _ _ _ _ _ hnx)
   | cut d l r ihl _ =>
     intro a X T A R h
-    simp only [tmTreeGo, Bool.and_eq_true] at h
+    simp only [tmTreeGo, parAnd_eq, Bool.and_eq_true] at h
     exact ihl _ _ _ _ _ h.1
 
 /-- **The tree run** (Taylor models with domain splits): every solution from a state of the model
@@ -214,7 +214,7 @@ theorem tmTreeGo_sound (hn : fs.length = n) {F : List Poly} (hF : polyFs fs = so
     · exact htube hne t ⟨htb'.le, ht.2⟩ (ne_of_gt htb')
   | cut d l r ihl ihr =>
     intro a X T A R h hXw hXl hRw hsol hx0 haff
-    simp only [tmTreeGo, Bool.and_eq_true] at h
+    simp only [tmTreeGo, parAnd_eq, Bool.and_eq_true] at h
     rcases tmIn_cut haff d with hl | hr
     · exact ihl _ _ _ _ _ h.1 hXw hXl hRw hsol hx0 hl
     · exact ihr _ _ _ _ _ h.2 hXw hXl hRw hsol hx0 hr
@@ -273,7 +273,7 @@ theorem tmTreeGo_follow (hn : fs.length = n) {F : List Poly} (hF : polyFs fs = s
     · exact hrest t ⟨htb'.le, ht.2⟩
   | cut d l r ihl ihr =>
     intro a X T A R h hXw hXl hRw hcont hsol hPa hx0 haff
-    simp only [tmTreeGo, Bool.and_eq_true] at h
+    simp only [tmTreeGo, parAnd_eq, Bool.and_eq_true] at h
     rcases tmIn_cut haff d with hl | hr
     · exact ihl _ _ _ _ _ h.1 hXw hXl hRw hcont hsol hPa hx0 hl
     · exact ihr _ _ _ _ _ h.2 hXw hXl hRw hcont hsol hPa hx0 hr

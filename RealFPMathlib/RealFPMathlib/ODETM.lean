@@ -236,6 +236,11 @@ theorem tab_entry {M N : ℕ} (bs : List IvPoly) (e : ℕ) :
   | nil => simp
   | cons b bs => simpa [powTab] using powTabGo_getD (M := M) (b := b) N e ipOne
 
+theorem tabGet_eq (M : ℕ) (b : IvPoly) (tab : List IvPoly) (e : ℕ) :
+    tabGet M b tab e = tab.getD e (ipIter M b e ipOne) := by
+  unfold tabGet
+  cases h : tab[e]? <;> simp [List.getD_eq_getElem?_getD, h]
+
 theorem headD_has {u : List ℝ} {vals : List ℝ} {bs : List IvPoly}
     (h : List.Forall₂ (fun x b => IPHas x b u) vals bs) : IPHas (vals.headD 0) (bs.headD []) u := by
   cases h with
@@ -262,7 +267,7 @@ theorem monoIP_has {M N : ℕ} {u : List ℝ} (hu : UnitL u) : ∀ (m : Mono) (v
     rw [one_mul] at h1
     have h2 := monoIP_has (M := M) (N := N) hu m vals.tail bs.tail (tail_has h)
     have := ipMul_has (M := M) hu h1 h2
-    simp only [monoIP, ← List.map_tail]
+    simp only [monoIP, tabGet_eq, ← List.map_tail]
     rw [tab_entry]
     simpa [evalM] using this
 
@@ -448,10 +453,10 @@ theorem tmStep_sound (hn : fs.length = n) {F : List Poly} (hF : polyFs fs = some
   have hphi : ∀ k : Fin n, D.phiP.getD k [] = phiL Ls p h k := fun k => by
     rw [hD]; simp only [lohDataTL]; rw [getD_map_range _ _ k.2]
   have hDel : ∀ k : Fin n, PR k ∈ (toI (ipRangeK (ipAdd
-      (ipEvalPoly M bs (bs.map (powTab M N)) (D.phiP.getD k []))
+      (ipEvalPoly M bs (bs.map (powTab M (tmTabN N D))) (D.phiP.getD k []))
       (ipOfPoly (pScale (-1) (T'.getD k [])))))).toSet := fun k => by
     refine ipRangeK_mem hu ?_
-    have h1 := ipEvalPoly_has (M := M) (N := N) hu hvals (D.phiP.getD k [])
+    have h1 := ipEvalPoly_has (M := M) (N := tmTabN N D) hu hvals (D.phiP.getD k [])
     have h2 := ipAdd_has _ _ h1 (ipOfPoly_has u (pScale (-1) (T'.getD k [])))
     rw [evalP_pScale, hphi k] at h2
     have e : evalP (phiL Ls p h ↑k) (↑a :: List.ofFn cR) + ((-1 : ℚ) : ℝ) * evalP (T'.getD ↑k []) u
@@ -460,7 +465,7 @@ theorem tmStep_sound (hn : fs.length = n) {F : List Poly} (hF : polyFs fs = some
     exact h2
   set Dl := (tmDelta M N n D a T T').map ipRangeK with hDl
   have hDlr : Dl = (List.range n).map fun k => ipRangeK (ipAdd
-      (ipEvalPoly M bs (bs.map (powTab M N)) (D.phiP.getD k []))
+      (ipEvalPoly M bs (bs.map (powTab M (tmTabN N D))) (D.phiP.getD k []))
       (ipOfPoly (pScale (-1) (T'.getD k [])))) := by
     simp only [hDl, tmDelta, List.map_map]; rfl
   set E := D.base.rem.map (ceval envT) with hE
