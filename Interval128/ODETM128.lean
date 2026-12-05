@@ -142,15 +142,18 @@ def tmCoordD (n : Nat) (T : List Poly) (A : List (List Rat)) (R : List KI) (i : 
   dAdd (ipRangeD (ipOfPolyD (T.getD i [])))
     (evalD (R.map embedK) (affE n (List.replicate n 0) A i))
 
-/-- `T(u) + A·R ⊆ goal`, in double-double. -/
-def tmGoalD (n : Nat) (T : List Poly) (A : List (List Rat)) (R : List KI)
+/-- Coordinatewise: `Xᵢ ⊆ goalᵢ` or the double-double `(T(u) + A·R)ᵢ ⊆ goalᵢ`. -/
+def tmGoalD (n : Nat) (X : List KI) (T : List Poly) (A : List (List Rat)) (R : List KI)
     (goal : List (Rat × Rat)) : Bool :=
-  (List.range n).all fun i => inGoalD (goal.getD i (0, 0)) (tmCoordD n T A R i)
+  Nat.beq R.length n && (List.range n).all fun i =>
+    inRat (X.getD i zeroK) (goal.getD i (0, 0)) || inGoalD (goal.getD i (0, 0)) (tmCoordD n T A R i)
 
-/-- `c + A·R ⊆ goal`, in double-double. -/
-def affGoalD (n : Nat) (c : List Rat) (A : List (List Rat)) (R : List KI)
+/-- Coordinatewise: `Xᵢ ⊆ goalᵢ` or the double-double `(c + A·R)ᵢ ⊆ goalᵢ`. -/
+def affGoalD (n : Nat) (X : List KI) (c : List Rat) (A : List (List Rat)) (R : List KI)
     (goal : List (Rat × Rat)) : Bool :=
-  (List.range n).all fun i => inGoalD (goal.getD i (0, 0)) (evalD (R.map embedK) (affE n c A i))
+  Nat.beq R.length n && (List.range n).all fun i =>
+    inRat (X.getD i zeroK) (goal.getD i (0, 0)) ||
+      inGoalD (goal.getD i (0, 0)) (evalD (R.map embedK) (affE n c A i))
 
 /-! ### Taylor-model trees and runs -/
 
@@ -160,7 +163,7 @@ def tmTreeGoD (fs : List IExpr) (M N : Nat) (Ds : List LohDataT) (hs : List Rat)
     (goal tube : List (Rat × Rat)) :
     TmTree → Rat → List KI → List Poly → List (List Rat) → List KI → Bool
   | .done, a, X, T, A, R =>
-    decide (a = t1) && (allInRat X goal || tmGoalD fs.length T A R goal)
+    decide (a = t1) && (allInRat X goal || tmGoalD fs.length X T A R goal)
   | .step (k, s) nx, a, X, T, A, R =>
     Nat.blt k hs.length &&
       tmStepOKD fs M N (Ds.getD k lohDefaultT) a (a + hs.getD k 0) X T A R s &&
@@ -208,7 +211,7 @@ def tmSplitCheckD (fs : List IExpr) (p M : Nat) (t0 : Rat) (hs : List Rat) (bs0 
 def lohGoPQ (fs : List IExpr) (Ds : List LohDataPD) (hs : List Rat) (t1 : Rat)
     (goal tube : List (Rat × Rat)) :
     List LStepV → Rat → List KI → List Rat → List (List Rat) → List KI → Bool
-  | [], a, X, c, A, R => decide (a = t1) && (allInRat X goal || affGoalD fs.length c A R goal)
+  | [], a, X, c, A, R => decide (a = t1) && (allInRat X goal || affGoalD fs.length X c A R goal)
   | (k, s) :: cs, a, X, c, A, R =>
     Nat.blt k hs.length &&
       lohStepOKPD fs (Ds.getD k lohDefaultPD) a (a + hs.getD k 0) X c A R s &&
@@ -351,37 +354,49 @@ def ratOfD (F : I) : Option (Rat × Rat) :=
   | some l, some u => some (l, u)
   | _, _ => none
 
-/-- The double-double box of `T(u) + A·R` (rational endpoints; `[]` if one is not finite). -/
-def tmBoxD (n : Nat) (T : List Poly) (A : List (List Rat)) (R : List KI) : List (Rat × Rat) :=
-  let o := (List.range n).map fun i => ratOfD (tmCoordD n T A R i)
-  if o.any (·.isNone) then [] else o.map (·.getD (0, 0))
+/-- The narrower of the binary64 box `Xᵢ` and the double-double interval `F` (rational
+endpoints). -/
+def narrowD (K : KI) (F : I) : Rat × Rat :=
+  let b := (fRat (kf K.lo), fRat (kf K.hi))
+  match ratOfD F with
+  | some q => if q.2 - q.1 < b.2 - b.1 then q else b
+  | none => b
 
-/-- The double-double box of `c + A·R`. -/
-def affBoxD (n : Nat) (c : List Rat) (A : List (List Rat)) (R : List KI) : List (Rat × Rat) :=
-  let o := (List.range n).map fun i => ratOfD (evalD (R.map embedK) (affE n c A i))
-  if o.any (·.isNone) then [] else o.map (·.getD (0, 0))
+/-- Final box for `tmGoalD`: coordinatewise the narrower of `X` and the double-double
+`T(u) + A·R`. -/
+def tmBoxD (n : Nat) (X : List KI) (T : List Poly) (A : List (List Rat)) (R : List KI) :
+    List (Rat × Rat) :=
+  (List.range n).map fun i => narrowD (X.getD i zeroK) (tmCoordD n T A R i)
 
-/-- Hull of the double-double final boxes of a `TmTree` from `(T, A, R)`. -/
-def tmTreeHullD (n : Nat) : TmTree → List Poly → List (List Rat) → List KI → List (Rat × Rat)
-  | .done, T, A, R => tmBoxD n T A R
-  | .step s nx, _, _, _ => tmTreeHullD n nx s.2.2.2.2.1 s.2.2.2.2.2.1 s.2.2.2.1
-  | .cut d l r, T, A, R => ratHull (tmTreeHullD n l (tmCutT d (-1) T) A R)
-      (tmTreeHullD n r (tmCutT d 1 T) A R)
+/-- Final box for `affGoalD`. -/
+def affBoxD (n : Nat) (X : List KI) (c : List Rat) (A : List (List Rat)) (R : List KI) :
+    List (Rat × Rat) :=
+  (List.range n).map fun i => narrowD (X.getD i zeroK) (evalD (R.map embedK) (affE n c A i))
 
-/-- Double-double final box of a run of `tmCheckPD` from `bs0`. -/
+/-- Hull of the final boxes (`tmBoxD`) of a `TmTree` from `(X, T, A, R)`. -/
+def tmTreeHullD (n : Nat) :
+    TmTree → List KI → List Poly → List (List Rat) → List KI → List (Rat × Rat)
+  | .done, X, T, A, R => tmBoxD n X T A R
+  | .step s nx, _, _, _, _ => tmTreeHullD n nx s.2.2.1 s.2.2.2.2.1 s.2.2.2.2.2.1 s.2.2.2.1
+  | .cut d l r, X, T, A, R => ratHull (tmTreeHullD n l X (tmCutT d (-1) T) A R)
+      (tmTreeHullD n r X (tmCutT d 1 T) A R)
+
+/-- Final box of a run of `tmTreeCheckD` from `bs0` (a goal it accepts). -/
 def tmHullD (bs0 : List (Rat × Rat)) (tr : TmTree) : List (Rat × Rat) :=
-  tmTreeHullD bs0.length tr (tmInit bs0) (idM bs0.length) (List.replicate bs0.length (KI.ofRat 0))
+  tmTreeHullD bs0.length tr (boxes bs0) (tmInit bs0) (idM bs0.length)
+    (List.replicate bs0.length (KI.ofRat 0))
 
-/-- Hull of the double-double final boxes of a split certificate with `tmCheckPD` leaves. -/
+/-- Hull of the final boxes of a split certificate with `tmCheckPD` leaves. -/
 def splitHullTD (n : Nat) : SplitCert (List TStepV) → List (Rat × Rat) → List (Rat × Rat)
-  | .leaf cs, b => tmTreeHullD n (TmTree.ofList cs) (tmInit b) (idM n) (List.replicate n (KI.ofRat 0))
+  | .leaf cs, b => tmTreeHullD n (TmTree.ofList cs) (boxes b) (tmInit b) (idM n)
+      (List.replicate n (KI.ofRat 0))
   | .split d m l r, b => ratHull (splitHullTD n l (boxSetHi b d m)) (splitHullTD n r (boxSetLo b d m))
   | .seq _ X _ r, _ => splitHullTD n r X
 
 /-- Double-double final box of a `lohCheckPQ` run from `bs0` (the last step's `c', A', R'`). -/
 def lohHullD (bs0 : List (Rat × Rat)) (cs : List LStepV) : List (Rat × Rat) :=
   match cs.getLast? with
-  | some (_, s) => affBoxD bs0.length s.2.2.2.1 s.2.2.2.2.1 s.2.2.1
+  | some (_, s) => affBoxD bs0.length s.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.1
   | none => bs0
 
 end Interval64.KF

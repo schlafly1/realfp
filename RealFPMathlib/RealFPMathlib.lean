@@ -48,6 +48,8 @@ import RealFPMathlib.ODETM
 import RealFPMathlib.ODETMExist
 import RealFPMathlib.ODESplit
 import RealFPMathlib.ODETMCut
+import RealFPMathlib.ODETM128
+import RealFPMathlib.ODETM128Cut
 import RealFPMathlib.LinSVAlg
 import RealFPMathlib.LinSV
 import RealFPMathlib.LinSolve128
