@@ -4,6 +4,8 @@ Tests for the ODE checker: accepted and rejected certificates, and the shape che
 import RealFPMathlib.ODE
 import RealFPMathlib.ODELohner
 import Interval64.Kernel.ODEPolyCert
+import Interval64.Kernel.ODETM
+import Interval128.ODEPoly
 
 open Interval64.KF
 
@@ -152,5 +154,43 @@ example : lohCheckP [.sin (.var 1)] 4 0 [1 / 2] [(1, 1)] [] 0 [(0, 2)] [] = fals
 example : pClean (pAdd (pPow (pAdd (pVar 0) (pConst 2)) 2) (pScale (-1) (pPow (pVar 0) 2))) =
     [(4, [1]), (4, [])] := by decide +kernel
 example : pDeriv [(4, []), (4, [1])] 0 = [(4, [0])] := by decide +kernel
+
+/-! ### Double-double steps (`lohCheckPD`) and Taylor models (`tmCheckP`), native -/
+
+/-- An untrusted `lohCheckPD` certificate for `x' = x` on `[0, 1]`. -/
+def expCertD : List LStepV := lohSearchPD [.var 1] 16 1 8 0 1 [1 / 4, 1 / 8] 1e-18 [(1, 1)] 100
+
+-- accepted: e to 10⁻¹³ (lohCheckP at order 12 gets 10⁻¹⁰ above)
+example : lohCheckPD [.var 1] 16 0 [1 / 4, 1 / 8] [(1, 1)] expCertD 1
+    [(27182818284590 / 10000000000000, 27182818284591 / 10000000000000)] [(9 / 10, 3)] = true := by
+  native_decide
+-- rejected: a goal that misses e, a wrong final time, a changed step, order 0
+example : lohCheckPD [.var 1] 16 0 [1 / 4, 1 / 8] [(1, 1)] expCertD 1
+    [(27182818284591 / 10000000000000, 3)] [] = false := by native_decide
+example : lohCheckPD [.var 1] 16 0 [1 / 4, 1 / 8] [(1, 1)] expCertD 2 [(0, 100)] [] = false := by
+  native_decide
+example : lohCheckPD [.var 1] 16 0 [1 / 4, 1 / 8] [(1, 1)]
+    (expCertD.modifyHead fun s => (s.1 + 1, s.2)) 1 [(0, 100)] [] = false := by native_decide
+example : lohCheckPD [.var 1] 0 0 [1 / 4, 1 / 8] [(1, 1)] expCertD 1 [(0, 100)] [] = false := by
+  native_decide
+
+/-- An untrusted `tmCheckP` certificate for `x' = x` from `[1/2, 3/2]` on `[0, 1]`. -/
+def expCertT : List TStepV := tmSearch [.var 1] 12 1 1 8 0 1 [1 / 4, 1 / 8] 1e-14 [(1 / 2, 3 / 2)] 100
+
+-- accepted: x(1) ∈ [e/2, 3e/2] = [1.35914…, 4.07742…]
+example : tmCheckP [.var 1] 12 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertT 1
+    [(1359 / 1000, 4078 / 1000)] [(1 / 4, 5)] = true := by native_decide
+-- rejected: a goal inside the true range, a wrong final time, a changed step, order 0
+example : tmCheckP [.var 1] 12 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertT 1
+    [(1360 / 1000, 4078 / 1000)] [] = false := by native_decide
+example : tmCheckP [.var 1] 12 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertT 2 [(0, 100)] [] =
+    false := by native_decide
+example : tmCheckP [.var 1] 12 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)]
+    (expCertT.modifyHead fun s => (s.1 + 1, s.2)) 1 [(0, 100)] [] = false := by native_decide
+example : tmCheckP [.var 1] 0 1 0 [1 / 4, 1 / 8] [(1 / 2, 3 / 2)] expCertT 1 [(0, 100)] [] =
+    false := by native_decide
+-- the starting box must match: the certificate does not cover [0, 2]
+example : tmCheckP [.var 1] 12 1 0 [1 / 4, 1 / 8] [(0, 2)] expCertT 1 [(1359 / 1000, 4078 / 1000)]
+    [] = false := by native_decide
 
 end RealFP.Tests.ODE
