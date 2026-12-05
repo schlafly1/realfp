@@ -115,6 +115,19 @@ between minor versions.
 - Docs: the README, Python docs and `docs/PYPI.md` now say the Python package is on PyPI
   (`pip install realfp==0.2.0`) and describe how releases are made.
 
+- **ODE: double-double steps and Taylor models** (branch `wip-ode`). `lohCheckPD` (+
+  `lohSearchPD`, `Interval128/ODEPoly.lean`) checks `lohCheckP` certificates with the Taylor map at
+  the centre and the affine Lohner update in `Interval128`; `RealFP.lohPD_sound`,
+  `lohPD_exists_unique` (standard axioms). Lorenz from `(15, 15, 36)`: width `7e-15` at `t = 20`
+  (was `3.3e-3`), `2e-14` at `t = 30`, `3e-10` at `t = 40`, `6e-4` at `t = 55`; the 80-digit reference is inside every
+  box. `tmCheckP` (+ `tmSearch`, `Interval64/Kernel/ODETM.lean`) keeps Taylor models in the initial
+  point (`x = T(u) + A·r`, interval-coefficient polynomials); `RealFP.tmP_sound`,
+  `tmP_exists_unique`. Lorenz with an initial cube of side `10⁻²` at `t = 2`: width `0.13` (was
+  `2.3`), within 1% of the sampled hull. Examples `lorenz_exuD2`, `vdp_exuTM`, `ho_exuTM`
+  (native); `RealFPMathlibSlow.ODELong`: `lorenz_exuD20`, `lorenz_exuTM`. Both checkers need
+  `native_decide` (`Interval128` / `Interval64` C kernels; docs/SOUNDNESS.md). Script
+  `scripts/sample_reference.py` (sampled mpmath trajectories).
+
 ## [0.2.0] — 2026-12-02
 
 Lean `leanprover/lean4:v4.36.0`, Mathlib `v4.36.0` (unchanged). The sections below list every

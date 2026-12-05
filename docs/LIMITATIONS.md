@@ -143,7 +143,14 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   grows with the flow's sensitivity from a floor of about `1e-11` set by double rounding. Kernel mode (`decide +kernel`) is slow
   for `sin`/`exp` right-hand sides; use `native_decide`, which trusts the C interval kernels (the
   fast `evalKO` is proved equal to `evalK`). Existence and uniqueness (`lohV_exists_unique`) need a
-  nonempty tube and the Jacobian check `lipOK`; they are stated for `lohCheckV` and `lohCheckP`.
+  nonempty tube and the Jacobian check `lipOK`; they are stated for `lohCheckV`, `lohCheckP`,
+  `lohCheckPD` and `tmCheckP`. `lohCheckPD` (double-double step, same certificates) lowers the
+  Lorenz floor to the binary64 output rounding (`7e-15` at `t = 20`, `2e-14` at `t = 30`,
+  `3e-10` at `t = 40`, `6e-4` at `t = 55`), at about 2× the cost per step; the boxes stay binary64. `tmCheckP` (Taylor
+  models in the initial point, degree `M`) is near the sampled hull for wide initial boxes
+  (Lorenz `10⁻³`/`10⁻²`, Van der Pol `0.1`/`0.5`) but is 25–45× slower per step than `lohCheckP`, and its
+  remainder still wraps, so wide boxes on long runs still fail. Both need `native_decide` (C
+  kernels, see [SOUNDNESS.md](SOUNDNESS.md)).
   Details: [ODE.md](ODE.md#limitations).
 
 ## Tooling and API

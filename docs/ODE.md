@@ -366,6 +366,111 @@ hardly changes with `p` or `tol`); going much further needs more than double pre
 Rössler (from `(1, 1, 1)`, `a = b = 1/5`, `c = 5.7`) is mildly chaotic: `7.6e-10` at `t = 50`.
 The pendulum is not polynomial (`sin`): it keeps using `lohCheckV`.
 
+## Double-double steps (`lohCheckPD`, `RealFPMathlib/ODEPoly128.lean`)
+
+`lohCheckP` loses about `1e-11` to binary64 rounding before the flow amplifies anything (the
+Taylor polynomial `φ(c)` at the box centre and the affine update `R' ⊇ A'⁻¹(φ(c) − c' + E) +
+(A'⁻¹·J·A)·R`). `Interval64.KF.lohCheckPD fs p t0 hs bs0 cs t1 goal tube` takes the same inputs and
+the same certificates (`LStepV`; search `lohSearchPD`) but computes `φ(c)` and the update in
+`Interval128` (double-double, about 106 bits; constants by `Interval128.ofRat`), keeping only the
+remainder `E`, the Jacobian `J` and `φ(X)` in binary64 (they are multiplied by `h` or by the small
+box `R`). Results are rounded outward to binary64 boxes (`hull64`) before they are compared with the
+certificate.
+
+Theorems (standard axioms only): `lohStepPD_sound`, `lohRunPD_sound`, `lohPD_sound` (same statement
+as `lohP_sound`), and in `RealFPMathlib/ODEPoly128Exist.lean` `lohPD_follow`, `lohPD_unique`,
+`lohPD_exists`, `lohPD_exists_unique` (nonempty tube and `lipOK`). They use the `Interval128`
+enclosure theorems (`RealFPMathlib/I128Mem.lean`, `I128Sound.lean`).
+
+Examples: `RealFPMathlib/Examples/ODEPoly128.lean`, `lorenz_exuD2` (native, about 30 s): the Lorenz
+solution from `(15, 15, 36)` exists and is unique on `[0, 2]`, and `x(2)` is within `10⁻¹³` of the
+reference. `RealFPMathlibSlow/ODELong.lean` (optional library, `lake build RealFPMathlibSlow`):
+`lorenz_exuD20` (order 24, about 9 minutes), `x(20)` within `10⁻¹²` of the reference.
+
+### Double-double: measurements
+
+Lorenz from `(15, 15, 36)`, compiled, search + check, `hs = dyadicSteps (1/50) 6`. The 80-digit
+reference (`scripts/lorenz_reference.py`) lies inside every box. Widths are the maximum over the
+three components.
+
+| `t₁` | `lohCheckP` (binary64): p, width, time | `lohCheckPD`: p, `tol`, steps, width, search + check |
+|---|---|---|
+| 1 | 16, 3.8e-11, 7.4 s | 16, 1e-18, 296, 7.1e-15, 7.1 + 3.3 s |
+| 2 | 16, 3.9e-11, 14 s | 16, 1e-18, 584, 1.8e-15, 14 + 6 s |
+| 10 | 16, 2.5e-6, 62 s | 24, 1e-26, 2402, 1.8e-15, 187 + 78 s; 28, 1e-28, 1.8e-15, 308 + 118 s |
+| 19 | 28, 9.1e-4, 557 s | — |
+| 20 | 24, 3.3e-3, 252 s | 24, 1e-26, 4906, 7.1e-15, 382 + 158 s; 28, 1e-28, 7.1e-15, 624 + 237 s |
+| 25 | — | 24, 1e-26, 6089, 1.4e-14, 486 + 189 s |
+| 30 | — | 24, 1e-26, 7334, 2.1e-14, 583 + 223 s |
+| 40 | — | 24, 1e-26, 9779, 3.1e-10, 767 + 297 s |
+| 50 | — | 24, 1e-26, 12240, 1.6e-6, 972 + 370 s |
+| 55 | — | 24, 1e-26, 13469, 6.0e-4, 1062 + 400 s |
+
+(`—`: not run; `lohCheckP` is already at `3.3e-3` at `t = 20`.) **Lorenz stays under width `1e-3`
+to `t = 55`** (`6.0e-4`), against `t = 19` before.
+
+The width now stays at the binary64 output rounding (a few ulps of the coordinates) up to about
+`t = 30` and then grows with the flow's sensitivity from that floor instead of from `1e-11`. Cost:
+about 2× per step against `lohCheckP` at the same order, plus the higher order that the smaller
+floor makes worthwhile (order 24 instead of 16). The certificate (and the output box) is still
+binary64, so `~1e-15` is the floor.
+
+## Taylor models for wide initial boxes (`tmCheckP`, `RealFPMathlib/ODETM.lean`)
+
+With a wide initial box, `lohCheckP` carries the initial uncertainty in the box `R` and evaluates
+the Taylor map on the hull, so the nonlinear terms wrap. `Interval64.KF.tmCheckP fs p M t0 hs bs0
+cs t1 goal tube` keeps the state as a Taylor model in the normalised initial-condition variables
+`u ∈ [-1, 1]ⁿ`:
+
+`x = T(u) + A·r`, `r ∈ R`, `T` a list of rational polynomials in `u` of degree `≤ M`
+
+(start: `Tᵢ(u) = midᵢ + radᵢ·uᵢ`, `R = 0`, `A = I`). A step evaluates the order-`p` Taylor map on
+`T(u)` with interval-coefficient polynomials (`IvPoly`; terms above degree `M` are bounded on the
+unit box and moved to the constant term), takes the certificate's new polynomial `T'`, puts the
+difference `Ψ − T'` (bounded on the unit box) together with the Lohner part of `A·r` into the new
+`R'`, and checks the Picard box, `R'`, `X' = (range T' + A'·R') ∩ (φ(X) + E)` and `A'·A'⁻¹ = I`
+as `lohCheckP` does. The search (`tmSearch`) is untrusted; the checker only checks.
+
+Theorems (standard axioms only): the polynomial layer (`ipAdd_has`, `ipMul_has`, `ipEvalPoly_has`,
+`ipRangeK_mem`: interval-coefficient polynomials enclose every polynomial they stand for, and their
+range on the unit box), `tmStep_sound`, `tmRun_sound`, `tmP_sound` (every solution from `bs0` ends
+in `goal`, stays in `tube`), and in `RealFPMathlib/ODETMExist.lean` `tmP_follow`, `tmP_unique`,
+`tmP_exists`, `tmP_exists_unique` (nonempty tube and `lipOK`).
+
+Examples: `RealFPMathlib/Examples/ODETM.lean`, `vdp_exuTM` (Van der Pol from `[1.95, 2.05] ×
+[-0.05, 0.05]` to `t = 1`, degree 4, about 15 s) and `ho_exuTM` (harmonic from a box of side 1 to
+`t = 10`); `RealFPMathlibSlow/ODELong.lean`, `lorenz_exuTM` (Lorenz from a cube of side `10⁻³` to
+`t = 2`, about 6 minutes).
+
+### Taylor models: measurements
+
+Order `p = 12`, `tol = 1e-14`, `hs = dyadicSteps H 6`. Baseline = `lohCheckP` with the same
+inputs. "Sampled hull" = the hull of the end points of 30–40 trajectories (the corners plus random
+starts, mpmath, 30 digits; `scripts/sample_reference.py`): a lower bound for any enclosure. Every
+sampled end point lies inside both boxes in every row.
+
+| system, box side, `t₁`, `H` | baseline widths | TM (degree `M`) widths, search + check | sampled hull |
+|---|---|---|---|
+| Lorenz `(15,15,36)`, 1e-3, 2, 1/50 | 1.6e-2, 2.2e-2, 2.5e-2 | M3: 8.10e-3, 1.060e-2, 1.278e-2; 187 + 186 s | 8.09e-3, 1.059e-2, 1.277e-2 |
+| Lorenz, 1e-2, 1, 1/50 | 0.46, 0.22, 0.58 | M3: 0.314, 0.101, 0.396; 104 + 99 s | 0.309, 0.096, 0.391 |
+| Lorenz, 1e-2, 2, 1/50 | 1.38, 2.30, 0.85 | M3: 0.0817, 0.108, 0.129; 205 + 197 s | 0.0809, 0.106, 0.128 |
+| Lorenz, 1e-1, 1/2, 1/50 | 0.45, 0.78, 0.12 | M3: 0.356, 0.611, 0.077; 43 + 41 s | 0.355, 0.609, 0.072 |
+| Lorenz, 1e-1, 2, 1/50 | fails at `t = 0.95` | M3: fails at `t = 1.74` | — |
+| Van der Pol `(2,0)`, 0.1, 1, 1/50 | 0.173, 0.108 | M4: 0.157, 0.080; 6 + 6 s | 0.154, 0.076 |
+| Van der Pol, 0.1, 2, 1/50 | 0.55, 0.97 | M4: 0.351, 0.367; 12 + 12 s | 0.338, 0.350 |
+| Van der Pol, 0.1, 10, 1/10 | fails at `t = 2.9` | M4: fails at `t = 7.3` | — |
+| Van der Pol, 0.5, 1, 1/100 | 2.31, 10.9 | M4: 0.869, 0.532; 12 + 11 s | 0.782, 0.405 |
+| Van der Pol, 0.5, 10, 1/10 | fails at `t = 1.2` | M4: fails at `t = 2.4` | — |
+| harmonic `(1,0)`, 1, 10, 1/10 | 1.383, 1.383 | M1: 1.383, 1.383; 0.13 + 0.09 s | 1.383, 1.383 |
+
+The Taylor model is within about 1% of the sampled hull on Lorenz for the `10⁻³` and `10⁻²` boxes
+(against 2× and up to 20× for the baseline) and reaches 2–2.5× further before the enclosure
+blows up for the widest boxes. The linear system is exact for both. The cost is the polynomial
+arithmetic: about 0.25 s per step and per phase (search, check) for Lorenz at degree 3
+(20 monomials), about 25–45× `lohCheckP`. The remainder still wraps (Lohner box on `r`), and the
+dependence on `u` is truncated at degree `M`; for long runs on wide boxes the remainder grows and
+the run fails ("fails at").
+
 ## Limitations
 
 - **Wrapping effect.** The state is an axis-aligned box and each step is an Euler / Taylor-2 box,
@@ -384,8 +489,14 @@ The pendulum is not polynomial (`sin`): it keeps using `lohCheckV`.
   `lohCheckV` (symbolic Lie derivatives, practical to order about 6).
 - Chaotic systems: with `lohCheckP` the width starts at about `1e-11` (double rounding) and then
   grows with the flow's sensitivity; Lorenz from `(15, 15, 36)` stays under `1e-3` to `t = 19`.
-  More would need higher-precision arithmetic in the step. No Taylor models: the initial box enters
-  through the interval Jacobian on the hull box (fine for point or small initial boxes).
-- Existence and uniqueness are proved for `lohCheckV` and `lohCheckP` with a tube and `lipOK`
+  `lohCheckPD` (double-double step) lowers the floor to the binary64 output rounding (`~1e-15`):
+  `2e-14` at `t = 30`, `3e-10` at `t = 40`, under `1e-3` to `t = 55`. The certificate and the boxes stay binary64, so the
+  floor is not lower than that.
+- Wide initial boxes: `tmCheckP` (Taylor models) keeps the dependence on the initial point up to
+  degree `M` and is near the true hull on the tested cases, but the Lohner remainder still wraps
+  and the polynomial arithmetic is slow (about 25–45× `lohCheckP` per step); no splitting of the
+  initial box, no symbolic parameters. `lohCheckPD` and `tmCheckP` need `native_decide` (they run on
+  the C kernels).
+- Existence and uniqueness are proved for `lohCheckV`, `lohCheckP`, `lohCheckPD` and `tmCheckP` with a tube and `lipOK`
   (`lohV_exists_unique`, `lohP_exists_unique`); not for `odeCheck`/`odeCheckC`/`lohCheck` (uniform steps), though the
   same proof applies (a uniform run is a `lohCheckV` run with one step size).
