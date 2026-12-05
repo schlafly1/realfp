@@ -229,6 +229,44 @@ theorem nesbitt (a b c : ℝ) (ha : 1 ≤ a) (ha' : a ≤ 3) (hb : 1 ≤ b) (hb'
 
 Examples: `RealFPMathlib/RealFPGridExamples/QuickStart.lean`.
 
+### Disjunctions and monotonicity (format 4)
+
+```lean
+example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+    1 / 4 ≤ x ^ 2 + y ^ 2 ∨ x ^ 2 + y ^ 2 ≤ 1 / 2 := by
+  interval_grid
+```
+
+* **Goals.** A disjunction `P₁ ∨ … ∨ Pₖ` (right-nested; each `Pᵢ` is `f ≤ c`, `c ≤ f` or
+  `f ≤ g`, `≥` too) is proved directly, also inside a conjunction. A single inequality uses
+  format 4 with `(mono := true)`.
+* **Method.** Every leaf of the certificate records **which disjunct** it proves (a few bits),
+  so the checker evaluates one tape per leaf, never all `k`. One disjunct per leaf is always
+  enough: a leaf that would need two is bisected further. Different regions may use different
+  disjuncts (the trace reports the leaves per disjunct). The search tries disjuncts **cheapest
+  first** (shortest tape). Leaves are natural, centred (`ord ≥ 1`) or second-order
+  (`ord ≥ 2`), chosen **per disjunct** with `(orders := "2 0 1")` (default: `taylor`, or 1).
+* **Monotonicity nodes** (`(mono := false)` turns them off; on by default in format 4). If
+  `∂f/∂xᵢ` has a sign on the box (interval enclosure), the goal reduces to the face
+  `xᵢ = loᵢ` or `hiᵢ` where `f` is worst; the face is proved by its own subtree (one variable
+  fewer; it can recurse, and the face may be a domain boundary). Soundness: the mean value
+  theorem along `xᵢ` (`RealFP.Grid.mono_face`). The search gives each face attempt at most
+  `(faceCap := n)` boxes (default 128) and abandons it as soon as the disjunct fails at a box
+  centre; then it bisects instead.
+* **Search.** Built in: depth first, first 50000 boxes sequentially (small certificates for
+  easy goals), then the top `(par := k)` levels (default 5) as `2ᵏ` parallel tasks.
+  `realfp-grid` does **not** read format-4 problems yet: `(tool := auto)` falls back to the
+  built-in search; `interval_grid (export := …)` writes a `realfp-grid-problem 4` file for a
+  future tool version.
+* **Proof.** `RealFP.Grid.proveV` (`RealFPGrid/DisjSound.lean`): from
+  `checkGridV as d 0 hex none ((boxes bs).map toIC) = true` (one `native_decide`, the C checker
+  `rfg_check_v`) to `AnyHolds as xs`; `checkV_sound` is the induction (leaves: `encF_eq`,
+  `q2F_sound`; monotonicity: `mono_face`). Standard axioms only, apart from the
+  `native_decide` axiom of the call.
+* **Not done:** the Flyspeck-style "skip the interior if a neighbour covers the face" rule
+  (needs a global acyclicity argument); only local face reduction is implemented. No GPU
+  search for format 4.
+
 ### 3. Very large certificates (10⁸ boxes and more)
 
 A certificate with billions of bits is too big to put in one Lean term, and too slow to
@@ -393,6 +431,45 @@ Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10
   gpu32`, which takes seconds per try (table above). For R8, c = −12, −10 and −9 succeed;
   the true minimum is −8.
 
+### Format 4 on Flyspeck inequalities (measured 2026-12-05, box: 8 CPU cores, no GPU)
+
+Sources: `text_formalization/nonlinear/main_estimate_ineq.hl` and `…/ineq.hl` of
+[flyspeck/flyspeck](https://github.com/flyspeck/flyspeck) (master), definitions from
+`text_formalization/general/sphere.hl`. `dih` is Flyspeck's `dihatn_x` (equal to `dih_x` when
+`Δ > 0`); fixed edges are substituted; strict `<` is proved with the margin shown. "Leaves" are
+certificate leaves; "boxes" are boxes evaluated by the search (format 4: including failed face
+attempts). Built-in search unless "tool" (`realfp-grid`, CPU, 8 threads).
+
+| inequality | vars | method | leaves (per disjunct) | boxes | search | check |
+|---|---|---|---|---|---|---|
+| 4887115291 `1.75 < dih` (as `1.751 ≤`) | 3 | format 1 | 2876 | 5751 | 0.99 s | 19 ms |
+| | | format 2 (`taylor := 1`) | 341 | 681 | 1.4 s | 22 ms |
+| | | format 3 (`taylor := 2`) | 325 | 649 | 12.1 s | 68 ms |
+| | | format 4, mono, order 0 | 128 (81 mono nodes) | 336 | 0.16 s | 24 ms |
+| | | format 4, mono, order 1 | 124 | 315 | 0.41 s | 25 ms |
+| | | format 4, mono, order 2 | 122 | 310 | 4.0 s | 72 ms |
+| 6789182745 `dih < 1.109` (as `≤ 1.1085`) | 5 | format 1, tool | 2674225 | 5348449 | 1.05 s | 1053 ms |
+| | | format 2, tool | 16498 | 32995 | 0.29 s | 70 ms |
+| | | format 4, mono, order 0 (sequential) | 82771 | 243430 | 155 s | 94 ms |
+| | | format 4, mono, order 1 (sequential) | 14978 | 30817 | 108 s | 79 ms |
+| 2485876245b `Δ4 > 0 ∨ Δ < 0` (margin 1/100) | 6 | formats 1–3 | not expressible | | | |
+| | | format 4, no mono, orders 0 0 | 189014 (179719, 9295) | 378027 | 8.5 s | 46 ms |
+| | | format 4, mono, orders 0 0 | 467 (437, 30) | 14640 | 0.95 s | 23 ms |
+| | | format 4, mono, orders 1 1 | 80 (73, 7) | 5052 | 0.63 s | 24 ms |
+
+* Monotonicity cuts leaves 4–30× where the extremum sits on a face or corner (4887115291,
+  6789182745), and the disjunctive 2485876245b needs both disjuncts, in different regions,
+  with a lopsided split as expected.
+* The built-in search is much slower per box than the tool (6789182745: 108 s vs 0.29 s for a
+  similar number of boxes; the 6789182745 format-4 rows predate the parallel top levels).
+  A format-4 engine in `realfp-grid` is the main missing piece.
+* Not proved here: 7175074394 (`Δ > 20 ∨ 4x₁Δ < 0.110186·Δ4²`, margins 1/1000: no certificate
+  at depth 120, about 10⁶ boxes, so the margins are probably too large); 8293089898
+  (`4x₁Δ < 0.833·Δ4² ∨ taum > −0.026`, 6 variables): each disjunct alone is false
+  (`realfp-grid minmax`: max of `4x₁Δ − 0.833Δ4² ≥ 11826`, min `taum ≤ −0.5497`), and the built-in
+  search found no certificate within 16.7 min. TSKAJXY-WKGUESB sym needs `gamma4fgcy` (`lmfun`
+  is piecewise); not encoded. c16608, c19197, c23055 are not IDs in the public Flyspeck sources.
+
 ## Limitations
 
 * **Operations:** `+ − * /`, negation, `√`, natural powers and realfp's built-in elementary
@@ -400,9 +477,14 @@ Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10
 * **Elementary functions in the checker:** `sin` / `cos` outside `|x| ≤ 2²⁰`, or near a critical
   point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2` go through
   compiled Lean code (correct but slower than the C paths for `exp`, `log`, `atan`).
-* **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, and conjunctions
-  of these. Strict `<` is not supported; prove a slightly tighter `≤`.
-* **Method:** bisection (round-robin over variables). Leaves use the natural interval
+* **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, conjunctions
+  of these, and disjunctions of inequalities (format 4). Strict `<` is not supported; prove a
+  slightly tighter `≤`.
+* **Format 4:** only the built-in search (parallel CPU tasks); the tool and the GPU do not
+  search format 4 yet. `atan2` has no derivative rule, so its disjuncts get natural leaves
+  and no monotonicity nodes (write `π/2 + arctan(·)` where valid).
+* **Method:** bisection (round-robin over variables; format 4 skips degenerate variables),
+  plus monotonicity nodes in format 4. Leaves use the natural interval
   extension, or, with `(taylor := true)`, also the first-order centred form
   ([TAYLOR.md](TAYLOR.md)); second-order leaves with `(taylor := 2)`.
 * **Size limits:** at most 16 variables. The tape may have at most 4096 instructions in

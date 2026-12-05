@@ -36,6 +36,11 @@ functions; proof `RealFP.Grid.proveT_le` / `proveT_ge`, see `docs/TAYLOR.md`), `
 interval Hessian bounded by Gershgorin's theorem; fewer boxes near flat, well-conditioned minima;
 proof `RealFP.Grid.proveQ_le` / `proveQ_ge`).
 
+Disjunctions `P₁ ∨ … ∨ Pₖ` of such inequalities (and single inequalities with `(mono := true)`)
+use format-4 certificates: a disjunct index per leaf, monotonicity nodes (worst face, mean value
+theorem), per-disjunct leaf orders `(orders := "2 0 1")`, `(mono := false)`, `(faceCap := n)`,
+`(par := k)`; built-in search only; proof `RealFP.Grid.proveV` (`docs/GPU.md`).
+
 Strict inequalities are not supported (tighten the bound by a little instead). -/
 
 open Lean Meta Elab Tactic
@@ -67,6 +72,8 @@ declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
 syntax "(" ident " := " ident ")" : gridOpt
 syntax "(" ident " := " str ")" : gridOpt
+/-- `export` is a keyword, so `(export := "file")` needs its own rule. -/
+syntax "(" "export" " := " str ")" : gridOpt
 
 /-- FNV-1a 64 of a string (cache key; same as the tool's). -/
 def fnv (s : String) : UInt64 :=
@@ -402,8 +409,8 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       does not implement (registered extension functions)"
     let path ← relPath p
     IO.FS.writeFile path prob
-    throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); run \
-      `realfp-grid prove {path} -o CERT`, then use (cert := \"CERT\")"
+    throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); note: \
+      realfp-grid does not search format 4 yet (the built-in search does)"
   if cfg.explore then
     throwError "interval_grid: (explore := true) is not available for disjunctions / (mono := true)"
   if cfg.use?.isSome then
@@ -516,7 +523,7 @@ syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
 def parseOpts (opts : Array Syntax) : CoreM GCfg := do
   let mut cfg : GCfg := {}
   for o in opts do
-    let k := o[1].getId
+    let k := if o[1].isIdent then o[1].getId else Name.mkSimple o[1].getAtomVal
     let v := o[3]
     if k == `depth then cfg := { cfg with depth := v.isNatLit?.getD 0 }
     else if k == `maxBoxes then cfg := { cfg with maxBoxes := v.isNatLit?.getD 0 }

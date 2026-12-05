@@ -6,6 +6,19 @@ between minor versions.
 
 ## Unreleased
 
+- **`interval_grid`: disjunctions and monotonicity (format-4 grid certificates)**
+  ([docs/GPU.md](docs/GPU.md#disjunctions-and-monotonicity-format-4)). Goals
+  `∀ x ∈ box, P₁ x ∨ … ∨ Pₖ x` are proved directly; each leaf records the disjunct it proves
+  (one tape evaluated per leaf), with natural, centred or second-order leaves per disjunct
+  (`(orders := "…")`), and monotonicity nodes that reduce a box to its worst face (recursively;
+  `(mono := …)`, `(faceCap := n)`). C checker `rfg_check_v` (`c/grid_tape.c`) against the Lean
+  spec `checkGridVSpec`; soundness `RealFP.Grid.checkV_sound`, `mono_face` (mean value theorem),
+  entry `RealFP.Grid.proveV`; standard axioms only (the check is `native_decide`, as before).
+  Built-in search `searchGridV` (cheapest disjunct first, parallel top levels `(par := k)`).
+  Not yet in `realfp-grid` (CPU or GPU): the tactic falls back to the built-in search.
+  Flyspeck 2485876245b (`Δ4 > 0 ∨ Δ < 0`, 6 variables): 189014 leaves without monotonicity →
+  467 with it → 80 with first-order leaves.
+
 - **Verified ODE enclosures** ([docs/ODE.md](docs/ODE.md)). First-order vector systems
   `x' = f(t, x)`: `Interval64.KF.odeCheck` / `odeCheckC` (+ `ode_cert%`) and the Mathlib theorems
   `RealFP.ode_sound` / `odeC_sound` (every solution `x` with `HasDerivAt x (f t (x t)) t` and
