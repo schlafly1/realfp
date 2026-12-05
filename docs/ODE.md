@@ -1016,8 +1016,8 @@ digits) lies inside every box. Shared 8-core box: two benchmarks ran at once.
 | 2 | 24, 1e-26, 475 | 1.8e-15 | 1.3e-26, 1.9e-26, 2.2e-26 | 31 + 16 / 16 s |
 | 2 | 32, 1e-30, 293 | 1.8e-15 | 4.3e-27, 6.1e-27, 6.6e-27 | 124 + 70 / 67 s |
 | 10 | 24, 1e-26, 2402 | 1.8e-15 | 7.2e-22, 1.3e-21, 8.0e-22 | 141 + 58 / 58 s |
+| 10 | 28, 1e-28, 1658 | 1.8e-15 | 2.2e-22, 4.0e-22, 2.5e-22 | 243 + 89 / 90 s |
 | 20 | 24, 1e-26, 4906 | 7.1e-15 | 1.4e-18, 3.3e-18, 3.7e-19 | 320 + 113 / 114 s |
-LOH10_28_ROW
 
 The double-double goal costs nothing measurable: the steps are those of `lohCheckPD`. The width
 now follows the flow's growth from about `10⁻²⁶`: `10⁻²¹` at `t = 10`, `3·10⁻¹⁸` at `t = 20`,
@@ -1030,10 +1030,10 @@ Wide boxes, Taylor models, order 12, `tol = 1e-14`, the parameters of the domain
 |---|---|---|
 | Van der Pol, 0.1, 10 (16 leaves) | 0.0151, 0.378; 58 + 54 s | 0.0151, 0.378; 70 + 66 s |
 | Van der Pol, 0.5, 5 (16 leaves) | 1.46, 1.73; 62 + 60 s | 1.46, 1.73; 75 + 74 s |
-| Van der Pol, 0.5, 10 (32 leaves) | VDP10_64 | fails (blows up at `t ≈ 7.7`) |
+| Van der Pol, 0.5, 10 (32 leaves) | fails (blows up) | fails (blows up at `t ≈ 7.7`) |
 | Lorenz, 1e-2, 2 (2 leaves) | 0.0814, 0.107, 0.128; 52 + 48 s | 0.0815, 0.107, 0.128; 68 + 65 s |
 | Lorenz, 1e-2, 3 (4 leaves) | 1.50, 2.10, 2.72; 150 + 145 s | 1.50, 2.11, 2.72; 347 + 350 s |
-| Lorenz, 1e-3, 6 (one model) | LOR6_64 | 1.16, 1.85, 1.54; 78 + 100 s |
+| Lorenz, 1e-3, 6 (one model) | 1.16, 1.85, 1.54; 69 + 65 s | 1.16, 1.85, 1.54; 78 + 100 s |
 
 With a wide box the widths are the same. They are set by the degree-`M` truncation (terms above
 `M` bounded on the unit box) and by the Lohner remainder wrapping under the interval Jacobian.
