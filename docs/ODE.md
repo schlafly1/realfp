@@ -471,6 +471,95 @@ arithmetic: about 0.25 s per step and per phase (search, check) for Lorenz at de
 dependence on `u` is truncated at degree `M`; for long runs on wide boxes the remainder grows and
 the run fails ("fails at").
 
+## Splitting (`splitCheck`, `RealFPMathlib/ODESplit.lean`)
+
+A Taylor model (or a Lohner box) from a wide initial box eventually wraps or blows up because the
+true set of states is large and curved. Splitting replaces one run by many smaller ones.
+A **split certificate** (`Interval64.KF.SplitCert C`, `Interval128/ODESplit.lean`) is a tree:
+
+- `leaf c`: an ordinary certificate (`List LStepV` for `lohCheckP`/`lohCheckPD`, `List TStepV`
+  for `tmCheckP`) from the current box at the current start time;
+- `split d m l r`: cut the current initial box at `yᵈ = m`; `l` covers `yᵈ ≤ m`, `r` covers
+  `yᵈ ≥ m` (`boxSetHi`, `boxSetLo`). The halves cover the box by construction, so there is no
+  separate cover check (endpoints are exact rationals);
+- `seq tm X a b`: cut time at `tm` (`t₀ ≤ tm ≤ t₁` is checked): `a` must take the current box to
+  the box `X` at time `tm`, and `b` continues from `X` on `[tm, t₁]`, where it may split `X`
+  again (**time re-splitting**).
+
+`splitCheck chk t0 b t1 goal cert` evaluates the tree with a leaf checker; `lohSplitCheckP`,
+`lohSplitCheckPD` and `tmSplitCheck` are the instances (every leaf must end in the same `goal`,
+and all leaves use the same tube). The search (`splitSearch`, instances `lohSplitSearchP`,
+`lohSplitSearchPD`, `tmSplitSearch`; untrusted) accepts a leaf that reaches `t₁` with final width `≤ wmax`. The leaf
+searches `lohSearchPW`, `lohSearchPDW`, `tmSearchW` abort a run after the first step wider than a
+cap: `max wmax wcap` with `smode = 0` (so an intermediate enclosure may grow past `wmax` as long as
+the end is narrow, e.g. Van der Pol, whose boxes widen and then contract again), `wmax` with
+`smode = 1`. With `smode = 0` a rejected run bisects the initial box along its widest coordinate
+and restarts both halves from `t₀`; with `smode = 1` it cuts the run at the last step under `wmax`, bisects the enclosure
+there and continues both halves from that time. `depth` bounds the nesting. `splitHull` gives the
+hull of the leaves' final boxes (to choose `goal`), `splitLeaves`/`splitSteps` the size.
+`loh_splitP%` inserts a `lohSplitSearchP` certificate as a literal for kernel checking.
+
+Theorems (`RealFPMathlib/ODESplit.lean`, standard axioms only):
+
+- `inRatBox_cut`: the two halves of a cut box cover it.
+- `PieceOK fs n tube t0 b t1 goal` bundles what a checked piece gives: every solution from `b`
+  ends in `goal` (and stays in the tube), with a tube a continuous curve from `b` that follows the
+  field while in the tube is a solution, and `b` lies in the tube. `PieceOK.cut` and `PieceOK.seq`
+  show that both kinds of nodes preserve it; `splitCheck_piece` turns accepted trees into
+  `PieceOK` when every accepted leaf is one (`tmP_piece`, `lohP_piece`, `lohPD_piece`).
+- `PieceOK.exists`, `PieceOK.unique`, `PieceOK.exists_unique`: as `lohV_exists_unique`
+  (Picard–Lindelöf on the clamped field, with `lipOK` on the tube).
+- `tmSplit_sound`, `lohSplitP_sound`, `lohSplitPD_sound` (every solution from `bs0` ends in
+  `goal`, stays in the tube) and `tmSplit_exists_unique`, `lohSplitP_exists_unique`,
+  `lohSplitPD_exists_unique` (for every `x₀` in `bs0`).
+
+Examples (`RealFPMathlib/Examples/ODESplit.lean`): `sq_split_exu` (kernel): for every
+`x₀ ∈ [1/4, 1/2]`, `x' = x²` has a unique solution on `[0, 1]` and `x(1) ∈ [0.333, 1.001]` (the
+exact range is `[1/3, 1]`; 3 pieces, order 8); `vdp_split_exu` (native): Van der Pol from
+`[1.75, 2.25] × [-0.25, 0.25]` to `t = 1` with `lohCheckP` leaves (`wmax = 0.1`), end box
+`[1.082, 1.873] × [-1.043, -0.625]`.
+
+### Splitting: measurements
+
+Order `p = 12`, `tol = 1e-14`, `hs = dyadicSteps H 6`, `smode = 0` unless noted. Bench driver
+`diag10` (an IO copy of `splitSearch` with a leaf budget; it runs the top halves in parallel; the
+check is `lohSplitCheckP`/`tmSplitCheck` on the whole tree). Times are wall-clock on a shared,
+heavily loaded 8-core box, so they are only rough; every run had a 20-minute limit. "Before" is
+the best single-box result (table above). Every sampled end point lies inside every box listed.
+
+| system, box, `t₁`, `H` | before (single box) | split: leaves, leaf, `wmax`, widths, search + check | sampled hull |
+|---|---|---|---|
+| Van der Pol, 0.5, 1, 1/100 | TM 0.869, 0.532 | 64 `lohCheckP`, 0.1: 0.790, 0.417; 38 + 40 s | 0.782, 0.405 |
+| Van der Pol, 0.5, 1, 1/100 | | 22 TM M4, 0.2: 0.785, 0.408; 321 + 245 s | |
+| Van der Pol, 0.5, 5, 1/20 | TM fails at `t = 2.4` | 16 TM M4, 1 (`wcap` 5): 1.36, 1.31; 468 + 613 s | 1.26, 1.19 |
+| Van der Pol, 0.5, 10, 1/10 | TM fails at `t = 2.4` | TM M4, budget 32: not done in 20 min (some leaves blow up) | 0.351, 2.24 |
+| Van der Pol, 0.1, 10, 1/10 | TM fails at `t = 7.3` | 4 TM M4, 1/2: 0.0189, 0.383; 456 + 301 s | 0.0107, 0.360 |
+| Van der Pol, 0.1, 10, 1/10 | | `lohCheckP`, 1/2, budget 128: fails | |
+| Lorenz, 1e-2, 2, 1/50 | TM 0.0817, 0.108, 0.129 | `lohCheckP`, 1/30, budget 64: 84 leaves, 0.273, 0.381, 0.377; 612 + 438 s | 0.0809, 0.106, 0.128 |
+| Lorenz, 1e-2, 2, 1/50 | | `smode = 1`, `lohCheckP`, 1/50: 179 leaves, 0.725, 1.07, 0.911; 478 + 285 s | |
+| Lorenz, 1e-2, 3, 1/50 | — | TM M3, budget 8: no leaf in 20 min; `lohCheckP` 1/5: not done | 1.47, 2.01, 2.69 |
+| Lorenz, 1e-3, 4, 1/50 | `lohCheckP` 1.49, 1.29, 2.07; TM M3 0.0525, 0.0550, 0.0336 (541 + 410 s) | `lohCheckP`, 1/50, budget 32: not done in 20 min | 0.0520, 0.0548, 0.0328 |
+| Lorenz, 1e-3, 6, 1/50 | — | single TM M3: search reaches `t = 6`, 1.16, 1.85, 1.54 (check not done in 20 min) | 1.09, 1.71, 1.50 |
+
+What this shows:
+
+- Splitting pays off where a single Taylor model blows up: Van der Pol `0.1` reaches `t = 10` with
+  4 Taylor-model leaves, and `0.5` reaches `t = 5` with 16 (within 8–10% of the sampled hull). At
+  `t = 1`, 64 cheap Lohner leaves are within 1–3% of the hull where one Taylor model was 11–30%
+  wider.
+- On Lorenz a single Taylor model is already within 1–5% of the hull up to `t = 4` (`10⁻³`) and
+  `t = 2` (`10⁻²`). Lohner leaves need each leaf box to be tiny (hundreds of leaves for a cube),
+  and Taylor-model leaves cost minutes each, so within 20 minutes splitting did not improve on the
+  single Taylor model there.
+- When the leaf budget runs out the search finishes the remaining boxes without a width limit;
+  such leaves are wide, so the hull is wide (or the check fails).
+- **Time re-splitting** (`seq`, `smode = 1`) is proved sound but does not help in practice:
+  restarting from the box `X` at the cut drops the Lohner frame (or the Taylor model in `u`), so
+  each piece starts wrapped and regrows at once; the leaf count explodes (Van der Pol `0.1`,
+  `t = 10`, `wmax = 0.05`: 256 leaves used by `t ≈ 5.6`, check fails; Lorenz `10⁻²`, `t = 2`:
+  179 leaves and 6–9× wider than the single Taylor model). A useful version would have to cut the
+  Taylor model itself (split `u`), not its box.
+
 ## Limitations
 
 - **Wrapping effect.** The state is an axis-aligned box and each step is an Euler / Taylor-2 box,

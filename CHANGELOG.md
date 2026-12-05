@@ -127,6 +127,18 @@ between minor versions.
   (native); `RealFPMathlibSlow.ODELong`: `lorenz_exuD20`, `lorenz_exuTM`. Both checkers need
   `native_decide` (`Interval128` / `Interval64` C kernels; docs/SOUNDNESS.md). Script
   `scripts/sample_reference.py` (sampled mpmath trajectories).
+- **ODE: splitting wide initial boxes** (branch `wip-ode`). Split certificates
+  `Interval64.KF.SplitCert` (`leaf`, `split d m l r` = bisect the initial box, `seq tm X a b` = cut
+  time), checker `splitCheck` with `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck`
+  (`Interval128/ODESplit.lean`), untrusted searches `lohSplitSearchP`/`PD`, `tmSplitSearch`
+  (bisection with leaf width `wmax` and run cap `wcap`), elaborator `loh_splitP%`
+  (`Interval128/ODESplitCert.lean`). Mathlib (`RealFPMathlib/ODESplit.lean`, standard axioms):
+  `PieceOK`, `PieceOK.cut`, `PieceOK.seq`, `splitCheck_piece`, `PieceOK.exists_unique`,
+  `tmSplit_sound`, `lohSplitP_sound`, `lohSplitPD_sound` and the `*_exists_unique` versions.
+  Examples `sq_split_exu` (kernel), `vdp_split_exu` (native). Van der Pol box `0.1` now reaches
+  `t = 10` (single Taylor model failed at `t = 7.3`), box `0.5` reaches `t = 5` (failed at
+  `t = 2.4`) and is `0.79 × 0.42` at `t = 1` (was `0.87 × 0.53`, hull `0.78 × 0.41`); table in
+  docs/ODE.md.
 
 ## [0.2.0] — 2026-12-02
 

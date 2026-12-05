@@ -151,6 +151,17 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   (Lorenz `10⁻³`/`10⁻²`, Van der Pol `0.1`/`0.5`) but is 25–45× slower per step than `lohCheckP`, and its
   remainder still wraps, so wide boxes on long runs still fail. Both need `native_decide` (C
   kernels, see [SOUNDNESS.md](SOUNDNESS.md)).
+- Splitting (`splitCheck`: `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck`) covers a wide
+  initial box by a tree of sub-boxes, so wide boxes reach further (Van der Pol `0.1` to `t = 10`,
+  `0.5` to `t = 5` with Taylor-model leaves), but the cost is the number of leaves times the leaf
+  cost, and the number of leaves grows like `(width / leaf width)ⁿ`. Lohner (`lohCheckP`) leaves are
+  cheap but each leaf box must be small, so Lorenz boxes need hundreds of leaves; with a 20-minute
+  limit splitting did not beat a single Taylor model on Lorenz (`10⁻²` at `t = 2`, `10⁻³` at
+  `t = 4`, already within 1–5% of the sampled hull). Time re-splitting (`seq`, search `smode = 1`)
+  is proved sound but re-boxing at the cut drops the Lohner frame/Taylor model, so the pieces
+  regrow at once and the leaf count explodes; use `smode = 0`. The search is sequential (the bench
+  driver runs the top halves in parallel); the checker is sequential. Only `lohSplitCheckP` has a
+  kernel path (`loh_splitP%`).
   Details: [ODE.md](ODE.md#limitations).
 
 ## Tooling and API
