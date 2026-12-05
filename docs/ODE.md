@@ -68,6 +68,8 @@ existence and uniqueness (below). The step sizes are `hs = dyadicSteps H J = [H,
 |---|---|---|---|
 | point or small box, polynomial field, moderate length | `lohCheckP fs p t0 hs bs0 cs t1 goal tube` | `List LStepV`, search `lohSearchP`, elaborator `loh_certP%` | **yes** |
 | the same, long or chaotic runs (floor `~1e-15`) | `lohCheckPD` | `List LStepV`, search `lohSearchPD` | native only |
+| the same, goal below `1e-15` (double-double output) | `lohCheckPQ`, `lohSplitCheckPQ` | as `lohCheckPD` (`lohSearchPD`, `lohSplitSearchPD`) | native only |
+| Taylor models with double-double coefficients and goal | `tmCheckPD`, `tmTreeCheckD`, `tmTreeSplitCheckD`, `tmSplitCheckD` | as `tmCheckP` / `tmTreeCheck` / … (searches `tmSearchD`, `tmCutSearchD`, `tmSplitSearchD`) | native only |
 | wide initial box (the nonlinear terms wrap in a box) | `tmCheckP fs p M t0 hs bs0 cs t1 goal tube` (Taylor model, degree `M`) | `List TStepV`, search `tmSearch` | native only |
 | a wide box that still blows up | `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck` (initial-box splits, `splitCheck`) | `SplitCert (List LStepV)` / `SplitCert (List TStepV)`, searches `lohSplitSearchP`, `lohSplitSearchPD`, `tmSplitSearch`, elaborator `loh_splitP%` | `lohSplitCheckP` yes, others native |
 | the Taylor model's own remainder grows | `tmTreeCheck fs p M t0 hs bs0 tr t1 goal tube` (domain cuts in the middle of the run) | `TmTree`, search `tmCutSearch` | native only |
@@ -78,7 +80,9 @@ A rule of thumb that matches the measurements below: start with `lohCheckP` (ord
 enclosure is wide because the initial box is wide, use `tmCheckP` (degree 3–4); if a single Taylor
 model fails (a wide box and a long time), cut it: `tmTreeCheck` with `tmCutSearch`, or an
 initial split (`tmSplitCheck`); if you need a floor below `1e-11` on a chaotic system, use
-`lohCheckPD`. Splitting multiplies the work by the number of leaves but each leaf is independent
+`lohCheckPD`, and `lohCheckPQ` (same certificate) for a goal below `1e-15`. The double-double
+Taylor-model checkers do not make wide-box enclosures narrower (see "Double-double Taylor models"
+below); use them for a narrow box or a point with a goal below `1e-15`. Splitting multiplies the work by the number of leaves but each leaf is independent
 (see "Running time" below).
 
 ### 3. Run the search, pick the goal, check
@@ -215,6 +219,9 @@ existence-and-uniqueness theorem (needs a non-empty `tube`, `lipOK`, and a point
 | `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck` | `lohSplitP_sound`, `lohSplitPD_sound`, `tmSplit_sound` | `lohSplitP_exists_unique`, `lohSplitPD_exists_unique`, `tmSplit_exists_unique` |
 | `tmTreeCheck` | `tmTree_sound` | `tmTree_exists_unique` |
 | `tmTreeSplitCheck` | `tmTreeSplit_sound` | `tmTreeSplit_exists_unique` |
+| `lohCheckPQ`, `lohSplitCheckPQ` | `lohPQ_sound`, `lohSplitPQ_sound` | `lohPQ_exists_unique`, `lohSplitPQ_exists_unique` |
+| `tmCheckPD`, `tmSplitCheckD` | `tmPD_sound`, `tmSplitD_sound` | `tmPD_exists_unique`, `tmSplitD_exists_unique` |
+| `tmTreeCheckD`, `tmTreeSplitCheckD` | `tmTreeD_sound`, `tmTreeSplitD_sound` | `tmTreeD_exists_unique`, `tmTreeSplitD_exists_unique` |
 
 All of them use `propext`, `Classical.choice`, `Quot.sound` only (the `native_decide` theorems in the
 examples add `Lean.ofReduceBool` through the check, not through the soundness proof). The
@@ -259,6 +266,7 @@ use the `_sound` theorem, as `lorenz_T10` does in `Examples/ODEPoly.lean`.
 | `vdp_exuTM`, `ho_exuTM` | `Examples/ODETM.lean` | Taylor models: Van der Pol (same box, single model, `[1.4295, 1.5868] × [-0.8204, -0.7400]`), harmonic oscillator to `t = 10` | native |
 | `harmonic_exuP`, `lorenz_T10`, `lorenz_exu10` | `Examples/ODEPoly.lean` | `lohCheckP`: `cos 1`, `sin 1` to `1e-9` (kernel); Lorenz at `t = 10` to `3e-5` | kernel / native |
 | `lorenz_exuD2` | `Examples/ODEPoly128.lean` | `lohCheckPD`: Lorenz at `t = 2` to `1e-13` | native |
+| `lorenz_exuQ1`, `vdp_exuTMD` | `Examples/ODE128.lean` | `lohCheckPQ`: Lorenz at `t = 1` to `1e-24` (the binary64 box of `lohCheckPD` cannot, `lorenz_checkPD_floor`); `tmCheckPD`: `vdp_exuTM` again | native |
 | `exp_one_bounds`, `cos_sin_one`, `pendulum_T3`, `vanderpol_T3`, `cos_sin_one_9`, `pendulum_T10`, `vanderpol_T10`, `lorenz_T1` | `Examples/ODE.lean`, `ODELohner.lean` | the lower-order checkers, transcendental fields | kernel / native |
 
 The split and cut examples are the template for long runs: copy `vdp_split_exu` for `lohCheckP`
@@ -281,6 +289,7 @@ Full tables, with the baselines and the failures, are in the "measurements" sect
 | Lorenz, 1e-3, 6 | one Taylor model | 1.16, 1.85, 1.54 | 1.09, 1.71, 1.50 | 106 + 65 s |
 | Lorenz `(15, 15, 36)` point, 10 | `lohCheckP`, `p = 16` | 2.5e-6 | | 62 s |
 | Lorenz point, 20 / 55 | `lohCheckPD`, `p = 24` | 7e-15 / 6e-4 | | 382 + 158 s / 1062 + 400 s |
+| Lorenz point, 1 / 20 | `lohCheckPQ`, `p = 24` (double-double goal) | 2e-26 / 3e-18 | | 18 + 10 s / 320 + 114 s |
 
 Kernel mode is slower per step (type checking, one core): about 20 s for `log_check` (32 steps, order 8, one variable); the `sq_split_exu` example is similar. Checking time of a
 split or cut certificate is roughly (number of steps in all leaves) × (cost of one step), divided by
@@ -689,7 +698,8 @@ The width now stays at the binary64 output rounding (a few ulps of the coordinat
 `t = 30` and then grows with the flow's sensitivity from that floor instead of from `1e-11`. Cost:
 about 2× per step against `lohCheckP` at the same order, plus the higher order that the smaller
 floor makes worthwhile (order 24 instead of 16). The certificate (and the output box) is still
-binary64, so `~1e-15` is the floor.
+binary64, so `~1e-15` is the floor; `lohCheckPQ` (below, same certificate) compares the final
+double-double state with the goal and removes it.
 
 ## Taylor models for wide initial boxes (`tmCheckP`, `RealFPMathlib/ODETM.lean`)
 
@@ -915,6 +925,123 @@ Van der Pol `0.1` to `t = 2`, one model: 11.2 + 11.2 s → 1.5 + 1.5 s before th
 Lorenz `10⁻²` to `t = 0.5`: 9.1 + 9.2 s → 4.5 + 4.6 s from that change. The table above has the
 long runs (shared box, so times vary by about 2×).
 
+## Double-double Taylor models and goals (`ODETM128`)
+
+`Interval128/ODETM128.lean`; proofs `RealFPMathlib/ODETM128.lean`, `ODETM128Cut.lean`.
+
+**Taylor models in double-double.** `tmCheckPD fs p M t0 hs bs0 cs t1 goal tube` takes the inputs
+and certificates of `tmCheckP` (`List TStepV`). Three parts move to `Interval128`: the interval
+polynomials (`IvPolyD`, coefficients `Interval128`); the step polynomial `φ(a, T(u)) − T'(u)` and
+its range on the unit box (`tmDeltaD`, `ipRangeD`); and the remainder update
+`R' ⊇ A'⁻¹(Δ + E) + (A'⁻¹·J·A)·R` (`tmBoxesD`, then `allSubD`). `tmTreeCheckD`,
+`tmTreeSplitCheckD` and `tmSplitCheckD` are the cut and split versions; `tmCheckPD` is
+`tmTreeCheckD` on a tree with no cuts (`TmTree.ofList`). The searches `tmSearchD`, `tmCutSearchD`
+and `tmSplitSearchD` write `T'` with the double-double midpoints of the coefficients. The
+binary64 certificates of `tmSearch` are accepted too.
+
+**Goals in double-double.** At the end of a run the binary64 box `X` used to be the only output.
+`lohCheckPQ` / `lohSplitCheckPQ` (Lohner steps exactly as in `lohCheckPD`, same certificates and
+search `lohSearchPD`) and the Taylor-model checkers above also accept a goal coordinate `i` when
+the final state, evaluated in double-double, lies in `goalᵢ`. For Lohner the state is
+`(c + A·R)ᵢ` (`affGoalD`); for Taylor models it is `range(Tᵢ) + (A·R)ᵢ` (`tmGoalD`). The
+comparison is exact, on the rational values of the double-double endpoints (`gGe`, `gLe`). Each
+coordinate may use either box. `lohHullD`, `tmHullD` and `splitHullTD` return the narrower box
+per coordinate, as a goal to state.
+
+What stays binary64, and why that does not limit the result:
+
+- The certificate boxes `X'` (and the a priori box `B`). `X'` only feeds the next step's Picard
+  box and the hull on which `J` is evaluated. Both multiply the small `R`, so their `~10⁻¹⁵`
+  relative width costs about `10⁻¹⁵·|R|`.
+- `R'` is stored as binary64, but it is centred at `0`, so binary64 keeps it to full relative
+  precision (`~10⁻²⁶` wide intervals, rounded outward by `10⁻⁴²`).
+- The Taylor remainder `E`, the Jacobian `J` and `φ(X)`. `E` is `O(tol·h)` (`~10⁻²⁸`) and `J`
+  multiplies `R`, so their binary64 relative error is again about `10⁻¹⁶` of quantities near
+  `10⁻²⁶`. `φ(X)` only enters `X'`. Computing them in double-double would cost about 3× per step
+  and gain nothing measurable.
+- The precise part of the state, `c` (or `T`) and `A`, is rational.
+
+So the width at `t₁` is set by the double-double arithmetic, the truncation `tol` and the flow's
+growth, not by binary64 rounding of the coordinates.
+
+Theorems (standard axioms only):
+
+- step and goal: `tmStepD_sound` (same conclusion as `tmStep_sound`), `tmGoalD_sound`,
+  `affGoalD_sound`; the polynomial layer `ipAddD_has`, `ipMulD_has`, `ipEvalPolyD_has`,
+  `ipRangeD_mem`;
+- runs: `tmTreeGoD_sound` / `_follow`, `lohGoPQ_sound` / `_follow`;
+- the checkers, each a `PieceOK` piece and with the usual `_sound` and `_exists_unique`:
+  `tmTreeD_*`, `tmTreeSplitD_*`, `tmPD_*`, `tmSplitD_*`, `lohPQ_*`, `lohSplitPQ_*`.
+
+Example: `RealFPMathlib/Examples/ODE128.lean`, `lorenz_exuQ1` (native, about 70 s with the
+check below). The Lorenz solution from `(15, 15, 36)` exists and is unique on `[0, 1]`, and
+`x(1)` is within `10⁻²⁴` of the reference. `lorenz_checkPD_floor` shows that `lohCheckPD` rejects
+the same goal with the same certificate.
+
+### Usage
+
+```lean
+open Interval64.KF
+
+-- Lohner, goal below 1e-15: search as for lohCheckPD, read the double-double box, check.
+def cert : List LStepV :=
+  lohSearchPD lorenzFs 24 1 8 0 1 (dyadicSteps (1 / 50) 6) 1e-26 [(15, 15), (15, 15), (36, 36)] 100000
+#eval (lohHullD [(15, 15), (15, 15), (36, 36)] cert)   -- rational box, about 2e-26 wide
+theorem chk : lohCheckPQ lorenzFs 24 0 (dyadicSteps (1 / 50) 6) [(15, 15), (15, 15), (36, 36)]
+    cert 1 lorenzGoalQ1 lorenzTubeL = true := by native_decide
+-- lohPQ_exists_unique chk (by simp [lorenzTubeL]) lip (n := 3) rfl x0 hx0
+
+-- Taylor models in double-double: the arguments of tmSearch / tmCutSearch.
+def tr : TmTree := tmCutSearchD fs p M 1 8 t0 t1 hs tol bs0 100000 depth rlim0 grow 1e3
+#eval tmHullD bs0 tr
+-- tmTreeCheckD fs p M t0 hs bs0 tr t1 goal tube = true  ⟹  tmTreeD_exists_unique …
+```
+
+Choose `p` and `tol` for the width you want. The update error per step is about
+`tol · h · (local growth)`; `p = 24`, `tol = 1e-26` reaches `2·10⁻²⁶` at `t = 1` and `p = 32`,
+`tol = 1e-30` reaches `6·10⁻²⁷`. The double-double rounding (`~10⁻³²` relative) is the floor
+after that.
+
+### Double-double goals and Taylor models: measurements
+
+Lorenz from `(15, 15, 36)`, `hs = dyadicSteps (1/50) 6`, compiled, search + check (bench driver
+`diag12`, the same certificate checked by `lohCheckPD` and by `lohCheckPQ`). A 45-digit reference
+(two mpmath Taylor-series runs, order 40 / 80 digits and order 50 / 90 digits, agreeing to 40
+digits) lies inside every box. Shared 8-core box: two benchmarks ran at once.
+
+| `t₁` | p, `tol`, steps | `lohCheckPD` width (table above) | `lohCheckPQ` widths | search + `PD` check / `PQ` check |
+|---|---|---|---|---|
+| 1 | 24, 1e-26, 236 | 7.1e-15 | 1.8e-26, 6.4e-27, 2.2e-26 | 18 + 11 / 10 s |
+| 1 | 32, 1e-30, 148 | 7.1e-15 | 4.5e-27, 1.6e-27, 5.7e-27 | 77 + 51 / 49 s |
+| 2 | 24, 1e-26, 475 | 1.8e-15 | 1.3e-26, 1.9e-26, 2.2e-26 | 31 + 16 / 16 s |
+| 2 | 32, 1e-30, 293 | 1.8e-15 | 4.3e-27, 6.1e-27, 6.6e-27 | 124 + 70 / 67 s |
+| 10 | 24, 1e-26, 2402 | 1.8e-15 | 7.2e-22, 1.3e-21, 8.0e-22 | 141 + 58 / 58 s |
+| 20 | 24, 1e-26, 4906 | 7.1e-15 | 1.4e-18, 3.3e-18, 3.7e-19 | 320 + 113 / 114 s |
+LOH10_28_ROW
+
+The double-double goal costs nothing measurable: the steps are those of `lohCheckPD`. The width
+now follows the flow's growth from about `10⁻²⁶`: `10⁻²¹` at `t = 10`, `3·10⁻¹⁸` at `t = 20`,
+against the `~10⁻¹⁵` binary64 floor before.
+
+Wide boxes, Taylor models, order 12, `tol = 1e-14`, the parameters of the domain-split table
+(`diag12`, `tm64` = `tmTreeCheck`, `tm128` = `tmTreeCheckD`; same box load for both):
+
+| system, box, `t₁` | binary64: widths, search + check | double-double: widths, search + check |
+|---|---|---|
+| Van der Pol, 0.1, 10 (16 leaves) | 0.0151, 0.378; 58 + 54 s | 0.0151, 0.378; 70 + 66 s |
+| Van der Pol, 0.5, 5 (16 leaves) | 1.46, 1.73; 62 + 60 s | 1.46, 1.73; 75 + 74 s |
+| Van der Pol, 0.5, 10 (32 leaves) | VDP10_64 | fails (blows up at `t ≈ 7.7`) |
+| Lorenz, 1e-2, 2 (2 leaves) | 0.0814, 0.107, 0.128; 52 + 48 s | 0.0815, 0.107, 0.128; 68 + 65 s |
+| Lorenz, 1e-2, 3 (4 leaves) | 1.50, 2.10, 2.72; 150 + 145 s | 1.50, 2.11, 2.72; 347 + 350 s |
+| Lorenz, 1e-3, 6 (one model) | LOR6_64 | 1.16, 1.85, 1.54; 78 + 100 s |
+
+With a wide box the widths are the same. They are set by the degree-`M` truncation (terms above
+`M` bounded on the unit box) and by the Lohner remainder wrapping under the interval Jacobian.
+Both are many orders of magnitude above binary64 rounding (`|R| ~ 10⁻³…1` against `10⁻¹⁶`
+relative). Double-double removes an error that was not there and costs 1.2–2.3× per step. Van der
+Pol `0.5` to `t = 10` still blows up. The double-double Taylor-model checker is useful for narrow
+boxes or points with a goal below `10⁻¹⁵` (test: `x' = x` from `1` to `e ± 10⁻²⁷`).
+
 ## Limitations
 
 - **Wrapping effect.** The state is an axis-aligned box and each step is an Euler / Taylor-2 box,
@@ -934,8 +1061,9 @@ long runs (shared box, so times vary by about 2×).
 - Chaotic systems: with `lohCheckP` the width starts at about `1e-11` (double rounding) and then
   grows with the flow's sensitivity; Lorenz from `(15, 15, 36)` stays under `1e-3` to `t = 19`.
   `lohCheckPD` (double-double step) lowers the floor to the binary64 output rounding (`~1e-15`):
-  `2e-14` at `t = 30`, `3e-10` at `t = 40`, under `1e-3` to `t = 55`. The certificate and the boxes stay binary64, so the
-  floor is not lower than that.
+  `2e-14` at `t = 30`, `3e-10` at `t = 40`, under `1e-3` to `t = 55`. `lohCheckPQ` (same
+  certificate, double-double goal) removes that floor: `2e-26` at `t = 1`, `1e-21` at `t = 10`,
+  `3e-18` at `t = 20`.
 - Wide initial boxes: `tmCheckP` (Taylor models) keeps the dependence on the initial point up to
   degree `M` and is near the true hull on the tested cases, but the Lohner remainder still wraps
   and the polynomial arithmetic is slow (about 25–45× `lohCheckP` per step, before the checker

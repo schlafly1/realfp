@@ -159,6 +159,20 @@ between minor versions.
   `native_decide`, the soundness and `exists_unique` theorems by name, timings and limitations.
   New `RealFPMathlib/Examples/ODEGuide.lean` (`log_exu` in kernel mode; `duff_exu`, `duff_cut_exu`,
   `duff_split_exu` native), registered in the axiom audit. README section updated.
+- **ODE: double-double Taylor models and output boxes below `10⁻¹⁵`**
+  (`Interval128/ODETM128.lean`, [docs/ODE.md](docs/ODE.md#double-double-taylor-models-and-goals-odetm128)).
+  `tmCheckPD`, `tmTreeCheckD`, `tmTreeSplitCheckD`, `tmSplitCheckD`: the Taylor-model checkers
+  with the interval polynomials (`IvPolyD`), the step polynomial `φ(a, T(u)) − T'(u)` and the
+  remainder update in `Interval128` (searches `tmSearchD`, `tmCutSearchD`, `tmSplitSearchD`; same
+  certificates). `lohCheckPQ`, `lohSplitCheckPQ`: `lohCheckPD` steps whose final state `c + A·R`
+  is compared with the goal in double-double, coordinatewise against the binary64 box (`affGoalD`;
+  the Taylor-model checkers do the same with `T(u) + A·R`, `tmGoalD`). Theorems (standard axioms
+  only): `tmStepD_sound`, `tmGoalD_sound`, `affGoalD_sound`, `tmTreeD_sound` /
+  `_exists_unique`, `tmTreeSplitD_*`, `tmPD_*`, `tmSplitD_*`, `lohPQ_sound` / `_exists_unique`,
+  `lohSplitPQ_*` (`RealFPMathlib/ODETM128.lean`, `ODETM128Cut.lean`). Lorenz from `(15, 15, 36)`:
+  output width `7·10⁻¹⁵ → 2·10⁻²⁶` at `t = 1`; example `lorenz_exuQ1` proves `x(1)` to `10⁻²⁴`
+  (`Examples/ODE128.lean`). Wide boxes: same widths as binary64 (truncation and wrapping, not
+  rounding, limit them), 2–4× slower. `scripts/lorenz_reference.py` takes `DIGITS=`.
 
 ## [0.2.0] — 2026-12-02
 
