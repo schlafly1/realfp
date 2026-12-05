@@ -5,5 +5,7 @@ import RealFPGridNative.TM
 import RealFPGridNative.TMSearch
 import RealFPGridNative.TM2
 import RealFPGridNative.TM2Search
+import RealFPGridNative.Disj
+import RealFPGridNative.DisjSearch
 
 /-! Native (precompiled, Mathlib-free) part of `RealFP.Grid`; see `docs/GPU.md`. -/
