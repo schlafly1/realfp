@@ -38,6 +38,7 @@ import RealFPMathlib.ODEPoly128
 import RealFPMathlib.ODEPoly128Exist
 import RealFPMathlib.ODETM
 import RealFPMathlib.ODETMExist
+import RealFPMathlib.ODESplit
 import RealFPMathlib.LinSV
 import RealFPMathlib.Examples.LinSolve
 import RealFPMathlib.Examples.LinEig

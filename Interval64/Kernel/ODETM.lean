@@ -214,7 +214,8 @@ def tmSearchStep (fs : List IExpr) (M N : Nat) (D : LohDataT) (mode : Nat) (a b 
 
 /-- **Adaptive search** for `tmCheckP` (as `lohSearchP`). -/
 def tmSearch (fs : List IExpr) (p M mode iters : Nat) (t0 t1 : Rat) (hs : List Rat)
-    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat) : List TStepV :=
+    (tol : Float) (bs0 : List (Rat × Rat)) (maxSteps : Nat)
+    (wcap : Float := 1e300) : List TStepV :=
   match lohDatasT fs p hs with
   | none => []
   | some Ds =>
@@ -249,7 +250,7 @@ def tmSearch (fs : List IExpr) (p M mode iters : Nat) (t0 t1 : Rat) (hs : List R
       match tryStep a X T A R j0 L with
       | none => []
       | some (j', s, easy) =>
-        (j', s) :: go k (a + hs.getD j' 0) s.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.1
+        (j', s) :: if maxWidth s.2.1 > wcap then [] else go k (a + hs.getD j' 0) s.2.1 s.2.2.2.1 s.2.2.2.2.1 s.2.2.1
           (if easy && j' > 0 then j' - 1 else j')
   go maxSteps t0 (boxes bs0) (tmInit bs0) (idM fs.length) (List.replicate fs.length (KI.ofRat 0)) 0
 
