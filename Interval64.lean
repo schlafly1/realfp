@@ -28,6 +28,7 @@ import Interval64.Kernel.ODELohner
 import Interval64.Kernel.ODEPoly
 import Interval64.Kernel.ODELohnerCert
 import Interval64.Kernel.ODEPolyCert
+import Interval64.Kernel.ODETM
 import Interval64.Tape
 import Interval64.Matrix
 import Interval64.LinSolve
