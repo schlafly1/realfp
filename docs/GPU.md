@@ -338,7 +338,10 @@ example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
 * **Search.** `realfp-grid` (`grid/src/disj.cpp`) reads `realfp-grid-problem 4` files and
   runs the same depth-first search as the built-in one (identical trees): the first 50000 boxes
   sequentially (small certificates for easy goals), then the top `--par K` levels (default 6)
-  as `2ᴷ` subtrees on a thread pool sharing one box budget. It is 100–300× faster than the
+  as `2ᴷ` subtrees on a thread pool sharing one box budget, with work sharing: when a thread is
+  idle, a busy thread gives away the right child of its next split (outside face searches) and
+  the pieces are joined in preorder, so the certificate is the same as without sharing
+  (`RFG_NO_SHARE=1` turns it off). It is 100–300× faster than the
   built-in search (6789182745: 0.77 s vs 108 s). `(tool := auto)` (default) and
   `(tool := cpu)` use it when it is found; otherwise, or with `(tool := none)`, the built-in
   search runs (`(par := k)`, default 5, each subtree with `maxBoxes / 2ᵏ`).

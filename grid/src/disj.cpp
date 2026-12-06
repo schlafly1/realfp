@@ -15,6 +15,9 @@
 #include <memory>
 #include <chrono>
 #include <unordered_map>
+#include <mutex>
+#include <condition_variable>
+#include <deque>
 #include "ops.hpp"
 #include "grid.hpp"
 
@@ -25,6 +28,14 @@ struct Bits {
   void push(int x) { b.push_back((uint8_t)(x ? 1 : 0)); }
   void num(uint32_t v, uint32_t w) { for (uint32_t t = 0; t < w; t++) push((v >> (w - 1 - t)) & 1); }
 };
+
+/* Work sharing (depth-first search): a thread at a split node, outside face searches, gives the
+   right child to the shared queue when some thread is idle, and goes on with the left child; its
+   bits get a "hole" there, filled with the task's bits when the certificate is assembled. */
+struct Task;
+struct Sharer;
+static bool sharer_want(Sharer *sh);
+static Task *sharer_push(Sharer *sh, const double *env, uint32_t d, uint32_t l);
 
 struct SearchV {
   const Problem4 &P; const OptsV &o;
@@ -43,6 +54,7 @@ struct SearchV {
   struct W {   /* per task */
     Bits bits; StatsV st; std::vector<IVT<double>> R; uint64_t maxBoxes;
     std::atomic<uint64_t> *gl = nullptr; uint64_t glMax = 0;   /* parallel: shared box budget */
+    Sharer *sh = nullptr; std::vector<std::pair<size_t, Task *>> *holes = nullptr;   /* work sharing */
     bool over() const { return gl ? gl->load(std::memory_order_relaxed) >= glMax : st.boxes >= maxBoxes; }
   };
   uint32_t split_var(uint32_t l, const double *env) const {
@@ -127,6 +139,17 @@ struct SearchV {
       double lo = env[2 * i], hi = env[2 * i + 1], m = midF(lo, hi);
       if (isn_(m)) return false;
       w.bits.push(1);
+      if (!faceLim && w.sh && sharer_want(w.sh)) {
+        /* give the right child away, search the left one here */
+        env[2 * i] = m;
+        Task *t = sharer_push(w.sh, env, d, l + 1);
+        env[2 * i] = lo; env[2 * i + 1] = m;
+        bool ok = dfs(w, l + 1, env, act, faceLim);
+        env[2 * i + 1] = hi;
+        if (!ok) return false;
+        w.holes->push_back({w.bits.b.size(), t});
+        return true;
+      }
       env[2 * i + 1] = m;
       bool ok = dfs(w, l + 1, env, act, faceLim);
       env[2 * i + 1] = hi;
@@ -141,6 +164,49 @@ struct SearchV {
     W w; w.R.resize(nreg); w.st.perAtom.assign(P.atoms.size(), 0); w.maxBoxes = mb; return w;
   }
 };
+
+struct Task {
+  std::vector<double> env; uint32_t l = 0; SearchV::W w; std::vector<std::pair<size_t, Task *>> holes; bool ok = false;
+};
+struct Sharer {
+  std::mutex mu; std::condition_variable cv;
+  std::deque<Task *> q; std::vector<std::unique_ptr<Task>> all;
+  std::atomic<int> idle{0}, qn{0}; int active = 0; bool stopped = false; uint64_t donated = 0;
+  Task *add(const double *env, uint32_t d, uint32_t l, bool count) {
+    std::unique_ptr<Task> t(new Task);
+    t->env.assign(env, env + 2 * d); t->l = l;
+    Task *r = t.get();
+    { std::lock_guard<std::mutex> lk(mu); all.push_back(std::move(t)); q.push_back(r); qn++; if (count) donated++; }
+    cv.notify_one();
+    return r;
+  }
+  /* next task, or nullptr when the queue is empty and no thread is working (or stopped) */
+  Task *pop() {
+    std::unique_lock<std::mutex> lk(mu);
+    idle++;
+    cv.wait(lk, [&] { return stopped || !q.empty() || active == 0; });
+    idle--;
+    if (stopped || q.empty()) { cv.notify_all(); return nullptr; }
+    Task *t = q.front(); q.pop_front(); qn--; active++;
+    return t;
+  }
+  void done() { std::lock_guard<std::mutex> lk(mu); active--; if (active == 0 && q.empty()) cv.notify_all(); }
+  void stop() { std::lock_guard<std::mutex> lk(mu); stopped = true; cv.notify_all(); }
+};
+static bool sharer_want(Sharer *sh) {
+  int id = sh->idle.load(std::memory_order_relaxed);
+  return id > 0 && sh->qn.load(std::memory_order_relaxed) < id;
+}
+static Task *sharer_push(Sharer *sh, const double *env, uint32_t d, uint32_t l) { return sh->add(env, d, l, true); }
+/* a task's bits with its holes filled (preorder) */
+static void emit_task(const Task *t, Bits &out) {
+  size_t pos = 0;
+  for (auto &h : t->holes) {
+    out.b.insert(out.b.end(), t->w.bits.b.begin() + pos, t->w.bits.b.begin() + h.first);
+    emit_task(h.second, out); pos = h.first;
+  }
+  out.b.insert(out.b.end(), t->w.bits.b.begin() + pos, t->w.bits.b.end());
+}
 
 static void forced(const SearchV &S, uint32_t k, uint32_t l, std::vector<double> env, std::vector<std::vector<double>> &out) {
   if (k == 0) { out.push_back(env); return; }
@@ -185,36 +251,45 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
   std::vector<std::vector<double>> roots;
   forced(S, par, 0, env, roots);
   int T = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
-  std::vector<SearchV::W> ws(roots.size());
-  std::vector<char> okv(roots.size(), 0);
-  std::atomic<size_t> next(0); std::atomic<bool> stop(false);
+  std::atomic<bool> stop(false);
   S.stop = &stop;
   /* one shared budget (the Lean search gives each subtree maxBoxes / 2^par) */
   std::atomic<uint64_t> used(st.boxes);
+  Sharer sh;
+  std::vector<Task *> rootT;
+  for (auto &r : roots) rootT.push_back(sh.add(r.data(), P.d, par, false));
+  bool share = !getenv("RFG_NO_SHARE");
+  std::atomic<uint64_t> nfin(0);
   std::vector<std::thread> th;
   for (int t = 0; t < T; t++)
     th.emplace_back([&]() {
       for (;;) {
-        size_t k = next.fetch_add(1);
-        if (k >= roots.size() || stop.load()) break;
-        ws[k] = S.fresh(~0ull); ws[k].gl = &used; ws[k].glMax = mb;
-        std::vector<double> e = roots[k];
-        okv[k] = S.dfs(ws[k], par, e.data(), -1, 0);
-        if (o.verbose) {
-          fprintf(stderr, "realfp-grid: subtree %zu/%zu %s, %llu boxes, box", k, roots.size(), okv[k] ? "ok" : "FAILED",
-                  (unsigned long long)ws[k].st.boxes);
-          for (uint32_t j = 0; j < P.d; j++) fprintf(stderr, " [%.6g, %.6g]", roots[k][2 * j], roots[k][2 * j + 1]);
+        Task *k = sh.pop();
+        if (!k) break;
+        k->w = S.fresh(~0ull); k->w.gl = &used; k->w.glMax = mb;
+        if (share) { k->w.sh = &sh; k->w.holes = &k->holes; }
+        std::vector<double> e = k->env;
+        k->ok = S.dfs(k->w, k->l, e.data(), -1, 0);
+        uint64_t f = ++nfin;
+        if (o.verbose && (k->w.st.boxes > 1000000 || !k->ok)) {
+          fprintf(stderr, "realfp-grid: task %llu (level %u) %s, %llu boxes, %zu given away, box", (unsigned long long)f, k->l,
+                  k->ok ? "ok" : "FAILED", (unsigned long long)k->w.st.boxes, k->holes.size());
+          for (uint32_t j = 0; j < P.d; j++) fprintf(stderr, " [%.6g, %.6g]", k->env[2 * j], k->env[2 * j + 1]);
           fprintf(stderr, "\n");
         }
-        if (!okv[k]) stop.store(true);
+        if (!k->ok) { stop.store(true); sh.stop(); }
+        sh.done();
       }
     });
   for (auto &x : th) x.join();
   StatsV run; run.perAtom.assign(P.atoms.size(), 0);
   bool all = true;
-  for (size_t k = 0; k < roots.size(); k++) { if (!ws[k].st.perAtom.empty()) add(run, ws[k].st); all = all && okv[k]; }
-  if (!all) { add(st, run); return 1; }
-  std::vector<Bits> subs; for (auto &w : ws) subs.push_back(std::move(w.bits));
+  for (auto &t : sh.all) { add(run, t->w.st); all = all && t->ok; }
+  if (o.verbose) fprintf(stderr, "realfp-grid: %zu tasks (%zu roots, %llu given away by work sharing)\n", sh.all.size(),
+                         rootT.size(), (unsigned long long)sh.donated);
+  if (!all || stop.load()) { add(st, run); return 1; }
+  std::vector<Bits> subs;
+  for (Task *t : rootT) { Bits b; emit_task(t, b); subs.push_back(std::move(b)); }
   Bits b; uint64_t idx = 0; forced_bits(par, idx, subs, b);
   hex = to_hex(b);
   /* report the parallel run's tree (plus the work of the sequential try in boxes) */
