@@ -263,7 +263,10 @@ int rfg_gpu_job_run(rfg_gpu_job *J, const double *env, const uint8_t *meta, size
       if (G.cuMemcpyHtoD(dEnv + (CUdeviceptr)(c * n * sizeof(double)), env + c * stride, n * sizeof(double)) != 0) goto out;
     unsigned long long nn = n; unsigned dd = d;
     void *args[] = { &J->atoms, &J->pool, &J->kpool, &dEnv, &dMeta, &nn, &dd, &dFail, &dOut };
-    unsigned bs = 128, gs = (unsigned)((n + bs - 1) / bs);
+    static unsigned bs0 = 0;
+    if (!bs0) { const char *e = getenv("RFG_GPU_BLOCK"); unsigned v = e ? (unsigned)atoi(e) : 0;
+                bs0 = (v >= 32 && v <= 1024 && (v & 31) == 0) ? v : 128; }
+    unsigned bs = bs0, gs = (unsigned)((n + bs - 1) / bs);
     if (G.cuLaunchKernel(G.fn[J->mod], gs, 1, 1, bs, 1, 1, 0, NULL, args, NULL) != 0) goto out;
     if (G.cuCtxSynchronize() != 0) goto out;
     if (G.cuMemcpyDtoH(fail, dFail, 8) != 0) goto out;

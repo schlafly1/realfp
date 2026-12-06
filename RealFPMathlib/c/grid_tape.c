@@ -899,6 +899,30 @@ static int gb_cpu_leaf(st_t *S, const gbatch_t *b, size_t t, size_t stride, iv *
   return g;
 }
 
+/* reorder the batch's leaves by meta (stable counting sort; the batch is a set of leaves, so
+   the order does not matter for the result) */
+static void gb_sort(gbatch_t *b, size_t n, uint32_t d, size_t stride) {
+  size_t cnt[129] = {0};
+  for (size_t t = 0; t < n; t++) cnt[b->meta[t] + 1]++;
+  int sorted = 1;
+  for (size_t t = 1; t < n && sorted; t++) sorted = b->meta[t - 1] <= b->meta[t];
+  if (sorted) return;
+  for (int k = 0; k < 128; k++) cnt[k + 1] += cnt[k];
+  size_t *perm = (size_t *)malloc(sizeof(size_t) * n);
+  double *col = (double *)malloc(sizeof(double) * n);
+  uint8_t *m2 = (uint8_t *)malloc(n);
+  if (!perm || !col || !m2) { free(perm); free(col); free(m2); return; }
+  for (size_t t = 0; t < n; t++) perm[cnt[b->meta[t]]++] = t;   /* perm[new] = old */
+  for (uint32_t c = 0; c < 2 * d; c++) {
+    double *e = b->env + c * stride;
+    for (size_t t = 0; t < n; t++) col[t] = e[perm[t]];
+    memcpy(e, col, sizeof(double) * n);
+  }
+  for (size_t t = 0; t < n; t++) m2[t] = b->meta[perm[t]];
+  memcpy(b->meta, m2, n);
+  free(perm); free(col); free(m2);
+}
+
 /* evaluate and empty the batch; 1 iff every leaf in it holds (S->atom selection is restored by
    the caller's next sel_atom: every leaf / mono test selects its atom first) */
 static int gb_flush(st_t *S) {
@@ -908,6 +932,7 @@ static int gb_flush(st_t *S) {
   b->n = 0;
   uint64_t fail = n;
   double t0 = G->prof ? now_s() : 0;
+  gb_sort(b, n, G->d, G->bcap);           /* group leaves by (atom, kind): less warp divergence */
   int ran = rfg_gpu_job_run(G->job, b->env, b->meta, n, G->d, G->bcap, &fail, b->out);
   double t1 = G->prof ? now_s() : 0;
   int ok;
@@ -1294,11 +1319,14 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
     const char *ce = getenv("RFG_CUT");
     if (ce) { long v = atol(ce); if (v >= 0 && v <= 40) cut = (uint32_t)v; }
     else if (!getenv("RFG_FIXEDCUT")) {
-      /* lopsided trees: the first depth with at least 256 subtrees per thread (at most 2^20) */
+      /* lopsided trees: the first depth with at least 256 subtrees per thread (at most 2^20),
+         but never shallower than the size-based cut (a skewed tree can have 256/thread subtrees
+         at a shallow depth that are still very unequal) */
       size_t cnt[64] = {0};
       levelsV(&S, 0, a0 >= 0, 0, cnt);
       uint32_t c = 0;
       while (c < 40 && cnt[c] < 256u * (size_t)nt && cnt[c + 1] != 0 && cnt[c + 1] <= (1u << 20)) c++;
+      if (c < cut && cnt[cut] != 0 && cnt[cut] <= (1u << 20)) c = cut;
       cut = c;
     }
     ok = topV(&S, l0, l0 + cut, a0, &T);

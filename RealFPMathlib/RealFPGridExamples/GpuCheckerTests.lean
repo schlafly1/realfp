@@ -1,0 +1,70 @@
+import RealFPGridNative
+
+/-! Tests of the opt-in GPU check `gpuCheckV` (`rfg_gpu_check_v`: the C walk with the leaves of
+GPU-capable atoms evaluated by the CUDA kernel `c/grid_gpu_kernel.cu`) against the Lean
+specification `checkGridVSpec`, as `VCheckerTests.lean` does for the CPU checker: certificates from
+`searchGridV`, then hex-digit mutants; every comparison must agree (the build fails otherwise).
+Atoms use the operations the kernel implements (`atan`, `acos`, `sqrt`, `inv`, `abs`, `pow`, …) and
+one CPU-only atom (`exp`) mixed in. Without a GPU (no driver / NVRTC, or `RFG_NO_GPU=1`) the same
+function runs the CPU checker, so these tests then check the argument passing and the fallback.
+With `RFG_GPU_VERIFY=1` every GPU batch is also compared with the CPU bit for bit. -/
+
+open Interval64 Interval64.KF RealFP.Grid
+
+namespace RealFP.Grid.GpuTests
+
+def envOf (bs : List (Rat × Rat)) : List Interval64 := (boxes bs).map toIC
+
+def runG (name : String) (as : List GAtom) (mono : Bool) (bs : List (Rat × Rat))
+    (nm : Nat := 100) : IO Nat := do
+  let env := envOf bs
+  let d := bs.length
+  match searchGridV as mono d env 60 2000000 with
+  | .error n => throw <| .userError s!"{name}: no certificate ({n} boxes)"
+  | .ok (hex, st) =>
+    unless checkGridVSpec as d 0 hex none env && gpuCheckV as d 0 hex none env do
+      throw <| .userError s!"{name}: certificate rejected"
+    let cs := hex.toList.toArray
+    let mut bad := 0
+    let mut rej := 0
+    let step := max 1 (cs.size / nm)
+    let mut k := 0
+    while k < cs.size do
+      for v in ['0', '3', '8', 'f'] do
+        let h := String.ofList (cs.set! k v).toList
+        let a := checkGridVSpec as d 0 h none env
+        if a != gpuCheckV as d 0 h none env then bad := bad + 1
+        if !a then rej := rej + 1
+      k := k + step
+    -- a wrong bound must be rejected
+    let tight := as.map fun a => { a with c := if a.upper then a.c - 1 else a.c + 1 }
+    if gpuCheckV tight d 0 hex none env then throw <| .userError s!"{name}: wrong bound accepted"
+    if bad > 0 then throw <| .userError s!"{name}: {bad} disagreements"
+    IO.println s!"{name}: {hex.length} hex, {st.leaves} leaves ({st.cen} centred, {st.mono} mono), mutants rejected {rej}"
+    return hex.length
+
+def x : IExpr := .var 0
+def y : IExpr := .var 1
+def r2 : IExpr := .add (.mul x x) (.mul y y)
+
+def z : IExpr := .var 2
+def q : IExpr := .sub (.mul x y) (.mul x x)   -- max y²/4 on [0,1]², at x = y/2
+
+-- atan (ord 1, centred leaves): atan(xy − x²) ≤ atan(1/4) + 6·10⁻⁴
+#eval discard <| runG "atan(xy-x²)" [⟨.atan q, true, 2456/10000, 1⟩] false [(0, 1), (0, 1)]
+-- acos + sqrt: acos(xy − x²) + sqrt(1 + y) ≥ acos(1/4) + 1 (y ≥ 0), natural and centred leaves
+#eval discard <| runG "acos(xy-x²)+sqrt(1+y)" [⟨.add (.acos q) (.sqrt (.add (.rat 1) y)), false, 23170/10000, 1⟩] false
+  [(0, 1), (0, 1)]
+-- inv, abs, natural leaves: 1/(1 + |xy − x²|) ≥ 1/2 − 10⁻³ (|xy − x²| ≤ 1)
+#eval discard <| runG "1/(1+|xy-x²|)" [⟨.inv (.add (.rat 1) (.abs q)), false, 499/1000, 0⟩] false [(0, 1), (0, 1)]
+-- a CPU-only atom (exp) and a GPU atom (atan) in one disjunction, with monotonicity nodes
+#eval discard <| runG "exp r² ≥ 1.28 ∨ atan r² ≤ 0.47" [⟨.exp r2, false, 128/100, 1⟩, ⟨.atan r2, true, 47/100, 1⟩]
+  true [(-1, 1), (-1, 1)]
+-- big certificate (threaded path): atan(xy − x² + yz − z²) ≤ atan(1/2) + 10⁻³ on [0,1]³,
+-- natural leaves
+#eval do
+  let n ← runG "atan 3D tight" [⟨.atan (.add q (.sub (.mul y z) (.mul z z))), true, 46465/100000, 0⟩] false
+    [(0, 1), (0, 1), (0, 1)] 40
+  unless n ≥ 4096 do throw <| IO.userError s!"atan 3D tight: {n} hex digits, threaded path not reached"
+
+end RealFP.Grid.GpuTests
