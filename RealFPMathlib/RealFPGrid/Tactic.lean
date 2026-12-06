@@ -46,7 +46,9 @@ the opt-in GPU checker: proof `RealFP.Grid.proveVGpu`, which uses the **axiom**
 `RealFP.Grid.gpu_check_trusted` (GPU arithmetic is trusted; `#print axioms` shows it). Without a
 usable GPU the same check runs on the CPU. Default `(check := cpu)`: `native_decide` only.
 
-Strict inequalities are not supported (tighten the bound by a little instead). -/
+Strict goals and disjuncts `f < c`, `c < f`, `f < g` (and `>`) are proved as `f ≤ c - δ` etc. with
+`δ = strictδ = 2⁻¹¹⁰⁰`, far below one ulp, so the leaf test is exactly `hi < c`; `linarith`
+then gives the strict statement. -/
 
 open Lean Meta Elab Tactic
 open Interval64 Interval64.KF RealFP.IntervalTactic
@@ -325,8 +327,7 @@ def disjunctOf (P : Expr) : MetaM (Expr × ℚ × Bool × Bool) := do
     if let some c ← ratOf? b then return (a, c, true, false)
     if let some c ← ratOf? a then return (b, c, false, false)
     return (← mkAppM ``HSub.hSub #[a, b], 0, true, true)
-  | (``LT.lt, _) => throwError "interval_grid: strict inequalities are not supported (disjunct \
-      {P}); prove a slightly tighter `≤`"
+  | (``LT.lt, _) => throwError "interval_grid: internal (strict disjunct {P} not rewritten)"
   | _ => throwError "interval_grid: unsupported disjunct {P}; expected `f ≤ g` or `f ≥ g` over ℝ"
 
 /-- The disjuncts of a right-nested `∨`. -/
@@ -501,9 +502,75 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let pf := mkAppN lem #[← instantiateMVars hM, xsE, ← instantiateMVars hxsM]
   closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
 
+/-- The margin used for strict goals: `a < c` is proved as `a ≤ c - strictδ`. It is far below
+one unit in the last place of any `Float`, so the checker's bound (`c - strictδ` rounded down to a
+`Float`) is the largest `Float` below `c` (or `c` rounded down if `c` is not a `Float`): the check
+`hi ≤ that` is exactly the strict test `hi < c`, nothing is lost. -/
+def strictδ : ℚ := 1 / 2 ^ 1100
+
+/-- The real numeral `(q : ℝ)` as an expression (`n / d`, or `-(n / d)`). -/
+def realOfRat (q : ℚ) : MetaM Expr := do
+  let R := mkConst ``Real
+  let n ← mkAppOptM ``OfNat.ofNat #[R, mkRawNatLit q.num.natAbs, none]
+  let dd ← mkAppOptM ``OfNat.ofNat #[R, mkRawNatLit q.den, none]
+  let v ← mkAppM ``HDiv.hDiv #[n, dd]
+  if q.num < 0 then mkAppM ``Neg.neg #[v] else return v
+
+/-- A strict disjunct `a < b` over ℝ as a non-strict one with the margin `strictδ`:
+`a ≤ c - δ` (`b = c` a rational), `c + δ ≤ b` (`a = c`), else `a - b ≤ -δ`. `none` if `P` is
+not strict. -/
+def strictToLe? (P : Expr) : MetaM (Option Expr) := do
+  let t ← whnfR (← instantiateMVars P)
+  match t.getAppFnArgs with
+  | (``LT.lt, #[ty, _, a, b]) =>
+    unless ← isDefEq ty (mkConst ``Real) do return none
+    if let some c ← ratOf? b then return some (← mkAppM ``LE.le #[a, ← realOfRat (c - strictδ)])
+    if let some c ← ratOf? a then return some (← mkAppM ``LE.le #[← realOfRat (c + strictδ), b])
+    return some (← mkAppM ``LE.le #[← mkAppM ``HSub.hSub #[a, b], ← realOfRat (-strictδ)])
+  | _ => return none
+
+/-- Close `P₁ ∨ … ∨ Pₖ` (`Ps`, right-nested) from the hypothesis `h : P'₁ ∨ … ∨ P'ₖ` where each
+`P'ᵢ` is `Pᵢ` or its non-strict form: case split, pick the disjunct, `linarith`. -/
+partial def closeStrict (h : Name) (k : Nat) : TacticM Unit := do
+  let hI := mkIdent h
+  if k ≤ 1 then
+    evalTactic (← `(tactic| linarith [$hI:ident]))
+    return
+  let h1 ← mkFreshUserName `hs
+  let h2 ← mkFreshUserName `hs
+  let i1 := mkIdent h1
+  let i2 := mkIdent h2
+  evalTactic (← `(tactic| rcases $hI:ident with $i1:ident | $i2:ident))
+  let gs ← getGoals
+  match gs with
+  | g1 :: g2 :: rest =>
+    setGoals [g1]
+    evalTactic (← `(tactic| left))
+    evalTactic (← `(tactic| linarith [$i1:ident]))
+    setGoals [g2]
+    evalTactic (← `(tactic| right))
+    closeStrict h2 (k - 1)
+    setGoals rest
+  | _ => throwError "interval_grid: internal (strict disjunction)"
+
 partial def gridCore (cfg : GCfg) : TacticM Unit := do
   let goal ← getMainGoal
   goal.withContext do
+  -- strict disjuncts `a < b`: prove the non-strict forms (margin `strictδ`), then `linarith`
+  let t0 ← whnfR (← instantiateMVars (← goal.getType))
+  unless t0.isAppOf ``And do
+    let Ps ← disjuncts t0
+    let Ps' ← Ps.mapM fun P => do return (← strictToLe? P).getD P
+    if (← Ps.zip Ps' |>.anyM fun (P, P') => return P != P') then
+      let P' := Ps'.pop.foldr (fun P acc => mkApp2 (mkConst ``Or) P acc) Ps'.back!
+      let hM ← mkFreshExprMVar P'
+      let hn ← mkFreshUserName `hstrict
+      let (_, g') ← (← goal.assert hn P' hM).intro1P
+      setGoals [hM.mvarId!]
+      gridCore cfg
+      setGoals [g']
+      g'.withContext do closeStrict hn Ps.size
+      return
   let t ← whnfR (← instantiateMVars (← goal.getType))
   match t.getAppFnArgs with
   | (``And, #[_, _]) =>
@@ -515,8 +582,7 @@ partial def gridCore (cfg : GCfg) : TacticM Unit := do
   | (``LE.le, #[ty, _, a, b]) =>
     unless ← isDefEq ty (mkConst ``Real) do throwError "interval_grid: goal is not over ℝ"
     if cfg.mono == some true || cfg.check == `gpu then proveDisj cfg #[t] else proveLe cfg a b
-  | (``LT.lt, _) => throwError "interval_grid: strict inequalities are not supported; prove a \
-      slightly tighter `≤` (e.g. with interval_grid) and conclude with `lt_of_le_of_lt`"
+  | (``LT.lt, _) => throwError "interval_grid: internal (strict goal not rewritten)"
   | _ => throwError "interval_grid: unsupported goal {t}; expected `f ≤ g` or `f ≥ g` over ℝ \
       (variables bounded in context), or a conjunction of these"
 

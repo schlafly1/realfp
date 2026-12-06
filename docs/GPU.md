@@ -609,8 +609,9 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
   point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2` go through
   compiled Lean code (correct but slower than the C paths for `exp`, `log`, `atan`).
 * **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, conjunctions
-  of these, and disjunctions of inequalities (format 4). Strict `<` is not supported; prove a
-  slightly tighter `≤`.
+  of these, and disjunctions of inequalities (format 4). Strict `<` / `>` goals and disjuncts are
+  proved as `f ≤ c - δ` with `δ = 2⁻¹¹⁰⁰` (below one ulp, so the leaf test is exactly `hi < c`),
+  then closed by `linarith` (`RealFPGridExamples/Strict.lean`).
 * **Format 4:** `realfp-grid` searches it on the CPU (depth first, with monotonicity
   nodes) or on the GPU (breadth first, without). `atan2` has no derivative rule, so its disjuncts get natural leaves
   and no monotonicity nodes (write `π/2 + arctan(·)` where valid).
