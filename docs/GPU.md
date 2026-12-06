@@ -173,6 +173,22 @@ pruning does not apply). The GPU result agreed with the CPU on every certificate
 `RFG_GPU_VERIFY=1` found no bit difference on any of the 92.3M leaves; corrupted certificates
 (flipped digits, truncation, a tightened bound) were rejected by both.
 
+End to end from Lean on gx10-2ea8 (Lean 4.36.0 aarch64, Mathlib cache, `lake lean` on a file with the
+theorem; "check" is the time the tactic reports for the `native_decide` step, CPU = 20 Arm cores;
+`RFG_PROFILE=1` shows `rfg_gpu_check_v: … leaves on the GPU in n batches … 0 redone on the CPU`, and
+`#print axioms` of every `(check := gpu)` theorem lists `RealFP.Grid.gpu_check_trusted`):
+
+| Certificate | Lean check, CPU | Lean check, GPU |
+|---|---|---|
+| 8293089898 (89.5M leaves) | 136.5 s | **22.9 s** (34.6 s on the first run, cold certificate in the page cache) |
+| 7175074394 (138k) | 0.11 s | 0.91 s (includes the one-off NVRTC compile) |
+| 6789182745, order 0 (2.67M) | 0.85 s | 0.47 s |
+| 6789182745, order 1 (16.5k; second check of the file) | 1.38 s | 1.04 s |
+
+Small certificates are dominated by Lean-side set-up and the GPU start-up, not by the leaves. A
+corrupted certificate (one flipped hex digit, 7175074394 and 8293089898) is rejected in Lean with
+the same `native_decide evaluated that the proposition … is false` error on the CPU and on the GPU.
+
 ## Elementary functions
 
 `interval_grid` and `#grid_export` accept `Real.exp`, `Real.log`, `Real.sin`, `Real.cos`,
