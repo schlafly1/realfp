@@ -7,6 +7,7 @@
    faceCap boxes; else split by splitVar. Parallel: the top `par` levels are forced splits and
    the 2^par subtrees are searched by a thread pool. Untrusted: Lean checks the output. */
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include <atomic>
 #include <thread>
@@ -40,6 +41,8 @@ struct SearchV {
   }
   struct W {   /* per task */
     Bits bits; StatsV st; std::vector<IVT<double>> R; uint64_t maxBoxes;
+    std::atomic<uint64_t> *gl = nullptr; uint64_t glMax = 0;   /* parallel: shared box budget */
+    bool over() const { return gl ? gl->load(std::memory_order_relaxed) >= glMax : st.boxes >= maxBoxes; }
   };
   uint32_t split_var(uint32_t l, const double *env) const {
     uint32_t i0 = l % d;
@@ -58,6 +61,7 @@ struct SearchV {
   bool dfs(W &w, uint32_t l, double *env, int act, uint64_t faceLim) {
     if (stop && stop->load(std::memory_order_relaxed)) return false;
     w.st.boxes++;
+    if (w.gl) w.gl->fetch_add(1, std::memory_order_relaxed);
     uint32_t one = (uint32_t)act;
     const uint32_t *js = act >= 0 ? &one : order.data();
     uint32_t nj = act >= 0 ? 1 : (uint32_t)order.size();
@@ -67,7 +71,7 @@ struct SearchV {
       if (P.ord[js[t]] >= 1 && A[js[t]]->cen(env, R)) { leaf(w, 0, 1, js[t], act); w.st.cen++; return true; }
     for (uint32_t t = 0; t < nj; t++)
       if (P.ord[js[t]] >= 2 && A[js[t]]->q2(env, R)) { leaf(w, 1, 0, js[t], act); w.st.q2++; return true; }
-    if ((int)l >= o.maxDepth || w.st.boxes >= w.maxBoxes || (faceLim && w.st.boxes >= faceLim)) return false;
+    if ((int)l >= o.maxDepth || w.over() || (faceLim && w.st.boxes >= faceLim)) return false;
     double c[2 * RFG_MAXD];
     if (faceLim) {   /* in a face search: give up as soon as the atom fails at the box centre */
       center(env, c);
@@ -108,7 +112,7 @@ struct SearchV {
       }
     }
   split:
-    if (w.st.boxes >= w.maxBoxes) return false;
+    if (w.over()) return false;
     {
       uint32_t i = split_var(l, env);
       double lo = env[2 * i], hi = env[2 * i + 1], m = midF(lo, hi);
@@ -176,16 +180,23 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
   std::vector<char> okv(roots.size(), 0);
   std::atomic<size_t> next(0); std::atomic<bool> stop(false);
   S.stop = &stop;
-  uint64_t per = std::max<uint64_t>(1, mb / roots.size());
+  /* one shared budget (the Lean search gives each subtree maxBoxes / 2^par) */
+  std::atomic<uint64_t> used(st.boxes);
   std::vector<std::thread> th;
   for (int t = 0; t < T; t++)
     th.emplace_back([&]() {
       for (;;) {
         size_t k = next.fetch_add(1);
         if (k >= roots.size() || stop.load()) break;
-        ws[k] = S.fresh(per);
+        ws[k] = S.fresh(~0ull); ws[k].gl = &used; ws[k].glMax = mb;
         std::vector<double> e = roots[k];
         okv[k] = S.dfs(ws[k], par, e.data(), -1, 0);
+        if (o.verbose) {
+          fprintf(stderr, "realfp-grid: subtree %zu/%zu %s, %llu boxes, box", k, roots.size(), okv[k] ? "ok" : "FAILED",
+                  (unsigned long long)ws[k].st.boxes);
+          for (uint32_t j = 0; j < P.d; j++) fprintf(stderr, " [%.6g, %.6g]", roots[k][2 * j], roots[k][2 * j + 1]);
+          fprintf(stderr, "\n");
+        }
         if (!okv[k]) stop.store(true);
       }
     });

@@ -15,7 +15,10 @@ between minor versions.
   spec `checkGridVSpec`; soundness `RealFP.Grid.checkV_sound`, `mono_face` (mean value theorem),
   entry `RealFP.Grid.proveV`; standard axioms only (the check is `native_decide`, as before).
   Built-in search `searchGridV` (cheapest disjunct first, parallel top levels `(par := k)`).
-  Not yet in `realfp-grid` (CPU or GPU): the tactic falls back to the built-in search.
+  `realfp-grid` reads `realfp-grid-problem 4` files: CPU depth-first search identical to the
+  built-in one but 100–300× faster (thread pool, shared box budget; `--face-cap`, `--no-mono`,
+  `--par`), and a breadth-first batch search `--engine gpu` (JIT leaf kernel per disjunct, no
+  monotonicity nodes; same certificate as the CPU search without them) or `cpu-bfs`.
   Flyspeck 2485876245b (`Δ4 > 0 ∨ Δ < 0`, 6 variables): 189014 leaves without monotonicity →
   467 with it → 80 with first-order leaves.
 

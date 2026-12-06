@@ -199,8 +199,9 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
     return ← closeWith false (mkAppN lem (eqs ++ #[xsE, hxsM]))
   -- (export := file): the problem file (and the problem as Lean source) for the CLI workflow
   if let some p := cfg.export? then
-    let some prob := prob? | throwError "interval_grid: this expression has operations the tool \
-      does not implement (registered extension functions)"
+    let some prob := prob? | throwError "interval_grid: no problem file for this goal: it uses a \
+      registered extension function (not in the tool), or its tape is longer than 4096 \
+      instructions (the checker's limit; split the goal or simplify the expression)"
     let path ← relPath p
     IO.FS.writeFile path prob
     let src ← match iexprSrc e with
@@ -405,8 +406,9 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let bsE := toExpr bs.toList
   let xsE ← mkListLit (mkConst ``Real) vars.toList
   if let some p := cfg.export? then
-    let some prob := prob? | throwError "interval_grid: this expression has operations the tool \
-      does not implement (registered extension functions)"
+    let some prob := prob? | throwError "interval_grid: no problem file for this goal: it uses a \
+      registered extension function (not in the tool), or its tape is longer than 4096 \
+      instructions (the checker's limit; split the goal or simplify the expression)"
     let path ← relPath p
     IO.FS.writeFile path prob
     throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); search it with \

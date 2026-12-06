@@ -253,19 +253,31 @@ example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
   theorem along `xᵢ` (`RealFP.Grid.mono_face`). The search gives each face attempt at most
   `(faceCap := n)` boxes (default 128) and abandons it as soon as the disjunct fails at a box
   centre; then it bisects instead.
-* **Search.** Built in: depth first, first 50000 boxes sequentially (small certificates for
-  easy goals), then the top `(par := k)` levels (default 5) as `2ᵏ` parallel tasks.
-  `realfp-grid` does **not** read format-4 problems yet: `(tool := auto)` falls back to the
-  built-in search; `interval_grid (export := …)` writes a `realfp-grid-problem 4` file for a
-  future tool version.
+* **Search.** `realfp-grid` (`grid/src/disj.cpp`) reads `realfp-grid-problem 4` files and
+  runs the same depth-first search as the built-in one (identical trees): the first 50000 boxes
+  sequentially (small certificates for easy goals), then the top `--par K` levels (default 6)
+  as `2ᴷ` subtrees on a thread pool sharing one box budget. It is 100–300× faster than the
+  built-in search (6789182745: 0.77 s vs 108 s). `(tool := auto)` (default) and
+  `(tool := cpu)` use it when it is found; otherwise, or with `(tool := none)`, the built-in
+  search runs (`(par := k)`, default 5, each subtree with `maxBoxes / 2ᵏ`).
+  `interval_grid (export := "f")` writes the problem file; `realfp-grid prove f -o CERT
+  [--no-mono] [--face-cap N] [--par K]`, then `(cert := "CERT")`.
+* **GPU (`(tool := gpu)`, `--engine gpu`).** Breadth-first: per level and disjunct (cheapest
+  first) one JIT kernel batch evaluates the leaf tests of every open box (`leaf_batch`, fp64);
+  no monotonicity nodes (they are a depth-first, per-box decision). Its certificate is
+  bit-identical to the CPU depth-first search with `--no-mono` (checked on 5 problems).
+  `--engine cpu-bfs` is the same breadth-first search on CPU threads. On the GB10 the leaf
+  batches are 2.4–3.3× faster than 20 CPU threads, but the JIT (about 0.2–4 s) and host-side
+  bookkeeping dominate, and the CPU search with monotonicity nodes needs far fewer boxes, so
+  the CPU depth-first search is the default (table below).
 * **Proof.** `RealFP.Grid.proveV` (`RealFPGrid/DisjSound.lean`): from
   `checkGridV as d 0 hex none ((boxes bs).map toIC) = true` (one `native_decide`, the C checker
   `rfg_check_v`) to `AnyHolds as xs`; `checkV_sound` is the induction (leaves: `encF_eq`,
   `q2F_sound`; monotonicity: `mono_face`). Standard axioms only, apart from the
   `native_decide` axiom of the call.
 * **Not done:** the Flyspeck-style "skip the interior if a neighbour covers the face" rule
-  (needs a global acyclicity argument); only local face reduction is implemented. No GPU
-  search for format 4.
+  (needs a global acyclicity argument); only local face reduction is implemented. The GPU
+  search has no monotonicity nodes.
 
 ### 3. Very large certificates (10⁸ boxes and more)
 
@@ -480,8 +492,8 @@ attempts). Built-in search unless "tool" (`realfp-grid`, CPU, 8 threads).
 * **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, conjunctions
   of these, and disjunctions of inequalities (format 4). Strict `<` is not supported; prove a
   slightly tighter `≤`.
-* **Format 4:** only the built-in search (parallel CPU tasks); the tool and the GPU do not
-  search format 4 yet. `atan2` has no derivative rule, so its disjuncts get natural leaves
+* **Format 4:** `realfp-grid` searches it on the CPU (depth first, with monotonicity
+  nodes) or on the GPU (breadth first, without). `atan2` has no derivative rule, so its disjuncts get natural leaves
   and no monotonicity nodes (write `π/2 + arctan(·)` where valid).
 * **Method:** bisection (round-robin over variables; format 4 skips degenerate variables),
   plus monotonicity nodes in format 4. Leaves use the natural interval
