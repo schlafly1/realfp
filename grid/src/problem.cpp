@@ -81,7 +81,7 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
     }
     if (next() != "conds") { err = "expected conds"; return false; }
     int nc = atoi(next().c_str());
-    if (nc < 0 || nc > 4096) { err = "bad conds"; return false; }
+    if (nc < 0 || nc > RFG_MAXT) { err = "bad conds"; return false; }
     if (P.fmt3 && (ne < 0 || ne > nc)) { err = "bad econds"; return false; }
     P.necond = (uint32_t)ne;
     for (int j = 0; j < 2 * nc; j++) P.conds.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
@@ -165,7 +165,7 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
     for (int j = 0; j < m; j++) { A.k.push_back(from_hex(next(), ok)); A.k.push_back(from_hex(next(), ok)); }
     if (next() != "tape") { err = "expected tape"; return false; }
     int n = atoi(next().c_str());
-    if (n <= 0 || n > 4096) { err = "tape length must be 1..4096"; return false; }
+    if (n <= 0 || n > RFG_MAXT) { err = "tape length must be 1..65536"; return false; }
     for (int j = 0; j < 3 * n; j++) A.code.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
     if (next() != "outs") { err = "expected outs"; return false; }
     int no = atoi(next().c_str());
@@ -176,7 +176,7 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
     int ne = atoi(next().c_str());
     if (next() != "conds") { err = "expected conds"; return false; }
     int nc = atoi(next().c_str());
-    if (nc < 0 || nc > 4096 || ne < 0 || ne > nc) { err = "bad conds"; return false; }
+    if (nc < 0 || nc > RFG_MAXT || ne < 0 || ne > nc) { err = "bad conds"; return false; }
     A.necond = (uint32_t)ne;
     for (int j = 0; j < 2 * nc; j++) A.conds.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
     if (!ok) { err = "malformed problem file"; return false; }
