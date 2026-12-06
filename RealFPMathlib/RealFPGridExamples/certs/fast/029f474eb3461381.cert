@@ -1,0 +1,4 @@
+# realfp-grid certificate v4
+# problem fnv 029f474eb3461381
+# realfp-grid: OK: engine cpu-fp64 (format 4; fast: no GPU), 2963 boxes evaluated, certificate 75 hex / 60 leaves (0 centred, 0 second order; per disjunct [36, 24]), 0 monotonicity nodes, 0.003 s -> /tmp/realfp-grid-029f474eb3461381.cert
+f084203842101f01111e1808071c4046184403e18080471808c30880718c621e20001e20000

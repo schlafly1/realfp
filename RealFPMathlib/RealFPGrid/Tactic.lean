@@ -2,6 +2,7 @@ import RealFPGrid.Sound
 import RealFPGrid.TMSound
 import RealFPGrid.TM2Sound
 import RealFPGrid.DisjSound
+import RealFPGrid.Options
 
 /-! # `interval_grid`: many-box proofs with an optional GPU search
 
@@ -41,10 +42,23 @@ use format-4 certificates: a disjunct index per leaf, monotonicity nodes (worst 
 theorem), per-disjunct leaf orders `(orders := "2 0 1")`, `(mono := false)`, `(faceCap := n)`,
 `(par := k)`; built-in search only; proof `RealFP.Grid.proveV` (`docs/GPU.md`).
 
-`(check := gpu)` (format 4; a single inequality switches to format 4) checks the certificate with
+`(check := gpu)` (format 4; a single inequality switches to format 4; `(check := auto)`: see fast
+mode below) checks the certificate with
 the opt-in GPU checker: proof `RealFP.Grid.proveVGpu`, which uses the **axiom**
 `RealFP.Grid.gpu_check_trusted` (GPU arithmetic is trusted; `#print axioms` shows it). Without a
 usable GPU the same check runs on the CPU. Default `(check := cpu)`: `native_decide` only.
+
+**Fast mode** (`(fast := true)`, `set_option realfp.grid.fast true`, `REALFP_GRID_FAST=1`;
+`docs/Flyspeck.md`): format 4 for every goal, `realfp-grid prove --engine fast` (GPU breadth-first
+search without monotonicity nodes on big problems, CPU depth-first search with monotonicity nodes
+and work sharing otherwise or without a GPU), the certificate cache (`<cacheDir>/<key>.cert`,
+default `.realfp-grid-cache` in the working directory), and `(check := auto)`: the GPU check for
+certificates of at least `realfp.grid.gpuMinHex` (default 2·10⁶) hex digits when `realfp-grid`
+sees a GPU, the CPU check (no GPU axiom) otherwise. `REALFP_GRID_CHECK=cpu` (or
+`realfp.grid.check`) overrides every `(check := …)`, so a second run rechecks all certificates on
+the CPU from the same cache, without edits; `#grid_trust_report` (`RealFPGrid/Trust.lean`) lists
+the theorems that use the GPU axiom. `REALFP_GRID_COLLECT=1` writes uncached problems to the cache
+for `realfp-grid batch` (`scripts/grid_project_batch.sh`). Options: `RealFPGrid/Options.lean`.
 
 Strict goals and disjuncts `f < c`, `c < f`, `f < g` (and `>`) are proved as `f ≤ c - δ` etc. with
 `δ = strictδ = 2⁻¹¹⁰⁰`, far below one ulp, so the leaf test is exactly `hi < c`; `linarith`
@@ -77,7 +91,19 @@ structure GCfg where
   /-- Checker of the certificate: `cpu` (default; `native_decide` only) or `gpu` (format 4, the
   opt-in GPU check `RealFP.Grid.gpuCheckV`, trusted through the axiom
   `RealFP.Grid.gpu_check_trusted`, which `#print axioms` then shows; see `docs/GPU.md`). -/
-  check : Name := `cpu
+  check : Name := `default
+  /-- Fast mode (`(fast := true)`, `set_option realfp.grid.fast true`, `REALFP_GRID_FAST=1`). -/
+  fast : Option Bool := none
+  /-- Resolved by `resolveCfg`: use format 4 (disjunctions always). Decided before the global
+  check override, so that `REALFP_GRID_CHECK=cpu` keeps the certificate format (and cache key). -/
+  v4 : Bool := false
+  /-- Resolved by `resolveCfg`: the certificate cache directory (used when no `(cert := …)`). -/
+  cacheDir? : Option System.FilePath := none
+  /-- Resolved by `resolveCfg`: `REALFP_GRID_COLLECT=1` (project batch): write the problem to the
+  cache and stop when no certificate is cached. -/
+  collect : Bool := false
+  /-- Resolved: `realfp.grid.gpuMinHex`. -/
+  gpuMinHex : Nat := 2000000
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -113,6 +139,16 @@ def findTool : IO (Option String) := do
       let p := up.foldl (· / ·) d / "grid" / "build" / "realfp-grid"
       if ← p.pathExists then return some p.toString
   return none
+
+/-- Whether `realfp-grid` was built with CUDA and sees a GPU (`realfp-grid info`); `false` if
+`REALFP_NO_GPU` is set or the tool is missing. Used by `(check := auto)`. -/
+def gpuUsable : IO Bool := do
+  if (← IO.getEnv "REALFP_NO_GPU").isSome then return false
+  let some tool ← findTool | return false
+  try
+    let out ← IO.Process.output { cmd := tool, args := #["info"] }
+    return out.exitCode == 0 && (out.stdout.splitOn "gpu-fp64").length > 1
+  catch _ => return false
 
 /-- The certificate line (the first line that is not empty and not a comment) and the problem
 fingerprint recorded in the header, if any. -/
@@ -159,6 +195,26 @@ partial def iexprSrc : IExpr → Except String String
   | .ext .. => .error "registered extension functions cannot be exported"
 
 def ratSrc (q : ℚ) : String := s!"({q.num} / {q.den} : Rat)"
+
+/-- The certificate file: `(cert := "file")` (next to the Lean file), else `<cacheDir>/<key>.cert`
+(the cache of fast mode, `realfp.grid.cacheDir`, `REALFP_GRID_CACHE`). -/
+def certFile? (cfg : GCfg) (key : String) : MetaM (Option System.FilePath) := do
+  if let some p := cfg.cert then return some (← relPath p)
+  if let some d := cfg.cacheDir? then
+    IO.FS.createDirAll d
+    return some (d / s!"{key}.cert")
+  return none
+
+/-- `REALFP_GRID_COLLECT=1` (`scripts/grid_project_batch.sh`): no certificate cached, so write the
+problem as `<cacheDir>/<key>.problem` for `realfp-grid batch` and stop. -/
+def collectStop (cfg : GCfg) (key : String) (prob? : Option String) : MetaM Unit := do
+  unless cfg.collect do return
+  let some d := cfg.cacheDir? | return
+  let some prob := prob? | return
+  IO.FS.createDirAll d
+  IO.FS.writeFile (d / s!"{key}.problem") prob
+  throwError "interval_grid: collected {d / s!"{key}.problem"} (REALFP_GRID_COLLECT); run \
+    realfp-grid batch on the collected problems, then build again"
 
 def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
   let goal ← getMainGoal
@@ -249,12 +305,13 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
     | none => hexU64 (fnv s!"{bs.toList} {c} {upper} {eStr}")
   let mut hex? : Option String := none
   let mut how := ""
-  let certPath? ← cfg.cert.mapM (fun p => (relPath p : MetaM _))
+  let certPath? ← certFile? cfg key
   if let some cp := certPath? then
     if ← cp.pathExists then
       let (k, line) ← readCert cp
       if k == some key && !line.isEmpty then hex? := some line; how := s!"cache {cp}"
       else logInfo m!"interval_grid: {cp} was made for another problem (fnv {k}, now {key}); searching again"
+  if hex?.isNone then collectStop cfg key prob?
   let t0 ← IO.monoMsNow
   if hex?.isNone && cfg.tool != `none then
     if let some prob := prob? then
@@ -433,7 +490,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
     | none => hexU64 (fnv s!"{bs.toList} {asStr} {mono}")
   let mut hex? : Option String := none
   let mut how := ""
-  let certPath? ← cfg.cert.mapM (fun p => (relPath p : MetaM _))
+  let certPath? ← certFile? cfg key
   if let some cp := certPath? then
     if ← cp.pathExists then
       let (kk, line) ← readCert cp
@@ -443,6 +500,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       if (kk == some key || (toolKey.isSome && kk == toolKey)) && !line.isEmpty then
         hex? := some line; how := s!"cache {cp}"
       else logInfo m!"interval_grid: {cp} was made for another problem (fnv {kk}, now {key}); searching again"
+  if hex?.isNone then collectStop cfg key prob?
   let t0 ← IO.monoMsNow
   if hex?.isNone && cfg.tool != `none then
     if let some prob := prob? then
@@ -450,7 +508,8 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
         let pp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.problem"
         let cp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.cert"
         IO.FS.writeFile pp prob
-        let eng := if cfg.tool == `auto then "auto" else cfg.tool.toString
+        let eng := if cfg.tool == `auto then (if cfg.fast == some true then "fast" else "auto")
+          else cfg.tool.toString
         let mb := if cfg.maxBoxes == 0 then 1000000000 else cfg.maxBoxes
         let (code, out) ← runTool tool (#["prove", pp.toString, "-o", cp.toString, "--engine", eng,
           "--depth", toString depth, "--max-boxes", toString mb, "--face-cap", toString cfg.faceCap] ++
@@ -464,6 +523,9 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
           logInfo m!"interval_grid: realfp-grid failed on the format-4 problem; built-in search:\n{out}"
       else if cfg.tool != `auto then
         throwError "interval_grid: (tool := {cfg.tool}) but realfp-grid was not found"
+      else if cfg.fast == some true then
+        logInfo m!"interval_grid (fast): realfp-grid was not found (set REALFP_GRID, put it on PATH, \
+          or build grid/ with grid/build.sh); using the slow built-in search"
   if hex?.isNone then
     let mb := if cfg.maxBoxes == 0 then 10000000 else cfg.maxBoxes
     -- sequential first (small budget: small certificates for easy goals), then the top
@@ -485,9 +547,13 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   if let some cp := certPath? then
     if !how.startsWith "cache" then
       IO.FS.writeFile cp s!"# realfp-grid certificate v4\n# problem fnv {key}\n# {how}\n{hex}\n"
+  -- (check := auto): the GPU check for big certificates when a GPU is usable (docs/Flyspeck.md)
+  let check ← if cfg.check == `auto then
+      (do pure (if hex.length ≥ cfg.gpuMinHex && (← gpuUsable) then `gpu else `cpu))
+    else pure cfg.check
   RealFP.requireNative
   withCurrHeartbeats do
-  let lemName := if cfg.check == `gpu then ``RealFP.Grid.proveVGpu else ``RealFP.Grid.proveV
+  let lemName := if check == `gpu then ``RealFP.Grid.proveVGpu else ``RealFP.Grid.proveV
   let lem := mkAppN (mkConst lemName) #[asLE, bsE, toExpr d, mkStrLit hex]
   let .forallE _ hT _ _ ← whnfR (← inferType lem) | throwError "interval_grid: internal (lemma)"
   let hM ← mkFreshExprMVar hT
@@ -498,7 +564,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
   setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
   trace[interval] "interval_grid: {d} variable(s), {k} disjunct(s), format-4 certificate \
-    {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms ({cfg.check})"
+    {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms ({check})"
   let pf := mkAppN lem #[← instantiateMVars hM, xsE, ← instantiateMVars hxsM]
   closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
 
@@ -581,13 +647,46 @@ partial def gridCore (cfg : GCfg) : TacticM Unit := do
   | (``Or, #[_, _]) => proveDisj cfg (← disjuncts t)
   | (``LE.le, #[ty, _, a, b]) =>
     unless ← isDefEq ty (mkConst ``Real) do throwError "interval_grid: goal is not over ℝ"
-    if cfg.mono == some true || cfg.check == `gpu then proveDisj cfg #[t] else proveLe cfg a b
+    if cfg.v4 then proveDisj cfg #[t] else proveLe cfg a b
   | (``LT.lt, _) => throwError "interval_grid: internal (strict goal not rewritten)"
   | _ => throwError "interval_grid: unsupported goal {t}; expected `f ≤ g` or `f ≥ g` over ℝ \
       (variables bounded in context), or a conjunction of these"
 
+/-- Fast mode, the format, the check and the cache from the tactic options, the global options
+(`RealFPGrid/Options.lean`) and the environment variables (which take precedence). -/
+def resolveCfg (cfg : GCfg) : CoreM GCfg := do
+  let opts ← getOptions
+  let envFast ← IO.getEnv "REALFP_GRID_FAST"
+  let fast := cfg.fast.getD (match envFast with
+    | some v => v == "1" || v == "true"
+    | none => realfp.grid.fast.get opts)
+  let check0 := if cfg.check == `default then (if fast then `auto else `cpu) else cfg.check
+  let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || cfg.mono == some true ||
+    (cfg.check != `default && cfg.check != `cpu)
+  let ov := match ← IO.getEnv "REALFP_GRID_CHECK" with
+    | some v => v
+    | none => realfp.grid.check.get opts
+  let check ← match ov with
+    | "" => pure check0
+    | "cpu" => pure `cpu | "gpu" => pure `gpu | "auto" => pure `auto
+    | v => throwError "interval_grid: realfp.grid.check / REALFP_GRID_CHECK must be cpu, gpu or auto, not {v}"
+  let dir := match ← IO.getEnv "REALFP_GRID_CACHE" with
+    | some v => v
+    | none => realfp.grid.cacheDir.get opts
+  let collect := (← IO.getEnv "REALFP_GRID_COLLECT").any (· != "0")
+  let dir := if dir.isEmpty && (fast || collect) then ".realfp-grid-cache" else dir
+  let cacheDir : Option System.FilePath := if dir.isEmpty then none else some (System.FilePath.mk dir)
+  let minHex := realfp.grid.gpuMinHex.get opts
+  let cfg := { cfg with fast := some fast }
+  let cfg := { cfg with check := check }
+  let cfg := { cfg with v4 := useV4 }
+  let cfg := { cfg with cacheDir? := cacheDir }
+  let cfg := { cfg with collect := collect }
+  return { cfg with gpuMinHex := minHex }
+
 /-- Introduce the variables, normalise the hypotheses, prove. -/
 def runGrid (cfg : GCfg) : TacticM Unit := do
+  let cfg ← resolveCfg cfg
   liftMetaTactic fun g => do
     let (_, g) ← g.introNP (getIntrosSize (← instantiateMVars (← g.getType)))
     return [g]
@@ -598,7 +697,8 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
-`(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu)`.
+`(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu | auto)`,
+`(fast := true)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
 
@@ -628,8 +728,9 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
     else if k == `mono then cfg := { cfg with mono := some (v.getId != `false) }
     else if k == `check then
       let t := v.getId
-      unless [`cpu, `gpu].contains t do throwErrorAt o "interval_grid: (check := cpu | gpu)"
+      unless [`cpu, `gpu, `auto].contains t do throwErrorAt o "interval_grid: (check := cpu | gpu | auto)"
       cfg := { cfg with check := t }
+    else if k == `fast then cfg := { cfg with fast := some (v.getId != `false) }
     else if k == `par then cfg := { cfg with par := v.isNatLit?.getD 0 }
     else if k == `faceCap then cfg := { cfg with faceCap := v.isNatLit?.getD 128 }
     else if k == `orders then
@@ -637,7 +738,7 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
       cfg := { cfg with orders := some s }
     else if k == `use then cfg := { cfg with use? := some (← realizeGlobalConstNoOverloadWithInfo v) }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
-      explore, export, use, taylor, mono, orders, faceCap, par, check)"
+      explore, export, use, taylor, mono, orders, faceCap, par, check, fast)"
   return cfg
 
 @[tactic intervalGridTac] def evalIntervalGrid : Tactic := fun stx => do
@@ -655,7 +756,7 @@ open Command in
   let ty ← instantiateMVars ty
   let g ← mkFreshExprMVar ty
   try
-    discard <| Tactic.run g.mvarId! (runGrid { export? := some p })
+    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, fast := some false })
   catch ex =>
     let msg ← ex.toMessageData.toString
     if msg.startsWith "interval_grid: wrote" then logInfo m!"{msg}" else throw ex
@@ -672,7 +773,7 @@ open Command in
   let ty ← instantiateMVars ty
   let g ← mkFreshExprMVar ty
   try
-    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, taylor := 1 })
+    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, taylor := 1, fast := some false })
   catch ex =>
     let msg ← ex.toMessageData.toString
     if msg.startsWith "interval_grid: wrote" then logInfo m!"{msg}" else throw ex
@@ -689,7 +790,7 @@ open Command in
   let ty ← instantiateMVars ty
   let g ← mkFreshExprMVar ty
   try
-    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, taylor := 2 })
+    discard <| Tactic.run g.mvarId! (runGrid { export? := some p, taylor := 2, fast := some false })
   catch ex =>
     let msg ← ex.toMessageData.toString
     if msg.startsWith "interval_grid: wrote" then logInfo m!"{msg}" else throw ex

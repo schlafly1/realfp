@@ -7,3 +7,6 @@ grid/build/
 RealFPMathlib/RealFPGridShowcase/problems/*.cert
 RealfpGen/
 __pycache__/
+.realfp-grid-cache/
+.*.recheck.lean
+.*.recheck.lean.log
