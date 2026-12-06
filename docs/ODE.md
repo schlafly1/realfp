@@ -483,7 +483,8 @@ Kernel timing for `cos_sin_one_9` (order 6, 10 steps): part of the 40 s build of
 - The Lie derivatives `L^q yₖ` (`q < p`, and `p` for the remainder) are symbolic `IExpr`s: their size
   grows quickly with `p` and the dimension (Lorenz at order 4 takes 10 s for 1000 steps; order 6
   costs 5–10× more per step than order 4), and `f`
-  must be differentiable on the a priori box (no `|·|`, `atan2`, zero denominators); otherwise the
+  must be differentiable on the a priori box (no `atan2`, zero denominators or `|·|` of an argument
+  that can be 0); otherwise the
   step is rejected (the box checker falls back to Euler instead).
 - The mean value step uses the interval Jacobian of the Taylor map on `hull(X, c)` (the box, not
   `c + A·R`), so the Jacobian is slightly pessimistic when the box is much wider than the
@@ -1052,7 +1053,7 @@ boxes or points with a goal below `10⁻¹⁵` (test: `x' = x` from `1` to `e ±
 - `odeCheck`: fixed steps from a grid (`odeGrid`; the grid is an input, so an untrusted search can
   pick it). `lohCheckV` takes per-step sizes chosen by an adaptive search.
 - `odeCheck`: order 1 or 2 only (`lohCheck`: any order). The second-order step needs `f` to be differentiable on the whole a priori box
-  (no `|·|`, no `atan2`, no zero denominators); otherwise the order-1 enclosure is used.
+  (no `atan2`, no zero denominators, no `|·|` of an argument that can be 0); otherwise the order-1 enclosure is used.
 - Initial value problems with a box of initial data (or a point); parameters are not boxed
   (put a parameter in the state with `p' = 0`).
 - Kernel mode is slow for transcendental right-hand sides (see above); use native mode.

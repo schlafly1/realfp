@@ -3,8 +3,9 @@ Derivatives for the reflective checker (Mathlib-free part).
 
 * `IExpr.diff e i` — symbolic partial derivative of `e` in variable `i` (no simplification, so
   its interval evaluation is the forward-mode interval derivative of `e`).
-* `domOK env e` — on the box `env`, every `/`, `⁻¹` denominator excludes `0`, every `√`, `log`
-  argument is `> 0`, and there is no `|·|` (so `e` is differentiable at every point of the box).
+* `domOK env e` — on the box `env`, every `/`, `⁻¹` denominator and every `|·|` argument excludes
+  `0`, every `√`, `log` argument is `> 0` (so `e` is differentiable at every point of the box;
+  `|a|' = (a / |a|) · a'`, the sign of `a` times `a'`).
 * `DCert` / `checkD` — certificates with, besides `leaf` and `split`:
   - `mono i inc dc c`: `∂ᵢe` has a fixed sign on the box (proved by the nested certificate `dc`),
     so the extreme value in variable `i` is attained at an endpoint; continue with `c` on the
@@ -32,7 +33,8 @@ def IExpr.diff (i : Nat) : IExpr → IExpr
   | .neg a => .neg (a.diff i)
   | .inv a => .neg (.div (a.diff i) (.pow a 2))
   | .sqrt a => .div (a.diff i) (.mul (.rat 2) (.sqrt a))
-  | .abs _ => .rat 0
+  -- `|a|' = sign(a) · a'` where `a ≠ 0`, with `sign(a) = a / |a|` (`domOK` requires `a` to exclude 0)
+  | .abs a => .mul (.div a (.abs a)) (a.diff i)
   | .pow a n => .mul (.mul (.rat n) (.pow a (n - 1))) (a.diff i)
   | .exp a => .mul (.exp a) (a.diff i)
   | .log a => .div (a.diff i) a
@@ -138,7 +140,7 @@ def domOK (env : List KI) : IExpr → Bool
   | .neg a => domOK env a
   | .inv a => domOK env a && nzK (evalK env a)
   | .sqrt a => domOK env a && posK (evalK env a)
-  | .abs _ => false
+  | .abs a => domOK env a && nzK (evalK env a)
   | .pow a _ => domOK env a
   | .exp a => domOK env a
   | .log a => domOK env a && posK (evalK env a)

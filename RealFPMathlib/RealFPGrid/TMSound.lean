@@ -67,7 +67,7 @@ theorem domConds_sound {env : List KI} (hw : ∀ X ∈ env, WF X) :
     simp only [domConds, List.all_append, Bool.and_eq_true, List.all_cons, List.all_nil,
       Bool.and_true] at h
     simp only [domOK, iha h.1.1, ihb h.1.2, condF_nz hw h.2, Bool.and_self]
-  | inv a iha =>
+  | inv a iha | abs a iha =>
     intro h
     simp only [domConds, List.all_append, Bool.and_eq_true, List.all_cons, List.all_nil,
       Bool.and_true] at h
@@ -87,7 +87,7 @@ theorem domConds_sound {env : List KI} (hw : ∀ X ∈ env, WF X) :
     intro h
     simp only [domConds] at h
     simp only [domOK, iha h]
-  | abs | atan2 | ext =>
+  | atan2 | ext =>
     intro h
     simp [domConds, condF] at h
 

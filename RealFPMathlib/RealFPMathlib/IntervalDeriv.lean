@@ -8,6 +8,7 @@ import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Deriv
 import Mathlib.Analysis.Calculus.MeanValue
+import Mathlib.Analysis.Calculus.Deriv.Abs
 
 open Interval64 Interval64.Spec Interval64.KF
 open Interval64Proofs.FloatBits
@@ -40,7 +41,7 @@ theorem set_getD_self {xs : List ℝ} {i : Nat} (hi : i < xs.length) : xs.set i 
 
 /-! ### Real domain of differentiability -/
 
-/-- `e` is differentiable at `xs` (denominators `≠ 0`, `√`/`log` arguments `> 0`, no `|·|`). -/
+/-- `e` is differentiable at `xs` (denominators and `|·|` arguments `≠ 0`, `√`/`log` arguments `> 0`). -/
 def Dom (xs : List ℝ) : IExpr → Prop
   | .var _ => True
   | .rat _ => True
@@ -51,7 +52,7 @@ def Dom (xs : List ℝ) : IExpr → Prop
   | .neg a => Dom xs a
   | .inv a => Dom xs a ∧ a.denote xs ≠ 0
   | .sqrt a => Dom xs a ∧ 0 < a.denote xs
-  | .abs _ => False
+  | .abs a => Dom xs a ∧ a.denote xs ≠ 0
   | .pow a _ => Dom xs a
   | .exp a => Dom xs a
   | .log a => Dom xs a ∧ 0 < a.denote xs
@@ -89,6 +90,18 @@ theorem subst0_denote {xs : List ℝ} (a : IExpr) :
 theorem denote_template {xs : List ℝ} (k : Nat) (a : IExpr) :
     ((ExtTbl.get k).deriv.subst a.subst0).denote xs = (ExtTbl.get k).deriv.denoteB [a.denote xs] := by
   rw [denote_subst _ (subst0_denote a), denote_of_extFree _ (ExtSem.sound k).deriv_extFree]
+
+omit [ExtTbl] [ExtSem] in
+/-- `|f|' = sign(f) · f' = (f / |f|) · f'` where `f ≠ 0`. -/
+theorem hasDerivAt_abs_comp {f : ℝ → ℝ} {f' x : ℝ} (hf : HasDerivAt f f' x) (h : f x ≠ 0) :
+    HasDerivAt (fun t => |f t|) (f x / |f x| * f') x := by
+  rcases h.lt_or_gt with hlt | hgt
+  · have := (hasDerivAt_abs_neg hlt).comp x hf
+    rw [abs_of_neg hlt, div_neg, div_self hlt.ne]
+    exact this
+  · have := (hasDerivAt_abs_pos hgt).comp x hf
+    rw [abs_of_pos hgt, div_self hgt.ne']
+    exact this
 
 theorem hasDerivAt_denote {xs : List ℝ} {i : Nat} (hi : i < xs.length) :
     ∀ e : IExpr, Dom xs e →
@@ -149,7 +162,11 @@ theorem hasDerivAt_denote {xs : List ℝ} {i : Nat} (hi : i < xs.length) :
     refine this.congr_deriv ?_
     show _ = (a.diff i).denote xs / (((2 : ℚ) : ℝ) * Real.sqrt (a.denote xs))
     push_cast; rfl
-  | abs a _ => intro h; exact h.elim
+  | abs a iha =>
+    intro h
+    have := hasDerivAt_abs_comp (iha h.1) (by simp only [hs]; exact h.2)
+    simp only [hs] at this
+    exact this
   | pow a n iha =>
     intro h
     have := (iha h).pow n
@@ -396,7 +413,10 @@ theorem domOK_sound {xs : List ℝ} {env : List KI} (hw : ∀ X ∈ env, WF X)
     intro h; simp only [domOK, Bool.and_eq_true] at h
     have m := memK hw hxs a
     exact ⟨iha h.1, pos_of_posK m.2 h.2 m.1⟩
-  | abs a _ => intro h; simp [domOK] at h
+  | abs a iha =>
+    intro h; simp only [domOK, Bool.and_eq_true] at h
+    have m := memK hw hxs a
+    exact ⟨iha h.1, ne_of_nzK m.2 h.2 m.1⟩
   | pow a n iha => intro h; exact iha h
   | exp a iha => intro h; exact iha h
   | log a iha =>

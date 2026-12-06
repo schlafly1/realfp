@@ -673,7 +673,8 @@ upper bound (`x ∈ Set.Icc a b`, or `a ≤ x` and `x ≤ b`, any order); equati
 | `Real.sqrt`, `Real.log`, `Real.logb 2`, `Real.logb 10` | ✓ | ✓ (argument enclosure must be positive) |
 | `Real.exp`, `Real.sin`, `Real.cos`, `Real.arctan`, `Real.sinh`, `Real.cosh`, `Real.tanh`, `Real.pi` | ✓ | ✓ |
 | `Real.tan`, `Real.arcsin`, `Real.arccos` | ✓ | ✓ (strictly inside their domains) |
-| `abs` (`\|x\|`), `Complex.arg (↑x + ↑y * I)` (atan2) | ✓ | ✗ (not differentiable everywhere) |
+| `abs` (`\|x\|`) | ✓ | ✓ (argument enclosure must exclude 0; `\|a\|' = (a / \|a\|) · a'`) |
+| `Complex.arg (↑x + ↑y * I)` (atan2) | ✓ | ✗ (not differentiable everywhere) |
 | variables | any number | integrals: 1; roots: `ℝ`, `ℝ×ℝ`, `ℝ×ℝ×ℝ`, `Fin n → ℝ` |
 
 **Options** (any order): `(trust := kernel|native)`, `(depth := n)`, `(maxBoxes := n)`,
@@ -847,7 +848,8 @@ example (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 2) : Real.sin x ≤ x := by interva
 example (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 1) : x - x^3/6 ≤ Real.sin x := by interval
 ```
 
-* `IExpr.diff i`: symbolic partial derivative (all operations except `|·|`);
+* `IExpr.diff i`: symbolic partial derivative (all operations except `atan2`; `|a|` gives
+  `(a / |a|) · a'`, valid where `a ≠ 0`, which `domOK` requires);
   `IExpr.deriv i := (diff i).dsimp` folds rational constants *exactly* (so e.g. `36·(1/36)`
   is `1`, not an interval of width 1 ulp). The derivative enclosure is the interval
   evaluation of `deriv` (the same interval operations as forward-mode AD, without sharing).

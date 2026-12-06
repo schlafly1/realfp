@@ -3,3 +3,4 @@ import RealFPGridExamples.CheckerTests
 import RealFPGridExamples.VCheckerTests
 import RealFPGridExamples.Disjunction
 import RealFPGridExamples.Strict
+import RealFPGridExamples.Abs

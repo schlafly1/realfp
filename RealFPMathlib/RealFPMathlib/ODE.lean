@@ -77,7 +77,7 @@ theorem hasDerivAt_tdiff {u : ℝ → List ℝ} {vel : List IExpr} {t0 : ℝ}
     refine this.congr_deriv ?_
     show _ = (a.tdiff vel).denote (u t0) / (((2 : ℚ) : ℝ) * Real.sqrt (a.denote (u t0)))
     push_cast; rfl
-  | abs a _ => intro h; exact h.elim
+  | abs a iha => intro h; exact hasDerivAt_abs_comp (iha h.1) h.2
   | pow a n iha =>
     intro h
     have := (iha h).pow n

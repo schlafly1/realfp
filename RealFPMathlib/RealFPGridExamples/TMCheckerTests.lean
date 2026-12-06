@@ -19,6 +19,14 @@ def lse3 : IExpr :=
 /-- `√x + log y − x·y` on a box touching the domain edges (side conditions fail on some boxes). -/
 def eEdge : IExpr := .sub (.add (.sqrt (.var 0)) (.log (.var 1))) (.mul (.var 0) (.var 1))
 
+/-- `|x − 2y| + x·y`: the `abs` argument has one sign on `[-1,1] × [1,2]`, so centred-form leaves
+use `|a|' = (a / |a|)·a'`. -/
+def eAbs : IExpr := .add (.abs (.sub (.var 0) (.mul (.rat 2) (.var 1)))) (.mul (.var 0) (.var 1))
+
+/-- `|x − y| + x·y` on `[0,1]²`: the argument crosses 0 (the side condition fails there; natural
+enclosures). -/
+def eAbs0 : IExpr := .add (.abs (.sub (.var 0) (.var 1))) (.mul (.var 0) (.var 1))
+
 /-- Format-2 certificate from the built-in search, then all single-bit mutations of its first
 `nb` bits. -/
 def mutationTestT (name : String) (e : IExpr) (upper : Bool) (c : Rat) (bs : List (Rat × Rat))
@@ -84,4 +92,6 @@ open RealFP.Grid.TMTests RealFP.Grid.Tests in
   mutationTestT "LSE3 (exp, log), format 2" lse3 false (109/100 - 1/64) [(-2,2),(-2,2),(-2,2)] 400
   mutationTestT "sqrt x + log y - x y ≤ 5/4 on [0,2]x[1/2,3] (domain edges)" eEdge true (5/4) [(0,2),(1/2,3)] 400
   mutationTestT "LSE3 1/256 (threaded), format 2" lse3 false (109/100 - 1/256) [(-2,2),(-2,2),(-2,2)] 64
+  mutationTestT "|x - 2y| + xy (abs, one sign), format 2" eAbs true (5 + 1/64) [(-1,1),(1,2)] 400
+  mutationTestT "|x - y| + xy (abs crossing 0), format 2" eAbs0 true (1 + 1/64) [(0,1),(0,1)] 400
   randomTestTM 3000

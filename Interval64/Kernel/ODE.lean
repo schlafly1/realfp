@@ -35,7 +35,7 @@ def IExpr.tdiff (vel : List IExpr) : IExpr → IExpr
   | .neg a => .neg (a.tdiff vel)
   | .inv a => .neg (.div (a.tdiff vel) (.pow a 2))
   | .sqrt a => .div (a.tdiff vel) (.mul (.rat 2) (.sqrt a))
-  | .abs _ => .rat 0
+  | .abs a => .mul (.div a (.abs a)) (a.tdiff vel)
   | .pow a n => .mul (.mul (.rat n) (.pow a (n - 1))) (a.tdiff vel)
   | .exp a => .mul (.exp a) (a.tdiff vel)
   | .log a => .div (a.tdiff vel) a

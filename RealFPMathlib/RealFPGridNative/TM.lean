@@ -23,7 +23,7 @@ open Interval64 Interval64.KF
 namespace RealFP.Grid
 
 /-- A side condition of `KF.domOK`: `posK` / `nzK` of the enclosure of a subexpression, or a
-node with no derivative rule here (`abs`, `atan2`, `ext`). -/
+node with no derivative rule here (`atan2`, `ext`). -/
 inductive DCond where
   | pos (a : IExpr)
   | nz (a : IExpr)
@@ -42,7 +42,7 @@ def domConds : IExpr → List DCond
   | .neg a => domConds a
   | .inv a => domConds a ++ [.nz a]
   | .sqrt a => domConds a ++ [.pos a]
-  | .abs _ => [.never]
+  | .abs a => domConds a ++ [.nz a]
   | .pow a _ => domConds a
   | .exp a => domConds a
   | .log a => domConds a ++ [.pos a]
