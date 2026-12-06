@@ -27,6 +27,11 @@ open Interval64 Interval64.KF
 
 namespace RealFP.Grid
 
+/-- The longest tape (instructions) the exporters emit and the C checkers accept
+(`RFG_MAXREG` in `c/grid_tape.c`, `RFG_MAXT` in `grid/src/grid.hpp`). Second-order (Hessian)
+tapes of large Flyspeck expressions need several thousand instructions. -/
+def maxTapeLen : Nat := 65536
+
 /-- Tape opcodes: 0 var, 1 const, 2 add, 3 sub, 4 mul, 5 neg, 6 pow, 7 div, 8 sqrt,
 9 elementary function `b` of `Interval64.KF.Tape.unaryFns` (0 exp, 1 log, 2 sin, 3 cos, 4 atan,
 5 sinh, 6 cosh, 7 tanh, 8 log2, 9 log10, 10 tan, 11 asin, 12 acos), 10 abs, 11 inv, 12 atan2.
@@ -105,13 +110,13 @@ def u32le (b : ByteArray) (x : UInt32) : ByteArray :=
   b.push x.toUInt8 |>.push (x >>> 8).toUInt8 |>.push (x >>> 16).toUInt8 |>.push (x >>> 24).toUInt8
 
 /-- The instructions `(op, a, b)` and the constant pool (lo, hi pairs), or `none` if the
-expression has an operation the C checker does not implement (or more than 4096 nodes). -/
+expression has an operation the C checker does not implement (or more than `maxTapeLen` nodes). -/
 def tapeOf (fe : FExpr) : Option (Array UInt32 × Array Float) :=
   match (tapeAux fe).run (#[], #[], {}) with
   | some ((r, _), (code, ks, _)) =>
     -- the value is the last register (it is: a fresh root is emitted last, and a root equal to an
     -- earlier subexpression is impossible since it contains every subexpression)
-    if code.size ≤ 3 * 4096 && r + 1 == code.size / 3 then some (code, ks) else none
+    if code.size ≤ 3 * maxTapeLen && r + 1 == code.size / 3 then some (code, ks) else none
   | none => none
 
 /-- Flat tape (12 bytes per instruction, little-endian) and constant pool. -/

@@ -58,7 +58,7 @@ double iv64_dir_cos_up(double a);
 double iv64_dir_atan_down(double a);
 double iv64_dir_atan_up(double a);
 
-#define RFG_MAXREG 4096
+#define RFG_MAXREG 65536   /* = RealFP.Grid.maxTapeLen; the register file is heap-allocated */
 #define RFG_MAXD 16
 
 typedef struct { double lo, hi; } iv;
@@ -332,8 +332,21 @@ typedef struct {
   struct gctx_s *gc;                        /* GPU check (`rfg_gpu_check_v`): shared state, or NULL */
   struct gbatch_s *gb;                      /* GPU check: this thread's leaf batch */
   iv env[RFG_MAXD];
-  iv reg[RFG_MAXREG];
+  uint32_t nreg;                            /* registers needed: the longest tape */
+  iv *reg;                                  /* register file (>= the longest tape), heap */
 } st_t;
+
+/* this thread's register file for the serial part of a check (grown, never shrunk) */
+static iv *reg_buf(size_t n) {
+  static __thread iv *buf = NULL;
+  static __thread size_t cap = 0;
+  if (n > cap) {
+    iv *nb = (iv *)realloc(buf, sizeof(iv) * n);
+    if (!nb) return NULL;
+    buf = nb; cap = n;
+  }
+  return buf;
+}
 
 /* register k of evalFE env fe (its operands already computed; 0 on an unknown opcode) */
 static inline int eval_reg(st_t *S, uint32_t k) {
@@ -651,7 +664,9 @@ static void *worker(void *arg) {
   if (!S) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); return NULL; }
   memcpy(S, W->proto, offsetof(st_t, reg));                /* everything but the registers */
   S->gb = NULL;
-  if (S->gc && !(S->gb = gb_new(S->gc))) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); free(S); return NULL; }
+  S->reg = (iv *)malloc(sizeof(iv) * (S->nreg ? S->nreg : 1));
+  if (!S->reg) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); free(S); return NULL; }
+  if (S->gc && !(S->gb = gb_new(S->gc))) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); free(S->reg); free(S); return NULL; }
   for (;;) {
     if (__atomic_load_n(W->fail, __ATOMIC_ACQUIRE)) break;
     size_t k = __atomic_fetch_add(W->next, 1, __ATOMIC_ACQ_REL);
@@ -665,6 +680,7 @@ static void *worker(void *arg) {
     if (!__atomic_load_n(W->fail, __ATOMIC_ACQUIRE) && !gb_flush(S)) __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE);
     gb_free(S->gb);
   }
+  free(S->reg);
   free(S);
   return NULL;
 }
@@ -695,6 +711,8 @@ static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t 
   if (d == 0 || d > RFG_MAXD || lean_sarray_size(box) != 2 * (size_t)d) return 0;
   if (l0 >= (1u << 20)) return 0;
   S.n = (uint32_t)(nb / 12);
+  S.nreg = S.n;
+  if (!(S.reg = reg_buf(S.nreg))) return 0;
   S.code = (const uint32_t *)lean_sarray_cptr(code);
   S.nk = lean_sarray_size(consts) / 2;
   S.k = lean_float_array_cptr(consts);
@@ -1272,6 +1290,9 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
     S.qk = lean_float_array_cptr(qk);
   }
   S.atoms = A; S.natoms = (uint32_t)na;
+  S.nreg = 0;
+  for (size_t a = 0; a < na; a++) if (A[a].n > S.nreg) S.nreg = A[a].n;
+  if (!(S.reg = reg_buf(S.nreg))) return 0;
   S.wk = wOf((uint32_t)na); S.wd = wOf(d);
   S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
   S.d = d;

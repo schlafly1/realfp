@@ -155,7 +155,7 @@ def tapeQOf (e : IExpr) (d : Nat) :
     return (outs, cs, ne)
   match act.run (#[], #[], {}) with
   | some ((outs, cs, ne), (code, ks, _)) =>
-    if 0 < code.size && code.size ≤ 3 * 4096 then some (code, ks, outs, cs, ne) else none
+    if 0 < code.size && code.size ≤ 3 * maxTapeLen then some (code, ks, outs, cs, ne) else none
   | none => none
 
 /-- The constants `ofRat 0`, `ofRat 2`, `ofRat (1/2)` of the second-order leaf. -/

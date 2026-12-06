@@ -67,4 +67,18 @@ def q : IExpr := .sub (.mul x y) (.mul x x)   -- max y²/4 on [0,1]², at x = y/
     [(0, 1), (0, 1), (0, 1)] 40
   unless n ≥ 4096 do throw <| IO.userError s!"atan 3D tight: {n} hex digits, threaded path not reached"
 
+-- a second-order tape longer than 4096 instructions (`maxTapeLen`; on the GPU the register files
+-- of such tapes are in global memory): Σₖ₌₁¹⁰⁰ atan(k/100 · (xy − x² + yz − z²)) ≤ 0.3% over the
+-- maximum (at xy − x² + yz − z² = 1/2) on [0,1]³
+def longSum : IExpr :=
+  (List.range 100).foldl (fun acc (k : Nat) =>
+    .add acc (.atan (.mul (.rat (((k + 1 : Nat) : Rat) / 100)) (.add q (.sub (.mul y z) (.mul z z)))))) (.rat 0)
+#eval do
+  let some (code, _, _, _, _) := tapeVOf longSum 2 3 | throw <| IO.userError "long tape: not compiled"
+  let n := code.size / 3
+  unless n > 4096 do throw <| IO.userError s!"long tape: only {n} instructions"
+  IO.println s!"long tape: {n} instructions (order 2, d = 3)"
+#eval discard <| runG "long second-order tape" [⟨longSum, true, 2435/100, 2⟩] false
+  [(0, 1), (0, 1), (0, 1)] 8
+
 end RealFP.Grid.GpuTests

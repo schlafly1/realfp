@@ -18,6 +18,7 @@
 #include <pthread.h>
 #endif
 #include "grid_gpu_kernel.h"
+#define RFG_LOCALMAX 4096   /* as grid_gpu_kernel.cu: longer register files are in global memory */
 
 typedef int CUresult;
 typedef int CUdevice;
@@ -36,6 +37,7 @@ static struct {
   int major, minor;
   CUmodule mod[RFG_NMOD]; CUfunction fn[RFG_NMOD]; uint32_t modN[RFG_NMOD]; int nmod;
   CUdeviceptr scratch; size_t scratchBytes;
+  CUdeviceptr regs; size_t regsBytes;     /* register files of tapes over RFG_LOCALMAX */
   CUresult (*cuInit)(unsigned);
   CUresult (*cuDeviceGetCount)(int *);
   CUresult (*cuDeviceGet)(CUdevice *, int);
@@ -65,7 +67,7 @@ static struct {
   nvrtcResult (*nvrtcDestroyProgram)(nvrtcProgram *);
 } G;
 
-struct rfg_gpu_job { CUdeviceptr atoms, pool, kpool; int mod; };
+struct rfg_gpu_job { CUdeviceptr atoms, pool, kpool; int mod; uint32_t maxn; };
 
 #if defined(_WIN32)
 int rfg_gpu_available(void) { snprintf(G.status, sizeof G.status, "cpu: GPU check not built on Windows"); return 0; }
@@ -216,7 +218,7 @@ rfg_gpu_job *rfg_gpu_job_new(const rfg_atom_g *atoms, uint32_t na, const uint32_
   J = (rfg_gpu_job *)calloc(1, sizeof *J);
   if (!J) goto out;
   int bad = 0;
-  J->mod = mod;
+  J->mod = mod; J->maxn = m;
   J->atoms = g_up(atoms, sizeof(rfg_atom_g) * na, &bad);
   J->pool = g_up(pool, sizeof(uint32_t) * npool, &bad);
   J->kpool = g_up(kpool, sizeof(double) * nk, &bad);
@@ -262,11 +264,34 @@ int rfg_gpu_job_run(rfg_gpu_job *J, const double *env, const uint8_t *meta, size
     for (uint32_t c = 0; c < 2 * d; c++)
       if (G.cuMemcpyHtoD(dEnv + (CUdeviceptr)(c * n * sizeof(double)), env + c * stride, n * sizeof(double)) != 0) goto out;
     unsigned long long nn = n; unsigned dd = d;
-    void *args[] = { &J->atoms, &J->pool, &J->kpool, &dEnv, &dMeta, &nn, &dd, &dFail, &dOut };
     static unsigned bs0 = 0;
     if (!bs0) { const char *e = getenv("RFG_GPU_BLOCK"); unsigned v = e ? (unsigned)atoi(e) : 0;
                 bs0 = (v >= 32 && v <= 1024 && (v & 31) == 0) ? v : 128; }
-    unsigned bs = bs0, gs = (unsigned)((n + bs - 1) / bs);
+    unsigned bs = bs0;
+    unsigned long long gsl = (n + bs - 1) / bs;
+    CUdeviceptr dRegs = 0;
+    if (J->maxn > RFG_LOCALMAX) {
+      /* global register files, one per launched thread: at most RFG_GPU_REGS_MB (default 2048)
+         MiB in all, so at most that many threads (the kernel loops over the leaves) */
+      static size_t budget = 0;
+      if (!budget) { const char *e = getenv("RFG_GPU_REGS_MB"); long v = e ? atol(e) : 0;
+                     budget = (size_t)(v > 0 ? v : 2048) << 20; }
+      size_t per = (size_t)J->maxn * 16;
+      unsigned long long maxBlocks = budget / (per * bs);
+      if (maxBlocks == 0) maxBlocks = 1;
+      if (gsl > maxBlocks) gsl = maxBlocks;
+      size_t want = (size_t)gsl * bs * per;
+      if (G.regsBytes < want) {
+        if (G.regs) G.cuMemFree(G.regs);
+        G.regs = 0; G.regsBytes = 0;
+        if (G.cuMemAlloc(&G.regs, want) != 0) { G.regs = 0; goto out; }
+        G.regsBytes = want;
+      }
+      dRegs = G.regs;
+    }
+    if (gsl > 0x7fffffffull) gsl = 0x7fffffffull;
+    unsigned gs = (unsigned)gsl;
+    void *args[] = { &J->atoms, &J->pool, &J->kpool, &dEnv, &dMeta, &nn, &dd, &dFail, &dOut, &dRegs };
     if (G.cuLaunchKernel(G.fn[J->mod], gs, 1, 1, bs, 1, 1, 0, NULL, args, NULL) != 0) goto out;
     if (G.cuCtxSynchronize() != 0) goto out;
     if (G.cuMemcpyDtoH(fail, dFail, 8) != 0) goto out;

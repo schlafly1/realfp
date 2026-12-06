@@ -618,8 +618,13 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
   plus monotonicity nodes in format 4. Leaves use the natural interval
   extension, or, with `(taylor := true)`, also the first-order centred form
   ([TAYLOR.md](TAYLOR.md)); second-order leaves with `(taylor := 2)`.
-* **Size limits:** at most 16 variables. The tape may have at most 4096 instructions in
-  Lean, and at most 1024 in the tool (format 4: 4096 on the CPU; the GPU engine falls back to CPU threads above 1024). For certificates of about 10⁸ bits and more, use
+* **Size limits:** at most 16 variables. The tape may have at most 65536 instructions
+  (`RealFP.Grid.maxTapeLen`; the same limit in the C checker and in the tool), enough for
+  second-order (Hessian) tapes of large expressions (Flyspeck TEWNSCJ: 5665). The opt-in GPU check
+  keeps register files of tapes over 4096 instructions in global memory, at most
+  `RFG_GPU_REGS_MB` (default 2048) MiB, which caps the number of GPU threads for such tapes; the
+  tool's GPU search compiles every tape with NVRTC (minutes for several thousand instructions).
+  For certificates of about 10⁸ bits and more, use
   `grid/showcase.sh`: it keeps every Lean term small and checks in parallel.
 * **Trust:** always `native_decide`; there is no kernel-only mode.
 * **Platforms:** little-endian hosts only. Tested on Linux x86-64 and aarch64 (and CUDA on

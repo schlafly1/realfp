@@ -506,19 +506,28 @@ __device__ int leaf(const AtomG &A, const u32 *pool, const double *kpool, iv *E,
 
 /* n leaves: env SoA (env[(2j) n + t] = lo of variable j), meta[t] = 2 atom + kind.
    fail: atomicMin of the first failing leaf index. out (verify mode, may be NULL): per leaf
-   eval-ok flag, F.lo, F.hi bits, goal flag. */
+   eval-ok flag, F.lo, F.hi bits, goal flag. Grid-stride loop over the leaves. Register files up
+   to RFG_LOCALMAX registers live in local memory; longer tapes (second-order tapes of large
+   expressions) use scr, RFG_MAXN registers per launched thread in global memory (the host caps
+   the number of threads so that scr fits its memory budget). */
+#define RFG_LOCALMAX 4096
 extern "C" __global__ void rfg_leaves(const AtomG *atoms, const u32 *pool, const double *kpool,
-    const double *env, const unsigned char *meta, u64 n, u32 d, u64 *fail, u64 *out) {
-  u64 t = blockIdx.x * (u64)blockDim.x + threadIdx.x;
-  if (t >= n) return;
-  iv E[RFG_MAXD];
-  for (u32 j = 0; j < d; j++) E[j] = mk(env[(2 * j) * n + t], env[(2 * j + 1) * n + t]);
-  unsigned char mt = meta[t];
-  const AtomG &A = atoms[mt >> 1];
+    const double *env, const unsigned char *meta, u64 n, u32 d, u64 *fail, u64 *out, iv *scr) {
+  u64 t0 = blockIdx.x * (u64)blockDim.x + threadIdx.x, st = gridDim.x * (u64)blockDim.x;
+#if RFG_MAXN > RFG_LOCALMAX
+  iv *R = scr + t0 * (u64)RFG_MAXN;
+#else
   iv R[RFG_MAXN];
-  iv F = mk(0.0, 0.0);
-  int ok = leaf(A, pool, kpool, E, d, mt & 1, R, &F);
-  int g = ok && goal_ok(A, F);
-  if (out) { out[4 * t] = ok; out[4 * t + 1] = B(F.lo); out[4 * t + 2] = B(F.hi); out[4 * t + 3] = g; }
-  if (!g) atomicMin(fail, t);
+#endif
+  for (u64 t = t0; t < n; t += st) {
+    iv E[RFG_MAXD];
+    for (u32 j = 0; j < d; j++) E[j] = mk(env[(2 * j) * n + t], env[(2 * j + 1) * n + t]);
+    unsigned char mt = meta[t];
+    const AtomG &A = atoms[mt >> 1];
+    iv F = mk(0.0, 0.0);
+    int ok = leaf(A, pool, kpool, E, d, mt & 1, R, &F);
+    int g = ok && goal_ok(A, F);
+    if (out) { out[4 * t] = ok; out[4 * t + 1] = B(F.lo); out[4 * t + 2] = B(F.hi); out[4 * t + 3] = g; }
+    if (!g) atomicMin(fail, t);
+  }
 }

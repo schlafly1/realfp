@@ -154,7 +154,7 @@ def tapeTOf (e : IExpr) (d : Nat) :
     return (outs, cs)
   match act.run (#[], #[], {}) with
   | some ((outs, cs), (code, ks, _)) =>
-    if 0 < code.size && code.size ≤ 3 * 4096 then some (code, ks, outs, cs) else none
+    if 0 < code.size && code.size ≤ 3 * maxTapeLen then some (code, ks, outs, cs) else none
   | none => none
 
 /-- The format-2 problem file read by `realfp-grid` (`grid/src/problem.cpp`, version 2): as

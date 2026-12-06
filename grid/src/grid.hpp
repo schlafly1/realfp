@@ -5,7 +5,7 @@
 #include <vector>
 
 #define RFG_MAXD 16
-#define RFG_MAXT 4096   /* tape instructions (as the Lean side and the C checker, RFG_MAXREG) */
+#define RFG_MAXT 65536  /* tape instructions (= RealFP.Grid.maxTapeLen and RFG_MAXREG of the C checker) */
 
 struct Problem {
   uint32_t d = 0;

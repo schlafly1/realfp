@@ -209,7 +209,7 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
   -- (export := file): the problem file (and the problem as Lean source) for the CLI workflow
   if let some p := cfg.export? then
     let some prob := prob? | throwError "interval_grid: no problem file for this goal: it uses a \
-      registered extension function (not in the tool), or its tape is longer than 4096 \
+      registered extension function (not in the tool), or its tape is longer than {maxTapeLen} \
       instructions (the checker's limit; split the goal or simplify the expression)"
     let path ← relPath p
     IO.FS.writeFile path prob
@@ -416,7 +416,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let xsE ← mkListLit (mkConst ``Real) vars.toList
   if let some p := cfg.export? then
     let some prob := prob? | throwError "interval_grid: no problem file for this goal: it uses a \
-      registered extension function (not in the tool), or its tape is longer than 4096 \
+      registered extension function (not in the tool), or its tape is longer than {maxTapeLen} \
       instructions (the checker's limit; split the goal or simplify the expression)"
     let path ← relPath p
     IO.FS.writeFile path prob
