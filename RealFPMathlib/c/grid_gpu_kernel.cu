@@ -3,10 +3,10 @@
    checker's leaf code (grid_tape.c: iv_* , eval_tape, leaf_nat_ok, leaf_cen_ok, goal_ok) with
    every directed operation written as the CUDA intrinsic with the same IEEE rounding
    (__dadd_rd = iv64_dir_add_down, ...), and atan as an operation-by-operation port of
-   CORE-MATH's cr_atan (coremath/atan.c) with every floating-point operation in the directed
-   mode, i.e. exactly what the CPU computes when iv64_dir_atan_down / _up run cr_atan under
-   that rounding mode. TRUSTED (under RealFP.Grid.gpu_check_trusted), together with the GPU.
-   The tables @ATAN_TABLES@ are pasted from coremath/atan.c by gen_gpu_kernel.py. */
+   CORE-MATH's cr_atan / cr_acos (coremath/atan.c, acos.c) with every floating-point operation in
+   the directed mode, i.e. exactly what the CPU computes when iv64_dir_atan_down / _up run cr_atan under
+   that rounding mode (likewise acos: Interval64.acos with iv64_dir_acos_down / _up). TRUSTED (under RealFP.Grid.gpu_check_trusted), together with the GPU.
+   The atan tables (placeholder line below) are pasted from coremath/atan.c by gen_gpu_kernel.py. */
 typedef unsigned long long u64;
 typedef long long i64;
 typedef unsigned int u32;
@@ -241,6 +241,151 @@ template <int U> struct M {
     return refine2(x, ub);
   }
 };
+/* ---- cr_acos (CORE-MATH, coremath/acos.c) in a fixed directed mode U ---- */
+template <int U> struct MA {
+  typedef M<U> m;
+  static __device__ __forceinline__ double sqrt_(double a) { return U ? __dsqrt_ru(a) : __dsqrt_rd(a); }
+  static __device__ __forceinline__ double roundeven_finite(double x) { return rint(x); }  /* ties to even, mode-free */
+  static __device__ __forceinline__ double twosum(double a, double b, double *t) {
+    double s = m::add(a, b), a_prime = m::sub(s, b), b_prime = m::sub(s, a_prime);
+    double delta_a = m::sub(a, a_prime), delta_b = m::sub(b, b_prime);
+    *t = m::add(delta_a, delta_b);
+    return s;
+  }
+  static __device__ __forceinline__ double fastsum(double xh, double xl, double yh, double yl, double *e) {
+    double sl, sh = m::fasttwosum(xh, yh, &sl);
+    *e = m::add(m::add(xl, yl), sl);
+    return sh;
+  }
+  static __device__ __forceinline__ double sum(double xh, double xl, double ch, double cl, double *l) {
+    double sl, sh = twosum(xh, ch, &sl);
+    *l = m::add(m::add(xl, cl), sl);
+    return sh;
+  }
+  static __device__ __forceinline__ double muldd(double xh, double xl, double ch, double cl, double *l) {
+    double ahhh = m::mul(xh, ch);
+    *l = m::add(m::add(m::mul(xh, cl), m::mul(xl, ch)), m::fma(xh, ch, -ahhh));
+    return ahhh;
+  }
+  static __device__ double polydd(double xh, double xl, int n, const double c[][2], double *l) {
+    int i = n - 1;
+    double ch = m::fasttwosum(c[i][0], *l, l), cl = m::add(c[i][1], *l);
+    while (--i >= 0) {
+      ch = muldd(xh, xl, ch, cl, &cl);
+      ch = fastsum(c[i][0], c[i][1], ch, cl, &cl);
+    }
+    *l = cl;
+    return ch;
+  }
+  static __device__ __noinline__ double refine(double x, double phi) {
+    double s2 = m::mul(x, x), dx2 = m::fma(x, x, -s2);
+    double c2l, c2h = m::fasttwosum(1.0, -s2, &c2l);
+    c2l = m::sub(c2l, dx2);
+    c2h = m::fasttwosum(c2h, c2l, &c2l);
+    double ch = sqrt_(c2h);
+    double cl = m::mul(m::sub(c2l, m::fma(ch, ch, -c2h)), m::div(0.5, ch));
+    int jf = (int)roundeven_finite(m::mul(fabs(m::sub(phi, 0x1.921fb54442d18p+0)), 0x1.45f306dc9c883p+4));
+    double Ch = acos_s[32 - jf][1], Cl = acos_s[32 - jf][0], Sh = acos_s[jf][1], Sl = acos_s[jf][0];
+    double ax = fabs(x);
+    double dsh = m::sub(ax, Sh), dsl = -Sl;
+    double dch = m::sub(ch, Ch), dcl = m::sub(cl, Cl);
+    double Sc = m::sub(m::fma(Sh, dch, 0x1.8p-4), 0x1.8p-4);
+    double dSc = m::fma(Sh, dch, -Sc);
+    double Cs = m::sub(m::fma(Ch, dsh, 0x1.8p-4), 0x1.8p-4);
+    double dCs = m::fma(Ch, dsh, -Cs);
+    double v = m::sub(Cs, Sc);
+    double dv = m::sub(m::sub(m::add(m::mul(Ch, dsl), m::mul(Cl, dsh)), m::add(m::mul(Sh, dcl), m::mul(Sl, dch))), m::sub(dSc, dCs));
+    v = m::fasttwosum(v, dv, &dv);
+    double sgn = copysign(1.0, x), jt = m::sub(32, m::mul((double)jf, sgn));
+    double dv2, v2 = muldd(v, dv, v, dv, &dv2);
+    v = m::mul(v, -sgn);
+    dv = m::mul(dv, -sgn);
+    double fl = m::mul(v2, m::add(acos_ct[0], m::mul(v2, m::add(acos_ct[1], m::mul(v2, acos_ct[2])))));
+    double fh = polydd(v2, dv2, 5, acos_c, &fl);
+    fh = muldd(v, dv, fh, fl, &fl);
+    double ph = m::mul(jt, 0x1.921fb54442dp-5), pl = m::mul(0x1.8469898cc518p-53, jt), ps = m::mul(-0x1.fc8f8cbb5bf6cp-102, jt);
+    pl = sum(fh, fl, pl, ps, &ps);
+    ph = m::fasttwosum(ph, pl, &pl);
+    pl = m::fasttwosum(pl, ps, &ps);
+    ph = m::fasttwosum(ph, pl, &pl);
+    pl = m::fasttwosum(pl, ps, &ps);
+    u64 tu = B(pl);
+    i64 e = (i64)((tu >> 52) & 0x7ff) - 1023;
+    e = 52 - (107 + e);
+    e = e < 0 ? 0 : e;
+    e = e > 52 ? 52 : e;
+    u64 mm = ((u64)1 << 52) - ((u64)1 << e);
+    e = (e == 0) ? 64 : e;
+    if (!((tu + ((u64)1 << (e - 1))) & mm)) {
+      if (x == 0x1.ffffffffffdc0p-1) return m::add(0x1.8000000000024p-22, 0x1p-76);
+      if (x == 0x1.53ea6c7255e88p-4) return m::add(0x1.7cdacb6bbe707p+0, 0x1p-54);
+      if (x == 0x1.fd737be914578p-11) return m::add(0x1.91e006d41d8d8p+0, 0x1.8p-53);
+      if (x == 0x1.fffffffffff70p-1) return m::add(0x1.8000000000009p-23, 0x1p-77);
+      if (x == 0x1.390e6939cd1a6p-5) return m::sub(0x1.8856a5d3296a4p+0, 0x1p-109);
+      u64 w = B(ps);
+      if ((w ^ tu) >> 63) tu--; else tu++;
+      pl = D(tu);
+    }
+    return m::add(ph, pl);
+  }
+  static __device__ double acos(double x) {
+    u64 ixu = B(x);
+    u64 ax = ixu << 1;
+    double t, z, zl, jd, f0h, f0l, eps;
+    if (ax > 0x7fc0000000000000ull) {
+      i64 k = (i64)(ixu >> 63);
+      f0h = k ? 0x1.921fb54442d18p+1 : 0.0;
+      f0l = k ? 0x1.1a62633145c07p-53 : 0.0;
+      if (ax >= 0x7fe0000000000000ull) {
+        if (ax == 0x7fe0000000000000ull) return m::add(f0h, f0l);
+        if (ax > 0xffe0000000000000ull) return m::add(x, x);
+        return QNAN;
+      }
+      t = m::sub(2, m::mul(2, fabs(x)));
+      jd = roundeven_finite(m::mul(t, 0x1p5));
+      z = copysign(sqrt_(t), x);
+      zl = m::mul(m::fma(z, z, -t), m::mul(m::div(-0.5, t), z));
+      t = m::sub(m::mul(0.25, t), m::mul(jd, 0x1p-7));
+      eps = m::add(m::mul(fabs(m::mul(z, t)), 0x1.8cp-52), 0x1p-105);
+    } else {
+      f0h = 0x1.921fb54442d18p+0;
+      f0l = 0x1.1a62633145c07p-54;
+      if (ax <= 0x7e00000000000000ull) {
+        double v = (ax <= 0x791967670d2e8fe8ull) ? 0 : m::mul(m::mul(x, x), m::mul(-0x1.5555555555555p-3, x));
+        double h, w;
+        h = m::fasttwosum(f0h, -x, &w);
+        double l = m::add(v, m::add(w, f0l));
+        double lb = m::add(h, m::sub(l, 0x1.34p-79)), ub = m::add(h, m::add(l, 0x1.34p-79));
+        if (lb != ub) return refine(x, lb);
+        return lb;
+      }
+      t = m::mul(x, x);
+      jd = roundeven_finite(m::mul(t, 0x1p7));
+      t = m::fma(x, x, m::mul(-0x1p-7, jd));
+      z = -x;
+      zl = 0;
+      eps = m::mul(m::mul(z, t), 0x1.81p-52);
+    }
+    i64 j = (i64)jd;
+    const double *c = acos_cc[j];
+    double t2 = m::mul(t, t);
+    double d = m::mul(t, m::add(m::add(c[2], m::mul(t, c[3])), m::mul(t2, m::add(m::add(c[4], m::mul(t, c[5])), m::mul(t2, m::add(c[6], m::mul(t, c[7])))))));
+    double fh = c[0], fl = m::add(c[1], d);
+    fh = muldd(z, zl, fh, fl, &fl);
+    fh = fastsum(f0h, f0l, fh, fl, &fl);
+    double lb = m::add(fh, m::sub(fl, eps)), ub = m::add(fh, m::add(fl, eps));
+    if (lb != ub) return refine(x, lb);
+    return lb;
+  }
+};
+/* Interval64.acos: invalid on a NaN endpoint, else [acosLo hi, acosHi lo] with the clamps
+   (x < -1: pi.lo / pi.hi; 1 < x: 0) of Interval64/Asin.lean; pi = [0x400921FB54442D18, ...19] */
+__device__ __forceinline__ iv iv_acos(iv a) {
+  if (isn(a.lo) || isn(a.hi)) return mk(QNAN, QNAN);
+  double lo = (a.hi < -1) ? D(0x400921FB54442D18ull) : (1 < a.hi) ? 0.0 : MA<0>::acos(a.hi);
+  double hi = (a.lo < -1) ? D(0x400921FB54442D19ull) : (1 < a.lo) ? 0.0 : MA<1>::acos(a.lo);
+  return mk(lo, hi);
+}
 __device__ __forceinline__ iv iv_atan(iv a) {
   if (isn(a.lo) || isn(a.hi)) return mk(QNAN, QNAN);
   return mk(M<0>::atan(a.lo), M<1>::atan(a.hi));
@@ -288,7 +433,7 @@ __device__ __forceinline__ int goal_ok(const AtomG &A, iv F) {
 __device__ __forceinline__ double midF(double lo, double hi) { return __dadd_rn(__dmul_rn(lo, 0.5), __dmul_rn(hi, 0.5)); }
 
 /* register k (eval_tape); 0 on an operation this kernel does not implement (the host only sends
-   atoms whose tapes have ops 0-8, 10, 11 and fn 4 = atan) */
+   atoms whose tapes have ops 0-8, 10, 11 and fn 4 = atan, 12 = acos) */
 __device__ __forceinline__ int eval_reg(const u32 *code, const double *K, const iv *E, u32 d, iv *R, u32 k) {
   u32 op = code[3 * k], a = code[3 * k + 1], b = code[3 * k + 2];
   switch (op) {
@@ -301,7 +446,7 @@ __device__ __forceinline__ int eval_reg(const u32 *code, const double *K, const 
     case 6: R[k] = iv_pown(R[a], b); break;
     case 7: R[k] = iv_mul(R[a], iv_inv(R[b])); break;
     case 8: R[k] = iv_sqrtI(R[a]); break;
-    case 9: if (b == 4) { R[k] = iv_atan(R[a]); break; } return 0;
+    case 9: if (b == 4) { R[k] = iv_atan(R[a]); break; } if (b == 12) { R[k] = iv_acos(R[a]); break; } return 0;
     case 10: R[k] = iv_abs(R[a]); break;
     case 11: R[k] = iv_inv(R[a]); break;
     default: return 0;

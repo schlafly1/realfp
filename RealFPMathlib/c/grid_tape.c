@@ -857,7 +857,7 @@ static double now_s(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &
 
 /* ---- GPU check (`rfg_gpu_check_v`) ----
    The walk is the CPU walk above; natural / centred leaves of atoms whose tapes the kernel
-   implements (ops 0-8, 10, 11, atan) are not evaluated in place but appended to the thread's
+   implements (ops 0-8, 10, 11, atan, acos) are not evaluated in place but appended to the thread's
    batch (box and atom), and a full batch is evaluated by the GPU kernel (grid_gpu_kernel.cu, a
    port of eval_reg / leaf_nat_val / leaf_cen_val / goal_ok). The check holds iff every leaf
    holds, so deferring the leaves gives the same conjunction; an unsupported or failed GPU run
@@ -953,7 +953,7 @@ static int gpu_capable(const struct atom_s *X) {
   if (X->n > RFG_MAXREG) return 0;
   for (uint32_t k = 0; k < X->n; k++) {
     uint32_t op = X->code[3 * k], b = X->code[3 * k + 2];
-    if (op == 12 || (op == 9 && b != 4) || op > 12) return 0;
+    if (op == 12 || (op == 9 && b != 4 && b != 12) || op > 12) return 0;   /* fn 4 atan, 12 acos */
   }
   return X->cenReg[0] != NULL || X->n == 0;
 }

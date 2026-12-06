@@ -4,10 +4,10 @@ import RealFPGridNative.Disj
 
 `gpuCheckV` is `checkGridVImpl` (`RealFPGridNative/Disj.lean`) with the C call replaced by
 `gpuCheckTapeV` (`rfg_gpu_check_v` in `c/grid_tape.c`): the same certificate walk, but the
-natural / centred leaves of atoms built from `+ - * / neg pow sqrt abs inv atan` are evaluated in
+natural / centred leaves of atoms built from `+ - * / neg pow sqrt abs inv atan acos` are evaluated in
 batches by a CUDA kernel (`c/grid_gpu_kernel.cu`, compiled with NVRTC at run time; exact directed
 rounding with the `__dadd_rd`-style intrinsics, `-fmad=false -ftz=false`, no fast math, CORE-MATH's
-`cr_atan` ported operation by operation). Without a usable GPU it is the CPU check.
+`cr_atan` and `cr_acos` ported operation by operation). Without a usable GPU it is the CPU check.
 
 **Trust.** `gpuCheckTapeV` is an `opaque` external function, so the kernel knows nothing about
 its value, and `native_decide` on `gpuCheckV … = true` proves only that the compiled code
