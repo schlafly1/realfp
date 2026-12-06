@@ -409,8 +409,8 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       does not implement (registered extension functions)"
     let path ← relPath p
     IO.FS.writeFile path prob
-    throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); note: \
-      realfp-grid does not search format 4 yet (the built-in search does)"
+    throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); search it with \
+      realfp-grid prove {path} -o CERT [--no-mono], then (cert := \"CERT\")"
   if cfg.explore then
     throwError "interval_grid: (explore := true) is not available for disjunctions / (mono := true)"
   if cfg.use?.isSome then

@@ -16,6 +16,7 @@ fi
 "$CXX" $CFL -c src/problem.cpp -o build/problem.o
 "$CXX" $CFL -c src/cpu.cpp -o build/cpu.o
 "$CXX" $CFL -c src/main.cpp -o build/main.o
+"$CXX" $CFL -c src/disj.cpp -o build/disj.o
 if [ -n "$NVCC" ]; then
   CUDADIR=$(dirname "$(dirname "$NVCC")")
   { echo 'static const char *RFG_OPS_HPP = R"RFG('; cat src/ops.hpp; echo ')RFG";'
@@ -24,11 +25,11 @@ if [ -n "$NVCC" ]; then
   # (__dadd_rd ...) are exact regardless, but plain operations (midpoints) must round like the checker
   "$NVCC" -O3 -std=c++17 -arch="$ARCH" -fmad=false -ftz=false -prec-div=true -prec-sqrt=true \
     -Ibuild -c src/gpu.cu -o build/gpu.o
-  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/gpu.o -o build/realfp-grid \
+  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/disj.o build/gpu.o -o build/realfp-grid \
     -L"$CUDADIR/lib64" -lcudart -lnvrtc -lcuda -lm -Wl,-rpath,"$CUDADIR/lib64"
   echo "built grid/build/realfp-grid (CPU + CUDA)"
 else
   "$CXX" $CFL -c src/nogpu.cpp -o build/nogpu.o
-  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/nogpu.o -o build/realfp-grid -lm
+  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/disj.o build/nogpu.o -o build/realfp-grid -lm
   echo "built grid/build/realfp-grid (CPU only)"
 fi

@@ -150,6 +150,7 @@ static void usage() {
     "usage: realfp-grid info\n"
     "       realfp-grid prove PROBLEM -o CERT [--engine auto|cpu|gpu|gpu32|gpu64] [--depth N]\n"
     "                         [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]\n"
+    "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
     "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n");
   exit(2);
@@ -166,6 +167,55 @@ static Engine *pick(const std::string &eng, const Problem &P, const Opts &o) {
 
 static void print_box(const Problem &P, const double *b) {
   for (uint32_t j = 0; j < P.d; j++) printf("%s[%.17g, %.17g]", j ? " x " : "", b[2 * j], b[2 * j + 1]);
+}
+
+/* prove on a version-4 problem (format-4 certificate): CPU search (disj.cpp). Options as for
+   prove, plus --face-cap N, --no-mono, --par K; --engine is accepted (gpu: CPU for now). */
+static int prove_v4(int argc, char **argv) {
+  const char *pf = argv[2], *out = nullptr;
+  OptsV o; std::string eng = "auto";
+  for (int i = 3; i < argc; i++) {
+    std::string a = argv[i];
+    auto val = [&]() -> const char * { if (i + 1 >= argc) usage(); return argv[++i]; };
+    if (a == "-o") out = val();
+    else if (a == "--engine") eng = val();
+    else if (a == "--depth") o.maxDepth = atoi(val());
+    else if (a == "--max-boxes") o.maxBoxes = strtoull(val(), nullptr, 10);
+    else if (a == "--threads") o.threads = atoi(val());
+    else if (a == "--face-cap") o.faceCap = strtoull(val(), nullptr, 10);
+    else if (a == "--no-mono") o.mono = false;
+    else if (a == "--par") o.par = atoi(val());
+    else if (a == "--cap") val();
+    else if (a == "-v") o.verbose = true;
+    else usage();
+  }
+  if (!out) usage();
+  Problem4 P; std::string err;
+  if (!read_problem4(pf, P, err)) { fprintf(stderr, "realfp-grid: %s\n", err.c_str()); return 2; }
+  if (o.maxDepth <= 0) o.maxDepth = std::min(1000, 30 * (int)P.d);
+  if (o.faceCap == 0) o.faceCap = 128;
+  double t0 = now();
+  std::string hex; StatsV st;
+  int r = search_v4(P, o, hex, st);
+  double t1 = now();
+  if (r != 0) {
+    printf("FAIL: no format-4 certificate within depth %d / %llu boxes (cpu-fp64, %.3f s, %llu boxes evaluated)\n",
+           o.maxDepth, (unsigned long long)o.maxBoxes, t1 - t0, (unsigned long long)st.boxes);
+    return 1;
+  }
+  std::string per;
+  for (size_t j = 0; j < st.perAtom.size(); j++) per += (j ? ", " : "") + std::to_string(st.perAtom[j]);
+  char info[768];
+  snprintf(info, sizeof info, "engine cpu-fp64 (format 4), %llu boxes evaluated, certificate %llu hex / %llu leaves "
+           "(%llu centred, %llu second order; per disjunct [%s]), %llu monotonicity nodes, %.3f s",
+           (unsigned long long)st.boxes, (unsigned long long)hex.size(), (unsigned long long)st.leaves,
+           (unsigned long long)st.cen, (unsigned long long)st.q2, per.c_str(), (unsigned long long)st.mono, t1 - t0);
+  FILE *f = fopen(out, "wb");
+  if (!f) { fprintf(stderr, "realfp-grid: cannot write %s\n", out); return 2; }
+  fprintf(f, "# realfp-grid certificate v4\n# problem fnv %016llx\n# %s\n%s\n", (unsigned long long)P.fnv, info, hex.c_str());
+  fclose(f);
+  printf("OK: %s -> %s\n", info, out);
+  return 0;
 }
 
 int main(int argc, char **argv) {
@@ -192,6 +242,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc < 3) usage();
+  if (mode == "prove" && is_problem4(argv[2])) return prove_v4(argc, argv);
   const char *pf = argv[2], *out = nullptr;
   Opts o; std::string eng = "auto"; int K = -1; bool mx = false; double tol = 0, tmax = 0;
   for (int i = 3; i < argc; i++) {

@@ -227,3 +227,33 @@ struct CpuEngine : Engine {
 };
 
 Engine *make_cpu(const Problem &P, const Opts &o) { return new CpuEngine(P, o); }
+
+/* ---- format 4: one atom's leaf and monotonicity tests (the checker's leaf_nat_ok,
+   leaf_cen_ok, leaf_q2_ok and mono_ok in RealFPMathlib/c/grid_tape.c) ---- */
+struct AtomCpu : AtomEval {
+  CpuEngine E;
+  explicit AtomCpu(const Problem &P) : E(P, Opts()) {}
+  uint32_t nregs() const override { return E.P.n(); }
+  bool nat(const double *box, void *R) const override { return E.ok(E.eval1(box, 1, 0, (IVT<double> *)R)); }
+  bool cen(const double *box, void *R) const override { return E.ok(E.cen1(box, 1, 0, (IVT<double> *)R)); }
+  bool q2(const double *box, void *R) const override {
+    return E.P.fmt3 && E.ok(E.q2_1(box, 1, 0, (IVT<double> *)R));
+  }
+  int mono_sign(const double *box, uint32_t i, void *Rv) const override {
+    const Problem &P = E.P;
+    IVT<double> *R = (IVT<double> *)Rv;
+    uint32_t top = P.outs[1 + i];
+    for (uint32_t k = 0; k < P.ncond(); k++) top = std::max(top, P.conds[2 * k + 1]);
+    IVT<double> X[RFG_MAXD];
+    for (uint32_t j = 0; j < P.d; j++) { X[j].lo = box[2 * j]; X[j].hi = box[2 * j + 1]; }
+    tape_eval<C64>(P.code.data(), top + 1, E.K.data(), X, P.d, R);
+    for (uint32_t k = 0; k < P.ncond(); k++)
+      if (!cond_ok<C64>(P.conds[2 * k], R[P.conds[2 * k + 1]])) return 0;
+    IVT<double> D = R[P.outs[1 + i]];
+    if (isn_(D.lo) || isn_(D.hi)) return 0;
+    if (0.0 <= D.lo) return 1;
+    if (D.hi <= 0.0) return -1;
+    return 0;
+  }
+};
+AtomEval *make_atom_cpu(const Problem &P) { return new AtomCpu(P); }

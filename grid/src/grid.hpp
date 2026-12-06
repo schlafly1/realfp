@@ -69,3 +69,36 @@ struct Engine {
 Engine *make_cpu(const Problem &P, const Opts &o);
 Engine *make_gpu(const Problem &P, const Opts &o, bool fp32);   /* nullptr if no GPU */
 bool gpu_available(std::string &desc);
+
+/* ---- format 4 (disjunctions, monotonicity nodes; docs/GPU.md) ----
+   One Problem per atom (disjunct), fmt2 always set (fmt3 when its ord >= 2), sharing d and the
+   box. AtomEval runs the checker's leaf tests and the monotonicity test on one box given as
+   interleaved lo, hi pairs (box[2j], box[2j + 1]). */
+struct Problem4 {
+  uint32_t d = 0;
+  double lo[RFG_MAXD], hi[RFG_MAXD];
+  std::vector<Problem> atoms;
+  std::vector<uint32_t> ord;
+  uint64_t fnv = 0;
+};
+bool read_problem4(const char *path, Problem4 &P, std::string &err);
+bool is_problem4(const char *path);
+
+struct AtomEval {
+  virtual ~AtomEval() {}
+  virtual uint32_t nregs() const = 0;
+  virtual bool nat(const double *box, void *R) const = 0;      /* natural enclosure proves the goal */
+  virtual bool cen(const double *box, void *R) const = 0;      /* centred form */
+  virtual bool q2(const double *box, void *R) const = 0;       /* second order (ord >= 2 only) */
+  /* monoOK sign: +1 (d/dx_i >= 0), -1 (<= 0), 0 (no sign, or a side condition of f fails) */
+  virtual int mono_sign(const double *box, uint32_t i, void *R) const = 0;
+};
+AtomEval *make_atom_cpu(const Problem &P);
+
+struct OptsV {
+  int maxDepth = 0; uint64_t maxBoxes = 0; uint64_t faceCap = 128; bool mono = true;
+  int threads = 0; int par = 6; uint64_t seqBoxes = 50000; bool verbose = false;
+};
+struct StatsV { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0; std::vector<uint64_t> perAtom; };
+/* 0: ok (hex set), 1: no certificate */
+int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);

@@ -103,3 +103,96 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   }
   return true;
 }
+
+/* Version 4 (RealFPGridNative/Disj.lean, problemTextV; `interval_grid` on a disjunction or with
+   (mono := true)):
+     realfp-grid-problem 4
+     d <d>   box <lo> <hi> (d lines)
+     atoms <k>
+     then per atom: goal le|ge <c bits>   ord <n>   consts <m> ...   tape <n> ...
+                    outs <d+1 (ord < 2) or 1+d+d^2 (ord >= 2)> <registers>
+                    econds <e>   conds <k> <kind register>...
+   (ord < 2: every condition is one of f; ord >= 2: the first e are those of f.) */
+bool is_problem4(const char *path) {
+  std::ifstream f(path, std::ios::binary);
+  std::string a, b;
+  if (!(f >> a >> b)) return false;
+  return a == "realfp-grid-problem" && b == "4";
+}
+
+bool read_problem4(const char *path, Problem4 &P, std::string &err) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) { err = std::string("cannot open ") + path; return false; }
+  std::stringstream ss; ss << f.rdbuf();
+  std::string text = ss.str();
+  uint64_t h = 14695981039346656037ull;
+  for (unsigned char ch : text) { h ^= ch; h *= 1099511628211ull; }
+  P.fnv = h;
+  std::istringstream in(text);
+  std::string line, tok;
+  std::vector<std::string> t;
+  while (std::getline(in, line)) {
+    if (!line.empty() && line[0] == '#') continue;
+    std::istringstream ls(line);
+    while (ls >> tok) t.push_back(tok);
+  }
+  size_t i = 0; bool ok = true;
+  auto next = [&]() -> std::string { if (i < t.size()) return t[i++]; ok = false; return ""; };
+  if (next() != "realfp-grid-problem" || next() != "4") { err = "not a version-4 problem file"; return false; }
+  if (next() != "d") { err = "expected d"; return false; }
+  P.d = (uint32_t)atoi(next().c_str());
+  if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1..16"; return false; }
+  for (uint32_t j = 0; j < P.d; j++) {
+    if (next() != "box") { err = "expected box"; return false; }
+    P.lo[j] = from_hex(next(), ok); P.hi[j] = from_hex(next(), ok);
+  }
+  if (next() != "atoms") { err = "expected atoms"; return false; }
+  int na = atoi(next().c_str());
+  if (na <= 0 || na > 64) { err = "atoms must be 1..64"; return false; }
+  for (int a = 0; a < na; a++) {
+    Problem A; A.d = P.d; A.fmt2 = true; A.fnv = P.fnv;
+    for (uint32_t j = 0; j < P.d; j++) { A.lo[j] = P.lo[j]; A.hi[j] = P.hi[j]; }
+    if (next() != "goal") { err = "expected goal"; return false; }
+    std::string g = next();
+    if (g == "le") A.upper = true; else if (g == "ge") A.upper = false; else { err = "goal le|ge"; return false; }
+    A.c = from_hex(next(), ok);
+    if (next() != "ord") { err = "expected ord"; return false; }
+    uint32_t ord = (uint32_t)atoi(next().c_str());
+    A.fmt3 = ord >= 2;
+    if (next() != "consts") { err = "expected consts"; return false; }
+    int m = atoi(next().c_str());
+    if (m < 0) { err = "bad consts"; return false; }
+    for (int j = 0; j < m; j++) { A.k.push_back(from_hex(next(), ok)); A.k.push_back(from_hex(next(), ok)); }
+    if (next() != "tape") { err = "expected tape"; return false; }
+    int n = atoi(next().c_str());
+    if (n <= 0 || n > 4096) { err = "tape length must be 1..4096"; return false; }
+    for (int j = 0; j < 3 * n; j++) A.code.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+    if (next() != "outs") { err = "expected outs"; return false; }
+    int no = atoi(next().c_str());
+    int want = A.fmt3 ? 1 + (int)P.d + (int)(P.d * P.d) : (int)P.d + 1;
+    if (no != want) { err = "outs: d + 1 (ord < 2) or 1 + d + d^2 registers"; return false; }
+    for (int j = 0; j < no; j++) A.outs.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+    if (next() != "econds") { err = "expected econds"; return false; }
+    int ne = atoi(next().c_str());
+    if (next() != "conds") { err = "expected conds"; return false; }
+    int nc = atoi(next().c_str());
+    if (nc < 0 || nc > 4096 || ne < 0 || ne > nc) { err = "bad conds"; return false; }
+    A.necond = (uint32_t)ne;
+    for (int j = 0; j < 2 * nc; j++) A.conds.push_back((uint32_t)strtoul(next().c_str(), nullptr, 10));
+    if (!ok) { err = "malformed problem file"; return false; }
+    for (uint32_t r : A.outs) if (r >= (uint32_t)n) { err = "bad output register"; return false; }
+    for (int j = 0; j < nc; j++)
+      if (A.conds[2 * j] > 2 || A.conds[2 * j + 1] >= (uint32_t)n) { err = "bad condition"; return false; }
+    for (int k = 0; k < n; k++) {
+      uint32_t op = A.code[3 * k], x = A.code[3 * k + 1], y = A.code[3 * k + 2];
+      if (op > 12 || (op == 1 && x >= (uint32_t)m) || (op >= 2 && op <= 12 && x >= (uint32_t)k) ||
+          (((op >= 2 && op <= 4) || op == 7 || op == 12) && y >= (uint32_t)k) || (op == 9 && y > 12)) {
+        err = "bad tape instruction"; return false;
+      }
+    }
+    P.atoms.push_back(std::move(A));
+    P.ord.push_back(ord);
+  }
+  if (!ok) { err = "malformed problem file"; return false; }
+  return true;
+}
