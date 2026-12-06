@@ -5,7 +5,7 @@
 #include <vector>
 
 #define RFG_MAXD 16
-#define RFG_MAXT 1024   /* tape instructions (the Lean side allows 4096; GPU local memory) */
+#define RFG_MAXT 4096   /* tape instructions (as the Lean side and the C checker, RFG_MAXREG) */
 
 struct Problem {
   uint32_t d = 0;
