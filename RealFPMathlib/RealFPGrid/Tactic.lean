@@ -427,7 +427,11 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   if let some cp := certPath? then
     if ← cp.pathExists then
       let (kk, line) ← readCert cp
-      if kk == some key && !line.isEmpty then hex? := some line; how := s!"cache {cp}"
+      -- the tactic's own cache key, or the plain problem fnv of a `realfp-grid prove` output
+      -- (any certificate is checked below, so the key only guards against stale files)
+      let toolKey := prob?.map fun p => hexU64 (fnv p)
+      if (kk == some key || (toolKey.isSome && kk == toolKey)) && !line.isEmpty then
+        hex? := some line; how := s!"cache {cp}"
       else logInfo m!"interval_grid: {cp} was made for another problem (fnv {kk}, now {key}); searching again"
   let t0 ← IO.monoMsNow
   if hex?.isNone && cfg.tool != `none then
