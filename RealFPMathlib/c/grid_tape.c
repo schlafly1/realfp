@@ -33,6 +33,8 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <time.h>
 
 double iv64_dir_add_down(double a, double b);
 double iv64_dir_add_up(double a, double b);
@@ -301,6 +303,9 @@ struct atom_s {
   const uint32_t *code; uint32_t n; const double *k; size_t nk;
   const uint32_t *outs; const uint32_t *conds; uint32_t ncond, ncondAll;
   int upper; uint64_t c; uint32_t ord;     /* second-order leaves iff ord >= 2 */
+  /* centred leaves: for centring level i, the registers (ascending) that outs[0], outs[1+i] and
+     the first ncond side conditions depend on (NULL: evaluate the whole prefix) */
+  uint32_t *cenReg[RFG_MAXD]; uint32_t cenN[RFG_MAXD];
 };
 
 typedef struct {
@@ -320,15 +325,16 @@ typedef struct {
   /* format 4 (`checkGridV`, disjunctions and monotonicity nodes): per-atom tapes, selected into
      the fields above by `sel_atom` before every leaf or mono test */
   const struct atom_s *atoms; uint32_t natoms;
+  uint32_t *const *cenReg; const uint32_t *cenN; /* of the selected atom (format 4), or NULL */
   uint32_t ord, wk, wd;                     /* ord of the selected atom; index widths */
   iv env[RFG_MAXD];
   iv reg[RFG_MAXREG];
 } st_t;
 
-/* evalFE env fe for every register 0..upto on the tape (0 on an unknown opcode) */
-static int eval_tape(st_t *S, uint32_t upto) {
+/* register k of evalFE env fe (its operands already computed; 0 on an unknown opcode) */
+static inline int eval_reg(st_t *S, uint32_t k) {
   iv *R = S->reg;
-  for (uint32_t k = 0; k <= upto; k++) {
+  {
     uint32_t op = S->code[3 * k], a = S->code[3 * k + 1], b = S->code[3 * k + 2];
     switch (op) {
       case 0: { iv z = {0.0, 0.0}; R[k] = a < S->d ? S->env[a] : z; break; }  /* env.getD a zeroI */
@@ -356,6 +362,19 @@ static int eval_tape(st_t *S, uint32_t upto) {
       default: return 0;
     }
   }
+  return 1;
+}
+
+/* evalFE env fe for every register 0..upto on the tape (0 on an unknown opcode) */
+static int eval_tape(st_t *S, uint32_t upto) {
+  for (uint32_t k = 0; k <= upto; k++) if (!eval_reg(S, k)) return 0;
+  return 1;
+}
+
+/* the registers in list L (ascending, closed under operands): every value read is computed as
+   by eval_tape, so these registers get exactly the values eval_tape gives them */
+static int eval_list(st_t *S, const uint32_t *L, uint32_t n) {
+  for (uint32_t t = 0; t < n; t++) if (!eval_reg(S, L[t])) return 0;
   return 1;
 }
 
@@ -421,7 +440,7 @@ static int leaf_cen_ok(st_t *S) {
     uint32_t top = S->outs[0];
     for (uint32_t j = 0; j <= S->d; j++) if (S->outs[j] > top) top = S->outs[j];
     for (uint32_t j = 0; j < S->ncond; j++) if (S->conds[2 * j + 1] > top) top = S->conds[2 * j + 1];
-    if (!eval_tape(S, top)) { ok = 0; break; }
+    if (!(S->cenReg ? eval_list(S, S->cenReg[i], S->cenN[i]) : eval_tape(S, top))) { ok = 0; break; }
     /* cenOKF env e i m (i < env.length holds) */
     int c = 1;
     for (uint32_t j = 0; j < S->ncond && c; j++) {
@@ -775,6 +794,37 @@ static inline void sel_atom(st_t *S, uint32_t j) {
   S->code = A->code; S->n = A->n; S->k = A->k; S->nk = A->nk;
   S->outs = A->outs; S->conds = A->conds; S->ncond = A->ncond; S->ncondAll = A->ncondAll;
   S->upper = A->upper; S->c = A->c; S->ord = A->ord; S->fmt3 = A->ord >= 2;
+  S->cenReg = A->cenReg[0] ? A->cenReg : NULL; S->cenN = A->cenN;
+}
+
+/* cenReg / cenN of an atom (after validation): dependency closure of outs[0], outs[1+i] and the
+   first ncond conditions. 0 if out of memory (then the caller fails the check). */
+static int cen_lists(struct atom_s *X, uint32_t d) {
+  uint8_t *need = (uint8_t *)malloc(X->n);
+  if (!need) return 0;
+  for (uint32_t i = 0; i < d; i++) {
+    memset(need, 0, X->n);
+    need[X->outs[0]] = 1; need[X->outs[1 + i]] = 1;
+    for (uint32_t j = 0; j < X->ncond; j++) need[X->conds[2 * j + 1]] = 1;
+    uint32_t cnt = 0;
+    for (uint32_t k = X->n; k-- > 0;) {
+      if (!need[k]) continue;
+      cnt++;
+      uint32_t op = X->code[3 * k], a = X->code[3 * k + 1], b = X->code[3 * k + 2];
+      if (op >= 2 && op <= 12) need[a] = 1;                          /* operand a (k > a) */
+      if ((op >= 2 && op <= 4) || op == 7 || op == 12) need[b] = 1;   /* operand b */
+    }
+    X->cenReg[i] = (uint32_t *)malloc(sizeof(uint32_t) * (cnt ? cnt : 1));
+    if (!X->cenReg[i]) { free(need); return 0; }
+    X->cenN[i] = 0;
+    for (uint32_t k = 0; k < X->n; k++) if (need[k]) X->cenReg[i][X->cenN[i]++] = k;
+  }
+  free(need);
+  return 1;
+}
+static void cen_free(struct atom_s *A, size_t na, uint32_t d) {
+  for (size_t a = 0; a < na; a++)
+    for (uint32_t i = 0; i < d; i++) { free(A[a].cenReg[i]); A[a].cenReg[i] = NULL; }
 }
 
 /* readBits: w bits from S->pos, most significant first */
@@ -914,6 +964,30 @@ static int topV(st_t *S, uint32_t l, uint32_t cut, int act, tasks_t *T) {
   return ok;
 }
 
+/* Profiling only (RFG_PROFILE set): count the leaves / mono nodes of a format-4 subtree (bits
+   only, like skipV) and time the phases on stderr. Never changes a result. */
+static size_t countV(const st_t *S, size_t pos, int focused, size_t *leaves, size_t *monos) {
+  if (bit_at(S, pos)) return countV(S, countV(S, pos + 1, focused, leaves, monos), focused, leaves, monos);
+  int b1 = bit_at(S, pos + 1), b2 = bit_at(S, pos + 2);
+  pos += 3 + (focused ? 0 : S->wk);
+  if (!(b1 && b2)) { (*leaves)++; return pos; }
+  (*monos)++;
+  return countV(S, pos + S->wd + 1, 1, leaves, monos);
+}
+/* Scheduling only: the number of split nodes at each depth (relative, < 64) of a format-4
+   subtree, bits only (mono nodes keep the depth, as in walkV). */
+static size_t levelsV(const st_t *S, size_t pos, int focused, uint32_t l, size_t *cnt) {
+  if (bit_at(S, pos)) {
+    if (l < 64) cnt[l]++;
+    return levelsV(S, levelsV(S, pos + 1, focused, l + 1, cnt), focused, l + 1, cnt);
+  }
+  int b1 = bit_at(S, pos + 1), b2 = bit_at(S, pos + 2);
+  pos += 3 + (focused ? 0 : S->wk);
+  if (!(b1 && b2)) return pos;
+  return levelsV(S, pos + S->wd + 1, 1, l, cnt);
+}
+static double now_s(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
+
 static uint32_t wOf(uint32_t n) { uint32_t w = 0; if (n <= 1) return 0; n -= 1; while (n) { w++; n >>= 1; } return w; }
 
 /* @[extern "rfg_check_v"] opaque checkTapeVExt (codes : @& Array ByteArray)
@@ -992,18 +1066,47 @@ LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
   const double *bx = lean_float_array_cptr(box);
   for (uint32_t j = 0; j < d; j++) { S.env[j].lo = bx[2 * j]; S.env[j].hi = bx[2 * j + 1]; }
   S.pos = 0;
+  for (size_t a = 0; a < na; a++) for (uint32_t i = 0; i < RFG_MAXD; i++) A[a].cenReg[i] = NULL;
+  int nopr = getenv("RFG_NOPRUNE") != NULL;                /* tuning / A-B testing only */
+  if (!nopr)
+    for (size_t a = 0; a < na; a++)
+      if (!cen_lists(&A[a], d)) { cen_free(A, na, d); return 0; }
   sel_atom(&S, 0);
   int a0 = act == 0 ? -1 : (int)(act - 1);
   int nt = n_threads();
-  if (nt == 1 || S.slen < 4096) return (uint8_t)walkV(&S, l0, a0);
+  int prof = getenv("RFG_PROFILE") != NULL;
+  double t0 = 0;
+  if (prof) {
+    size_t lv = 0, mn = 0;
+    t0 = now_s();
+    size_t end = countV(&S, 0, a0 >= 0, &lv, &mn);
+    fprintf(stderr, "rfg_check_v profile: %zu hex digits, %zu bits read, %zu leaves, %zu mono nodes; bit walk (1 thread) %.3f s\n",
+            S.slen, end, lv, mn, now_s() - t0);
+    t0 = now_s();
+  }
+  if (nt == 1 || S.slen < 4096) {
+    int r = walkV(&S, l0, a0);
+    if (prof) fprintf(stderr, "rfg_check_v profile: serial check %.3f s -> %d\n", now_s() - t0, r);
+    cen_free(A, na, d);
+    return (uint8_t)r;
+  }
   uint32_t cut = 0; while ((1u << cut) < 64u * (unsigned)nt && cut < 24) cut++;
   uint32_t L = 0; while (L < 62 && (4 * (uint64_t)S.slen >> (L + 1)) != 0) L++;
   if (L >= 6 && L - 6 > cut) cut = L - 6;
   if (cut > 24) cut = 24;
   const char *ce = getenv("RFG_CUT");
   if (ce) { long v = atol(ce); if (v >= 0 && v <= 40) cut = (uint32_t)v; }
+  else if (!getenv("RFG_FIXEDCUT")) {
+    /* lopsided trees: the first depth with at least 256 subtrees per thread (at most 2^20) */
+    size_t cnt[64] = {0};
+    levelsV(&S, 0, a0 >= 0, 0, cnt);
+    uint32_t c = 0;
+    while (c < 40 && cnt[c] < 256u * (size_t)nt && cnt[c + 1] != 0 && cnt[c + 1] <= (1u << 20)) c++;
+    cut = c;
+  }
   tasks_t T = {NULL, 0, 0};
   int ok = topV(&S, l0, l0 + cut, a0, &T);
+  double t1 = prof ? now_s() : 0;
   if (ok && T.n > 0) {
     size_t next = 0; int fail = 0;
     lean_mark_mt((lean_object *)fns); lean_mark_mt((lean_object *)atan2fn);
@@ -1016,6 +1119,9 @@ LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
     for (int j = 0; j < started; j++) pthread_join(th[j], NULL);
     ok = !fail && next >= T.n;
   }
+  if (prof) fprintf(stderr, "rfg_check_v profile: top (serial, cut %u) %.3f s, %zu tasks, %d threads %.3f s -> %d\n",
+                    cut, t1 - t0, T.n, nt, now_s() - t1, ok);
   free(T.t);
+  cen_free(A, na, d);
   return (uint8_t)ok;
 }
