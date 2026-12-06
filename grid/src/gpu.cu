@@ -189,6 +189,26 @@ static std::string jit_source(const Problem &P, bool fp32) {
   }
   s << "  uint32_t vi = L % p.d;\n  double m = midF(box[(2 * vi) * n + i], box[(2 * vi + 1) * n + i]);\n"
        "  if (L >= maxLevel || isn_(m)) atomicMin(failAt, (unsigned long long)i);\n  fl[i] = 1; flb[i] = 1;\n}\n";
+  /* format 4: the first leaf test that holds (0 none, 1 natural, 2 centred, 3 second order) */
+  s << "extern \"C\" __global__ void __launch_bounds__(" << TPB << ") k_leaf_jit(Par p, uint64_t n, const double *box, uint8_t *code) {\n"
+       "  uint64_t i = blockIdx.x * (uint64_t)blockDim.x + threadIdx.x;\n  if (i >= n) return;\n"
+       "  IVT<T> F = jit_f(box, n, i, false);\n"
+       "  if (leaf_ok<R>(p, F)) { code[i] = 1; return; }\n";
+  if (P.fmt2) {
+    s << "  {\n    IVT<T> X[" << P.d << "]; double blo[" << P.d << "], bhi[" << P.d << "];\n"
+         "    for (uint32_t j = 0; j < " << P.d << "; j++) { blo[j] = box[(2 * j) * n + i]; bhi[j] = box[(2 * j + 1) * n + i];\n"
+         "      X[j].lo = R::lo_of(blo[j]); X[j].hi = R::hi_of(bhi[j]); }\n"
+         "    IVT<T> O[" << 1 + P.d + P.ncond() << "]; JEv ev;\n"
+         "    IVT<T> G = cen_enc<R>(ev, X, blo, bhi, " << P.d << "u, jit_kinds, " << P.ncond() << "u, O);\n"
+         "    if (leaf_ok<R>(p, G)) { code[i] = 2; return; }\n";
+    if (P.fmt3)
+      s << "    IVT<T> OQ[" << P.outs.size() + P.ncondAll() << "]; JEvQ evq;\n"
+           "    IVT<T> H = q2_enc<R>(evq, X, blo, bhi, " << P.d << "u, jit_kinds, " << P.ncondAll() << "u, "
+        << (P.upper ? "true" : "false") << ", OQ);\n"
+           "    if (leaf_ok<R>(p, H)) { code[i] = 3; return; }\n";
+    s << "  }\n";
+  }
+  s << "  code[i] = 0;\n}\n";
   s << "extern \"C\" __global__ void k_mm_jit(Par p, uint64_t n, const double *box, double *out) {\n"
        "  uint64_t i = blockIdx.x * (uint64_t)blockDim.x + threadIdx.x;\n  if (i >= n) return;\n"
        "  IVT<T> F = jit_f(box, n, i, false), G = jit_f(box, n, i, true);\n"
@@ -196,7 +216,7 @@ static std::string jit_source(const Problem &P, bool fp32) {
   return s.str();
 }
 
-struct Jit { CUmodule mod = nullptr; CUfunction fEval = nullptr, fMM = nullptr; bool ok = false; double secs = 0; };
+struct Jit { CUmodule mod = nullptr; CUfunction fEval = nullptr, fMM = nullptr, fLeaf = nullptr; bool ok = false; double secs = 0; };
 
 static Jit jit_build(const Problem &P, bool fp32, bool verbose) {
   Jit J;
@@ -220,7 +240,8 @@ static Jit jit_build(const Problem &P, bool fp32, bool verbose) {
   CK(cudaFree(0));   /* make sure the primary context exists */
   if (cuModuleLoadData(&J.mod, ptx.c_str()) != CUDA_SUCCESS ||
       cuModuleGetFunction(&J.fEval, J.mod, "k_eval_jit") != CUDA_SUCCESS ||
-      cuModuleGetFunction(&J.fMM, J.mod, "k_mm_jit") != CUDA_SUCCESS) {
+      cuModuleGetFunction(&J.fMM, J.mod, "k_mm_jit") != CUDA_SUCCESS ||
+      cuModuleGetFunction(&J.fLeaf, J.mod, "k_leaf_jit") != CUDA_SUCCESS) {
     fprintf(stderr, "realfp-grid: loading the compiled kernel failed; using the interpreter\n"); return J;
   }
   J.ok = true;
@@ -251,7 +272,7 @@ struct GpuEngine : Engine {
     if (!J.ok && !interp) { fprintf(stderr, "realfp-grid: the tape is too long for the GPU interpreter and NVRTC failed\n"); exit(3); }
     if (!J.ok && P.fmt2) fprintf(stderr, "realfp-grid: GPU interpreter: no centred-form or second-order leaves (NVRTC failed)\n");
   }
-  ~GpuEngine() { cudaFree(dcur); cudaFree(dnxt); cudaFree(dfl); cudaFree(doff); cudaFree(dflb); cudaFree(dfail); cudaFree(dtmp); }
+  ~GpuEngine() { cudaFree(dlb); cudaFree(dlc); cudaFree(dcur); cudaFree(dnxt); cudaFree(dfl); cudaFree(doff); cudaFree(dflb); cudaFree(dfail); cudaFree(dtmp); }
   const char *name() const override { return fp32 ? (J.ok ? "gpu-fp32" : "gpu-fp32 (interpreted)") : (J.ok ? "gpu-fp64" : "gpu-fp64 (interpreted)"); }
 
   uint64_t default_cap() override {
@@ -341,6 +362,25 @@ struct GpuEngine : Engine {
     }
   }
 
+  uint64_t lbCap = 0; double *dlb = nullptr; uint8_t *dlc = nullptr;
+  bool leaf_batch(const double *box, uint64_t n, uint8_t *code) override {
+    if (!J.ok || fp32) return false;
+    if (n == 0) return true;
+    if (n > lbCap) {
+      cudaFree(dlb); cudaFree(dlc);
+      lbCap = n < 4096 ? 4096 : n;
+      CK(cudaMalloc(&dlb, lbCap * 2 * P.d * 8)); CK(cudaMalloc(&dlc, lbCap));
+    }
+    CK(cudaMemcpy(dlb, box, n * 2 * P.d * 8, cudaMemcpyHostToDevice));
+    uint64_t blocks = (n + TPB - 1) / TPB, nn = n;
+    void *args[] = {&par, &nn, &dlb, &dlc};
+    if (cuLaunchKernel(J.fLeaf, (unsigned)blocks, 1, 1, TPB, 1, 1, 0, 0, args, nullptr) != CUDA_SUCCESS) {
+      fprintf(stderr, "realfp-grid: kernel launch failed\n"); exit(3);
+    }
+    CK(cudaGetLastError());
+    CK(cudaMemcpy(code, dlc, n, cudaMemcpyDeviceToHost));
+    return true;
+  }
   void eval_mm(const double *box, uint64_t n, double *flo, double *fhi, double *plo,
                double *phi) override {
     double *db, *dout;

@@ -12,6 +12,7 @@
 #include <thread>
 #include <algorithm>
 #include <memory>
+#include <chrono>
 #include "ops.hpp"
 #include "grid.hpp"
 
@@ -199,5 +200,135 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
   /* report the parallel run's tree (plus the work of the sequential try in boxes) */
   uint64_t seq = st.boxes;
   st = run; st.boxes += seq + ((1ull << par) - 1);
+  return 0;
+}
+
+/* ---- breadth-first, batch leaf tests (no monotonicity nodes; GPU or CPU threads) ---- */
+Engine *make_gpu(const Problem &P, const Opts &o, bool fp32);
+
+int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex, StatsV &st,
+                  std::string &engName, double &batchSecs) {
+  const uint32_t d = P.d, k = (uint32_t)P.atoms.size();
+  SearchV S(P, o);
+  std::vector<std::unique_ptr<Engine>> G;
+  if (gpu) {
+    Opts eo; eo.verbose = o.verbose;
+    for (auto &a : P.atoms) {
+      Engine *e = make_gpu(a, eo, false);
+      uint8_t c; double b[2 * RFG_MAXD];
+      for (uint32_t j = 0; j < d; j++) { b[2 * j] = a.lo[j]; b[2 * j + 1] = a.hi[j]; }
+      if (!e || !e->leaf_batch(b, 1, &c)) { delete e; G.clear(); gpu = false; break; }
+      G.emplace_back(e);
+    }
+  }
+  int T = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
+  engName = gpu ? "gpu-fp64 (format 4, breadth-first)" : "cpu-fp64 (format 4, breadth-first, " + std::to_string(T) + " threads)";
+  st.perAtom.assign(k, 0);
+  batchSecs = 0;
+  /* levels: per node, code = 0 split, else 1 + 4 * atom + kind (kind 0 nat, 1 cen, 2 q2) */
+  std::vector<std::vector<uint32_t>> lev;
+  std::vector<double> cur(2 * d);   /* AoS */
+  for (uint32_t j = 0; j < d; j++) { cur[2 * j] = P.lo[j]; cur[2 * j + 1] = P.hi[j]; }
+  uint64_t n = 1;
+  uint64_t mb = o.maxBoxes ? o.maxBoxes : ~0ull;
+  std::vector<double> soa; std::vector<uint8_t> code, best;
+  std::vector<uint64_t> idx;
+  for (int L = 0;; L++) {
+    st.boxes += n;
+    std::vector<uint32_t> res(n, 0);
+    best.assign(n, 0);               /* best kind found so far + 1 (per box) */
+    std::vector<int> bestAtom(n, -1);
+    /* atoms cheapest first; a box leaves the batch once a natural test holds */
+    idx.clear(); for (uint64_t i = 0; i < n; i++) idx.push_back(i);
+    for (uint32_t t = 0; t < k && !idx.empty(); t++) {
+      uint32_t a = S.order[t];
+      uint64_t m = idx.size();
+      code.assign(m, 0);
+      auto t0 = std::chrono::steady_clock::now();
+      if (gpu) {
+        soa.resize(2 * d * m);
+        for (uint64_t r = 0; r < m; r++)
+          for (uint32_t j = 0; j < 2 * d; j++) soa[j * m + r] = cur[2 * d * idx[r] + j];
+        G[a]->leaf_batch(soa.data(), m, code.data());
+      } else {
+        std::atomic<uint64_t> nx(0);
+        std::vector<std::thread> th;
+        for (int w = 0; w < T; w++)
+          th.emplace_back([&]() {
+            std::vector<IVT<double>> R(S.nreg);
+            for (;;) {
+              uint64_t r0 = nx.fetch_add(256);
+              if (r0 >= m) break;
+              for (uint64_t r = r0; r < std::min(m, r0 + 256); r++) {
+                const double *b = &cur[2 * d * idx[r]];
+                code[r] = S.A[a]->nat(b, R.data()) ? 1 : P.atoms[a].fmt2 && S.A[a]->cen(b, R.data()) ? 2
+                        : P.atoms[a].fmt3 && S.A[a]->q2(b, R.data()) ? 3 : 0;
+              }
+            }
+          });
+        for (auto &x : th) x.join();
+      }
+      batchSecs += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      std::vector<uint64_t> rest;
+      for (uint64_t r = 0; r < m; r++) {
+        uint8_t c = code[r];
+        if (c == 2 && P.ord[a] < 1) c = 0;
+        if (c == 3 && P.ord[a] < 2) c = 0;
+        uint64_t i = idx[r];
+        if (c == 1) { best[i] = 1; bestAtom[i] = (int)a; continue; }
+        if (c && (best[i] == 0 || c < best[i])) { best[i] = c; bestAtom[i] = (int)a; }
+        rest.push_back(i);
+      }
+      idx.swap(rest);
+    }
+    uint64_t splits = 0;
+    for (uint64_t i = 0; i < n; i++) {
+      if (best[i]) {
+        res[i] = 1 + 4 * (uint32_t)bestAtom[i] + (best[i] - 1);
+        st.leaves++; st.perAtom[bestAtom[i]]++;
+        st.cen += best[i] == 2; st.q2 += best[i] == 3;
+      } else splits++;
+    }
+    lev.push_back(std::move(res));
+    if (splits == 0) break;
+    if (L >= o.maxDepth || st.boxes + 2 * splits > mb) return 1;
+    std::vector<double> nxt(2 * d * 2 * splits);
+    uint64_t q = 0;
+    const std::vector<uint32_t> &R0 = lev.back();
+    for (uint64_t i = 0; i < n; i++) {
+      if (R0[i]) continue;
+      const double *b = &cur[2 * d * i];
+      uint32_t v = S.split_var((uint32_t)L, b);
+      double m = midF(b[2 * v], b[2 * v + 1]);
+      if (isn_(m)) return 1;
+      double *x = &nxt[2 * d * q], *y = &nxt[2 * d * (q + 1)];
+      memcpy(x, b, 16 * d); memcpy(y, b, 16 * d);
+      x[2 * v + 1] = m; y[2 * v] = m;
+      q += 2;
+    }
+    cur.swap(nxt); n = 2 * splits;
+  }
+  /* preorder bits from the levels */
+  std::vector<std::vector<uint64_t>> rank(lev.size());
+  for (size_t L = 0; L < lev.size(); L++) {
+    rank[L].resize(lev[L].size()); uint64_t c = 0;
+    for (size_t i = 0; i < lev[L].size(); i++) { rank[L][i] = c; c += lev[L][i] == 0; }
+  }
+  Bits b;
+  uint32_t wk = wOf(k);
+  std::vector<std::pair<uint32_t, uint64_t>> stk{{0, 0}};
+  while (!stk.empty()) {
+    auto [L, i] = stk.back(); stk.pop_back();
+    uint32_t c = lev[L][i];
+    if (c == 0) {
+      b.push(1);
+      uint64_t r = rank[L][i];
+      stk.push_back({L + 1, 2 * r + 1}); stk.push_back({L + 1, 2 * r});
+    } else {
+      uint32_t a = (c - 1) / 4, kind = (c - 1) % 4;
+      b.push(0); b.push(kind == 2); b.push(kind == 1); b.num(a, wk);
+    }
+  }
+  hex = to_hex(b);
   return 0;
 }

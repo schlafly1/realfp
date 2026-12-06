@@ -64,6 +64,9 @@ struct Engine {
      enclosure of f on each box and of f at its midpoint. */
   virtual void eval_mm(const double *box, uint64_t n, double *flo, double *fhi, double *plo,
                        double *phi) = 0;
+  /* Format 4 (one atom): the first leaf test that holds on each of n boxes (SoA as eval_mm):
+     code 0 none, 1 natural, 2 centred (fmt2), 3 second order (fmt3). false: not implemented. */
+  virtual bool leaf_batch(const double *box, uint64_t n, uint8_t *code) { (void)box; (void)n; (void)code; return false; }
 };
 
 Engine *make_cpu(const Problem &P, const Opts &o);
@@ -102,3 +105,8 @@ struct OptsV {
 struct StatsV { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0; std::vector<uint64_t> perAtom; };
 /* 0: ok (hex set), 1: no certificate */
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);
+/* Breadth-first format-4 search without monotonicity nodes (batch leaf tests per level and atom):
+   gpu = true: one GPU engine per atom (Engine::leaf_batch, JIT, fp64), else CPU threads. Same
+   tree (and certificate) as search_v4 with mono = false. engName gets the engine used. */
+int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex, StatsV &st,
+                  std::string &engName, double &batchSecs);

@@ -170,7 +170,9 @@ static void print_box(const Problem &P, const double *b) {
 }
 
 /* prove on a version-4 problem (format-4 certificate): CPU search (disj.cpp). Options as for
-   prove, plus --face-cap N, --no-mono, --par K; --engine is accepted (gpu: CPU for now). */
+   prove, plus --face-cap N, --no-mono, --par K. --engine gpu (or cpu-bfs): breadth-first batch
+   search without monotonicity nodes (the GPU path; CPU threads if no GPU); else the CPU
+   depth-first search. */
 static int prove_v4(int argc, char **argv) {
   const char *pf = argv[2], *out = nullptr;
   OptsV o; std::string eng = "auto";
@@ -195,21 +197,24 @@ static int prove_v4(int argc, char **argv) {
   if (o.maxDepth <= 0) o.maxDepth = std::min(1000, 30 * (int)P.d);
   if (o.faceCap == 0) o.faceCap = 128;
   double t0 = now();
-  std::string hex; StatsV st;
-  int r = search_v4(P, o, hex, st);
+  std::string hex; StatsV st; std::string engName = "cpu-fp64 (format 4)"; double bs = -1;
+  /* --engine gpu / cpu-bfs: breadth-first batch search, no monotonicity nodes */
+  bool bfs = eng == "gpu" || eng == "gpu64" || eng == "cpu-bfs";
+  int r = bfs ? search_v4_bfs(P, o, eng != "cpu-bfs", hex, st, engName, bs) : search_v4(P, o, hex, st);
   double t1 = now();
   if (r != 0) {
-    printf("FAIL: no format-4 certificate within depth %d / %llu boxes (cpu-fp64, %.3f s, %llu boxes evaluated)\n",
-           o.maxDepth, (unsigned long long)o.maxBoxes, t1 - t0, (unsigned long long)st.boxes);
+    printf("FAIL: no format-4 certificate within depth %d / %llu boxes (%s, %.3f s, %llu boxes evaluated)\n",
+           o.maxDepth, (unsigned long long)o.maxBoxes, engName.c_str(), t1 - t0, (unsigned long long)st.boxes);
     return 1;
   }
   std::string per;
   for (size_t j = 0; j < st.perAtom.size(); j++) per += (j ? ", " : "") + std::to_string(st.perAtom[j]);
   char info[768];
-  snprintf(info, sizeof info, "engine cpu-fp64 (format 4), %llu boxes evaluated, certificate %llu hex / %llu leaves "
-           "(%llu centred, %llu second order; per disjunct [%s]), %llu monotonicity nodes, %.3f s",
-           (unsigned long long)st.boxes, (unsigned long long)hex.size(), (unsigned long long)st.leaves,
-           (unsigned long long)st.cen, (unsigned long long)st.q2, per.c_str(), (unsigned long long)st.mono, t1 - t0);
+  std::string bst = bs >= 0 ? ", leaf batches " + std::to_string(bs) + " s" : "";
+  snprintf(info, sizeof info, "engine %s, %llu boxes evaluated, certificate %llu hex / %llu leaves "
+           "(%llu centred, %llu second order; per disjunct [%s]), %llu monotonicity nodes, %.3f s%s",
+           engName.c_str(), (unsigned long long)st.boxes, (unsigned long long)hex.size(), (unsigned long long)st.leaves,
+           (unsigned long long)st.cen, (unsigned long long)st.q2, per.c_str(), (unsigned long long)st.mono, t1 - t0, bst.c_str());
   FILE *f = fopen(out, "wb");
   if (!f) { fprintf(stderr, "realfp-grid: cannot write %s\n", out); return 2; }
   fprintf(f, "# realfp-grid certificate v4\n# problem fnv %016llx\n# %s\n%s\n", (unsigned long long)P.fnv, info, hex.c_str());
