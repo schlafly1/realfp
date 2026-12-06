@@ -1326,6 +1326,11 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
       levelsV(&S, 0, a0 >= 0, 0, cnt);
       uint32_t c = 0;
       while (c < 40 && cnt[c] < 256u * (size_t)nt && cnt[c + 1] != 0 && cnt[c + 1] <= (1u << 20)) c++;
+      if (cnt[c] < 256u * (size_t)nt) {   /* small tree: never 256/thread; take the widest level */
+        uint32_t b = 0;
+        for (uint32_t k = 1; k <= c; k++) if (cnt[k] > cnt[b]) b = k;
+        c = b;
+      }
       if (c < cut && cnt[cut] != 0 && cnt[cut] <= (1u << 20)) c = cut;
       cut = c;
     }

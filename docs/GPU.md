@@ -85,9 +85,10 @@ Rules of thumb:
 `#print axioms` on an `interval_grid` theorem shows `propext`, `Classical.choice`,
 `Quot.sound`, and one `…native_decide.ax_…` axiom per check. No `sorry`.
 
-* **The GPU is never trusted.** Nor is the CPU search, the certificate file, or the
+* **The GPU is never trusted by default.** Nor is the CPU search, the certificate file, or the
   generated Lean files for big certificates. They are all hints. Everything is re-verified
-  by the checker or by Lean.
+  by the checker or by Lean. (The opt-in `(check := gpu)` below is the exception, and it is
+  visible in `#print axioms`.)
 * **Trusted under `native_decide`:**
   * the Lean compiler;
   * the C checker `c/grid_tape.c` (about 390 lines), which `@[implemented_by]` links to its
@@ -109,6 +110,53 @@ to the C kernels, and are attached to the Lean specifications with `@[implemente
 `native_decide` proof that runs them trusts the GPU kernel, NVRTC and the CUDA driver (as the CPU
 path trusts the C kernel). Set `REALFP_NO_GPU=1`, or use the CPU names, to keep the GPU out of a
 proof; the CPU check then gives the same answer.
+
+### Opt-in GPU certificate check: `(check := gpu)` (format 4)
+
+For very large format-4 certificates the CPU check dominates (Flyspeck 8293089898: 89.5M leaves,
+6 minutes on 8 cores). `interval_grid … (check := gpu)` checks the certificate on the GPU instead:
+the C checker walks the certificate as usual, but sends the natural and centred leaves of every
+disjunct whose expression uses only `+ − × ÷ neg pow sqrt abs inv atan acos` to a CUDA kernel in
+batches (other disjuncts, second-order leaves and monotonicity nodes stay on the CPU). A single
+inequality with `(check := gpu)` is proved as a one-disjunct format-4 goal.
+
+**Trust model.** This mode *does* trust the GPU, and says so:
+
+* **Which axiom shows it.** The proof is `RealFP.Grid.proveVGpu`, which uses the axiom
+  **`RealFP.Grid.gpu_check_trusted`** (`RealFPMathlib/RealFPGridNative/Gpu.lean`):
+  `gpuCheckV as d l0 hex act env = true → checkGridVSpec as d l0 hex act env = true`. Every theorem
+  proved with `(check := gpu)` lists it in `#print axioms` (next to the `native_decide` axiom that
+  records running `gpuCheckV`). Theorems proved without the option never use it: the axiom audit
+  shows it only on the opt-in examples.
+* **What is trusted** (in addition to everything the CPU check trusts):
+  * the CUDA kernel `RealFPMathlib/c/grid_gpu_kernel.cu`: a port of the C checker's leaf code
+    (`eval_reg`, `leaf_nat_val`, `leaf_cen_val`, `goal_ok`) with each directed operation written as
+    the CUDA intrinsic of the same IEEE rounding (`__dadd_rd` for `addDown`, …), and CORE-MATH's
+    `cr_atan` / `cr_acos` ported operation by operation with every operation in the directed mode
+    (exactly what the CPU computes when it runs them under `fesetround`); tables pasted from
+    `c/coremath/` by `c/gen_gpu_kernel.py`;
+  * the host code `RealFPMathlib/c/grid_gpu.c` (dlopen of libcuda / libnvrtc, uploads, launch) and
+    the batching in `c/grid_tape.c` (`gb_push`, `gb_flush`);
+  * NVRTC (run with `-fmad=false -ftz=false -prec-div=true -prec-sqrt=true`, no fast math), the
+    CUDA driver and the GPU hardware (closed source, like the CPU's microcode).
+* **Why the axiom is consistent.** `gpuCheckTapeV` is an `opaque` external function: the kernel
+  knows nothing about its value, so no proof can unfold it. Interpreting it as any function
+  returning `false` makes the axiom vacuous; it says something exactly when the GPU really returns
+  `true`, and it is *true* when the GPU computes what the C code computes.
+* **How to recheck on the CPU.** Remove `(check := gpu)` and rebuild: the same certificate is then
+  checked by the CPU checker under `native_decide` alone, and the axiom disappears from
+  `#print axioms`. Without a usable GPU (no driver, no NVRTC, `RFG_NO_GPU=1` or `REALFP_NO_GPU=1`)
+  `(check := gpu)` still works but runs the CPU checker inside `gpuCheckV` (one note on stderr);
+  the theorem then still shows the axiom, because the proof term is the same.
+* **Self-check.** `RFG_GPU_VERIFY=1` evaluates every GPU batch on the CPU too and compares the
+  enclosures bit for bit (and fails the check on any difference); `RFG_PROFILE=1` prints the leaf
+  counts and GPU time. The kernel's `atan`, `acos`, directed `+ − × ÷ sqrt fma` and `midF` are also
+  compared with the CPU on 4·10⁶ inputs each (including CORE-MATH's hard cases), with no difference.
+
+Measured on gx10-2ea8 (NVIDIA GB10, 20 Arm cores; CUDA 13), the whole C check (`rfg_check_v` vs
+`rfg_gpu_check_v`, called on the same certificate objects; the Lean overhead is under 2 s):
+
+@GPUTABLE@
 
 ## Elementary functions
 
