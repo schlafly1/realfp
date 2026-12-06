@@ -105,8 +105,9 @@ struct OptsV {
 struct StatsV { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0; std::vector<uint64_t> perAtom; };
 /* 0: ok (hex set), 1: no certificate */
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);
-/* Breadth-first format-4 search without monotonicity nodes (batch leaf tests per level and atom):
-   gpu = true: one GPU engine per atom (Engine::leaf_batch, JIT, fp64), else CPU threads. Same
-   tree (and certificate) as search_v4 with mono = false. engName gets the engine used. */
+/* Breadth-first format-4 search (batch leaf tests per level and atom): gpu = true: one GPU
+   engine per atom (Engine::leaf_batch, JIT, fp64), else CPU threads. Monotonicity nodes (o.mono)
+   on CPU threads after each level's leaf tests, with the depth-first search's face search. Same
+   tree (and certificate) as search_v4's sequential search. engName gets the engine used. */
 int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex, StatsV &st,
                   std::string &engName, double &batchSecs);

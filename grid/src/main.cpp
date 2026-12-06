@@ -174,8 +174,8 @@ static void print_box(const Problem &P, const double *b) {
 
 /* prove on a version-4 problem (format-4 certificate): CPU search (disj.cpp). Options as for
    prove, plus --face-cap N, --no-mono, --par K. --engine gpu (or cpu-bfs): breadth-first batch
-   search without monotonicity nodes (the GPU path; CPU threads if no GPU); else the CPU
-   depth-first search. */
+   search (leaf tests on the GPU, or CPU threads if no GPU; monotonicity nodes on CPU threads);
+   else the CPU depth-first search. */
 static int prove_v4(int argc, char **argv) {
   const char *pf = argv[2], *out = nullptr;
   OptsV o; std::string eng = "auto";
@@ -201,7 +201,7 @@ static int prove_v4(int argc, char **argv) {
   if (o.faceCap == 0) o.faceCap = 128;
   double t0 = now();
   std::string hex; StatsV st; std::string engName = "cpu-fp64 (format 4)"; double bs = -1;
-  /* --engine gpu / cpu-bfs: breadth-first batch search, no monotonicity nodes */
+  /* --engine gpu / cpu-bfs: breadth-first batch search */
   bool bfs = eng == "gpu" || eng == "gpu64" || eng == "cpu-bfs";
   int r = bfs ? search_v4_bfs(P, o, eng != "cpu-bfs", hex, st, engName, bs) : search_v4(P, o, hex, st);
   double t1 = now();

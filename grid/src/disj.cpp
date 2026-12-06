@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <memory>
 #include <chrono>
+#include <unordered_map>
 #include "ops.hpp"
 #include "grid.hpp"
 
@@ -57,6 +58,46 @@ struct SearchV {
   void center(const double *env, double *c) const {
     for (uint32_t j = 0; j < d; j++) { double m = midF(env[2 * j], env[2 * j + 1]); c[2 * j] = c[2 * j + 1] = m; }
   }
+  /* A monotonicity node on this box (after its leaf tests failed): the first atom (of js) and
+     variable whose derivative has a sign and whose face passes the centre point test; its face
+     is searched with at most faceCap boxes (or within the enclosing face search's limit).
+     true: the node's bits are written to w; false: nothing written (boxes still counted). Only
+     the first candidate is tried (as the Lean search). */
+  bool try_mono(W &w, uint32_t l, double *env, int act, uint64_t faceLim, const uint32_t *js, uint32_t nj) {
+    void *R = w.R.data();
+    double c[2 * RFG_MAXD];
+    for (uint32_t t = 0; t < nj; t++) {
+      uint32_t j = js[t];
+      const Problem &Q = P.atoms[j];
+      for (uint32_t i = 0; i < d; i++) {
+        if (!(env[2 * i] < env[2 * i + 1])) continue;
+        int s = A[j]->mono_sign(env, i, R);
+        if (!s) continue;
+        int inc = s > 0;
+        double pt = (inc == (int)Q.upper) ? env[2 * i + 1] : env[2 * i];
+        if (!isfinite(pt)) continue;
+        double sv[2] = {env[2 * i], env[2 * i + 1]};
+        env[2 * i] = env[2 * i + 1] = pt;
+        center(env, c);
+        bool pass = A[j]->nat(c, R);
+        if (!pass) { env[2 * i] = sv[0]; env[2 * i + 1] = sv[1]; continue; }
+        /* try the face */
+        size_t nb = w.bits.b.size(); StatsV keep = w.st;
+        w.bits.push(0); w.bits.push(1); w.bits.push(1);
+        if (act < 0) w.bits.num(j, wk);
+        w.bits.num(i, wd); w.bits.push(inc);
+        w.st.mono++;
+        uint64_t lim = faceLim ? faceLim : std::min(w.maxBoxes, w.st.boxes + o.faceCap);
+        bool ok = dfs(w, l, env, (int)j, lim);
+        env[2 * i] = sv[0]; env[2 * i + 1] = sv[1];
+        if (ok) return true;
+        uint64_t boxes = w.st.boxes;
+        w.st = keep; w.st.boxes = boxes; w.bits.b.resize(nb);
+        return false;
+      }
+    }
+    return false;
+  }
   /* faceLim: 0 = not in a face search, else the box limit of the current face search */
   bool dfs(W &w, uint32_t l, double *env, int act, uint64_t faceLim) {
     if (stop && stop->load(std::memory_order_relaxed)) return false;
@@ -79,39 +120,7 @@ struct SearchV {
       for (uint32_t t = 0; t < nj && !any; t++) any = A[js[t]]->nat(c, R);
       if (!any) return false;
     }
-    if (o.mono) {
-      for (uint32_t t = 0; t < nj; t++) {
-        uint32_t j = js[t];
-        const Problem &Q = P.atoms[j];
-        for (uint32_t i = 0; i < d; i++) {
-          if (!(env[2 * i] < env[2 * i + 1])) continue;
-          int s = A[j]->mono_sign(env, i, R);
-          if (!s) continue;
-          int inc = s > 0;
-          double pt = (inc == (int)Q.upper) ? env[2 * i + 1] : env[2 * i];
-          if (!isfinite(pt)) continue;
-          double sv[2] = {env[2 * i], env[2 * i + 1]};
-          env[2 * i] = env[2 * i + 1] = pt;
-          center(env, c);
-          bool pass = A[j]->nat(c, R);
-          if (!pass) { env[2 * i] = sv[0]; env[2 * i + 1] = sv[1]; continue; }
-          /* try the face */
-          size_t nb = w.bits.b.size(); StatsV keep = w.st;
-          w.bits.push(0); w.bits.push(1); w.bits.push(1);
-          if (act < 0) w.bits.num(j, wk);
-          w.bits.num(i, wd); w.bits.push(inc);
-          w.st.mono++;
-          uint64_t lim = faceLim ? faceLim : std::min(w.maxBoxes, w.st.boxes + o.faceCap);
-          bool ok = dfs(w, l, env, (int)j, lim);
-          env[2 * i] = sv[0]; env[2 * i + 1] = sv[1];
-          if (ok) return true;
-          uint64_t boxes = w.st.boxes;
-          w.st = keep; w.st.boxes = boxes; w.bits.b.resize(nb);
-          goto split;   /* only the first candidate (as the Lean search) */
-        }
-      }
-    }
-  split:
+    if (o.mono && try_mono(w, l, env, act, faceLim, js, nj)) return true;
     if (w.over()) return false;
     {
       uint32_t i = split_var(l, env);
@@ -214,7 +223,7 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
   return 0;
 }
 
-/* ---- breadth-first, batch leaf tests (no monotonicity nodes; GPU or CPU threads) ---- */
+/* ---- breadth-first, batch leaf tests (GPU or CPU threads); monotonicity nodes on CPU threads ---- */
 Engine *make_gpu(const Problem &P, const Opts &o, bool fp32);
 
 int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex, StatsV &st,
@@ -246,10 +255,12 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
   }
   int T = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
   engName = gpu ? "gpu-fp64 (format 4, breadth-first)" : "cpu-fp64 (format 4, breadth-first, " + std::to_string(T) + " threads)";
+  if (o.mono) engName += " + monotonicity nodes";
   st.perAtom.assign(k, 0);
   batchSecs = 0;
   /* levels: per node, code = 0 split, else 1 + 4 * atom + kind (kind 0 nat, 1 cen, 2 q2) */
   std::vector<std::vector<uint32_t>> lev;
+  std::vector<std::unordered_map<uint64_t, Bits>> monoLev;   /* per level: the bits of its monotonicity nodes */
   std::vector<double> cur(2 * d);   /* AoS */
   for (uint32_t j = 0; j < d; j++) { cur[2 * j] = P.lo[j]; cur[2 * j + 1] = P.hi[j]; }
   uint64_t n = 1;
@@ -304,8 +315,49 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
       }
       idx.swap(rest);
     }
+    /* monotonicity nodes (CPU threads, also with the GPU engine): on each box without a leaf,
+       the same test and face search (S.try_mono, at most faceCap boxes) as the depth-first search */
+    std::unordered_map<uint64_t, Bits> monoL;
+    if (o.mono && L < o.maxDepth) {
+      std::vector<uint64_t> cand;
+      for (uint64_t i = 0; i < n; i++) if (!best[i]) cand.push_back(i);
+      std::atomic<uint64_t> nx(0);
+      std::vector<std::vector<std::pair<uint64_t, Bits>>> found(T);
+      std::vector<StatsV> mst(T);
+      auto t0 = std::chrono::steady_clock::now();
+      std::vector<std::thread> th;
+      for (int w = 0; w < T; w++)
+        th.emplace_back([&, w]() {
+          SearchV::W W0 = S.fresh(~0ull);
+          double env[2 * RFG_MAXD];
+          for (;;) {
+            uint64_t r0 = nx.fetch_add(64);
+            if (r0 >= cand.size()) break;
+            for (uint64_t r = r0; r < std::min<uint64_t>(cand.size(), r0 + 64); r++) {
+              uint64_t i = cand[r];
+              memcpy(env, &cur[2 * d * i], 16 * d);
+              W0.bits.b.clear();
+              if (S.try_mono(W0, (uint32_t)L, env, -1, 0, S.order.data(), k))
+                found[w].emplace_back(i, std::move(W0.bits));
+              W0.bits = Bits();
+            }
+          }
+          mst[w] = W0.st;
+        });
+      for (auto &x : th) x.join();
+      for (int w = 0; w < T; w++) {
+        add(st, mst[w]);
+        for (auto &pr : found[w]) { best[pr.first] = 4; monoL.emplace(pr.first, std::move(pr.second)); }
+      }
+      if (o.verbose)
+        fprintf(stderr, "realfp-grid: level %d: %llu boxes, %zu without a leaf, %zu monotonicity nodes (%.3f s)\n", L,
+                (unsigned long long)n, cand.size(), monoL.size(),
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
+    monoLev.push_back(std::move(monoL));
     uint64_t splits = 0;
     for (uint64_t i = 0; i < n; i++) {
+      if (best[i] == 4) { res[i] = 4; continue; }   /* kind 3 (code 4 + 4a): a monotonicity node, bits in monoLev */
       if (best[i]) {
         res[i] = 1 + 4 * (uint32_t)bestAtom[i] + (best[i] - 1);
         st.leaves++; st.perAtom[bestAtom[i]]++;
@@ -347,6 +399,9 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
       b.push(1);
       uint64_t r = rank[L][i];
       stk.push_back({L + 1, 2 * r + 1}); stk.push_back({L + 1, 2 * r});
+    } else if ((c - 1) % 4 == 3) {
+      const Bits &m = monoLev[L].at(i);
+      b.b.insert(b.b.end(), m.b.begin(), m.b.end());
     } else {
       uint32_t a = (c - 1) / 4, kind = (c - 1) % 4;
       b.push(0); b.push(kind == 2); b.push(kind == 1); b.num(a, wk);
