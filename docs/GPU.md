@@ -346,8 +346,10 @@ example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
   [--no-mono] [--face-cap N] [--par K]`, then `(cert := "CERT")`.
 * **GPU (`(tool := gpu)`, `--engine gpu`).** Breadth-first: per level and disjunct (cheapest
   first) one JIT kernel batch evaluates the leaf tests of every open box (`leaf_batch`, fp64);
-  no monotonicity nodes (they are a depth-first, per-box decision). Its certificate is
-  bit-identical to the CPU depth-first search with `--no-mono` (checked on 5 problems).
+  then, on CPU threads, the boxes without a leaf get the depth-first search's monotonicity test
+  and face search (`try_mono`; `--no-mono` skips it). Its certificate is bit-identical to the
+  CPU depth-first search (with or without `--no-mono`; checked on 5 problems without, and on
+  Flyspeck c19197 with monotonicity nodes).
   `--engine cpu-bfs` is the same breadth-first search on CPU threads. On the GB10 the leaf
   batches are 2.4–3.3× faster than 20 CPU threads, but the JIT (about 0.2–4 s) and host-side
   bookkeeping dominate, and the CPU search with monotonicity nodes needs far fewer boxes, so
