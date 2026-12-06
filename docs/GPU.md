@@ -114,7 +114,7 @@ proof; the CPU check then gives the same answer.
 ### Opt-in GPU certificate check: `(check := gpu)` (format 4)
 
 For very large format-4 certificates the CPU check dominates (Flyspeck 8293089898: 89.5M leaves,
-6 minutes on 8 cores). `interval_grid … (check := gpu)` checks the certificate on the GPU instead:
+6 minutes on 8 x86 cores, 2 minutes on 20 Arm cores). `interval_grid … (check := gpu)` checks the certificate on the GPU instead:
 the C checker walks the certificate as usual, but sends the natural and centred leaves of every
 disjunct whose expression uses only `+ − × ÷ neg pow sqrt abs inv atan acos` to a CUDA kernel in
 batches (other disjuncts, second-order leaves and monotonicity nodes stay on the CPU). A single
@@ -156,7 +156,22 @@ inequality with `(check := gpu)` is proved as a one-disjunct format-4 goal.
 Measured on gx10-2ea8 (NVIDIA GB10, 20 Arm cores; CUDA 13), the whole C check (`rfg_check_v` vs
 `rfg_gpu_check_v`, called on the same certificate objects; the Lean overhead is under 2 s):
 
-@GPUTABLE@
+| Problem (leaves) | decode | CPU, before | CPU, after | GPU | GPU vs CPU after |
+|---|---|---|---|---|---|
+| 8293089898 (89.5M, d = 6, atan + acos) | 0.45 s | 271.6 s | 120.0 s | **21.4 s** (191 batches) | 5.6× |
+| 7175074394 (137718, d = 4) | 0.001 s | 0.39 s | 0.10 s | 0.26 s | 0.4× |
+| 6789182745, order 1 (16498) | < 0.001 s | 0.015 s | 0.010 s | 0.24 s | 0.04× |
+| 6789182745, order 0 (2.67M) | 0.011 s | 0.73 s | 0.74 s | 0.34 s | 2.2× |
+
+"Before" is the checker before the task-depth and pruning changes (`RFG_FIXEDCUT=1 RFG_NOPRUNE=1`
+reproduce it); "decode" is the single-threaded bit walk, the rest is leaf evaluation. A GPU run
+pays about 0.2 s once per process (driver start, NVRTC compile of the kernel), so it only pays
+off for large certificates. For comparison, the Lean check on the 8-core x86 box (AVX-512, no
+GPU): 8293089898 747.6 s before, 359–366 s after (decode 1.5 s); 7175074394 0.73 s → 0.25 s;
+6789182745 order 1 62 ms → 25 ms, order 0 about 1.1 s either way (natural leaves only, so the
+pruning does not apply). The GPU result agreed with the CPU on every certificate, and
+`RFG_GPU_VERIFY=1` found no bit difference on any of the 92.3M leaves; corrupted certificates
+(flipped digits, truncation, a tightened bound) were rejected by both.
 
 ## Elementary functions
 

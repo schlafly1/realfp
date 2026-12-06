@@ -6,6 +6,20 @@ between minor versions.
 
 ## Unreleased
 
+- **Opt-in GPU certificate check `interval_grid … (check := gpu)`**
+  ([docs/GPU.md](docs/GPU.md#opt-in-gpu-certificate-check-check--gpu-format-4)). The format-4
+  checker sends natural and centred leaves of disjuncts built from `+ − × ÷ neg pow sqrt abs inv
+  atan acos` to a CUDA kernel (NVRTC, no fast math / FTZ / contraction; directed-rounding
+  intrinsics; CORE-MATH `cr_atan`/`cr_acos` ported op by op). The proof `RealFP.Grid.proveVGpu`
+  uses the separate axiom **`RealFP.Grid.gpu_check_trusted`**, so `#print axioms` shows GPU
+  reliance; theorems without the option are unchanged (grid axiom audit
+  `RealFPGridExamples/AxiomAudit.lean`). Without a GPU it runs the CPU checker. `RFG_GPU_VERIFY=1`
+  compares every leaf with the CPU. Flyspeck 8293089898 on an NVIDIA GB10: 21.4 s vs 120 s on its
+  20 CPU cores (359 s on an 8-core x86 box, 748 s before the CPU fixes below).
+- **Faster CPU grid check**: task depth adapted to lopsided and small trees, and centred leaves
+  evaluate only the registers each level depends on (7175074394 0.73 s → 0.25 s, 8293089898
+  748 s → 359 s on 8 cores); same results.
+
 - **`interval_grid`: disjunctions and monotonicity (format-4 grid certificates)**
   ([docs/GPU.md](docs/GPU.md#disjunctions-and-monotonicity-format-4)). Goals
   `∀ x ∈ box, P₁ x ∨ … ∨ Pₖ x` are proved directly; each leaf records the disjunct it proves
