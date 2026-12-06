@@ -4,6 +4,7 @@
    realfp-grid prove  PROBLEM -o CERT [--engine auto|cpu|gpu|gpu32|gpu64] [--depth N]
                       [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]
    realfp-grid minmax PROBLEM [--max] [--engine ...] [--depth N] [--cap N] [--tol X] [--time S]
+   realfp-grid batch  LIST [prove options]   (LIST: lines "PROBLEM CERT [prove options]")
 
    PROBLEM files are written by the `interval_grid` tactic (RealFPGrid/Tactic.lean). Nothing this
    tool computes is trusted: certificates are checked by Lean. */
@@ -16,6 +17,7 @@
 #include <vector>
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include "grid.hpp"
 
 static double now() {
@@ -152,7 +154,8 @@ static void usage() {
     "                         [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]\n"
     "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
-    "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n");
+    "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n"
+    "       realfp-grid batch LIST [prove options]   (LIST lines: PROBLEM CERT [prove options]; '#' comments)\n");
   exit(2);
 }
 
@@ -223,7 +226,7 @@ static int prove_v4(int argc, char **argv) {
   return 0;
 }
 
-int main(int argc, char **argv) {
+static int main1(int argc, char **argv) {
   if (argc < 2) usage();
   std::string mode = argv[1];
   if (mode == "info") {
@@ -271,6 +274,7 @@ int main(int argc, char **argv) {
   g_fmt2 = P.fmt2; g_lw = P.fmt3 ? 3 : P.fmt2 ? 2 : 1;
   if (o.maxDepth <= 0) o.maxDepth = std::min(1000, 30 * (int)P.d);
   Engine *E = pick(eng, P, o);
+  std::unique_ptr<Engine> Eown(E);   /* freed per problem (batch mode) */
   double box[2 * RFG_MAXD];
   for (uint32_t j = 0; j < P.d; j++) { box[2 * j] = P.lo[j]; box[2 * j + 1] = P.hi[j]; }
 
@@ -390,4 +394,53 @@ int main(int argc, char **argv) {
     return 0;
   }
   usage();
+  return 2;
+}
+
+/* realfp-grid batch LIST [options]: many `prove` runs in one process, so the CUDA context, the
+   NVRTC-compiled tapes (one module per distinct tape, also shared between problems) and the
+   process start are paid once. Each LIST line is "PROBLEM CERT [options]" (blank lines and lines
+   starting with '#' are skipped); the options after LIST apply to every line, a line's own
+   options come after them (and so override). Output: one OK / FAIL block per problem, prefixed
+   with "[i/N] PROBLEM", then a summary line. Exit 0 if all were proved, else 1. */
+static int batch(int argc, char **argv) {
+  if (argc < 3) usage();
+  FILE *f = fopen(argv[2], "rb");
+  if (!f) { fprintf(stderr, "realfp-grid: cannot read %s\n", argv[2]); return 2; }
+  std::vector<std::vector<std::string>> lines;
+  char buf[8192];
+  while (fgets(buf, sizeof buf, f)) {
+    std::vector<std::string> w; std::string cur;
+    for (char *c = buf; *c; c++) {
+      if (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r') { if (!cur.empty()) { w.push_back(cur); cur.clear(); } }
+      else cur.push_back(*c);
+    }
+    if (!cur.empty()) w.push_back(cur);
+    if (w.empty() || w[0][0] == '#') continue;
+    if (w.size() < 2) { fprintf(stderr, "realfp-grid: batch line needs PROBLEM CERT: %s", buf); fclose(f); return 2; }
+    lines.push_back(w);
+  }
+  fclose(f);
+  /* warm up CUDA once if a GPU engine may be used */
+  { std::string d; (void)gpu_available(d); }
+  double t0 = now(); int ok = 0, fail = 0;
+  for (size_t i = 0; i < lines.size(); i++) {
+    std::vector<std::string> a = {argv[0], "prove", lines[i][0], "-o", lines[i][1]};
+    for (int j = 3; j < argc; j++) a.push_back(argv[j]);
+    for (size_t j = 2; j < lines[i].size(); j++) a.push_back(lines[i][j]);
+    std::vector<char *> av; for (auto &x : a) av.push_back(&x[0]);
+    printf("[%zu/%zu] %s\n", i + 1, lines.size(), lines[i][0].c_str()); fflush(stdout);
+    double t1 = now();
+    int r = main1((int)av.size(), av.data());
+    printf("[%zu/%zu] %s: %s (%.3f s)\n", i + 1, lines.size(), lines[i][0].c_str(), r == 0 ? "proved" : "FAILED", now() - t1);
+    fflush(stdout);
+    (r == 0 ? ok : fail)++;
+  }
+  printf("batch: %d proved, %d failed, %.3f s\n", ok, fail, now() - t0);
+  return fail ? 1 : 0;
+}
+
+int main(int argc, char **argv) {
+  if (argc >= 2 && std::string(argv[1]) == "batch") return batch(argc, argv);
+  return main1(argc, argv);
 }

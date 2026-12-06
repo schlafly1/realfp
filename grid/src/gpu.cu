@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string>
 #include <chrono>
+#include <unistd.h>
 #include "gpu_pol.hpp"
 #include "grid.hpp"
 #include "embed.h"   /* build/embed.h: ops.hpp and gpu_pol.hpp as strings, for NVRTC */
@@ -218,17 +219,100 @@ static std::string jit_source(const Problem &P, bool fp32) {
 
 struct Jit { CUmodule mod = nullptr; CUfunction fEval = nullptr, fMM = nullptr, fLeaf = nullptr; bool ok = false; double secs = 0; };
 
+/* JIT caches: in memory (a module per distinct kernel source, kept for the life of the process,
+   so `realfp-grid batch` and the per-atom engines of format 4 compile each tape once) and on disk
+   (PTX in $RFG_JIT_CACHE, default $XDG_CACHE_HOME/realfp-grid or ~/.cache/realfp-grid; keyed by
+   FNV-1a 64 of the source, the architecture and the NVRTC version; RFG_JIT_CACHE=off disables
+   it). A cached PTX is only a compiled form of the same source: nothing here is trusted, the
+   certificates are checked by Lean. */
+#include <map>
+#include <mutex>
+#include <sys/stat.h>
+static std::map<std::string, Jit> g_jitMem;
+static std::mutex g_jitMu;
+static uint64_t fnv1a(const std::string &s, uint64_t h = 1469598103934665603ull) {
+  for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+  return h;
+}
+static std::string jit_cache_dir() {
+  const char *e = getenv("RFG_JIT_CACHE");
+  if (e && (!strcmp(e, "off") || !strcmp(e, "0") || !*e)) return "";
+  std::string d;
+  if (e) d = e;
+  else if (const char *x = getenv("XDG_CACHE_HOME")) d = std::string(x) + "/realfp-grid";
+  else if (const char *h = getenv("HOME")) d = std::string(h) + "/.cache/realfp-grid";
+  else return "";
+  /* mkdir -p */
+  for (size_t i = 1; i <= d.size(); i++)
+    if (i == d.size() || d[i] == '/') mkdir(d.substr(0, i).c_str(), 0755);
+  return d;
+}
+static bool read_file(const std::string &p, std::string &out) {
+  FILE *f = fopen(p.c_str(), "rb"); if (!f) return false;
+  out.clear(); char buf[65536]; size_t k;
+  while ((k = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, k);
+  fclose(f); return !out.empty();
+}
+static void write_file_atomic(const std::string &p, const std::string &data) {
+  std::string tmp = p + ".tmp" + std::to_string((unsigned long long)getpid());
+  FILE *f = fopen(tmp.c_str(), "wb"); if (!f) return;
+  bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+  ok = (fclose(f) == 0) && ok;
+  if (ok) rename(tmp.c_str(), p.c_str()); else remove(tmp.c_str());
+}
+
+static Jit jit_build_uncached(const Problem &P, bool fp32, bool verbose, const std::string &src);
+
 static Jit jit_build(const Problem &P, bool fp32, bool verbose) {
   Jit J;
   if (getenv("RFG_NOJIT")) return J;
-  auto t0 = std::chrono::steady_clock::now();
   std::string src = jit_source(P, fp32);
+  {
+    std::lock_guard<std::mutex> lk(g_jitMu);
+    auto it = g_jitMem.find(src);
+    if (it != g_jitMem.end()) {
+      if (verbose) fprintf(stderr, "realfp-grid: compiled tape (%u instructions) reused from this process\n", P.n());
+      Jit c = it->second; c.secs = 0; return c;
+    }
+  }
+  /* compile without the lock (NVRTC is thread safe; engines may be built in parallel) */
+  J = jit_build_uncached(P, fp32, verbose, src);
+  if (J.ok) { std::lock_guard<std::mutex> lk(g_jitMu); g_jitMem.emplace(src, J); }
+  return J;
+}
+
+static Jit jit_build_uncached(const Problem &P, bool fp32, bool verbose, const std::string &src) {
+  Jit J;
+  auto t0 = std::chrono::steady_clock::now();
+  int dev = 0; cudaDeviceProp pr; CK(cudaGetDevice(&dev)); CK(cudaGetDeviceProperties(&pr, dev));
+  std::string arch = "--gpu-architecture=compute_" + std::to_string(pr.major) + std::to_string(pr.minor);
+  int nvMaj = 0, nvMin = 0; nvrtcVersion(&nvMaj, &nvMin);
+  std::string dir = jit_cache_dir(), cpath;
+  if (!dir.empty()) {
+    uint64_t h = fnv1a(src);
+    h = fnv1a(arch + " nvrtc " + std::to_string(nvMaj) + "." + std::to_string(nvMin) + " " +
+              RFG_OPS_HPP + RFG_POL_HPP, h);
+    char nm[64]; snprintf(nm, sizeof nm, "/%016llx.ptx", (unsigned long long)h);
+    cpath = dir + nm;
+    std::string ptx;
+    if (read_file(cpath, ptx)) {
+      CK(cudaFree(0));
+      if (cuModuleLoadData(&J.mod, ptx.c_str()) == CUDA_SUCCESS &&
+          cuModuleGetFunction(&J.fEval, J.mod, "k_eval_jit") == CUDA_SUCCESS &&
+          cuModuleGetFunction(&J.fMM, J.mod, "k_mm_jit") == CUDA_SUCCESS &&
+          cuModuleGetFunction(&J.fLeaf, J.mod, "k_leaf_jit") == CUDA_SUCCESS) {
+        J.ok = true;
+        J.secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (verbose) fprintf(stderr, "realfp-grid: tape (%u instructions) loaded from the JIT cache %s in %.2f s\n", P.n(), cpath.c_str(), J.secs);
+        return J;
+      }
+      J = Jit();   /* unusable cache entry: recompile (and overwrite it) */
+    }
+  }
   const char *hdrs[2] = {RFG_OPS_HPP, RFG_POL_HPP};
   const char *names[2] = {"ops.hpp", "gpu_pol.hpp"};
   nvrtcProgram prog;
   if (nvrtcCreateProgram(&prog, src.c_str(), "rfg_jit.cu", 2, hdrs, names) != NVRTC_SUCCESS) return J;
-  int dev = 0; cudaDeviceProp pr; CK(cudaGetDevice(&dev)); CK(cudaGetDeviceProperties(&pr, dev));
-  std::string arch = "--gpu-architecture=compute_" + std::to_string(pr.major) + std::to_string(pr.minor);
   const char *opts[] = {arch.c_str(), "-fmad=false", "-prec-div=true", "-prec-sqrt=true", "-ftz=false", "-std=c++17"};
   nvrtcResult r = nvrtcCompileProgram(prog, 6, opts);
   if (r != NVRTC_SUCCESS) {
@@ -245,6 +329,7 @@ static Jit jit_build(const Problem &P, bool fp32, bool verbose) {
     fprintf(stderr, "realfp-grid: loading the compiled kernel failed; using the interpreter\n"); return J;
   }
   J.ok = true;
+  if (!cpath.empty()) write_file_atomic(cpath, ptx);
   J.secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   if (verbose) fprintf(stderr, "realfp-grid: compiled the tape (%u instructions) in %.2f s\n", P.n(), J.secs);
   return J;

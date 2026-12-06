@@ -223,14 +223,26 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
   SearchV S(P, o);
   std::vector<std::unique_ptr<Engine>> G;
   if (gpu) {
+    /* one engine per atom, built in parallel (their NVRTC compiles dominate for long tapes) */
     Opts eo; eo.verbose = o.verbose;
-    for (auto &a : P.atoms) {
-      Engine *e = make_gpu(a, eo, false);
-      uint8_t c; double b[2 * RFG_MAXD];
-      for (uint32_t j = 0; j < d; j++) { b[2 * j] = a.lo[j]; b[2 * j + 1] = a.hi[j]; }
-      if (!e || !e->leaf_batch(b, 1, &c)) { delete e; G.clear(); gpu = false; break; }
-      G.emplace_back(e);
+    std::vector<Engine *> es(k, nullptr);
+    std::vector<char> ok(k, 0);
+    {
+      std::vector<std::thread> th;
+      for (uint32_t t = 0; t < k; t++)
+        th.emplace_back([&, t]() {
+          const Problem &a = P.atoms[t];
+          Engine *e = make_gpu(a, eo, false);
+          uint8_t c; double b[2 * RFG_MAXD];
+          for (uint32_t j = 0; j < d; j++) { b[2 * j] = a.lo[j]; b[2 * j + 1] = a.hi[j]; }
+          es[t] = e; ok[t] = e && e->leaf_batch(b, 1, &c);
+        });
+      for (auto &x : th) x.join();
     }
+    bool all = true;
+    for (uint32_t t = 0; t < k; t++) all = all && ok[t];
+    if (all) for (uint32_t t = 0; t < k; t++) G.emplace_back(es[t]);
+    else { for (auto e : es) delete e; gpu = false; }
   }
   int T = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
   engName = gpu ? "gpu-fp64 (format 4, breadth-first)" : "cpu-fp64 (format 4, breadth-first, " + std::to_string(T) + " threads)";

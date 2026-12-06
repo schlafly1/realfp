@@ -12,6 +12,7 @@ realfp-grid prove PROBLEM -o CERT [--engine auto|cpu|gpu|gpu32|gpu64] [--depth N
                   [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]
 realfp-grid split PROBLEM CERT K -o SPLITCERT
 realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]
+realfp-grid batch LIST [prove options]   # LIST lines: PROBLEM CERT [prove options]
 grid/showcase.sh NAME MODULE K [K1] [ENGINE]   # big certificates → Lean theorem (docs/GPU.md)
 ```
 
@@ -27,7 +28,15 @@ grid/showcase.sh NAME MODULE K [K1] [ENGINE]   # big certificates → Lean theor
     checker.
 
   On the GPU, the tape is compiled with NVRTC into straight-line code. `RFG_NOJIT=1` uses
-  the interpreter instead.
+  the interpreter instead. The PTX is cached in `$RFG_JIT_CACHE` (default
+  `$XDG_CACHE_HOME/realfp-grid` or `~/.cache/realfp-grid`; `off` disables it), keyed by the
+  source, the GPU architecture and the NVRTC version. Format-4 problems compile their
+  disjuncts' tapes in parallel.
+* **Batch mode:** `realfp-grid batch LIST` runs `prove` on every line of LIST
+  (`PROBLEM CERT [options]`; options after LIST apply to all lines) in one process: the
+  CUDA context and the compiled tapes are shared, so the per-run start-up cost (about 1 s
+  on a GB10) is paid once. It prints one result per problem and a summary; exit code 0 if
+  all were proved.
 * **Elementary functions** (tape op 9 `fn k`, 10 `abs`, 11 `inv`, 12 `atan2`): libm (`cpu`)
   or CUDA (`gpu64`, `gpu32`) results rounded to nearest, widened by 4 ulp (binary64) or 6 ulp
   (binary32); critical points of `sin` / `cos` and poles of `tan` are excluded only with a

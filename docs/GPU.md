@@ -252,7 +252,10 @@ grid/build/realfp-grid info    # engines and GPU
 * **With CUDA:** `nvcc` must be on `PATH`. Tested with CUDA 13.0 on an NVIDIA GB10 (DGX
   Spark, compute capability 12.1). It needs the CUDA runtime, NVRTC and the driver API. The
   tape is compiled at run time into straight-line GPU code; set `RFG_NOJIT=1` to use the
-  interpreter instead. No system-wide changes are made.
+  interpreter instead. Compiled tapes are cached (PTX in `$RFG_JIT_CACHE`, default
+  `~/.cache/realfp-grid`; `RFG_JIT_CACHE=off` disables it), so a tape is compiled only once.
+  `realfp-grid batch LIST` proves many problem files in one process (one CUDA context, each
+  distinct tape compiled once). No system-wide changes are made.
 * **Finding the tool:** `interval_grid` looks for `$REALFP_GRID`, then `realfp-grid` on
   `PATH`, then `grid/build/realfp-grid` in the realfp checkout.
 * **Platforms tested:** Linux x86-64 (CPU only), and Linux aarch64 (CPU and CUDA). The
