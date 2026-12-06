@@ -231,7 +231,8 @@ static std::string to_hex(const Bits &b) {
 
 static void add(StatsV &a, const StatsV &b) {
   a.boxes += b.boxes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono;
-  for (size_t j = 0; j < a.perAtom.size(); j++) a.perAtom[j] += b.perAtom[j];
+  /* tasks never started (the search stopped early) have empty statistics */
+  for (size_t j = 0; j < a.perAtom.size() && j < b.perAtom.size(); j++) a.perAtom[j] += b.perAtom[j];
 }
 
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {

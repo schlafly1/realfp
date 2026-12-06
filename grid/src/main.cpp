@@ -150,7 +150,7 @@ static bool write_split(const char *out, const Problem &P, const std::string &in
 static void usage() {
   fprintf(stderr,
     "usage: realfp-grid info\n"
-    "       realfp-grid prove PROBLEM -o CERT [--engine auto|cpu|gpu|gpu32|gpu64] [--depth N]\n"
+    "       realfp-grid prove PROBLEM -o CERT [--engine auto|fast|cpu|gpu|gpu32|gpu64|cpu-bfs] [--depth N]\n"
     "                         [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]\n"
     "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
@@ -161,9 +161,9 @@ static void usage() {
 
 static Engine *pick(const std::string &eng, const Problem &P, const Opts &o) {
   Engine *E = nullptr;
-  if (eng == "gpu" || eng == "gpu32" || eng == "auto") E = make_gpu(P, o, true);
+  if (eng == "gpu" || eng == "gpu32" || eng == "auto" || eng == "fast") E = make_gpu(P, o, true);
   else if (eng == "gpu64") E = make_gpu(P, o, false);
-  if (!E && eng != "auto" && eng != "cpu") { fprintf(stderr, "realfp-grid: no usable GPU (engine %s)\n", eng.c_str()); exit(4); }
+  if (!E && eng != "auto" && eng != "cpu" && eng != "fast") { fprintf(stderr, "realfp-grid: no usable GPU (engine %s)\n", eng.c_str()); exit(4); }
   if (!E) E = make_cpu(P, o);
   return E;
 }
@@ -203,7 +203,42 @@ static int prove_v4(int argc, char **argv) {
   std::string hex; StatsV st; std::string engName = "cpu-fp64 (format 4)"; double bs = -1;
   /* --engine gpu / cpu-bfs: breadth-first batch search */
   bool bfs = eng == "gpu" || eng == "gpu64" || eng == "cpu-bfs";
-  int r = bfs ? search_v4_bfs(P, o, eng != "cpu-bfs", hex, st, engName, bs) : search_v4(P, o, hex, st);
+  int r;
+  if (eng == "fast") {
+    /* --engine fast (interval_grid (fast := true), docs/Flyspeck.md). With a GPU: a short CPU
+       depth-first probe (monotonicity nodes, work sharing; small certificates for easy problems,
+       RFG_FAST_PROBE boxes, default 2M), then the GPU breadth-first search without monotonicity
+       nodes (fastest on big problems), then, if that fails, the full CPU depth-first search.
+       Without a GPU: the CPU depth-first search (as --engine cpu). */
+    std::string d;
+    bool g = gpu_available(d) && !getenv("RFG_FAST_NO_GPU");
+    r = 1;
+    if (g) {
+      OptsV q = o;
+      uint64_t probe = getenv("RFG_FAST_PROBE") ? strtoull(getenv("RFG_FAST_PROBE"), nullptr, 10) : 2000000ull;
+      q.maxBoxes = o.maxBoxes ? std::min<uint64_t>(o.maxBoxes, probe) : probe;
+      StatsV s0;
+      r = probe ? search_v4(P, q, hex, s0) : 1;
+      if (r == 0) { st = s0; engName = "cpu-fp64 (format 4; fast: CPU probe)"; }
+      else {
+        if (o.verbose) fprintf(stderr, "realfp-grid: fast: the CPU probe (%llu boxes) did not finish; GPU breadth-first search\n",
+                               (unsigned long long)q.maxBoxes);
+        OptsV gq = o; gq.mono = false;
+        StatsV s1;
+        r = search_v4_bfs(P, gq, true, hex, s1, engName, bs);
+        s1.boxes += s0.boxes; st = s1;
+        engName += "; fast";
+        if (r != 0 && o.verbose) fprintf(stderr, "realfp-grid: fast: the GPU search failed; CPU depth-first search\n");
+      }
+    }
+    if (r != 0) {
+      StatsV s2;
+      r = search_v4(P, o, hex, s2);
+      s2.boxes += st.boxes; st = s2;
+      engName = g ? "cpu-fp64 (format 4; fast: depth-first after GPU)" : "cpu-fp64 (format 4; fast: no GPU)";
+    }
+  } else
+    r = bfs ? search_v4_bfs(P, o, eng != "cpu-bfs", hex, st, engName, bs) : search_v4(P, o, hex, st);
   double t1 = now();
   if (r != 0) {
     printf("FAIL: no format-4 certificate within depth %d / %llu boxes (%s, %.3f s, %llu boxes evaluated)\n",
