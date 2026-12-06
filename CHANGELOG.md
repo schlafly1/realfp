@@ -19,6 +19,9 @@ between minor versions.
   built-in one but 100–300× faster (thread pool, shared box budget; `--face-cap`, `--no-mono`,
   `--par`), and a breadth-first batch search `--engine gpu` (JIT leaf kernel per disjunct, no
   monotonicity nodes; same certificate as the CPU search without them) or `cpu-bfs`.
+  `interval_grid (cert := f)` accepts a `realfp-grid prove` output directly. Flyspeck
+  7175074394 (137752 leaves, 4.5 s) and 8293089898 (89.5M leaves, GPU search 194 s, Lean check
+  12.5 min) are proved this way; table in docs/GPU.md.
   Flyspeck 2485876245b (`Δ4 > 0 ∨ Δ < 0`, 6 variables): 189014 leaves without monotonicity →
   467 with it → 80 with first-order leaves.
 

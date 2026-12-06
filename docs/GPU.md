@@ -443,7 +443,7 @@ Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10
   gpu32`, which takes seconds per try (table above). For R8, c = −12, −10 and −9 succeed;
   the true minimum is −8.
 
-### Format 4 on Flyspeck inequalities (measured 2026-12-05, box: 8 CPU cores, no GPU)
+### Format 4 on Flyspeck inequalities (measured 2026-12-05; first table: built-in search, box with 8 CPU cores)
 
 Sources: `text_formalization/nonlinear/main_estimate_ineq.hl` and `…/ineq.hl` of
 [flyspeck/flyspeck](https://github.com/flyspeck/flyspeck) (master), definitions from
@@ -472,15 +472,55 @@ attempts). Built-in search unless "tool" (`realfp-grid`, CPU, 8 threads).
 * Monotonicity cuts leaves 4–30× where the extremum sits on a face or corner (4887115291,
   6789182745), and the disjunctive 2485876245b needs both disjuncts, in different regions,
   with a lopsided split as expected.
-* The built-in search is much slower per box than the tool (6789182745: 108 s vs 0.29 s for a
-  similar number of boxes; the 6789182745 format-4 rows predate the parallel top levels).
-  A format-4 engine in `realfp-grid` is the main missing piece.
-* Not proved here: 7175074394 (`Δ > 20 ∨ 4x₁Δ < 0.110186·Δ4²`, margins 1/1000: no certificate
-  at depth 120, about 10⁶ boxes, so the margins are probably too large); 8293089898
-  (`4x₁Δ < 0.833·Δ4² ∨ taum > −0.026`, 6 variables): each disjunct alone is false
-  (`realfp-grid minmax`: max of `4x₁Δ − 0.833Δ4² ≥ 11826`, min `taum ≤ −0.5497`), and the built-in
-  search found no certificate within 16.7 min. TSKAJXY-WKGUESB sym needs `gamma4fgcy` (`lmfun`
-  is piecewise); not encoded. c16608, c19197, c23055 are not IDs in the public Flyspeck sources.
+* The built-in search is much slower per box than the tool (6789182745: 108 s vs 0.3 s for a
+  similar number of boxes; the 6789182745 format-4 rows above predate the tool and the parallel
+  top levels). The next table uses `realfp-grid` (CPU: this box, 8 cores; GPU: DGX Spark GB10 and
+  its 20 ARM cores, measured 2026-12-05).
+
+#### Format 4 with `realfp-grid`, all certificates checked by the Lean checker
+
+Best configuration per inequality. "CPU" = depth-first search (`prove`; 8 cores unless noted);
+"GPU" = `--engine gpu` (breadth-first, no monotonicity nodes; wall time including the JIT, with
+the time in the leaf kernels in brackets); "cpu-bfs" = the same breadth-first search on the
+GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this box).
+
+| inequality (vars) | config | leaves | boxes | CPU search | GPU search | check |
+|---|---|---|---|---|---|---|
+| 4887115291 (3) | order 0, mono (CPU) / no mono (GPU) | 128 / 2876 | 336 / 5751 | 0.001 s | 4.0 s (0.01 s) | 25 ms / 19 ms |
+| 6789182745 (5) | order 1, no mono | 16498 | 32995 | 0.7 s (0.37 s on 20 cores; cpu-bfs 0.09 s) | 0.26 s (0.03 s) | 62 ms |
+| | order 1, mono | 14978 | 30817 | 0.78 s | – | 69 ms |
+| | order 0, no mono | 2674225 | 5348449 | 3.8 s (2.3 s on 20 cores) | 7.5 s (0.9 s) | 1.06 s |
+| 2485876245b (6) | orders 1 1, no mono | 483 | 965 | 0.015 s | 0.25 s (0.02 s) | 30 ms |
+| | orders 1 1, mono | 80 | 5052 | 0.02 s | – | 22 ms |
+| | orders 0 0, no mono | 189014 | 428029 / 378027 (bfs) | 0.19 s | 4.9 s (0.08 s) | 45 ms |
+| 7175074394 (4) | orders 1 1, no mono | 137752 | 325504 / 275435 (bfs) | 4.5 s | 7.6 s (0.3 s) | 0.74 s |
+| | orders 1 1, mono | 134486 | 17139766 | 76 s | – | 0.68 s |
+| | orders 0 0, no mono | 13298276 | 26646551 | 24 s | – | 2.3 s |
+| 8293089898 (6) | orders 1 1, no mono | 89526883 | 179053765 | > 900 s (20 cores, depth first; timed out) | 194 s (154 s); cpu-bfs 671 s | 748 s (447.6 Mbit) |
+| | orders 1 1, mono | – | not found in 4·10⁸ boxes | 256 s (20 cores) | – | – |
+
+* 7175074394 (`Δ > 20 ∨ 4x₁Δ < 0.110186·Δ4²`, margins 1/1000) is provable after all: the earlier
+  "no certificate" came from the built-in search's per-subtree budget; the tool shares one box
+  budget over all subtrees.
+* 8293089898 (`4x₁Δ < 0.833·Δ4² ∨ taum > −0.026`, margins 1/1000 and 1/10000, y₁..y₄,y₆ ∈
+  [2, 2.52], y₅ ∈ [3.01, 3.9]; `dihatn` for `dih`) is proved with first-order leaves
+  (`(orders := "1 1")`), with zeroth order (`"0 1"`) not within 2·10⁸ boxes. The certificate
+  has 447.6 Mbit (112 MB hex); the Lean check takes 12.5 min (system memory about 5.4 GB), with the
+  standard axioms plus the `native_decide` one (`#print axioms`). The statement is
+  `experimental/grid-flyspeck-bench/FSB4.lean` with `(tool := cpu) (orders := "1 1")
+  (mono := false)`; the certificate was produced by the GPU engine and passed with `(cert := f)`.
+* Monotonicity nodes help where the worst point is on a face (4887115291, 6789182745 order 0,
+  2485876245b order 0 0) but can be a net loss when the failed face attempts dominate: for
+  7175074394 and 8293089898 they cost 17M and more than 4·10⁸ boxes. With first-order leaves
+  the plain bisection is better there, and it is what the GPU engine does.
+* The GPU engine pays off only on large searches: its leaf kernels are 4.3× faster than 20 ARM
+  cores on 8293089898 (154 s vs 656 s) and 3× on 6789182745, but below about 10⁶ boxes the JIT
+  (0.2–4 s) and host-side bookkeeping dominate and the CPU is faster.
+* The depth-first CPU search scales poorly on lopsided trees (7175074394: 4.5 s on 8 cores vs
+  5.9 s on one; 8293089898 does not finish in 900 s on 20 cores where the breadth-first search
+  takes 671 s). A work-stealing split would fix this; not done.
+* Not proved here: TSKAJXY-WKGUESB (needs `gamma4fgcy`, whose `lmfun` is piecewise; not
+  encoded); c16608, c19197, c23055 are not IDs in the public Flyspeck sources.
 
 ## Limitations
 
@@ -500,7 +540,7 @@ attempts). Built-in search unless "tool" (`realfp-grid`, CPU, 8 threads).
   extension, or, with `(taylor := true)`, also the first-order centred form
   ([TAYLOR.md](TAYLOR.md)); second-order leaves with `(taylor := 2)`.
 * **Size limits:** at most 16 variables. The tape may have at most 4096 instructions in
-  Lean, and at most 1024 in the tool. For certificates of about 10⁸ bits and more, use
+  Lean, and at most 1024 in the tool (format 4: 4096 on the CPU; the GPU engine falls back to CPU threads above 1024). For certificates of about 10⁸ bits and more, use
   `grid/showcase.sh`: it keeps every Lean term small and checks in parallel.
 * **Trust:** always `native_decide`; there is no kernel-only mode.
 * **Platforms:** little-endian hosts only. Tested on Linux x86-64 and aarch64 (and CUDA on
