@@ -32,6 +32,12 @@ def nativeAx (a : Name) : Bool :=
 
 def gpuAx : Name := `RealFP.Grid.gpu_check_trusted
 
+/-- Equation lemmas generated for definitions (`f.eq_1`, `f.eq_def`): not user theorems. -/
+def isEqnLemma (n : Name) : Bool :=
+  match n with
+  | .str _ s => s == "eq_def" || (s.startsWith "eq_" && (s.drop 3).all Char.isDigit)
+  | _ => false
+
 syntax (name := gridTrustReport) "#grid_trust_report" (ppSpace ident)* : command
 
 @[command_elab gridTrustReport] def elabGridTrustReport : CommandElab := fun stx => do
@@ -49,7 +55,7 @@ syntax (name := gridTrustReport) "#grid_trust_report" (ppSpace ident)* : command
   let mut other : Array MessageData := #[]
   for (n, ci) in env.constants.toList do
     unless ci matches .thmInfo _ do continue
-    if n.isInternal then continue
+    if n.isInternal || isEqnLemma n then continue
     unless inScope n do continue
     let ax ← liftCoreM <| collectAxioms n
     let extra := ax.toList.filter fun a => !standardAx.contains a
