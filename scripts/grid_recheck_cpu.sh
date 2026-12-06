@@ -26,6 +26,9 @@ for f in "$@"; do
   if REALFP_GRID_CHECK=cpu "$lake" lean "$tmp" > "$tmp.log" 2>&1; then :; else status=1; grep -E '^[^ ]*error' "$tmp.log" || true; fi
   t1=$(date +%s.%N)
   awk '/grid trust report/ { buf = ""; on = 1 } on { buf = buf $0 "\n" } END { printf "%s", buf }' "$tmp.log"
+  # the check times, if the file has `set_option trace.interval true`
+  c=$(grep -oE 'check [0-9]+ ms \((cpu|gpu)\)' "$tmp.log" | tr '\n' ' ' || true)
+  [ -n "$c" ] && echo "checks: $c"
   awk -v a="$t0" -v b="$t1" 'BEGIN { printf "elapsed %.1f s\n", b - a }'
   rm -f "$tmp" "$tmp.log"
 done

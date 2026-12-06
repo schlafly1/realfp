@@ -4,6 +4,10 @@
 or CUDA are unaffected. The Lean side builds on any machine. The search tool (`grid/`)
 builds with or without CUDA; without CUDA it runs on all CPU cores.
 
+**Flyspeck users:** start with [Flyspeck.md](Flyspeck.md): fast mode
+(`set_option realfp.grid.fast true`), batch mode, the trust report and rerunning at a higher trust
+level. This page is the reference.
+
 Contents: [What it is](#what-it-is) · [When to use it](#when-to-use-it) ·
 [Trust](#trust-what-a-proof-depends-on) · [Install](#install) ·
 [Workflow](#workflow) · [Showcases and timings](#showcases-and-timings) ·
@@ -87,8 +91,10 @@ Rules of thumb:
 
 * **The GPU is never trusted by default.** Nor is the CPU search, the certificate file, or the
   generated Lean files for big certificates. They are all hints. Everything is re-verified
-  by the checker or by Lean. (The opt-in `(check := gpu)` below is the exception, and it is
-  visible in `#print axioms`.)
+  by the checker or by Lean. (The opt-in `(check := gpu)` below is the exception, and so is fast
+  mode's `(check := auto)` on certificates of at least 2·10⁶ hex digits when a GPU is present
+  ([Flyspeck.md](Flyspeck.md#3-fast-mode)); both are visible in `#print axioms` and in
+  `#grid_trust_report`.)
 * **Trusted under `native_decide`:**
   * the Lean compiler;
   * the C checker `c/grid_tape.c` (about 390 lines), which `@[implemented_by]` links to its
@@ -143,9 +149,13 @@ inequality with `(check := gpu)` is proved as a one-disjunct format-4 goal.
   knows nothing about its value, so no proof can unfold it. Interpreting it as any function
   returning `false` makes the axiom vacuous; it says something exactly when the GPU really returns
   `true`, and it is *true* when the GPU computes what the C code computes.
-* **How to recheck on the CPU.** Remove `(check := gpu)` and rebuild: the same certificate is then
-  checked by the CPU checker under `native_decide` alone, and the axiom disappears from
-  `#print axioms`. Without a usable GPU (no driver, no NVRTC, `RFG_NO_GPU=1` or `REALFP_NO_GPU=1`)
+* **How to recheck on the CPU.** Remove `(check := gpu)` and rebuild, or, without edits, elaborate
+  the file with `REALFP_GRID_CHECK=cpu` (`scripts/grid_recheck_cpu.sh`; for the built `.olean`
+  files the `leanOptions` entry `weak.realfp.grid.check = "cpu"`): the same certificate (from
+  `(cert := …)` or the cache) is then checked by the CPU checker under `native_decide` alone, and
+  the axiom disappears from `#print axioms`. `#grid_trust_report` / `scripts/grid_trust_report.sh`
+  list the theorems of a file or project that use the axiom
+  ([Flyspeck.md](Flyspeck.md#6-raising-the-trust-level-afterwards)). Without a usable GPU (no driver, no NVRTC, `RFG_NO_GPU=1` or `REALFP_NO_GPU=1`)
   `(check := gpu)` still works but runs the CPU checker inside `gpuCheckV` (one note on stderr);
   the theorem then still shows the axiom, because the proof term is the same.
 * **Self-check.** `RFG_GPU_VERIFY=1` evaluates every GPU batch on the CPU too and compares the
@@ -256,6 +266,10 @@ grid/build/realfp-grid info    # engines and GPU
   `~/.cache/realfp-grid`; `RFG_JIT_CACHE=off` disables it), so a tape is compiled only once.
   `realfp-grid batch LIST` proves many problem files in one process (one CUDA context, each
   distinct tape compiled once). No system-wide changes are made.
+* **Fast mode:** `realfp-grid prove --engine fast` (used by `set_option realfp.grid.fast true`):
+  with a GPU, a 2·10⁶-box CPU depth-first probe, then the GPU breadth-first search without
+  monotonicity nodes, then the CPU search if that fails; without a GPU, the CPU depth-first search
+  (`RFG_FAST_PROBE`, `RFG_FAST_NO_GPU`). See [Flyspeck.md](Flyspeck.md).
 * **Finding the tool:** `interval_grid` looks for `$REALFP_GRID`, then `realfp-grid` on
   `PATH`, then `grid/build/realfp-grid` in the realfp checkout.
 * **Platforms tested:** Linux x86-64 (CPU only), and Linux aarch64 (CPU and CUDA). The

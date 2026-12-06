@@ -6,6 +6,25 @@ between minor versions.
 
 ## Unreleased
 
+- **Fast mode and trust levels for `interval_grid`** ([docs/Flyspeck.md](docs/Flyspeck.md)):
+  - *Fast mode*: `(fast := true)`, `set_option realfp.grid.fast true` or `REALFP_GRID_FAST=1`: format
+    4 for every goal, `realfp-grid prove --engine fast` (with a GPU: a short CPU probe, then the GPU
+    breadth-first search without monotonicity nodes, then the CPU search; without one: the CPU
+    depth-first search), a certificate cache (`.realfp-grid-cache/<key>.cert`,
+    `realfp.grid.cacheDir`, `REALFP_GRID_CACHE`) and `(check := auto)`: the GPU check only for
+    certificates of at least `realfp.grid.gpuMinHex` = 2·10⁶ hex digits when the tool sees a GPU.
+  - *Raising the trust level*: `realfp.grid.check` / `REALFP_GRID_CHECK=cpu|gpu|auto` overrides
+    every `(check := …)`, so the same cached certificates are rechecked on the CPU without edits;
+    `#grid_trust_report [modules]` (`RealFPGrid/Trust.lean`) lists the theorems that use
+    `RealFP.Grid.gpu_check_trusted`; scripts `scripts/grid_trust_report.sh`,
+    `scripts/grid_recheck_cpu.sh`.
+  - *Project batch*: `REALFP_GRID_COLLECT=1` writes uncached problems to the cache;
+    `scripts/grid_project_batch.sh` collects, runs `realfp-grid batch`, and checks.
+  - Fixed a crash of the format-4 CPU search when it stopped early (box budget exhausted) with
+    tasks not yet started.
+  - Examples `RealFPGridExamples/Fast.lean`; worked example
+    `experimental/grid-flyspeck-bench/FastFlyspeck{,8293}.lean`.
+
 - **Flyspeck round 2 (`interval_grid` / `realfp-grid`)**:
   - *Tape limit 4096 → 65536* (`RealFP.Grid.maxTapeLen`) in the Lean exporters, the C checker
     (heap register files) and the GPU checker (register files above 4096 in global memory,
