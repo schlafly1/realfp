@@ -6,6 +6,22 @@ between minor versions.
 
 ## Unreleased
 
+- **Flyspeck round 2 (`interval_grid` / `realfp-grid`)**:
+  - *Tape limit 4096 → 65536* (`RealFP.Grid.maxTapeLen`) in the Lean exporters, the C checker
+    (heap register files) and the GPU checker (register files above 4096 in global memory,
+    `RFG_GPU_REGS_MB`); second-order (`orders`) tapes of c23055's `e7` (5665 instructions) now export.
+  - *Strict goals*: `f < c`, `c < f`, `f > g` and disjunctions with strict disjuncts are proved
+    directly (margin `2⁻¹¹⁰⁰`, then `linarith`); no manual `≤ -ε` step.
+  - *`realfp-grid batch LIST`*: many problems in one process (one CUDA context); NVRTC compiles are
+    cached in memory and on disk (`RFG_JIT_CACHE`), and the per-disjunct GPU engines compile in parallel.
+  - *`abs` derivative rule* `|a|' = (a/|a|)·a'` where the enclosure of `a` excludes 0 (else the
+    natural enclosure, as before): centred, second-order and monotonicity leaves now work through
+    `abs`; also in the ODE derivative; soundness `hasDerivAt_abs_comp`, `domOK_sound`.
+  - *Monotonicity nodes in the breadth-first (GPU / `cpu-bfs`) search*, same certificate as the
+    depth-first search.
+  - *Work sharing in the CPU depth-first search*: idle threads take the right child of a busy
+    thread's next split; same certificate (`RFG_NO_SHARE=1` disables it).
+
 - **Opt-in GPU certificate check `interval_grid … (check := gpu)`**
   ([docs/GPU.md](docs/GPU.md#opt-in-gpu-certificate-check-check--gpu-format-4)). The format-4
   checker sends natural and centred leaves of disjuncts built from `+ − × ÷ neg pow sqrt abs inv
