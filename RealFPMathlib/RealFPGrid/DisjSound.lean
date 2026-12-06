@@ -1,6 +1,7 @@
 import RealFPGrid.TM2Sound
 import RealFPMathlib.IntervalDeriv
 import RealFPGridNative.Disj
+import RealFPGridNative.Gpu
 
 /-! # RealFP.Grid: soundness of format-4 certificates (disjunctions, monotonicity nodes)
 
@@ -10,7 +11,8 @@ its box, **some** atom allowed by `act`. Leaves reuse the format-2/3 enclosures 
 theorem along the segment from `x` to its projection on the face: `∂ᵢe` has a sign on the box
 (`hasDerivAt_box`, `mvt_uIcc`, `mono_step` from `RealFPMathlib/IntervalDeriv.lean`), so the
 atom at `x` follows from the atom on the face, which the subtree proves. Entry point for the
-tactic: `proveV` (`AnyHolds as xs`, a disjunction). Standard axioms only. -/
+tactic: `proveV` (`AnyHolds as xs`, a disjunction). Standard axioms only, except the opt-in
+`proveVGpu`, which uses the GPU axiom `gpu_check_trusted` (`RealFPGridNative/Gpu.lean`). -/
 
 open Interval64 Interval64.Spec Interval64.KF RealFP.IntervalTactic
 open Interval64Proofs.FloatBits
@@ -243,6 +245,13 @@ theorem proveV (as : List GAtom) (bs : List (ℚ × ℚ)) (d : Nat) (hex : Strin
   rw [checkGridV_eq] at h
   obtain ⟨j, a, hj, -, hh⟩ := checkV_sound as _ none _ xs (boxes_wf bs) (RealFP.boxes_mem hxs) h
   exact anyHolds_of_mem hj hh
+
+/-- `proveV` from the **GPU** check (`gpuCheckV`, `RealFPGridNative/Gpu.lean`), through the
+axiom `gpu_check_trusted`: theorems using it show that axiom in `#print axioms`. -/
+theorem proveVGpu (as : List GAtom) (bs : List (ℚ × ℚ)) (d : Nat) (hex : String)
+    (h : gpuCheckV as d 0 hex none ((boxes bs).map toIC) = true)
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs :=
+  proveV as bs d hex (gpu_check_trusted as d 0 hex none _ h) xs hxs
 
 /-! ### Glue for the `interval_grid` tactic (explicit arguments, built by the tactic) -/
 

@@ -70,6 +70,24 @@ target grid_tape.o pkg : System.FilePath := do
     | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
   buildO oFile srcJob weakArgs
     #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    (extraDepTrace := computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h")))
+
+/-- The opt-in GPU check's host side (`c/grid_gpu.c`, used by `rfg_gpu_check_v`). No CUDA is
+    needed to build: libcuda and libnvrtc are loaded at run time and the kernel source
+    (`c/grid_gpu_kernel.cu`, with CORE-MATH's atan tables pasted in by `c/gen_gpu_kernel.py`) is
+    embedded as the string in `c/grid_gpu_kernel.h`. -/
+target grid_gpu.o pkg : System.FilePath := do
+  let oFile := pkg.buildDir / "c" / "grid_gpu.o"
+  let srcJob ← inputTextFile <| pkg.dir / "c" / "grid_gpu.c"
+  let weakArgs := #["-I", (← getLeanIncludeDir).toString]
+  let some cc ← cCompiler?
+    | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
+  buildO oFile srcJob weakArgs
+    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    (extraDepTrace := do
+      let t1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h"))
+      let t2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu_kernel.h"))
+      return t1.mix t2)
 
 /-- Is there a C compiler (`$CC`, `cc`, `gcc`, `clang`)? Without one (native Windows, pure-Lean core build) the grid's C
     batch checker cannot be built; the archive is then empty and `RealFPGridNative` is unusable
@@ -83,7 +101,8 @@ extern_lib librealfpgrid pkg := do
     IO.FS.writeBinFile lib "!<arch>\n".toUTF8
     return Job.pure lib
   let o ← fetch <| pkg.target ``grid_tape.o
-  return (← buildStaticLib lib #[o])
+  let g ← fetch <| pkg.target ``grid_gpu.o
+  return (← buildStaticLib lib #[o, g])
 
 /-- Native part of `RealFP.Grid` (no Mathlib), compiled to native code for `native_decide`. -/
 lean_lib RealFPGridNative where

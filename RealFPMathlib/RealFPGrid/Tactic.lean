@@ -41,6 +41,11 @@ use format-4 certificates: a disjunct index per leaf, monotonicity nodes (worst 
 theorem), per-disjunct leaf orders `(orders := "2 0 1")`, `(mono := false)`, `(faceCap := n)`,
 `(par := k)`; built-in search only; proof `RealFP.Grid.proveV` (`docs/GPU.md`).
 
+`(check := gpu)` (format 4; a single inequality switches to format 4) checks the certificate with
+the opt-in GPU checker: proof `RealFP.Grid.proveVGpu`, which uses the **axiom**
+`RealFP.Grid.gpu_check_trusted` (GPU arithmetic is trusted; `#print axioms` shows it). Without a
+usable GPU the same check runs on the CPU. Default `(check := cpu)`: `native_decide` only.
+
 Strict inequalities are not supported (tighten the bound by a little instead). -/
 
 open Lean Meta Elab Tactic
@@ -67,6 +72,10 @@ structure GCfg where
   faceCap : Nat := 128
   /-- Format 4: levels searched in parallel after a short sequential try (0: default 5). -/
   par : Nat := 0
+  /-- Checker of the certificate: `cpu` (default; `native_decide` only) or `gpu` (format 4, the
+  opt-in GPU check `RealFP.Grid.gpuCheckV`, trusted through the axiom
+  `RealFP.Grid.gpu_check_trusted`, which `#print axioms` then shows; see `docs/GPU.md`). -/
+  check : Name := `cpu
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -477,7 +486,8 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       IO.FS.writeFile cp s!"# realfp-grid certificate v4\n# problem fnv {key}\n# {how}\n{hex}\n"
   RealFP.requireNative
   withCurrHeartbeats do
-  let lem := mkAppN (mkConst ``RealFP.Grid.proveV) #[asLE, bsE, toExpr d, mkStrLit hex]
+  let lemName := if cfg.check == `gpu then ``RealFP.Grid.proveVGpu else ``RealFP.Grid.proveV
+  let lem := mkAppN (mkConst lemName) #[asLE, bsE, toExpr d, mkStrLit hex]
   let .forallE _ hT _ _ ← whnfR (← inferType lem) | throwError "interval_grid: internal (lemma)"
   let hM ← mkFreshExprMVar hT
   let saved ← getGoals
@@ -487,7 +497,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
   setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
   trace[interval] "interval_grid: {d} variable(s), {k} disjunct(s), format-4 certificate \
-    {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms"
+    {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms ({cfg.check})"
   let pf := mkAppN lem #[← instantiateMVars hM, xsE, ← instantiateMVars hxsM]
   closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
 
@@ -504,7 +514,7 @@ partial def gridCore (cfg : GCfg) : TacticM Unit := do
   | (``Or, #[_, _]) => proveDisj cfg (← disjuncts t)
   | (``LE.le, #[ty, _, a, b]) =>
     unless ← isDefEq ty (mkConst ``Real) do throwError "interval_grid: goal is not over ℝ"
-    if cfg.mono == some true then proveDisj cfg #[t] else proveLe cfg a b
+    if cfg.mono == some true || cfg.check == `gpu then proveDisj cfg #[t] else proveLe cfg a b
   | (``LT.lt, _) => throwError "interval_grid: strict inequalities are not supported; prove a \
       slightly tighter `≤` (e.g. with interval_grid) and conclude with `lt_of_le_of_lt`"
   | _ => throwError "interval_grid: unsupported goal {t}; expected `f ≤ g` or `f ≥ g` over ℝ \
@@ -522,7 +532,7 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
-`(taylor := true | 1 | 2)`.
+`(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
 
@@ -550,6 +560,10 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
         | some n => n
         | none => if v.getId == `false then 0 else 1 }
     else if k == `mono then cfg := { cfg with mono := some (v.getId != `false) }
+    else if k == `check then
+      let t := v.getId
+      unless [`cpu, `gpu].contains t do throwErrorAt o "interval_grid: (check := cpu | gpu)"
+      cfg := { cfg with check := t }
     else if k == `par then cfg := { cfg with par := v.isNatLit?.getD 0 }
     else if k == `faceCap then cfg := { cfg with faceCap := v.isNatLit?.getD 128 }
     else if k == `orders then
@@ -557,7 +571,7 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
       cfg := { cfg with orders := some s }
     else if k == `use then cfg := { cfg with use? := some (← realizeGlobalConstNoOverloadWithInfo v) }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
-      explore, export, use, taylor, mono, orders, faceCap, par)"
+      explore, export, use, taylor, mono, orders, faceCap, par, check)"
   return cfg
 
 @[tactic intervalGridTac] def evalIntervalGrid : Tactic := fun stx => do

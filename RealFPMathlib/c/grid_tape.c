@@ -35,6 +35,7 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <time.h>
+#include "grid_gpu.h"
 
 double iv64_dir_add_down(double a, double b);
 double iv64_dir_add_up(double a, double b);
@@ -297,6 +298,7 @@ static int kf_cmp(uint64_t a, uint64_t b) {
 }
 static inline int kf_le(uint64_t a, uint64_t b) { return kf_cmp(a, b) < 2; }
 static inline uint64_t bits(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
+static inline double D_of(uint64_t u) { double x; memcpy(&x, &u, 8); return x; }
 
 /* format 4: one atom's tape (`tapeVOf`) and goal */
 struct atom_s {
@@ -327,6 +329,8 @@ typedef struct {
   const struct atom_s *atoms; uint32_t natoms;
   uint32_t *const *cenReg; const uint32_t *cenN; /* of the selected atom (format 4), or NULL */
   uint32_t ord, wk, wd;                     /* ord of the selected atom; index widths */
+  struct gctx_s *gc;                        /* GPU check (`rfg_gpu_check_v`): shared state, or NULL */
+  struct gbatch_s *gb;                      /* GPU check: this thread's leaf batch */
   iv env[RFG_MAXD];
   iv reg[RFG_MAXREG];
 } st_t;
@@ -403,9 +407,15 @@ static inline int nzK_iv(iv X) {
 }
 
 /* format 2 natural leaf (`encF e .nat` = evalFE env (compile e) = register outs[0]) */
-static int leaf_nat_ok(st_t *S) {
+static int leaf_nat_val(st_t *S, iv *F) {
   if (!eval_tape(S, S->outs[0])) return 0;
-  return goal_ok(S, S->reg[S->outs[0]]);
+  *F = S->reg[S->outs[0]];
+  return 1;
+}
+static int leaf_nat_ok(st_t *S) {
+  iv F;
+  if (!leaf_nat_val(S, &F)) return 0;
+  return goal_ok(S, F);
 }
 
 /* midF (RealFPGrid/Native/Basic.lean): lo * 0.5 + hi * 0.5, two roundings to nearest. */
@@ -419,7 +429,7 @@ static inline double midF(double lo, double hi) {
    encF (cen i m k) env = if cenOKF env e i m then encF k (env[i := [m,m]]) + D * (X_i - [m,m])
    (D = evalFE env (compile (e.deriv i)) = register outs[1+i]) else evalFE env (compile e).
    Unrolled: walk down while cenOKF holds, then add the terms back from the innermost out. */
-static int leaf_cen_ok(st_t *S) {
+static int leaf_cen_val(st_t *S, iv *F) {
   iv save[RFG_MAXD];
   memcpy(save, S->env, sizeof(iv) * S->d);
   iv Ds[RFG_MAXD], Xs[RFG_MAXD], Ms[RFG_MAXD];
@@ -463,7 +473,13 @@ static int leaf_cen_ok(st_t *S) {
   memcpy(S->env, save, sizeof(iv) * S->d);
   if (!ok) return 0;
   for (int k = nlev - 1; k >= 0; k--) base = iv_add(base, iv_mul(Ds[k], iv_sub(Xs[k], Ms[k])));
-  return goal_ok(S, base);
+  *F = base;
+  return 1;
+}
+static int leaf_cen_ok(st_t *S) {
+  iv F;
+  if (!leaf_cen_val(S, &F)) return 0;
+  return goal_ok(S, F);
 }
 
 /* format 3 second-order leaf: q2F e upper g env (RealFPGridNative/TM2.lean), same operations in
@@ -619,6 +635,10 @@ static int top(st_t *S, uint32_t l, uint32_t cut, tasks_t *T) {
 }
 
 static int walkV(st_t *S, uint32_t l, int act);
+struct gctx_s; struct gbatch_s;
+static struct gbatch_s *gb_new(const struct gctx_s *G);
+static void gb_free(struct gbatch_s *b);
+static int gb_flush(st_t *S);
 
 typedef struct {
   const st_t *proto; tasks_t *T;
@@ -630,6 +650,8 @@ static void *worker(void *arg) {
   st_t *S = (st_t *)malloc(sizeof(st_t));
   if (!S) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); return NULL; }
   memcpy(S, W->proto, offsetof(st_t, reg));                /* everything but the registers */
+  S->gb = NULL;
+  if (S->gc && !(S->gb = gb_new(S->gc))) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); free(S); return NULL; }
   for (;;) {
     if (__atomic_load_n(W->fail, __ATOMIC_ACQUIRE)) break;
     size_t k = __atomic_fetch_add(W->next, 1, __ATOMIC_ACQ_REL);
@@ -638,6 +660,10 @@ static void *worker(void *arg) {
     S->pos = t->pos;
     memcpy(S->env, t->env, sizeof S->env);
     if (!(S->atoms ? walkV(S, t->l, t->act) : walk(S, t->l))) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); break; }
+  }
+  if (S->gb) {
+    if (!__atomic_load_n(W->fail, __ATOMIC_ACQUIRE) && !gb_flush(S)) __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE);
+    gb_free(S->gb);
   }
   free(S);
   return NULL;
@@ -827,6 +853,169 @@ static void cen_free(struct atom_s *A, size_t na, uint32_t d) {
     for (uint32_t i = 0; i < d; i++) { free(A[a].cenReg[i]); A[a].cenReg[i] = NULL; }
 }
 
+static double now_s(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
+
+/* ---- GPU check (`rfg_gpu_check_v`) ----
+   The walk is the CPU walk above; natural / centred leaves of atoms whose tapes the kernel
+   implements (ops 0-8, 10, 11, atan) are not evaluated in place but appended to the thread's
+   batch (box and atom), and a full batch is evaluated by the GPU kernel (grid_gpu_kernel.cu, a
+   port of eval_reg / leaf_nat_val / leaf_cen_val / goal_ok). The check holds iff every leaf
+   holds, so deferring the leaves gives the same conjunction; an unsupported or failed GPU run
+   is redone on the CPU. RFG_GPU_VERIFY=1 also evaluates every batch on the CPU and compares the
+   enclosures bit for bit (mismatches on stderr; the result is then the CPU's). */
+typedef struct gctx_s {
+  rfg_gpu_job *job;
+  uint8_t cap[64];                          /* atom j: leaves go to the GPU */
+  uint32_t d; size_t bcap; int verify, prof;
+  size_t leaves, batches, mism, cpuRedo;    /* statistics (under mu) */
+  double gpuTime;
+  pthread_mutex_t mu;
+} gctx_t;
+typedef struct gbatch_s { double *env; uint8_t *meta; size_t n; uint64_t *out; } gbatch_t;
+
+static gbatch_t *gb_new(const gctx_t *G) {
+  gbatch_t *b = (gbatch_t *)calloc(1, sizeof *b);
+  if (!b) return NULL;
+  b->env = (double *)malloc(sizeof(double) * 2 * G->d * G->bcap);
+  b->meta = (uint8_t *)malloc(G->bcap);
+  b->out = G->verify ? (uint64_t *)malloc(32 * G->bcap) : NULL;
+  if (!b->env || !b->meta || (G->verify && !b->out)) { free(b->env); free(b->meta); free(b->out); free(b); return NULL; }
+  return b;
+}
+static void gb_free(gbatch_t *b) { if (b) { free(b->env); free(b->meta); free(b->out); free(b); } }
+
+static int same_bits(double x, double y) { return bits(x) == bits(y) || (isnan(x) && isnan(y)); }
+
+/* evaluate leaf t of the batch on the CPU (S: scratch state; env restored afterwards) */
+static int gb_cpu_leaf(st_t *S, const gbatch_t *b, size_t t, size_t stride, iv *F, int *eok) {
+  iv save[RFG_MAXD];
+  memcpy(save, S->env, sizeof(iv) * S->d);
+  for (uint32_t j = 0; j < S->d; j++) { S->env[j].lo = b->env[(2 * j) * stride + t]; S->env[j].hi = b->env[(2 * j + 1) * stride + t]; }
+  uint8_t m = b->meta[t];
+  sel_atom(S, m >> 1);
+  *eok = (m & 1) ? leaf_cen_val(S, F) : leaf_nat_val(S, F);
+  int g = *eok && goal_ok(S, *F);
+  memcpy(S->env, save, sizeof(iv) * S->d);
+  return g;
+}
+
+/* evaluate and empty the batch; 1 iff every leaf in it holds (S->atom selection is restored by
+   the caller's next sel_atom: every leaf / mono test selects its atom first) */
+static int gb_flush(st_t *S) {
+  gbatch_t *b = S->gb; gctx_t *G = S->gc;
+  size_t n = b->n;
+  if (n == 0) return 1;
+  b->n = 0;
+  uint64_t fail = n;
+  double t0 = G->prof ? now_s() : 0;
+  int ran = rfg_gpu_job_run(G->job, b->env, b->meta, n, G->d, G->bcap, &fail, b->out);
+  double t1 = G->prof ? now_s() : 0;
+  int ok;
+  size_t mism = 0, redo = 0;
+  if (!ran) {                                                /* GPU error: the CPU decides */
+    redo = n; ok = 1;
+    for (size_t t = 0; t < n && ok; t++) { iv F; int e; ok = gb_cpu_leaf(S, b, t, G->bcap, &F, &e); }
+  } else if (G->verify) {
+    ok = 1;
+    for (size_t t = 0; t < n; t++) {
+      iv F; int e;
+      int g = gb_cpu_leaf(S, b, t, G->bcap, &F, &e);
+      const uint64_t *o = b->out + 4 * t;
+      int same = (int)o[0] == e && (int)o[3] == g &&
+                 (!e || (same_bits(F.lo, D_of(o[1])) && same_bits(F.hi, D_of(o[2]))));
+      if (!same) {
+        if (mism < 5) fprintf(stderr, "rfg gpu verify: leaf mismatch (atom %u kind %u): cpu ok %d [%a, %a] goal %d; gpu ok %d [%a, %a] goal %d\n",
+                              b->meta[t] >> 1, b->meta[t] & 1, e, F.lo, F.hi, g, (int)o[0], D_of(o[1]), D_of(o[2]), (int)o[3]);
+        mism++;
+      }
+      ok = ok && g;
+    }
+    if ((fail < n) == ok) { mism++; fprintf(stderr, "rfg gpu verify: batch verdict mismatch\n"); }
+  } else ok = fail >= n;
+  pthread_mutex_lock(&G->mu);
+  G->leaves += n; G->batches++; G->mism += mism; G->cpuRedo += redo; G->gpuTime += t1 - t0;
+  pthread_mutex_unlock(&G->mu);
+  return ok;
+}
+
+/* a natural (cen = 0) or centred leaf of atom j, which the GPU handles: queue it */
+static int gb_push(st_t *S, uint32_t j, int cen) {
+  gbatch_t *b = S->gb; const gctx_t *G = S->gc;
+  size_t t = b->n++;
+  for (uint32_t i = 0; i < S->d; i++) { b->env[(2 * i) * G->bcap + t] = S->env[i].lo; b->env[(2 * i + 1) * G->bcap + t] = S->env[i].hi; }
+  b->meta[t] = (uint8_t)(2 * j + (cen ? 1 : 0));
+  if (b->n == G->bcap) return gb_flush(S);
+  return 1;
+}
+
+/* the kernel implements this atom's tape */
+static int gpu_capable(const struct atom_s *X) {
+  if (X->n > RFG_MAXREG) return 0;
+  for (uint32_t k = 0; k < X->n; k++) {
+    uint32_t op = X->code[3 * k], b = X->code[3 * k + 2];
+    if (op == 12 || (op == 9 && b != 4) || op > 12) return 0;
+  }
+  return X->cenReg[0] != NULL || X->n == 0;
+}
+
+/* build the device copy of the atoms; 1 if the GPU is used for this check */
+static void gpu_teardown(gctx_t *G) { rfg_gpu_job_free(G->job); G->job = NULL; pthread_mutex_destroy(&G->mu); }
+static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, int prof) {
+  static int noted = 0;
+  memset(G, 0, sizeof *G);
+  G->d = d; G->prof = prof;
+  const char *v = getenv("RFG_GPU_VERIFY");
+  G->verify = v && v[0] && strcmp(v, "0") != 0;
+  const char *bc = getenv("RFG_GPU_BATCH");
+  G->bcap = bc ? (size_t)atol(bc) : ((size_t)1 << 19);
+  if (G->bcap < 1) G->bcap = 1;
+  if (!rfg_gpu_available()) {
+    if (!__atomic_exchange_n(&noted, 1, __ATOMIC_ACQ_REL))
+      fprintf(stderr, "rfg_gpu_check_v: no usable GPU (%s); checking on the CPU\n", rfg_gpu_status());
+    return 0;
+  }
+  size_t npool = 0, nk = 0; uint32_t maxn = 1; int any = 0;
+  for (size_t a = 0; a < na; a++) {
+    G->cap[a] = (uint8_t)gpu_capable(&A[a]);
+    if (!G->cap[a]) continue;
+    any = 1;
+    const struct atom_s *X = &A[a];
+    npool += 3 * (size_t)X->n + (d + 1) + 2 * (size_t)X->ncondAll;
+    for (uint32_t i = 0; i < d; i++) npool += X->cenN[i];
+    nk += 2 * X->nk;
+    if (X->n > maxn) maxn = X->n;
+  }
+  if (!any) return 0;
+  rfg_atom_g *AG = (rfg_atom_g *)calloc(na, sizeof(rfg_atom_g));
+  uint32_t *pool = (uint32_t *)malloc(sizeof(uint32_t) * (npool ? npool : 1));
+  double *kp = (double *)malloc(sizeof(double) * (nk ? nk : 1));
+  int ok = AG && pool && kp;
+  if (ok) {
+    size_t po = 0, ko = 0;
+    for (size_t a = 0; a < na; a++) {
+      if (!G->cap[a]) continue;
+      const struct atom_s *X = &A[a];
+      rfg_atom_g *g = &AG[a];
+      g->n = X->n; g->ncond = X->ncond; g->upper = (uint32_t)X->upper; g->ord = X->ord; g->c = X->c;
+      g->codeOff = (uint32_t)po; memcpy(pool + po, X->code, 12 * (size_t)X->n); po += 3 * (size_t)X->n;
+      g->outsOff = (uint32_t)po; memcpy(pool + po, X->outs, 4 * (size_t)(d + 1)); po += d + 1;
+      g->condsOff = (uint32_t)po; memcpy(pool + po, X->conds, 8 * (size_t)X->ncondAll); po += 2 * (size_t)X->ncondAll;
+      for (uint32_t i = 0; i < d; i++) {
+        g->lstOff[i] = (uint32_t)po; g->lstN[i] = X->cenN[i];
+        memcpy(pool + po, X->cenReg[i], 4 * (size_t)X->cenN[i]); po += X->cenN[i];
+      }
+      g->kOff = (uint32_t)ko; memcpy(kp + ko, X->k, 16 * X->nk); ko += 2 * X->nk;
+    }
+    G->job = rfg_gpu_job_new(AG, (uint32_t)na, pool, npool, kp, nk, maxn);
+    ok = G->job != NULL;
+    if (!ok && !__atomic_exchange_n(&noted, 1, __ATOMIC_ACQ_REL))
+      fprintf(stderr, "rfg_gpu_check_v: GPU setup failed (%s); checking on the CPU\n", rfg_gpu_status());
+  }
+  free(AG); free(pool); free(kp);
+  if (ok) pthread_mutex_init(&G->mu, NULL);
+  return ok;
+}
+
 /* readBits: w bits from S->pos, most significant first */
 static inline uint32_t read_bits(st_t *S, uint32_t w) {
   uint32_t v = 0;
@@ -889,6 +1078,7 @@ static int walkV(st_t *S, uint32_t l, int act) {
   uint32_t j = act < 0 ? read_bits(S, S->wk) : (uint32_t)act;
   if (!b1 || !b2) {                                          /* leaves: as[j]? = none -> false */
     if (j >= S->natoms) return 0;
+    if (!b1 && S->gb && S->gc->cap[j]) return gb_push(S, j, b2);
     sel_atom(S, j);
     if (!b1) return b2 ? leaf_cen_ok(S) : leaf_nat_ok(S);
     return S->ord >= 2 ? leaf_q2_ok(S) : 0;                  /* Nat.ble 2 a.ord */
@@ -986,7 +1176,6 @@ static size_t levelsV(const st_t *S, size_t pos, int focused, uint32_t l, size_t
   if (!(b1 && b2)) return pos;
   return levelsV(S, pos + S->wd + 1, 1, l, cnt);
 }
-static double now_s(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + 1e-9 * ts.tv_nsec; }
 
 static uint32_t wOf(uint32_t n) { uint32_t w = 0; if (n <= 1) return 0; n -= 1; while (n) { w++; n >>= 1; } return w; }
 
@@ -995,11 +1184,11 @@ static uint32_t wOf(uint32_t n) { uint32_t w = 0; if (n <= 1) return 0; n -= 1; 
      (meta : @& ByteArray) (qk : @& FloatArray) (d l0 act : UInt32) (hex : @& String)
      (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
      (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool */
-LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj_arg outss,
-                                b_lean_obj_arg condss, b_lean_obj_arg meta, b_lean_obj_arg qk,
-                                uint32_t d, uint32_t l0, uint32_t act,
-                                b_lean_obj_arg hex, b_lean_obj_arg box, b_lean_obj_arg fns,
-                                b_lean_obj_arg atan2fn) {
+static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj_arg outss,
+                              b_lean_obj_arg condss, b_lean_obj_arg meta, b_lean_obj_arg qk,
+                              uint32_t d, uint32_t l0, uint32_t act,
+                              b_lean_obj_arg hex, b_lean_obj_arg box, b_lean_obj_arg fns,
+                              b_lean_obj_arg atan2fn, int gpu) {
   static __thread st_t S;
   static __thread struct atom_s A[64];
   const uint32_t one = 1;
@@ -1067,7 +1256,7 @@ LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
   for (uint32_t j = 0; j < d; j++) { S.env[j].lo = bx[2 * j]; S.env[j].hi = bx[2 * j + 1]; }
   S.pos = 0;
   for (size_t a = 0; a < na; a++) for (uint32_t i = 0; i < RFG_MAXD; i++) A[a].cenReg[i] = NULL;
-  int nopr = getenv("RFG_NOPRUNE") != NULL;                /* tuning / A-B testing only */
+  int nopr = !gpu && getenv("RFG_NOPRUNE") != NULL;        /* tuning / A-B testing only */
   if (!nopr)
     for (size_t a = 0; a < na; a++)
       if (!cen_lists(&A[a], d)) { cen_free(A, na, d); return 0; }
@@ -1075,6 +1264,11 @@ LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
   int a0 = act == 0 ? -1 : (int)(act - 1);
   int nt = n_threads();
   int prof = getenv("RFG_PROFILE") != NULL;
+  gctx_t GC;
+  if (gpu) {
+    S.gc = gpu_setup(&GC, A, na, d, prof) ? &GC : NULL;
+    if (S.gc && !(S.gb = gb_new(&GC))) { gpu_teardown(&GC); S.gc = NULL; }
+  }
   double t0 = 0;
   if (prof) {
     size_t lv = 0, mn = 0;
@@ -1084,44 +1278,77 @@ LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
             S.slen, end, lv, mn, now_s() - t0);
     t0 = now_s();
   }
-  if (nt == 1 || S.slen < 4096) {
-    int r = walkV(&S, l0, a0);
-    if (prof) fprintf(stderr, "rfg_check_v profile: serial check %.3f s -> %d\n", now_s() - t0, r);
-    cen_free(A, na, d);
-    return (uint8_t)r;
-  }
-  uint32_t cut = 0; while ((1u << cut) < 64u * (unsigned)nt && cut < 24) cut++;
-  uint32_t L = 0; while (L < 62 && (4 * (uint64_t)S.slen >> (L + 1)) != 0) L++;
-  if (L >= 6 && L - 6 > cut) cut = L - 6;
-  if (cut > 24) cut = 24;
-  const char *ce = getenv("RFG_CUT");
-  if (ce) { long v = atol(ce); if (v >= 0 && v <= 40) cut = (uint32_t)v; }
-  else if (!getenv("RFG_FIXEDCUT")) {
-    /* lopsided trees: the first depth with at least 256 subtrees per thread (at most 2^20) */
-    size_t cnt[64] = {0};
-    levelsV(&S, 0, a0 >= 0, 0, cnt);
-    uint32_t c = 0;
-    while (c < 40 && cnt[c] < 256u * (size_t)nt && cnt[c + 1] != 0 && cnt[c + 1] <= (1u << 20)) c++;
-    cut = c;
-  }
+  int ok;
+  uint32_t cut = 0;
   tasks_t T = {NULL, 0, 0};
-  int ok = topV(&S, l0, l0 + cut, a0, &T);
-  double t1 = prof ? now_s() : 0;
-  if (ok && T.n > 0) {
-    size_t next = 0; int fail = 0;
-    lean_mark_mt((lean_object *)fns); lean_mark_mt((lean_object *)atan2fn);
-    pthread_t th[64]; worker_t W[64]; int started = 0;
-    for (int j = 0; j < nt; j++) {
-      W[j].proto = &S; W[j].T = &T; W[j].next = &next; W[j].fail = &fail;
-      if (pthread_create(&th[j], NULL, worker, &W[j]) != 0) { fail = 1; break; }
-      started++;
+  double t1 = 0;
+  if (nt == 1 || S.slen < 4096) {
+    ok = walkV(&S, l0, a0);
+    if (ok && S.gb) ok = gb_flush(&S);
+    if (prof) fprintf(stderr, "rfg_check_v profile: serial check %.3f s -> %d\n", now_s() - t0, ok);
+  } else {
+    while ((1u << cut) < 64u * (unsigned)nt && cut < 24) cut++;
+    uint32_t L = 0; while (L < 62 && (4 * (uint64_t)S.slen >> (L + 1)) != 0) L++;
+    if (L >= 6 && L - 6 > cut) cut = L - 6;
+    if (cut > 24) cut = 24;
+    const char *ce = getenv("RFG_CUT");
+    if (ce) { long v = atol(ce); if (v >= 0 && v <= 40) cut = (uint32_t)v; }
+    else if (!getenv("RFG_FIXEDCUT")) {
+      /* lopsided trees: the first depth with at least 256 subtrees per thread (at most 2^20) */
+      size_t cnt[64] = {0};
+      levelsV(&S, 0, a0 >= 0, 0, cnt);
+      uint32_t c = 0;
+      while (c < 40 && cnt[c] < 256u * (size_t)nt && cnt[c + 1] != 0 && cnt[c + 1] <= (1u << 20)) c++;
+      cut = c;
     }
-    for (int j = 0; j < started; j++) pthread_join(th[j], NULL);
-    ok = !fail && next >= T.n;
+    ok = topV(&S, l0, l0 + cut, a0, &T);
+    if (ok && S.gb) ok = gb_flush(&S);
+    t1 = prof ? now_s() : 0;
+    if (ok && T.n > 0) {
+      size_t next = 0; int fail = 0;
+      lean_mark_mt((lean_object *)fns); lean_mark_mt((lean_object *)atan2fn);
+      pthread_t th[64]; worker_t W[64]; int started = 0;
+      for (int j = 0; j < nt; j++) {
+        W[j].proto = &S; W[j].T = &T; W[j].next = &next; W[j].fail = &fail;
+        if (pthread_create(&th[j], NULL, worker, &W[j]) != 0) { fail = 1; break; }
+        started++;
+      }
+      for (int j = 0; j < started; j++) pthread_join(th[j], NULL);
+      ok = !fail && next >= T.n;
+    }
+    if (prof) fprintf(stderr, "rfg_check_v profile: top (serial, cut %u) %.3f s, %zu tasks, %d threads %.3f s -> %d\n",
+                      cut, t1 - t0, T.n, nt, now_s() - t1, ok);
   }
-  if (prof) fprintf(stderr, "rfg_check_v profile: top (serial, cut %u) %.3f s, %zu tasks, %d threads %.3f s -> %d\n",
-                    cut, t1 - t0, T.n, nt, now_s() - t1, ok);
+  if (S.gc) {
+    if (prof || GC.verify)
+      fprintf(stderr, "rfg_gpu_check_v: %zu leaves on the GPU in %zu batches, GPU calls %.3f s, %zu redone on the CPU%s%zu mismatches\n",
+              GC.leaves, GC.batches, GC.gpuTime, GC.cpuRedo, GC.verify ? ", verify: " : ", ", GC.mism);
+    if (GC.verify && GC.mism) ok = 0;    /* verify mode: a GPU/CPU disagreement fails the check */
+    gb_free(S.gb); S.gb = NULL;
+    gpu_teardown(&GC); S.gc = NULL;
+  }
   free(T.t);
   cen_free(A, na, d);
   return (uint8_t)ok;
+}
+
+/* @[extern "rfg_check_v"] (the CPU check, under native_decide) */
+LEAN_EXPORT uint8_t rfg_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj_arg outss,
+                                b_lean_obj_arg condss, b_lean_obj_arg meta, b_lean_obj_arg qk,
+                                uint32_t d, uint32_t l0, uint32_t act,
+                                b_lean_obj_arg hex, b_lean_obj_arg box, b_lean_obj_arg fns,
+                                b_lean_obj_arg atan2fn) {
+  return check_v_common(codes, kss, outss, condss, meta, qk, d, l0, act, hex, box, fns, atan2fn, 0);
+}
+
+/* @[extern "rfg_gpu_check_v"] opaque gpuCheckTapeV (same arguments as checkTapeVExt): the same
+   check with the leaves evaluated on the GPU. TRUSTED under the axiom
+   RealFP.Grid.gpu_check_trusted (not under native_decide's Lean.ofReduceBool alone). Without a
+   usable GPU it is the CPU check (one note on stderr). */
+LEAN_EXPORT uint8_t rfg_gpu_check_v(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj_arg outss,
+                                    b_lean_obj_arg condss, b_lean_obj_arg meta, b_lean_obj_arg qk,
+                                    uint32_t d, uint32_t l0, uint32_t act,
+                                    b_lean_obj_arg hex, b_lean_obj_arg box, b_lean_obj_arg fns,
+                                    b_lean_obj_arg atan2fn) {
+  return check_v_common(codes, kss, outss, condss, meta, qk, d, l0, act, hex, box, fns, atan2fn, 1);
 }
