@@ -57,19 +57,23 @@ export REALFP_GRID=$PWD/grid/build/realfp-grid   # or put it on PATH
 `interval_grid` finds the tool through `$REALFP_GRID`, then `PATH`, then
 `grid/build/realfp-grid` in the realfp checkout that Lake uses.
 
-* **NVIDIA GPU (Linux x86-64 or aarch64).** Install the CUDA toolkit (tested: CUDA 13.0) so that
-  `nvcc` is on `PATH` before running `grid/build.sh`. The tool and the Lean GPU checker load
-  `libcuda` and `libnvrtc` at run time (no build-time CUDA dependency for Lean); kernels are
-  compiled with NVRTC on first use and cached on disk (`~/.cache/realfp-grid`, `RFG_JIT_CACHE`).
+* **NVIDIA GPU (Linux x86-64 or aarch64, including WSL).** Install the CUDA toolkit (tested:
+  CUDA 13.0) so that `nvcc` is on `PATH` before running `grid/build.sh`. The tool and the Lean
+  GPU checker load `libcuda` and `libnvrtc` at run time (no build-time CUDA dependency for Lean);
+  kernels are compiled with NVRTC on first use and cached on disk (`~/.cache/realfp-grid`,
+  `RFG_JIT_CACHE`). `grid/build.sh` finds the driver library `libcuda` in `/usr/lib/wsl/lib` on
+  WSL (sometimes only `libcuda.so.1`), in the toolkit `lib64`/`stubs`, and in the system lib
+  dirs; set `RFG_CUDA_LIBDIR` if it is somewhere else.
 * **DGX Spark / GB10 (aarch64, unified memory).** This is the tested GPU machine (NVIDIA GB10,
   compute capability 12.1, 20 Arm cores, CUDA 13.0). Use the aarch64 Lean toolchain from elan and
   the Mathlib cache as usual; `export PATH=/usr/local/cuda/bin:$PATH` before `grid/build.sh`. Big
   breadth-first searches (10⁸ boxes) use tens of GB of the unified memory; that is fine on the
   128 GB Spark.
-* **CPU only** (no NVIDIA GPU, macOS untested, Windows via WSL). `grid/build.sh` builds the CPU
-  engines when `nvcc` is missing ("CPU only"). Everything below works unchanged: fast mode uses
-  the multithreaded CPU search and the CPU check, and no theorem uses the GPU axiom.
-  `REALFP_NO_GPU=1` forces this on a GPU machine.
+* **CPU only** (no NVIDIA GPU, macOS untested). `grid/build.sh` builds the CPU engines when
+  `nvcc` is missing ("CPU only"), including on WSL without CUDA. Everything below works
+  unchanged: fast mode uses the multithreaded CPU search and the CPU check, and no theorem uses
+  the GPU axiom. `REALFP_NO_GPU=1` (or `NOGPU=1` when building the tool) forces this on a GPU
+  machine.
 
 Without the tool at all, `interval_grid` falls back to its built-in single-threaded search, which
 is fine for small goals but far too slow for Flyspeck cases (fast mode prints a note).
@@ -370,7 +374,9 @@ recomputes every GPU check batch on the CPU and compares bit for bit (slow; for 
   tool on `PATH` (§1).
 * **`realfp-grid info` says "not built with CUDA"**: `nvcc` was not on `PATH` when you ran
   `grid/build.sh`; fix `PATH` and rebuild. "no CUDA driver": the machine has no usable NVIDIA
-  driver; everything runs on the CPU.
+  driver; everything runs on the CPU. A link error for `-lcuda` on WSL usually means the
+  build did not see `/usr/lib/wsl/lib` (or only `libcuda.so.1` is present): update realfp, or
+  set `RFG_CUDA_LIBDIR=/usr/lib/wsl/lib` and rebuild.
 * **Theorems use the GPU axiom unexpectedly**: an explicit `(check := gpu)` in the file, or fast mode
   with a certificate of ≥ 2M hex digits. Recheck with `scripts/grid_recheck_cpu.sh` (§6).
 * **"no format-4 certificate within depth … / … boxes"**: the inequality may be false or too tight.

@@ -7,6 +7,7 @@ workflow.
 
 ```
 grid/build.sh                    # CUDA if nvcc is on PATH, else CPU only → grid/build/realfp-grid
+                                 # libcuda: /usr/lib/wsl/lib, toolkit lib64/stubs, RFG_CUDA_LIBDIR
 realfp-grid info
 realfp-grid prove PROBLEM -o CERT [--engine auto|cpu|gpu|gpu32|gpu64] [--depth N]
                   [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]

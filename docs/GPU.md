@@ -259,13 +259,18 @@ grid/build.sh                  # → grid/build/realfp-grid ("CPU only" if nvcc 
 grid/build/realfp-grid info    # engines and GPU
 ```
 
-* **With CUDA:** `nvcc` must be on `PATH`. Tested with CUDA 13.0 on an NVIDIA GB10 (DGX
-  Spark, compute capability 12.1). It needs the CUDA runtime, NVRTC and the driver API. The
-  tape is compiled at run time into straight-line GPU code; set `RFG_NOJIT=1` to use the
-  interpreter instead. Compiled tapes are cached (PTX in `$RFG_JIT_CACHE`, default
-  `~/.cache/realfp-grid`; `RFG_JIT_CACHE=off` disables it), so a tape is compiled only once.
-  `realfp-grid batch LIST` proves many problem files in one process (one CUDA context, each
-  distinct tape compiled once). No system-wide changes are made.
+* **With CUDA:** `nvcc` must be on `PATH` (or in `$CUDA/bin`, default `/usr/local/cuda`, or
+  `$CUDA_HOME`). Tested with CUDA 13.0 on an NVIDIA GB10 (DGX Spark, compute capability 12.1).
+  It needs the CUDA runtime, NVRTC and the driver API. `grid/build.sh` links `-lcudart -lnvrtc`
+  from the toolkit's `lib64` (or `lib`) and finds `libcuda` in `/usr/lib/wsl/lib` (WSL; often
+  only `libcuda.so.1`), the toolkit `lib64`/`stubs`, and the system lib dirs; set
+  `RFG_CUDA_LIBDIR` to override. The stubs directory is used only at link time (it is not put
+  on the rpath). The tape is compiled at run time into straight-line GPU code; set
+  `RFG_NOJIT=1` to use the interpreter instead. Compiled tapes are cached (PTX in
+  `$RFG_JIT_CACHE`, default `~/.cache/realfp-grid`; `RFG_JIT_CACHE=off` disables it), so a
+  tape is compiled only once. `realfp-grid batch LIST` proves many problem files in one
+  process (one CUDA context, each distinct tape compiled once). No system-wide changes are
+  made.
 * **Fast mode:** `realfp-grid prove --engine fast` (used by `set_option realfp.grid.fast true`):
   with a GPU, a 2·10⁶-box CPU depth-first probe, then the GPU breadth-first search without
   monotonicity nodes, then the CPU search if that fails; without a GPU, the CPU depth-first search
@@ -273,7 +278,9 @@ grid/build/realfp-grid info    # engines and GPU
 * **Finding the tool:** `interval_grid` looks for `$REALFP_GRID`, then `realfp-grid` on
   `PATH`, then `grid/build/realfp-grid` in the realfp checkout.
 * **Platforms tested:** Linux x86-64 (CPU only), and Linux aarch64 (CPU and CUDA). The
-  checker requires a little-endian host. macOS and Windows were not tested.
+  checker requires a little-endian host. macOS and native Windows were not tested; WSL is
+  supported for the CPU build, and for the CUDA build when the Windows NVIDIA driver exposes
+  `/usr/lib/wsl/lib/libcuda.so*`.
 
 ## Workflow
 

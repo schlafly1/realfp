@@ -6,6 +6,11 @@ between minor versions.
 
 ## Unreleased
 
+- **`grid/build.sh`**: find `libcuda` in `/usr/lib/wsl/lib` (WSL), the toolkit `lib64`/`stubs`, and
+  the system lib dirs, not only `$CUDADIR/lib64`; link `libcuda.so.1` when there is no `libcuda.so`
+  (`-l:libcuda.so.1`); `RFG_CUDA_LIBDIR` overrides the search. The stubs directory is used only at
+  link time (no rpath). The CPU-only build is unchanged.
+
 - **Fast mode and trust levels for `interval_grid`** ([docs/Flyspeck.md](docs/Flyspeck.md)):
   - *Fast mode*: `(fast := true)`, `set_option realfp.grid.fast true` or `REALFP_GRID_FAST=1`: format
     4 for every goal, `realfp-grid prove --engine fast` (with a GPU: a short CPU probe, then the GPU
