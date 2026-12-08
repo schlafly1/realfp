@@ -83,3 +83,34 @@ leaves. The journal agrees with the files.
 **Lean.** `campaign_lean.py` needs a complete campaign (no open leaves), so no Lean theorem was
 generated for the pilot. The atoms are also not yet linked in Lean to four squares'
 `Admissible` (an open design question).
+
+## Second run p2 (budget in tree nodes, big first cap)
+
+The open-leaf *count* is a poor measure of progress. When the budget runs out, every pending sibling
+on the depth-first stack becomes open, so a chunk gets about 16–24 opens whatever its cap is. The
+measure that matters is the **open volume**, the sum of `2^-depth` over the open leaves. In p1 it
+fell from 3.7e-2 after pass 0 to 2.8e-3 after pass 1. In the first 18% of pass 2 the open volume
+was 4.3% of that part's input volume. So p1 does converge by volume, but each pass costs about 4×
+more nodes: pass 2 was projected at about 2e8 nodes and pass 3 at about 8e8.
+
+Measured on hard chunk 499:
+* About 1 ms of CPU per main-tree node (59 atoms, natural and centred forms). Face-search boxes
+  are cheap.
+* At equal tree nodes, `--face-cap` 128, 8 or 1, or `--no-mono`, all close the same volume.
+* `taylor := 2` gives the same tree about 1.8× slower.
+
+So `--budget nodes` makes the caps mean what they say, but it does not save CPU.
+
+On split choice: format 4's rule fixes the variable at each depth (`l mod d`, skipping degenerate
+variables). The search has no freedom there, and rescaling or duplicating variables does not change
+how often each one is halved. θ1's range is 20× narrower than the rotation angles', yet it is split
+as often. That is the main inefficiency compared with four squares' adaptive splits, and fixing it
+would need a format change (not done).
+
+p2: `campaign init p2 foursq.problem --depth0 12 --resplit 1 --caps 5000000,10000000 --par 0 --budget nodes`.
+The sample was shard 0/16, 256 pass-0 chunks spread over the domain. 240 chunks closed in under
+1 s each. The hard ones close completely within the 5e6-node cap: 3.3M–4.0M nodes and 52–62 min each,
+with no open leaves so far. The sample's open volume is 0. Projection for all of pass 0: about 256
+hard chunks × about 1 h / 20 cores ≈ 13 h, about 1e9 tree nodes (four squares used 78.7M nodes
+in total), and possibly no open boxes at all after pass 0. The full pass 0 is queued on gx10
+(`campaign run p2 --jobs 20 --passes 1`), and should finish around 15:00 PST on Dec 8.
