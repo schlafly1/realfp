@@ -36,7 +36,7 @@ points. That is the "without per-leaf witnesses" question.
 |---|---|---|---|---|---|---|
 | 0 | 4,096 | 895,708 | 441,157 | 2,483 | 803 | 42 s |
 | 1 | 19,864 | 44,793,468 | 21,901,991 | 17,490 | 47,576 | about 40 min |
-| 2 | 139,920 | (running) | | about 0.37 per chunk in the first 3,800 | about 4.7 per chunk | about 9 h (estimated) | |
+| 2 | 139,920 | (running) | | about 0.37 per chunk in the first 3,800 | about 4.7 per chunk | about 9 h (estimated) |
 
 After passes 0–1 there are 45.7M nodes and 22.3M leaves, still with 17,490 open boxes.
 Four squares closed with 78,661,450 main-tree nodes in total (61.7M of them in pass 0, at 5e6
