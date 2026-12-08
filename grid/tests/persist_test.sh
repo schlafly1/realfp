@@ -20,6 +20,12 @@ for p in nesbitt disj3 flyspeck_dih; do
   expect 0 "verify --replay --sealed $p" "$T" verify "$W/$p.cert" --problem data/$p.problem --replay --sealed
   (cd "$W" && sha256sum -c --quiet "$p.cert.sha256") && ok "sha256sum -c sidecar $p" || bad "sha256sum -c sidecar $p"
 done
+# reproducible bytes: no timing in certificate files, so a second run gives the same file
+for p in nesbitt disj3; do
+  o=""; [ $p = nesbitt ] || o="--par 2"
+  "$T" prove data/$p.problem -o "$W/$p.again.cert" $o > /dev/null 2>&1
+  cmp -s "$W/$p.cert" "$W/$p.again.cert" && ok "re-run gives byte-identical $p.cert" || bad "re-run gives byte-identical $p.cert"
+done
 # the trailer is the SHA-256 of the bytes before it
 body=$(head -n -1 "$W/nesbitt.cert" | sha256sum | cut -c1-64)
 tr=$(tail -n 1 "$W/nesbitt.cert" | cut -c10-)

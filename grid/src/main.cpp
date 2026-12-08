@@ -264,14 +264,16 @@ static int prove_v4(int argc, char **argv) {
   char info[768];
   std::string bst = bs >= 0 ? ", leaf batches " + std::to_string(bs) + " s" : "";
   snprintf(info, sizeof info, "engine %s, %llu boxes evaluated, certificate %llu hex / %llu leaves "
-           "(%llu centred, %llu second order; per disjunct [%s]), %llu monotonicity nodes, %.3f s%s",
+           "(%llu centred, %llu second order; per disjunct [%s]), %llu monotonicity nodes",
            engName.c_str(), (unsigned long long)st.boxes, (unsigned long long)hex.size(), (unsigned long long)st.leaves,
-           (unsigned long long)st.cen, (unsigned long long)st.q2, per.c_str(), (unsigned long long)st.mono, t1 - t0, bst.c_str());
+           (unsigned long long)st.cen, (unsigned long long)st.q2, per.c_str(), (unsigned long long)st.mono);
+  /* the certificate's comment has no timings, so the file is reproducible; they are printed only */
+  char tim[128]; snprintf(tim, sizeof tim, ", %.3f s%s", t1 - t0, bst.c_str());
   {
     char h[128]; snprintf(h, sizeof h, "# realfp-grid certificate v4\n# problem fnv %016llx\n", (unsigned long long)P.fnv);
     if (!write_cert_file(out, std::string(h) + "# " + info + "\n" + hex + "\n")) return 2;
   }
-  printf("OK: %s -> %s\n", info, out);
+  printf("OK: %s%s -> %s\n", info, tim, out);
   return 0;
 }
 
@@ -379,15 +381,17 @@ static int main1(int argc, char **argv) {
     char cen[64] = "";
     if (P.fmt3) snprintf(cen, sizeof cen, " (%llu centred, %llu second order)", (unsigned long long)C.st.cen, (unsigned long long)C.st.q2);
     else if (P.fmt2) snprintf(cen, sizeof cen, " (%llu centred)", (unsigned long long)C.st.cen);
-    snprintf(info, sizeof info, "engine %s, %llu boxes evaluated, certificate %llu bits / %llu leaves%s, depth %d, %d runs, %.3f s",
+    snprintf(info, sizeof info, "engine %s, %llu boxes evaluated, certificate %llu bits / %llu leaves%s, depth %d, %d runs",
              E->name(), (unsigned long long)C.st.boxes, (unsigned long long)w.bits,
-             (unsigned long long)C.st.leaves, cen, C.st.maxLevel, C.runs, t1 - t0);
+             (unsigned long long)C.st.leaves, cen, C.st.maxLevel, C.runs);
+    /* no timing in the file (reproducible bytes); printed only */
+    char tim[64]; snprintf(tim, sizeof tim, ", %.3f s", t1 - t0);
     std::string hex = w.done();
     if (K >= 0) {
       BitW top; std::vector<Job> jobs;
       split_cert(hex, K, top, jobs);
       if (!write_split(out, P, info, top, jobs)) { fprintf(stderr, "realfp-grid: cannot write %s\n", out); return 2; }
-      printf("OK: %s, %zu sub-checks (split at depth %d) -> %s\n", info, jobs.size(), K, out);
+      printf("OK: %s%s, %zu sub-checks (split at depth %d) -> %s\n", info, tim, jobs.size(), K, out);
       return 0;
     }
     {
@@ -396,7 +400,7 @@ static int main1(int argc, char **argv) {
                (unsigned long long)P.fnv);
       if (!write_cert_file(out, std::string(h) + "# " + info + "\n" + hex + "\n")) return 2;
     }
-    printf("OK: %s -> %s\n", info, out);
+    printf("OK: %s%s -> %s\n", info, tim, out);
     return 0;
   }
 

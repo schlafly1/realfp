@@ -48,6 +48,7 @@ struct Cfg {
   uint32_t depth0 = 0, resplit = 3, maxPasses = 8; int maxDepth = 0;
   std::vector<uint64_t> caps;
   bool mono = true; uint64_t faceCap = 128; int par = 6;
+  bool nodeBudget = false;   /* "budget nodes": caps count tree nodes, not face-search boxes */
   uint64_t cap(uint32_t p) const { return caps.empty() ? 1000000 : caps[std::min<size_t>(p, caps.size() - 1)]; }
 };
 
@@ -65,6 +66,7 @@ static std::string cfg_text(const Cfg &c) {
   s += "mono " + std::string(c.mono ? "1" : "0") + "\n";
   s += "face_cap " + std::to_string(c.faceCap) + "\n";
   s += "par " + std::to_string(c.par) + "\n";
+  if (c.nodeBudget) s += "budget nodes\n";   /* absent: boxes (campaigns made before the key existed) */
   return s;
 }
 
@@ -101,6 +103,7 @@ static bool read_cfg(const std::string &dir, Cfg &c, std::string &err) {
     else if (k == "mono") c.mono = v == "1";
     else if (k == "face_cap") c.faceCap = strtoull(v.c_str(), nullptr, 10);
     else if (k == "par") c.par = atoi(v.c_str());
+    else if (k == "budget" && (v == "nodes" || v == "boxes")) c.nodeBudget = v == "nodes";
     else { err = "campaign.cfg: unknown key " + k; return false; }
   }
   return true;
@@ -201,7 +204,7 @@ struct Conv {
 };
 
 /* one chunk: search, convert, write. Returns 0 ok, 1 search failed, 2 io */
-struct ChunkRes { uint64_t nj = 0, no = 0, boxes = 0, leaves = 0; double secs = 0; std::string sha, err; };
+struct ChunkRes { uint64_t nj = 0, no = 0, boxes = 0, nodes = 0, leaves = 0; double secs = 0; std::string sha, err; };
 
 static int run_chunk(const std::string &dir, const Cfg &c, const Problem4 &P, uint32_t pass, size_t idx,
                      const std::string &path, int threads, ChunkRes &res) {
@@ -212,7 +215,7 @@ static int run_chunk(const std::string &dir, const Cfg &c, const Problem4 &P, ui
   for (uint32_t j = 0; j < P.d; j++) { Q.lo[j] = env[2 * j]; Q.hi[j] = env[2 * j + 1]; }
   OptsV o;
   o.maxDepth = c.maxDepth; o.maxBoxes = c.cap(pass); o.faceCap = c.faceCap; o.mono = c.mono;
-  o.threads = threads; o.par = c.par; o.l0 = l0;
+  o.threads = threads; o.par = c.par; o.l0 = l0; o.nodeBudget = c.nodeBudget;
   std::vector<uint8_t> bits; StatsV st;
   std::string engName = "cpu-fp64 (format 4, open leaves)";
   int r;
@@ -240,9 +243,9 @@ static int run_chunk(const std::string &dir, const Cfg &c, const Problem4 &P, ui
            (unsigned long long)P.fnv, pass, idx);
   std::string body = h;
   char info[512];
-  snprintf(info, sizeof info, "# engine %s, %llu boxes evaluated, %llu leaves, %llu open, max boxes %llu, %.3f s\n",
+  snprintf(info, sizeof info, "# engine %s, %llu boxes evaluated, %llu leaves, %llu open, max %s %llu\n",
            engName.c_str(), (unsigned long long)st.boxes, (unsigned long long)st.leaves, (unsigned long long)C.no,
-           (unsigned long long)o.maxBoxes, now_() - t0);
+           c.nodeBudget ? "tree nodes" : "boxes", (unsigned long long)o.maxBoxes);   /* no wall time: the file (and its SHA-256) is reproducible; time goes to the journal */
   body += info;
   body += "root " + (path.empty() ? std::string("-") : path) + "\nbox";
   for (uint32_t j = 0; j < 2 * P.d; j++) { uint64_t u; memcpy(&u, &env[j], 8); char w[24]; snprintf(w, sizeof w, " %016llx", (unsigned long long)u); body += w; }
@@ -254,7 +257,7 @@ static int run_chunk(const std::string &dir, const Cfg &c, const Problem4 &P, ui
   if (!write_sealed(f, body, err)) { res.err = err; return 2; }
   std::string sealed = seal_text(body);
   res.sha = sha256_hex(sealed.data(), sealed.size());
-  res.nj = C.nj; res.no = C.no; res.boxes = st.boxes; res.leaves = st.leaves; res.secs = now_() - t0;
+  res.nj = C.nj; res.no = C.no; res.boxes = st.boxes; res.nodes = st.nodes; res.leaves = st.leaves; res.secs = now_() - t0;
   return 0;
 }
 
@@ -287,6 +290,7 @@ static void cusage() {
   fprintf(stderr,
     "usage: realfp-grid campaign init DIR PROBLEM [--depth0 K] [--resplit M] [--caps C0,C1,...]\n"
     "                    [--max-passes P] [--depth D] [--engine cpu|cpu-bfs|gpu] [--no-mono] [--face-cap N] [--par K]\n"
+    "                    [--budget boxes|nodes]\n"
     "       realfp-grid campaign run DIR [--jobs J] [--threads T] [--shard I/N] [--passes N] [-v]\n"
     "       realfp-grid campaign status DIR\n"
     "       realfp-grid campaign check DIR [--replay] [--jobs J]\n"
@@ -310,6 +314,7 @@ static int c_init(int argc, char **argv) {
     else if (a == "--no-mono") c.mono = false;
     else if (a == "--face-cap") c.faceCap = strtoull(val(), nullptr, 10);
     else if (a == "--par") c.par = atoi(val());
+    else if (a == "--budget") { std::string v = val(); if (v != "nodes" && v != "boxes") cusage(); c.nodeBudget = v == "nodes"; }
     else cusage();
   }
   if (c.engine != "cpu" && c.engine != "cpu-bfs" && c.engine != "gpu") { fprintf(stderr, "campaign: engine must be cpu, cpu-bfs or gpu\n"); return 2; }
@@ -334,7 +339,7 @@ static int c_init(int argc, char **argv) {
   }
   printf("campaign %s: %u pass-0 chunks (depth0 %u), resplit %u, caps", dir.c_str(), 1u << c.depth0, c.depth0, c.resplit);
   for (auto x : c.caps) printf(" %llu", (unsigned long long)x);
-  printf(", engine %s\n", c.engine.c_str());
+  printf(", engine %s%s\n", c.engine.c_str(), c.nodeBudget ? ", budget in tree nodes" : "");
   return 0;
 }
 
@@ -407,9 +412,9 @@ static int c_run(int argc, char **argv) {
           std::lock_guard<std::mutex> g(mu);
           if (r != 0) { fprintf(stderr, "campaign: pass %u chunk %zu (%s): %s\n", p, i, S.paths[i].c_str(), R.err.c_str()); fail = r; return; }
           char b[1024];
-          snprintf(b, sizeof b, "{\"pass\":%u,\"index\":%zu,\"path\":\"%s\",\"sha256\":\"%s\",\"jobs\":%llu,\"open\":%llu,\"boxes\":%llu,\"leaves\":%llu,\"secs\":%.3f,\"host\":\"%s\",\"pid\":%d",
+          snprintf(b, sizeof b, "{\"pass\":%u,\"index\":%zu,\"path\":\"%s\",\"sha256\":\"%s\",\"jobs\":%llu,\"open\":%llu,\"boxes\":%llu,\"nodes\":%llu,\"leaves\":%llu,\"secs\":%.3f,\"host\":\"%s\",\"pid\":%d",
                    p, i, S.paths[i].size() < 600 ? S.paths[i].c_str() : "(long)", R.sha.c_str(), (unsigned long long)R.nj, (unsigned long long)R.no,
-                   (unsigned long long)R.boxes, (unsigned long long)R.leaves, R.secs, host, (int)getpid());
+                   (unsigned long long)R.boxes, (unsigned long long)R.nodes, (unsigned long long)R.leaves, R.secs, host, (int)getpid());
           std::string e2;
           if (!journal_append(jf, journal_line(b), e2)) fprintf(stderr, "campaign: journal: %s\n", e2.c_str());
           finished++;

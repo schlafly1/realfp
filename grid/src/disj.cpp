@@ -57,7 +57,10 @@ struct SearchV {
     std::atomic<uint64_t> *gl = nullptr; uint64_t glMax = 0;   /* parallel: shared box budget */
     Sharer *sh = nullptr; std::vector<std::pair<size_t, Task *>> *holes = nullptr;   /* work sharing */
     bool openMode = false;   /* OptsV::openLeaves, outside the sequential first try */
-    bool over() const { return gl ? gl->load(std::memory_order_relaxed) >= glMax : st.boxes >= maxBoxes; }
+    bool nodeBudget = false;   /* OptsV::nodeBudget: the budget counts tree nodes (st.nodes), not face boxes */
+    bool over() const {
+      return gl ? gl->load(std::memory_order_relaxed) >= glMax : (nodeBudget ? st.nodes : st.boxes) >= maxBoxes;
+    }
   };
   uint32_t split_var(uint32_t l, const double *env) const {
     uint32_t i0 = l % d;
@@ -101,7 +104,7 @@ struct SearchV {
         if (act < 0) w.bits.num(j, wk);
         w.bits.num(i, wd); w.bits.push(inc);
         w.st.mono++;
-        uint64_t lim = faceLim ? faceLim : std::min(w.maxBoxes, w.st.boxes + o.faceCap);
+        uint64_t lim = faceLim ? faceLim : w.nodeBudget ? w.st.boxes + o.faceCap : std::min(w.maxBoxes, w.st.boxes + o.faceCap);
         bool ok = dfs(w, l, env, (int)j, lim);
         env[2 * i] = sv[0]; env[2 * i + 1] = sv[1];
         if (ok) return true;
@@ -116,7 +119,8 @@ struct SearchV {
   bool dfs(W &w, uint32_t l, double *env, int act, uint64_t faceLim) {
     if (stop && stop->load(std::memory_order_relaxed)) return false;
     w.st.boxes++;
-    if (w.gl) w.gl->fetch_add(1, std::memory_order_relaxed);
+    if (!faceLim) w.st.nodes++;
+    if (w.gl && (!w.nodeBudget || !faceLim)) w.gl->fetch_add(1, std::memory_order_relaxed);
     uint32_t one = (uint32_t)act;
     const uint32_t *js = act >= 0 ? &one : order.data();
     uint32_t nj = act >= 0 ? 1 : (uint32_t)order.size();
@@ -169,7 +173,7 @@ struct SearchV {
     }
   }
   W fresh(uint64_t mb) const {
-    W w; w.R.resize(nreg); w.st.perAtom.assign(P.atoms.size(), 0); w.maxBoxes = mb; return w;
+    W w; w.R.resize(nreg); w.st.perAtom.assign(P.atoms.size(), 0); w.maxBoxes = mb; w.nodeBudget = o.nodeBudget; return w;
   }
 };
 
@@ -238,7 +242,7 @@ static std::string to_hex(const Bits &b) {
 }
 
 static void add(StatsV &a, const StatsV &b) {
-  a.boxes += b.boxes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono; a.open += b.open;
+  a.boxes += b.boxes; a.nodes += b.nodes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono; a.open += b.open;
   /* tasks never started (the search stopped early) have empty statistics */
   for (size_t j = 0; j < a.perAtom.size() && j < b.perAtom.size(); j++) a.perAtom[j] += b.perAtom[j];
 }
@@ -271,7 +275,7 @@ int search_v4_raw(const Problem4 &P, const OptsV &o, std::vector<uint8_t> &out, 
   std::atomic<bool> stop(false);
   S.stop = &stop;
   /* one shared budget (the Lean search gives each subtree maxBoxes / 2^par) */
-  std::atomic<uint64_t> used(st.boxes);
+  std::atomic<uint64_t> used(o.nodeBudget ? st.nodes : st.boxes);
   Sharer sh;
   std::vector<Task *> rootT;
   for (auto &r : roots) rootT.push_back(sh.add(r.data(), P.d, o.l0 + par, false));
@@ -319,7 +323,8 @@ int search_v4_raw(const Problem4 &P, const OptsV &o, std::vector<uint8_t> &out, 
   out.swap(b.b);
   /* report the parallel run's tree (plus the work of the sequential try in boxes) */
   uint64_t seq = st.boxes;
-  st = run; st.boxes += seq + ((1ull << par) - 1);
+  uint64_t seqN = st.nodes;
+  st = run; st.boxes += seq + ((1ull << par) - 1); st.nodes += seqN + ((1ull << par) - 1);
   return 0;
 }
 

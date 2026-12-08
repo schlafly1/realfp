@@ -110,8 +110,11 @@ struct OptsV {
      limit) outside a face search, the node becomes an "open" leaf (Bits symbol 2) instead of
      failing the search, so the result is a partial tree for the next pass */
   uint32_t l0 = 0; bool openLeaves = false;
+  /* nodeBudget: maxBoxes counts the depth-first tree's nodes only, so the boxes of monotonicity
+     face searches (at most faceCap each) do not use up the budget (campaign `budget nodes`) */
+  bool nodeBudget = false;
 };
-struct StatsV { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; std::vector<uint64_t> perAtom; };
+struct StatsV { uint64_t boxes = 0, nodes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; std::vector<uint64_t> perAtom; };
 /* 0: ok (hex set), 1: no certificate */
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);
 /* the same search's preorder bits: 0, 1, and 2 = open leaf (o.openLeaves; campaign.cpp) */

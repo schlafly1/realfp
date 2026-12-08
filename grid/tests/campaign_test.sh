@@ -42,6 +42,31 @@ expect 3 "wrong end counts rejected" "$T" verify "$W/e.chunk" --problem $P
 C2=$W/c2
 "$T" campaign init "$C2" $P $OPTS > /dev/null && "$T" campaign run "$C2" --jobs 1 > /dev/null 2>&1
 [ "$(trees "$C2")" = "$REF" ] && ok "deterministic trees (--jobs 1 vs 2)" || bad "deterministic trees"
+# reproducible bytes: chunk files hold no wall time, so the files and their SHA-256 are equal too
+files() { (cd "$1" && find pass* -name '*.chunk' | sort | xargs sha256sum | sha256sum | cut -c1-64); }
+[ "$(files "$C2")" = "$(files "$C")" ] && ok "byte-identical chunk files (no timing in the bytes)" || bad "byte-identical chunk files"
+# a chunk written before that change (wall time in its '# engine' comment) still validates
+python3 - "$C/pass2/00000000.chunk" "$W/old.chunk" <<'PY'
+import sys, hashlib, re
+raw = open(sys.argv[1], 'rb').read()
+body = raw[:raw.rfind(b'\n# sha256 ', 0, len(raw) - 1) + 1]
+body = re.sub(rb'(# engine [^\n]*)\n', rb'\1, 0.123 s\n', body, count=1)
+out = body + b'# sha256 ' + hashlib.sha256(body).hexdigest().encode() + b'\n'
+open(sys.argv[2], 'wb').write(out)
+open(sys.argv[2] + '.sha256', 'w').write(hashlib.sha256(out).hexdigest() + '  old.chunk\n')
+PY
+grep -q ', 0.123 s$' "$W/old.chunk" && ok "old-style header written" || bad "old-style header written"
+"$T" verify "$C/pass2/00000000.chunk" --problem $P --replay --sealed > /dev/null 2>&1; want=$?
+expect $want "old-style chunk (timing comment) verifies" "$T" verify "$W/old.chunk" --problem $P --replay --sealed
+# budget in tree nodes (face-search boxes not counted)
+C4=$W/c4
+expect 0 "init --budget nodes" "$T" campaign init "$C4" $P $OPTS --budget nodes
+grep -q '^budget nodes$' "$C4/campaign.cfg" && ok "cfg records budget nodes" || bad "cfg records budget nodes"
+grep -q '^budget' "$C/campaign.cfg" && bad "default cfg has no budget key" || ok "default cfg has no budget key"
+expect 0 "run (budget nodes)" "$T" campaign run "$C4" --jobs 2
+expect 0 "check --replay (budget nodes)" "$T" campaign check "$C4" --replay
+grep -q 'max tree nodes' "$C4/pass0/00000000.chunk" && ok "chunk header says max tree nodes" || bad "chunk header says max tree nodes"
+grep -q '"nodes":' "$C4/journal.jsonl" && ok "journal records tree nodes" || bad "journal records tree nodes"
 # crash states: a lost chunk, a chunk without its sidecar, a stale tmp file, a torn journal line
 rm "$C2/pass1/00000003.chunk" "$C2/pass1/00000003.chunk.sha256"
 rm "$C2/pass1/00000005.chunk.sha256"
