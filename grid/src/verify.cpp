@@ -186,19 +186,21 @@ static bool walk_hex(Walk &W, Rd &r, uint32_t l0, double *env) {
 /* top tree of a container (split certificate or chunk): 1 = split (checker rule), 0 = the next
    record. rec(l, env) handles a record. */
 template <class F>
-static bool walk_top(Walk &W, HexIn &t, uint32_t l, double *env, F &rec) {
+static bool walk_top(Walk &W, HexIn &t, uint32_t l, double *env, std::string &path, F &rec) {
   W.depth(l);
   if (t.bit()) {
     uint32_t i = W.P4 ? W.split_var(l, env) : l % W.P->d;
     double lo = env[2 * i], hi = env[2 * i + 1], m = midF_(lo, hi);
     if (m != m) return W.fail("NaN split point in the top tree", l);
     W.st.topSplits++;
-    env[2 * i + 1] = m; bool ok = walk_top(W, t, l + 1, env, rec); env[2 * i + 1] = hi;
-    if (!ok) return false;
-    env[2 * i] = m; ok = walk_top(W, t, l + 1, env, rec); env[2 * i] = lo;
+    path.push_back('0');
+    env[2 * i + 1] = m; bool ok = walk_top(W, t, l + 1, env, path, rec); env[2 * i + 1] = hi;
+    path.back() = '1';
+    if (ok) { env[2 * i] = m; ok = walk_top(W, t, l + 1, env, path, rec); env[2 * i] = lo; }
+    path.pop_back();
     return ok;
   }
-  return rec(l, env);
+  return rec(l, env, path);
 }
 
 static bool parse_bits(const std::string &s, double &x) {
@@ -307,7 +309,7 @@ int verify_file(const std::string &path, const VOpts &o, VStats &st, std::string
     /* place rr after the top token */
     { std::string x; do { x = rr.word(); } while (x != "top" && x != ""); rr.word(); }
     HexIn t(r);
-    auto rec = [&](uint32_t l, double *e) -> bool {
+    auto rec = [&](uint32_t l, double *e, const std::string &pth) -> bool {
       std::string tag = rr.word();
       if (tag == "job") {
         uint32_t jl = (uint32_t)strtoul(rr.word().c_str(), nullptr, 10);
@@ -320,15 +322,23 @@ int verify_file(const std::string &path, const VOpts &o, VStats &st, std::string
         if (jl != l) return W.fail("open depth does not match its place in the top tree", l);
         st.open++;
         if (o.openBoxes) { std::vector<double> b(e, e + 2 * W.d); o.openBoxes->push_back({l, b}); }
+        if (o.openPaths) o.openPaths->push_back(pth);
         return true;
       }
       return W.fail("expected a job" + std::string(kind == "chunk" ? " or open" : "") + " record, got '" + tag + "'", l);
     };
-    ok = walk_top(W, t, l0, env, rec);
+    std::string pth = st.root;
+    ok = walk_top(W, t, l0, env, pth, rec);
     t.finish();
+    if (ok && t.used > 4 * t.digits) ok = W.fail("the top tree runs past the end of its hex (truncated?)", l0);
     if (ok) {
       std::string x = rr.word();
-      if (x == "end") { /* counts written by the tool; informational */ }
+      if (x == "end") {
+        /* the counts written by the tool must equal the counts of the walk */
+        uint64_t nj = strtoull(rr.word().c_str(), nullptr, 10), no = strtoull(rr.word().c_str(), nullptr, 10);
+        if (nj != st.jobs || no != st.open) ok = W.fail("end record counts differ from the records", 0);
+        else if (rr.word() != "") ok = W.fail("extra data after end", 0);
+      } else if (kind == "chunk") ok = W.fail("missing end record (truncated?)", 0);
       else if (x != "") ok = W.fail("extra records after the top tree", 0);
     }
     fclose(g);

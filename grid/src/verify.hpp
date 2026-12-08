@@ -9,6 +9,8 @@ struct VOpts {
   bool replay = false, sealed = false;
   /* chunk files: collects the open leaves (depth, box) */
   std::vector<std::pair<uint32_t, std::vector<double>>> *openBoxes = nullptr;
+  /* chunk files: collects the open leaves' paths (the chunk's root path + the top-tree path) */
+  std::vector<std::string> *openPaths = nullptr;
 };
 struct VStats {
   int seal = 0; std::string sealMsg, kind, fnv, root; int fmt = 0;

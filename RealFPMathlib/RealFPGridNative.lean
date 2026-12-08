@@ -9,5 +9,6 @@ import RealFPGridNative.TM2Search
 import RealFPGridNative.Disj
 import RealFPGridNative.DisjSearch
 import RealFPGridNative.Gpu
+import RealFPGridNative.Campaign
 
 /-! Native (precompiled, Mathlib-free) part of `RealFP.Grid`; see `docs/GPU.md`. -/

@@ -15,6 +15,7 @@ realfp-grid split PROBLEM CERT K -o SPLITCERT
 realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]
 realfp-grid batch LIST [--resume] [--journal FILE] [prove options]   # LIST lines: PROBLEM CERT [prove options]
 realfp-grid verify FILE... [--problem PROBLEM] [--replay] [--sealed]   # docs/Campaign.md
+realfp-grid campaign init|run|status|check|manifest DIR ...           # multi-pass, docs/Campaign.md
 realfp-grid manifest -o MANIFEST FILE...
 grid/showcase.sh NAME MODULE K [K1] [ENGINE]   # big certificates → Lean theorem (docs/GPU.md)
 ```

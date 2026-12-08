@@ -6,6 +6,20 @@ between minor versions.
 
 ## Unreleased
 
+- **Campaigns: multi-pass certified searches** ([docs/Campaign.md](docs/Campaign.md)), after the
+  four-squares search: `realfp-grid campaign init|run|status|check|manifest` splits a format-4 goal
+  into chunks named by split paths, runs each with a box budget per pass (open leaves: an explicit
+  tag the single-pass checker rejects), re-splits the open leaves `2^M` ways for the next pass, and
+  resumes from the files (validated on every start; a single-writer lock; CRC'd journal; invalid
+  files moved to `bad/`); `--shard I/N` for several machines; chunk trees are deterministic. Lean:
+  `RealFPGridNative/Campaign.lean` (`CTree`, `chainLeaves`, `PTree`, `campaignLeaves`, `leafOK`),
+  `RealFPGrid/Pass.lean` (split systems, `CTree.cover`, `chain_sound`, `PassCertified.sound`; real
+  boxes in `Fin n → ℝ`, generalising four squares' `Tree.lean`), `RealFPGrid/Campaign.lean`
+  (`campaign_sound`, `proveCampaign` via `checkV_sound`; standard axioms). `grid/campaign_lean.py`
+  generates the Lean files from the campaign's manifest; example `RealFPGridExamples/CampaignDemo.lean`.
+  `interval_grid (export := …)` on a format-4 goal also writes `FILE.lean.txt` (`as`, `bs`, `d`).
+  Certificate formats 1–4 are unchanged.
+
 - **Crash-safe certificate files** ([docs/Campaign.md](docs/Campaign.md)): the `realfp-grid` tool and
   the `interval_grid` tactic write certificates atomically (tmp file, fsync, rename, fsync of the
   directory) and sealed (a `# sha256` trailer line and a `FILE.sha256` sidecar in `sha256sum`

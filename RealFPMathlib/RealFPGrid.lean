@@ -3,6 +3,8 @@ import RealFPGrid.Sound
 import RealFPGrid.TMSound
 import RealFPGrid.TM2Sound
 import RealFPGrid.DisjSound
+import RealFPGrid.Pass
+import RealFPGrid.Campaign
 import RealFPGrid.Tactic
 import RealFPGrid.Trust
 

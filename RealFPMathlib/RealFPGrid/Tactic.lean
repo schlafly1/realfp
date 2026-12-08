@@ -493,8 +493,19 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       instructions (the checker's limit; split the goal or simplify the expression)"
     let path ← relPath p
     writeAtomic path prob
-    throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); search it with \
-      realfp-grid prove {path} -o CERT [--no-mono], then (cert := \"CERT\")"
+    -- the problem as Lean source, for generated proofs (grid/campaign_lean.py, docs/Campaign.md)
+    let mut asSrc : Array String := #[]
+    for a in as do
+      match iexprSrc a.e with
+      | .ok s => asSrc := asSrc.push s!"\{ e := {s}, upper := {a.upper}, c := {ratSrc a.c}, ord := {a.ord} }"
+      | .error m => throwError "interval_grid: {m}"
+    let bsSrc := ", ".intercalate (bs.toList.map fun (a, b) => s!"({ratSrc a}, {ratSrc b})")
+    writeAtomic (path.toString ++ ".lean.txt")
+      s!"-- problem written by interval_grid (export := ...), format 4; fnv {hexU64 (fnv prob)}\n\
+        as : [{", ".intercalate asSrc.toList}]\nbs : [{bsSrc}]\nd : {d}\n"
+    throwError "interval_grid: wrote {path} and {path}.lean.txt (format 4, fnv {hexU64 (fnv prob)}); \
+      search it with realfp-grid prove {path} -o CERT [--no-mono], then (cert := \"CERT\"), or \
+      run a campaign (docs/Campaign.md)"
   if cfg.explore then
     throwError "interval_grid: (explore := true) is not available for disjunctions / (mono := true)"
   if cfg.use?.isSome then

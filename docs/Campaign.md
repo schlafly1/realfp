@@ -77,3 +77,119 @@ realfp-grid batch LIST [--resume] [--journal FILE] [prove options]
 The test script `grid/tests/persist_test.sh` checks all of this (sealing, sidecars, tampering,
 truncation of sealed and old files, old certificates, the replay, wrong problems, split
 certificates, batch resume and journal, manifests).
+
+## Campaigns: multi-pass searches
+
+A **campaign** proves one format-4 goal (a disjunction of inequalities, `interval_grid` with
+`(mono := true)`, a disjunction, or fast mode) in passes over many small files, so that a search
+too big for one process can be stopped, resumed, sharded over machines and audited chunk by
+chunk. It is the realfp form of four squares' multi-pass search (pass-0 chunks, then the open
+"survivor" boxes split again with a bigger budget).
+
+```
+realfp-grid campaign init DIR PROBLEM [--depth0 K] [--resplit M] [--caps C0,C1,...]
+                  [--max-passes P] [--depth D] [--engine cpu|cpu-bfs|gpu] [--no-mono]
+                  [--face-cap N] [--par K]
+realfp-grid campaign run DIR [--jobs J] [--threads T] [--shard I/N] [--passes N] [-v]
+realfp-grid campaign status DIR
+realfp-grid campaign check DIR [--replay] [--jobs J]
+realfp-grid campaign manifest DIR
+```
+
+* A **chunk** is named by a **path**: a string of `0`/`1` choices (lower/upper child) from the
+  problem box under the checker's own split rule (`splitVar`: the first variable with `lo < hi`
+  cyclically from `depth mod d`; split point `midF lo hi = lo·0.5 + hi·0.5` in binary64). Its depth
+  is the length of the path. Pass 0 is all `2^K` paths of length `K` (`--depth0`), in binary
+  counting order.
+* A chunk's file is a format-4 search from its root box with at most `caps[p]` boxes (`--caps`,
+  per pass; the last value repeats). When the budget is used up, the boxes left are **open**
+  leaves: an explicit tag in the chunk file, never a format-4 leaf, so the single-pass checker
+  and `grid_hex%` reject a chunk file. The search splits the chunk into `2^par` subtrees with
+  `caps[p] / 2^par` boxes each and no work sharing, so a chunk's file depends only on its root
+  and the parameters (not on thread timing): a re-run gives the same tree.
+* **Pass `p + 1`** consists of, for each chunk of pass `p` in order and each of its open leaves
+  (path `q`, in preorder), the `2^M` paths `q·s` (`--resplit M`). The campaign is complete when a
+  pass has no open leaves (at most `--max-passes`).
+* Chunks are independent and named by `(pass, index)` with their path inside, so they can be
+  run anywhere: `run --shard I/N` runs the chunks with `index mod N = I` of the current pass and
+  stops when the pass is incomplete (copy the other shards' `passP/` files in, or run the other
+  shards, then `run` again). `--engine gpu` / `cpu-bfs` run each chunk with the breadth-first
+  engine, all or nothing (a chunk that does not finish within its cap is one open leaf).
+
+Directory layout:
+
+| file | |
+|---|---|
+| `campaign.cfg` | parameters, sealed; the problem's SHA-256 and fingerprint |
+| `problem.problem` | the problem (and `problem.problem.lean.txt`, its Lean source, if the export wrote one) |
+| `LOCK` | `flock` of the single writer (`run`, `init`, `manifest`); released when the process dies |
+| `journal.jsonl` | one CRC'd JSON line per finished chunk (pass, index, path, SHA-256, counts, time, host): informational |
+| `pass<p>/<index>.chunk` | the chunk files, sealed, with `.sha256` sidecars |
+| `bad/` | chunk files that failed validation, **moved** there (never deleted) and run again |
+| `manifest.tsv`, `MANIFEST.sha256` | written by `campaign manifest` when complete |
+
+**Resume.** `run` never trusts the journal: on start, and after each pass, it validates every
+chunk file of the pass (seal, sidecar, fingerprint, root path and box, structure, `end` counts)
+and runs only the missing or invalid ones. A `kill -9` at any point (also between a chunk file
+and its sidecar) loses at most the chunks in progress. The totals that `status` and `check`
+print are recomputed from the files by decoding, never read from the journal.
+
+**Chunk file** (format 4 container, sealed):
+
+```
+# realfp-grid chunk v4
+# problem fnv <16 hex>
+# campaign pass <p> index <i>
+root <path or ->
+box <2d words: lo hi bit patterns of the root box>
+top <hex: a preorder tree of splits over the closed subtrees and open leaves>
+job <depth> <format-4 hex>        one per closed subtree, in preorder
+open <depth>                      one per open leaf, in preorder
+end <jobs> <open>
+# sha256 <digest>
+```
+
+`realfp-grid verify CHUNK --problem P [--replay]` checks one chunk (exit code 1: valid with open
+leaves).
+
+### Lean: from a campaign to a theorem
+
+```
+interval_grid (export := "goal.problem")    -- writes goal.problem and goal.problem.lean.txt
+realfp-grid campaign init C goal.problem ...  &&  realfp-grid campaign run C
+realfp-grid campaign check C --replay  &&  realfp-grid campaign manifest C
+python3 grid/campaign_lean.py C OUTDIR MODULE [--group-jobs N]
+lake build MODULE.Main
+```
+
+`grid/campaign_lean.py` reads the manifest (checking every file's SHA-256) and writes, in the
+style of `grid/gen_lean.py`: `Problem.lean` (`as`, `bs`, `d`, the box bits), one group file per
+run of chunks of a pass (`trees`, their closed leaves `ls` with boxes, and
+`ok : ls.all (leafOK as d) = true` by `native_decide`, the C checker), and `Main.lean`:
+`passes` (the depth-`K` pre-split tree, then every pass's chunk trees, each open leaf re-split
+`M` levels as the next pass expects), `chain : campaignLeaves passes env0 = some ls` by `rfl`,
+and `theorem holds (xs) (hxs : InBoxes xs bs) : AnyHolds as xs`.
+
+The Lean side (`RealFPGridNative/Campaign.lean`, `RealFPGrid/Pass.lean`,
+`RealFPGrid/Campaign.lean`; standard axioms only, plus `native_decide` for the leaf checks):
+
+* `CTree ι μ L` (split trees with explicit split variables and points), `chainLeaves` (the closed
+  leaves of a chain of passes, `none` unless pass `p + 1` has exactly one tree per open leaf of
+  pass `p` and the last pass none) and, generically over a *split system* `SplitSys`,
+  `CTree.cover`, `chain_sound` and the nested `PassCertified.sound`. The instance `realSys n`
+  (real boxes in `Fin n → ℝ`) gives four squares' `CTree.cover`, `CTree.excluded` and
+  `PassCertified.excluded` for any dimension `n` and leaf type.
+* `kiSys`: realfp's boxes of bit patterns as a split system (a split point that is not NaN and
+  below `2^64` covers the box: `RealFP.split_mem`); `campaign_sound` / `proveCampaign`: a well
+  formed chain plus `leafOK` (format-4 `checkGridV` on each closed leaf's box, soundness
+  `checkV_sound`) proves `AnyHolds as xs` on the whole box.
+* Nothing about the tool is trusted: the split variables and points in the trees need not be the
+  checker's `splitVar` / `midF` (any non-NaN split covers), the boxes are recomputed by the kernel
+  from the splits, and every sub-certificate is checked on the box the kernel computed.
+
+`RealFPGridExamples/CampaignDemo.lean` is a small example end to end (3 passes, 16 chunks, 14
+sub-certificates in 4 group files, `RealFPGridExamples/Campaign/`).
+
+Cost: the kernel's `rfl` for `chain` replays every split of every chunk tree; on the box this
+took about 23 s for 3920 chunks (4237 sub-certificates, `lse6` with tiny caps). Group files
+check in parallel.

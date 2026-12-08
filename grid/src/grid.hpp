@@ -114,6 +114,8 @@ struct OptsV {
 struct StatsV { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; std::vector<uint64_t> perAtom; };
 /* 0: ok (hex set), 1: no certificate */
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);
+/* the same search's preorder bits: 0, 1, and 2 = open leaf (o.openLeaves; campaign.cpp) */
+int search_v4_raw(const Problem4 &P, const OptsV &o, std::vector<uint8_t> &bits, StatsV &st);
 /* Breadth-first format-4 search (batch leaf tests per level and atom): gpu = true: one GPU
    engine per atom (Engine::leaf_batch, JIT, fp64), else CPU threads. Monotonicity nodes (o.mono)
    on CPU threads after each level's leaf tests, with the depth-first search's face search. Same

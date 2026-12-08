@@ -26,6 +26,7 @@ static uint32_t wOf(uint32_t n) { uint32_t w = 0; if (n <= 1) return 0; n -= 1; 
 struct Bits {
   std::vector<uint8_t> b;
   void push(int x) { b.push_back((uint8_t)(x ? 1 : 0)); }
+  void mark_open() { b.push_back(2); }   /* campaign chunks: an open leaf (never written as hex) */
   void num(uint32_t v, uint32_t w) { for (uint32_t t = 0; t < w; t++) push((v >> (w - 1 - t)) & 1); }
 };
 
@@ -55,6 +56,7 @@ struct SearchV {
     Bits bits; StatsV st; std::vector<IVT<double>> R; uint64_t maxBoxes;
     std::atomic<uint64_t> *gl = nullptr; uint64_t glMax = 0;   /* parallel: shared box budget */
     Sharer *sh = nullptr; std::vector<std::pair<size_t, Task *>> *holes = nullptr;   /* work sharing */
+    bool openMode = false;   /* OptsV::openLeaves, outside the sequential first try */
     bool over() const { return gl ? gl->load(std::memory_order_relaxed) >= glMax : st.boxes >= maxBoxes; }
   };
   uint32_t split_var(uint32_t l, const double *env) const {
@@ -124,7 +126,10 @@ struct SearchV {
       if (P.ord[js[t]] >= 1 && A[js[t]]->cen(env, R)) { leaf(w, 0, 1, js[t], act); w.st.cen++; return true; }
     for (uint32_t t = 0; t < nj; t++)
       if (P.ord[js[t]] >= 2 && A[js[t]]->q2(env, R)) { leaf(w, 1, 0, js[t], act); w.st.q2++; return true; }
-    if ((int)l >= o.maxDepth || w.over() || (faceLim && w.st.boxes >= faceLim)) return false;
+    if ((int)l >= o.maxDepth || w.over() || (faceLim && w.st.boxes >= faceLim)) {
+      if (w.openMode && !faceLim) { w.bits.mark_open(); w.st.open++; return true; }
+      return false;
+    }
     double c[2 * RFG_MAXD];
     if (faceLim) {   /* in a face search: give up as soon as the atom fails at the box centre */
       center(env, c);
@@ -133,7 +138,10 @@ struct SearchV {
       if (!any) return false;
     }
     if (o.mono && try_mono(w, l, env, act, faceLim, js, nj)) return true;
-    if (w.over()) return false;
+    if (w.over()) {
+      if (w.openMode && !faceLim) { w.bits.mark_open(); w.st.open++; return true; }
+      return false;
+    }
     {
       uint32_t i = split_var(l, env);
       double lo = env[2 * i], hi = env[2 * i + 1], m = midF(lo, hi);
@@ -230,12 +238,20 @@ static std::string to_hex(const Bits &b) {
 }
 
 static void add(StatsV &a, const StatsV &b) {
-  a.boxes += b.boxes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono;
+  a.boxes += b.boxes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono; a.open += b.open;
   /* tasks never started (the search stopped early) have empty statistics */
   for (size_t j = 0; j < a.perAtom.size() && j < b.perAtom.size(); j++) a.perAtom[j] += b.perAtom[j];
 }
 
+/* the search's bits (0, 1, and 2 = open leaf with o.openLeaves), from depth o.l0 */
+int search_v4_raw(const Problem4 &P, const OptsV &o, std::vector<uint8_t> &out, StatsV &st);
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
+  std::vector<uint8_t> b;
+  int r = search_v4_raw(P, o, b, st);
+  if (r == 0) { Bits x; x.b.swap(b); hex = to_hex(x); }
+  return r;
+}
+int search_v4_raw(const Problem4 &P, const OptsV &o, std::vector<uint8_t> &out, StatsV &st) {
   SearchV S(P, o);
   std::vector<double> env(2 * P.d);
   for (uint32_t j = 0; j < P.d; j++) { env[2 * j] = P.lo[j]; env[2 * j + 1] = P.hi[j]; }
@@ -245,12 +261,12 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
   {
     SearchV::W w = S.fresh(std::min(mb, o.seqBoxes));
     std::vector<double> e = env;
-    if (S.dfs(w, 0, e.data(), -1, 0)) { hex = to_hex(w.bits); add(st, w.st); return 0; }
+    if (S.dfs(w, o.l0, e.data(), -1, 0)) { out.swap(w.bits.b); add(st, w.st); return 0; }
     add(st, w.st);
   }
-  uint32_t par = (uint32_t)std::max(0, std::min(o.par, o.maxDepth));
+  uint32_t par = (uint32_t)std::max(0, std::min(o.par, o.maxDepth - (int)o.l0));
   std::vector<std::vector<double>> roots;
-  forced(S, par, 0, env, roots);
+  forced(S, par, o.l0, env, roots);
   int T = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
   std::atomic<bool> stop(false);
   S.stop = &stop;
@@ -258,7 +274,7 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
   std::atomic<uint64_t> used(st.boxes);
   Sharer sh;
   std::vector<Task *> rootT;
-  for (auto &r : roots) rootT.push_back(sh.add(r.data(), P.d, par, false));
+  for (auto &r : roots) rootT.push_back(sh.add(r.data(), P.d, o.l0 + par, false));
   bool share = !getenv("RFG_NO_SHARE");
   std::atomic<uint64_t> nfin(0);
   std::vector<std::thread> th;
@@ -267,8 +283,16 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
       for (;;) {
         Task *k = sh.pop();
         if (!k) break;
-        k->w = S.fresh(~0ull); k->w.gl = &used; k->w.glMax = mb;
-        if (share) { k->w.sh = &sh; k->w.holes = &k->holes; }
+        if (o.openLeaves) {
+          /* campaign chunks: each forced subtree gets its own budget (maxBoxes / 2^par) and no work
+             sharing, so a chunk's tree depends only on its root box and the parameters, not on
+             thread timing (docs/Campaign.md) */
+          k->w = S.fresh(std::max<uint64_t>(1, mb >> par));
+          k->w.openMode = true;
+        } else {
+          k->w = S.fresh(~0ull); k->w.gl = &used; k->w.glMax = mb;
+          if (share) { k->w.sh = &sh; k->w.holes = &k->holes; }
+        }
         std::vector<double> e = k->env;
         k->ok = S.dfs(k->w, k->l, e.data(), -1, 0);
         uint64_t f = ++nfin;
@@ -292,7 +316,7 @@ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st) {
   std::vector<Bits> subs;
   for (Task *t : rootT) { Bits b; emit_task(t, b); subs.push_back(std::move(b)); }
   Bits b; uint64_t idx = 0; forced_bits(par, idx, subs, b);
-  hex = to_hex(b);
+  out.swap(b.b);
   /* report the parallel run's tree (plus the work of the sequential try in boxes) */
   uint64_t seq = st.boxes;
   st = run; st.boxes += seq + ((1ull << par) - 1);
@@ -394,7 +418,7 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
     /* monotonicity nodes (CPU threads, also with the GPU engine): on each box without a leaf,
        the same test and face search (S.try_mono, at most faceCap boxes) as the depth-first search */
     std::unordered_map<uint64_t, Bits> monoL;
-    if (o.mono && L < o.maxDepth) {
+    if (o.mono && L + (int)o.l0 < o.maxDepth) {
       std::vector<uint64_t> cand;
       for (uint64_t i = 0; i < n; i++) if (!best[i]) cand.push_back(i);
       std::atomic<uint64_t> nx(0);
@@ -413,7 +437,7 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
               uint64_t i = cand[r];
               memcpy(env, &cur[2 * d * i], 16 * d);
               W0.bits.b.clear();
-              if (S.try_mono(W0, (uint32_t)L, env, -1, 0, S.order.data(), k))
+              if (S.try_mono(W0, (uint32_t)L + o.l0, env, -1, 0, S.order.data(), k))
                 found[w].emplace_back(i, std::move(W0.bits));
               W0.bits = Bits();
             }
@@ -442,14 +466,14 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
     }
     lev.push_back(std::move(res));
     if (splits == 0) break;
-    if (L >= o.maxDepth || st.boxes + 2 * splits > mb) return 1;
+    if (L + (int)o.l0 >= o.maxDepth || st.boxes + 2 * splits > mb) return 1;
     std::vector<double> nxt(2 * d * 2 * splits);
     uint64_t q = 0;
     const std::vector<uint32_t> &R0 = lev.back();
     for (uint64_t i = 0; i < n; i++) {
       if (R0[i]) continue;
       const double *b = &cur[2 * d * i];
-      uint32_t v = S.split_var((uint32_t)L, b);
+      uint32_t v = S.split_var((uint32_t)L + o.l0, b);
       double m = midF(b[2 * v], b[2 * v + 1]);
       if (isn_(m)) return 1;
       double *x = &nxt[2 * d * q], *y = &nxt[2 * d * (q + 1)];

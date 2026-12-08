@@ -21,6 +21,7 @@
 #include "grid.hpp"
 #include "persist.hpp"
 int verify_main(int argc, char **argv);
+int campaign_main(int argc, char **argv);
 #include "verify.hpp"
 
 static double now() {
@@ -167,7 +168,8 @@ static void usage() {
     "       realfp-grid batch LIST [prove options]   (LIST lines: PROBLEM CERT [prove options]; '#' comments)\n"
     "                  batch also: [--resume] [--journal FILE]\n"
     "       realfp-grid verify FILE... [--problem PROBLEM] [--replay] [--sealed] [-q]\n"
-    "       realfp-grid manifest -o MANIFEST FILE...\n");
+    "       realfp-grid manifest -o MANIFEST FILE...\n"
+    "       realfp-grid campaign init|run|status|check|manifest DIR ...   (docs/Campaign.md)\n");
   exit(2);
 }
 
@@ -282,6 +284,7 @@ static int main1(int argc, char **argv) {
     return 0;
   }
   if (mode == "verify") return verify_main(argc, argv);
+  if (mode == "campaign") return campaign_main(argc, argv);
   if (mode == "manifest") {
     /* realfp-grid manifest -o MANIFEST FILE...: sha256sum-format digests (check with
        `sha256sum -c MANIFEST` in the files' directory) */
