@@ -87,6 +87,7 @@ theorem domOKQ_sound {xs : List ℝ} {env : List DI} (hxs : List.Forall₂ mem x
   | acos a iha =>
     intro h; simp only [Interval128.Dy.domOKQ, Bool.and_eq_true] at h
     exact ⟨iha h.1, pos_of_posQ h.2 (evalQ_sound hxs (.sub (.rat 1) (.pow a 2)))⟩
+  | matan _ _ => intro h; simp [Interval128.Dy.domOKQ] at h
   | ext k d a _ => intro h; simp [Interval128.Dy.domOKQ] at h
 
 /-! ### Intervals -/

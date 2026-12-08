@@ -450,6 +450,7 @@ def evalQ (env : List DI) : IExpr → DI
   | .tan a => lift1 (.tan (.var 0)) (evalQ env a)
   | .asin a => lift1 (.asin (.var 0)) (evalQ env a)
   | .acos a => lift1 (.acos (.var 0)) (evalQ env a)
+  | .matan a => lift1 (.matan (.var 0)) (evalQ env a)
   | .ext k d a => lift1 (.ext k d (.var 0)) (evalQ env a)
 
 /-- Functions evaluated through Interval64 (binary64 precision) at precision 128. `log`,
@@ -467,6 +468,7 @@ def lifted : IExpr → List String
   | .tan a => "tan" :: lifted a
   | .asin a => "arcsin" :: lifted a
   | .acos a => "arccos" :: lifted a
+  | .matan a => "matan" :: lifted a
   | .ext _ _ a => "extension function" :: lifted a
 
 /-! ### Goal predicates and certificates -/
@@ -585,6 +587,7 @@ def domOKQ (env : List DI) : IExpr → Bool
   | .tan a => domOKQ env a && nzQ (evalQ env (.cos a))
   | .asin a => domOKQ env a && posQ (evalQ env (.sub (.rat 1) (.pow a 2)))
   | .acos a => domOKQ env a && posQ (evalQ env (.sub (.rat 1) (.pow a 2)))
+  | .matan _ => false
   | .ext _ _ _ => false
 
 /-- Intersection (`none` = unbounded). -/

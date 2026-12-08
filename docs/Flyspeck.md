@@ -101,7 +101,8 @@ Strict inequalities are proved natively (internally as `f ≤ c − 2⁻¹¹⁰�
 `hi < c`, so no margin is lost); no manual `≤ −ε` step is needed.
 
 Functions: `+ − × ÷`, natural powers, `√`, `|·|`, `exp`, `log`, `sin`, `cos`, `tan`, `arctan`,
-`arcsin`, `arccos`, `sinh`, `cosh`, `tanh`, `Real.pi`, rational constants. Definitions such as
+`arcsin`, `arccos`, `sinh`, `cosh`, `tanh`, Flyspeck's `matan` (`RealFP.matan`, below),
+`Real.pi`, rational constants. Definitions such as
 Flyspeck's `delta_x` or `dih_x` must be unfolded before the tactic (`simp only [dX, d4X, …]`):
 
 ```lean
@@ -116,6 +117,25 @@ theorem fs_2485876245b : ∀ y1 ∈ Set.Icc (2:ℝ) (252/100), …, ∀ y6 ∈ S
 
 Flyspeck states some inequalities with `dih_x`, which involves `acs`; realfp proves the
 `dihatn_x = π/2 + arctan(−Δ₄ / √(4x₁Δ))` form (equal where `Δ > 0`, Flyspeck's `dih_x_dihatn_x`).
+**`matan`.** Flyspeck's `matan x = arctan(√x)/√x` (`x > 0`), `1` (`x = 0`),
+`artanh(√−x)/√−x` (`−1 < x < 0`) is the primitive `RealFP.matan` (`RealFPMathlib/Matan.lean`,
+`IExpr.matan`, grid tape `fn 13`). Convention for `x ≤ −1` (where Flyspeck's `matan` is not
+meaningful): `RealFP.matan x = artanh(√−x)/√−x` with Mathlib's junk values (`matan (−1) = 0`), and
+its enclosure is the whole line whenever the box reaches `x ≤ −1`, so nothing is proved there.
+Proved: the series `∑ (−x)ⁿ/(2n+1)` for `|x| < 1` with remainder `|x|ᴺ/((2N+1)(1−|x|))`, the
+integral form `∫₀¹ dt/(1+xt²)` (`x ≥ 0`), `matan` antitone on `(−1, ∞)` and `≥ 0`. The enclosure
+`matanI [a, c] = [matan c ↓, matan a ↑]` (lower end `0` if `c = +∞`) evaluates each end with the
+18-term series `± (8/259)x¹⁸` for `|x| ≤ 1/8`, `arctan √x / √x` for `x > 1/8`, and
+`log((1+s)/(1−s))/(2s)`, `s = √−x`, for `−1 < x < −1/8` (typically 3–8 ulps wide; about 130 ulps at
+`x = −0.999`, since `1 − s` cancels). `matan` has **no derivative rule**: centred-form,
+second-order, Taylor-model and monotonicity leaves fall back to natural enclosures for disjuncts
+that contain it (as for `atan2`), so it needs more boxes than `arctan`. The grid checker always
+runs `matan` records on the **CPU** (the C checker calls the compiled `matanI`; the GPU check
+(`(check := gpu)`) handles only `fn` 4/12, so other records go to the CPU checker). The
+untrusted `realfp-grid` search evaluates `matan` on the CPU and in the GPU search kernels
+(`grid/src/ops.hpp`, `iv_matan`, padded relatively so that it contains the checker's enclosure).
+Examples: `RealFPGridExamples/Matan.lean`, `RealFPMathlib/Tests/MatanTest.lean`.
+
 Strict Flyspeck bounds that are tight need a small margin (`< c − 1/1000`), exactly as in the
 original verification. Use `(explore := true)` (outside fast mode or with `(fast := false)`) to see
 how much margin there is.

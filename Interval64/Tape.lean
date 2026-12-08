@@ -20,7 +20,7 @@ open Std
 def unaryFns : Array (Interval64 → Interval64) :=
   #[Interval64.exp, logI, Interval64.sin, Interval64.cos, Interval64.atan, Interval64.sinh,
     Interval64.cosh, Interval64.tanh, logBI false, logBI true, Interval64.tan, Interval64.asin,
-    Interval64.acos]
+    Interval64.acos, matanI]
 
 def atan2Fn : Interval64 → Interval64 → Interval64 := atan2I
 
@@ -90,6 +90,7 @@ partial def comp : IExpr → M UInt32
   | .tan a => do emit 11 (← comp a) 10
   | .asin a => do emit 11 (← comp a) 11
   | .acos a => do emit 11 (← comp a) 12
+  | .matan a => do emit 11 (← comp a) 13
   | .atan2 y x => do let a ← comp y; let b ← comp x; emit 12 a b
   -- Extension functions are not on the tape: the caller falls back to `evalI`.
   | .ext .. => do modify fun s => { s with ok := false }; return 0

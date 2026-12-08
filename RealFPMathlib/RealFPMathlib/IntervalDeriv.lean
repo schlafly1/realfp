@@ -69,6 +69,7 @@ def Dom (xs : List ℝ) : IExpr → Prop
   | .tan a => Dom xs a ∧ Real.cos (a.denote xs) ≠ 0
   | .asin a => Dom xs a ∧ 0 < 1 - a.denote xs ^ 2
   | .acos a => Dom xs a ∧ 0 < 1 - a.denote xs ^ 2
+  | .matan _ => False
   | .ext k d a => Dom xs a ∧ ExtSem.dom k (a.denote xs) ∧ d = (ExtTbl.get k).deriv
 
 /-- Substitution: `e[σ]` at `xs` is `e` at `ys` when `σ i` denotes `ys[i]`. -/
@@ -277,6 +278,7 @@ theorem hasDerivAt_denote {xs : List ℝ} {i : Nat} (hi : i < xs.length) :
     have h4 := h3.congr_deriv (g' :=
       -((a.diff i).denote xs / √(((1 : ℚ) : ℝ) - a.denote xs ^ 2))) (by push_cast; ring)
     exact h4
+  | matan _ _ => intro h; exact h.elim
   | ext k d a _ iha =>
     intro h
     obtain ⟨ha, hD, hd⟩ := h
@@ -455,6 +457,7 @@ theorem domOK_sound {xs : List ℝ} {env : List KI} (hw : ∀ X ∈ env, WF X)
     have := pos_of_posK m.2 h.2 m.1
     refine ⟨iha h.1, ?_⟩
     simpa [IExpr.denote] using this
+  | matan _ _ => intro h; simp [domOK] at h
   | ext k d a _ iha =>
     intro h; simp only [domOK, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨ha, hk⟩, hd⟩ := h

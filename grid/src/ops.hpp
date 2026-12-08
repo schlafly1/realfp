@@ -142,7 +142,7 @@ template <class P> HD IVT<typename P::T> iv_sqrtI(IVT<typename P::T> a) {
    are included with a margin), so a box accepted here is normally accepted by the checker. That
    is only a matter of efficiency: the checker decides. */
 enum { FN_EXP, FN_LOG, FN_SIN, FN_COS, FN_ATAN, FN_SINH, FN_COSH, FN_TANH, FN_LOG2, FN_LOG10,
-       FN_TAN, FN_ASIN, FN_ACOS };
+       FN_TAN, FN_ASIN, FN_ACOS, FN_MATAN };
 
 /* f(x) enclosed: [dn(f x), up(f x)] */
 template <class P> HD typename P::T fd(int k, typename P::T x) { return P::dn(P::f(k, x)); }
@@ -209,6 +209,45 @@ template <class P> HD IVT<typename P::T> iv_acos(IVT<typename P::T> a) {
   if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
   IVT<typename P::T> r = {fd<P>(FN_ACOS, clamp1<P>(a.hi)), fu<P>(FN_ACOS, clamp1<P>(a.lo))}; return r;
 }
+/* matan (Flyspeck): arctan(√x)/√x (x > 0), 1 (x = 0), artanh(√-x)/√-x (-1 < x < 0); decreasing on
+   (-1, ∞), so [matan hi, matan lo] (lower bound 0 at hi = +∞), the whole line unless lo > -1, as
+   the checker's KF.matanK. The point values are computed in P::T (series for |x| <= 1/8, else
+   libm atan / log) and widened relatively by MATAN_K eps (more near -1, where the checker's
+   enclosure of log((1+s)/(1-s)) widens like eps/(1+x)), so that they contain the checker's. */
+template <class P> HD typename P::T matan_pt(typename P::T x) {
+  typedef typename P::T T;
+  if (x <= (T)0.125 && x >= (T)-0.125) {
+    T y = 0;
+    for (int k = 17; k >= 0; k--) y = ((k % 2) ? (T)-1 : (T)1) / (T)(2 * k + 1) + x * y;
+    return y;
+  }
+  if (x > 0) { T s = P::sqrt_d(x); return P::f(FN_ATAN, s) / s; }
+  T s = P::sqrt_d(-x);
+  return P::f(FN_LOG, (1 + s) / (1 - s)) / (2 * s);
+}
+template <class P> HD typename P::T matan_rel(typename P::T x) {
+  typedef typename P::T T;
+  T eps = sizeof(T) == 4 ? (T)1.1920929e-7 : (T)2.220446049250313e-16;
+  T k = (T)64;
+  if (x < (T)-0.5) k += (T)16 / (1 + x);
+  return k * eps;
+}
+template <class P> HD IVT<typename P::T> iv_matan(IVT<typename P::T> a) {
+  typedef typename P::T T;
+  if (isn_(a.lo) || isn_(a.hi)) return iv_invalid<P>();
+  if (!(a.lo > (T)-1) || isinf_(a.lo)) return iv_whole<P>();
+  T u = matan_pt<P>(a.lo);
+  IVT<T> r;
+  r.hi = P::mul_u(u, 1 + matan_rel<P>(a.lo));
+  if (isinf_(a.hi)) r.lo = 0;
+  else {
+    T l = matan_pt<P>(a.hi);
+    r.lo = P::mul_d(l, 1 - matan_rel<P>(a.hi));
+    if (r.lo < 0) r.lo = 0;
+  }
+  if (isn_(r.lo) || isn_(r.hi)) return iv_whole<P>();
+  return r;
+}
 template <class P> HD IVT<typename P::T> iv_fn(uint32_t k, IVT<typename P::T> a) {
   switch (k) {
     case FN_EXP: case FN_ATAN: case FN_SINH: case FN_TANH: return iv_incr<P>((int)k, a);
@@ -219,6 +258,7 @@ template <class P> HD IVT<typename P::T> iv_fn(uint32_t k, IVT<typename P::T> a)
     case FN_TAN: return iv_tan<P>(a);
     case FN_ASIN: return iv_asin<P>(a);
     case FN_ACOS: return iv_acos<P>(a);
+    case FN_MATAN: return iv_matan<P>(a);
     default: return iv_whole<P>();
   }
 }

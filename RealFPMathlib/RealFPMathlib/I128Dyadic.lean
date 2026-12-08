@@ -79,6 +79,7 @@ theorem evalQ_sound {xs : List ℝ} {env : List DI} (h : List.Forall₂ mem xs e
   | tan a iha => exact mem_lift1 (.tan (.var 0)) iha
   | asin a iha => exact mem_lift1 (.asin (.var 0)) iha
   | acos a iha => exact mem_lift1 (.acos (.var 0)) iha
+  | matan a iha => exact mem_lift1 (.matan (.var 0)) iha
   | ext k d a _ iha => exact mem_lift1 (.ext k d (.var 0)) iha
 
 /-! ### Bisection -/

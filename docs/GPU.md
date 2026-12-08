@@ -123,7 +123,7 @@ For very large format-4 certificates the CPU check dominates (Flyspeck 829308989
 6 minutes on 8 x86 cores, 2 minutes on 20 Arm cores). `interval_grid … (check := gpu)` checks the certificate on the GPU instead:
 the C checker walks the certificate as usual, but sends the natural and centred leaves of every
 disjunct whose expression uses only `+ − × ÷ neg pow sqrt abs inv atan acos` to a CUDA kernel in
-batches (other disjuncts, second-order leaves and monotonicity nodes stay on the CPU). A single
+batches (other disjuncts, e.g. those with `matan`, second-order leaves and monotonicity nodes stay on the CPU). A single
 inequality with `(check := gpu)` is proved as a one-disjunct format-4 goal.
 
 **Trust model.** This mode *does* trust the GPU, and says so:
@@ -203,7 +203,8 @@ the same `native_decide evaluated that the proposition … is false` error on th
 
 `interval_grid` and `#grid_export` accept `Real.exp`, `Real.log`, `Real.sin`, `Real.cos`,
 `Real.arctan`, and also `Real.sinh`, `Real.cosh`, `Real.tanh`, `Real.tan`, `Real.arcsin`,
-`Real.arccos`, `Real.logb 2`, `Real.logb 10`, `|·|`, `x⁻¹`, `Real.pi` and `atan2` (`Complex.arg`):
+`Real.arccos`, `Real.logb 2`, `Real.logb 10`, `|·|`, `x⁻¹`, `Real.pi`, `atan2` (`Complex.arg`) and
+Flyspeck's `matan` (`RealFP.matan`, tape `fn 13`, see docs/Flyspeck.md):
 the expressions realfp's `interval` reifies, except registered extension functions. Examples:
 `RealFPGridExamples/Elementary.lean`.
 
@@ -225,7 +226,7 @@ them to the certificate unchanged. Only the C implementation of the checker is n
 | `exp`, `atan` | `[down lo, up hi]` with realfp's `iv64_dir_*` kernels, as `Interval64.exp` / `atan` |
 | `log` | as `KF.logI` (the whole line unless `lo > 0`) and `Interval64.log`, same kernels |
 | `sin`, `cos` | a fast double-precision test that no critical point lies in the box, decided only with a margin (2⁻²⁰ of a period, `|x| ≤ 2²⁰`) larger than its rounding error; otherwise it calls the compiled Lean `Interval64.sin` / `cos` |
-| the others, `atan2` | calls realfp's compiled interval functions (`Tape.unaryFns`) from C |
+| the others, `atan2`, `matan` | calls realfp's compiled interval functions (`Tape.unaryFns`) from C |
 
 The C-versus-spec tests (`RealFPGridExamples/CheckerTests.lean`) compare the two bit for bit on
 3000 random expressions with every function, 20000 intervals near multiples of π/2 (up to
@@ -635,7 +636,7 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
 * **Operations:** `+ − * /`, negation, `√`, natural powers and realfp's built-in elementary
   functions. Registered extension functions (`ext`) are not supported; use `interval`.
 * **Elementary functions in the checker:** `sin` / `cos` outside `|x| ≤ 2²⁰`, or near a critical
-  point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2` go through
+  point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2`, `matan` go through
   compiled Lean code (correct but slower than the C paths for `exp`, `log`, `atan`).
 * **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, conjunctions
   of these, and disjunctions of inequalities (format 4). Strict `<` / `>` goals and disjuncts are
@@ -643,7 +644,7 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
   then closed by `linarith` (`RealFPGridExamples/Strict.lean`).
 * **Format 4:** `realfp-grid` searches it on the CPU (depth first) or on the GPU (breadth
   first: leaf tests on the GPU, monotonicity nodes and their face searches on CPU threads; the
-  same certificate as the depth-first search, `--no-mono` to skip them). `atan2` has no derivative rule, so its disjuncts get natural leaves
+  same certificate as the depth-first search, `--no-mono` to skip them). `atan2` and `matan` have no derivative rule, so their disjuncts get natural leaves
   and no monotonicity nodes (write `π/2 + arctan(·)` where valid).
 * **Method:** bisection (round-robin over variables; format 4 skips degenerate variables),
   plus monotonicity nodes in format 4. Leaves use the natural interval

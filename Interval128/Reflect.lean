@@ -108,6 +108,7 @@ def evalD (env : List I) : IExpr → I
   | .tan a => lift1 (.tan (.var 0)) (evalD env a)
   | .asin a => lift1 (.asin (.var 0)) (evalD env a)
   | .acos a => lift1 (.acos (.var 0)) (evalD env a)
+  | .matan a => lift1 (.matan (.var 0)) (evalD env a)
   | .ext k d a => lift1 (.ext k d (.var 0)) (evalD env a)
 
 /-- Functions evaluated at Interval64 precision under `evalD` (for messages). -/
@@ -129,6 +130,7 @@ def lifted : IExpr → List String
   | .tan a => "tan" :: lifted a
   | .asin a => "arcsin" :: lifted a
   | .acos a => "arccos" :: lifted a
+  | .matan a => "matan" :: lifted a
   | .ext _ _ a => "extension function" :: lifted a
 
 /-! ### Goal predicates: exact comparison of a double-double endpoint with a rational -/

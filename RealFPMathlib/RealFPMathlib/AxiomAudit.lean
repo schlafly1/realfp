@@ -122,6 +122,7 @@ import RealFPMathlib.PiBounds
 import RealFPMathlib.IntegralTactic
 import RealFPMathlib.IntervalDeriv
 import RealFPMathlib.IntervalSound
+import RealFPMathlib.Matan
 import RealFPMathlib.IntervalTactic
 import RealFPMathlib.InvTrig
 import RealFPMathlib.KMatrix
@@ -154,6 +155,7 @@ import RealFPMathlib.Tests.TouchTest
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.EventualTest
+import RealFPMathlib.Tests.MatanTest
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc
 import RealFPMathlib.Trig

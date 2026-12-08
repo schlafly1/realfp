@@ -97,7 +97,7 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   for (int k = 0; k < n; k++) {
     uint32_t op = P.code[3 * k], a = P.code[3 * k + 1], b = P.code[3 * k + 2];
     if (op > 12 || (op == 1 && a >= (uint32_t)m) || (op >= 2 && op <= 12 && a >= (uint32_t)k) ||
-        (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= (uint32_t)k) || (op == 9 && b > 12)) {
+        (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= (uint32_t)k) || (op == 9 && b > 13)) {
       err = "bad tape instruction"; return false;
     }
   }
@@ -193,7 +193,7 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
     for (int k = 0; k < n; k++) {
       uint32_t op = A.code[3 * k], x = A.code[3 * k + 1], y = A.code[3 * k + 2];
       if (op > 12 || (op == 1 && x >= (uint32_t)m) || (op >= 2 && op <= 12 && x >= (uint32_t)k) ||
-          (((op >= 2 && op <= 4) || op == 7 || op == 12) && y >= (uint32_t)k) || (op == 9 && y > 12)) {
+          (((op >= 2 && op <= 4) || op == 7 || op == 12) && y >= (uint32_t)k) || (op == 9 && y > 13)) {
         err = "bad tape instruction"; return false;
       }
     }

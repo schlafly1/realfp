@@ -46,6 +46,9 @@ inductive IExpr where
   | asin (a : IExpr)
   /-- Mathlib's `Real.arccos`. -/
   | acos (a : IExpr)
+  /-- Flyspeck's `matan x = arctan (√x) / √x` (`x > 0`), `1` (`x = 0`), `artanh (√-x) / √-x`
+  (`x < 0`); see `RealFPMathlib/Matan.lean`. Enclosure: `matanK`. -/
+  | matan (a : IExpr)
   /-- A registered extension function (see `RealFPMathlib/Registry.lean`): key `k` in the
   extension table (`ExtTbl`), applied to `a`. `d` is the function's derivative as an expression
   in `var 0` (built-in functions only); `domOK` checks it is the registered one. -/
@@ -82,6 +85,7 @@ def IExpr.subst (σ : Nat → IExpr) : IExpr → IExpr
   | .tan a => .tan (a.subst σ)
   | .asin a => .asin (a.subst σ)
   | .acos a => .acos (a.subst σ)
+  | .matan a => .matan (a.subst σ)
   | .ext k d a => .ext k d (a.subst σ)
 
 /-- `e` uses no extension function. -/
@@ -89,7 +93,7 @@ def IExpr.extFree : IExpr → Bool
   | .var _ | .rat _ | .pi => true
   | .add a b | .sub a b | .mul a b | .div a b | .atan2 a b => a.extFree && b.extFree
   | .neg a | .inv a | .sqrt a | .abs a | .pow a _ | .exp a | .log a | .sin a | .cos a | .atan a
-  | .sinh a | .cosh a | .tanh a | .log2 a | .log10 a | .tan a | .asin a | .acos a => a.extFree
+  | .sinh a | .cosh a | .tanh a | .log2 a | .log10 a | .tan a | .asin a | .acos a | .matan a => a.extFree
   | .ext .. => false
 
 /-- Substitution for `var 0` (other variables become `0`): the argument of a derivative
@@ -148,6 +152,7 @@ def extI [ExtTbl] (k : Nat) (X : Interval64) : Interval64 :=
 def extDomK [ExtTbl] (k : Nat) (X : KI) : Bool :=
   !isNaN X.lo && !isNaN X.hi && (ExtTbl.get k).domK X
 
+
 variable [ExtTbl]
 
 /-! ### `Interval64` semantics -/
@@ -173,6 +178,62 @@ def atan2I (y x : Interval64) : Interval64 :=
   else if decide (0 < y.lo) then halfPi - Interval64.atan (x * inv y)
   else if decide (y.hi < 0) then negHalfPi - Interval64.atan (x * inv y)
   else argHull
+
+/-! ### `matan` (Flyspeck)
+
+`matanI X` encloses `matan` (decreasing on `(-1, ∞)`) on `X = [a, c]` by
+`[(matanPtI c).lo, (matanPtI a).hi]` (`[0, (matanPtI a).hi]` if `c = +∞`), `whole` unless `a` is
+finite and `> -1`. `matanPtI x` encloses `matan` at the float `x = q`: for `|q| ≤ 1/8` the Taylor
+polynomial `∑_{k<18} (-q)^k/(2k+1)` (Horner) `± (8/259) q^18` (the remainder bound), for
+`q > 1/8` `arctan √q / √q`, for `-1 < q < -1/8` `log ((1+s)/(1-s)) / (2s)` with `s = √-q`, with
+the interval operations of `evalI` on the point `[q, q]`. The kernel version `matanK` (below,
+used by `evalK`) does the same with the `KI` operations (`matanKs_toI`). Soundness:
+`RealFPMathlib/IntervalSound.lean` (`matanI_mem`); the real function and its properties:
+`RealFPMathlib/Matan.lean`. -/
+
+/-- Taylor coefficients `(-1)^k / (2k+1)`, `k < 18`. -/
+def matanCoeffs : List Rat := (List.range 18).map fun k : Nat => (-1 : Rat) ^ k / (2 * (k : Rat) + 1)
+
+/-- Remainder constant: `|x|^18 / (37 (1 - |x|)) ≤ (8/259) x^18` for `|x| ≤ 1/8`. -/
+def matanErrC : Rat := 8 / 259
+
+/-- The coefficients as intervals (a closed term: computed once in compiled code). -/
+def matanCoeffsI : List Interval64 := matanCoeffs.map ofRat
+
+/-- Horner: `C₀ + X (C₁ + X (…))`. -/
+def matanHornerI (X : Interval64) : List Interval64 → Interval64
+  | [] => ofRat 0
+  | C :: Cs => C + X * matanHornerI X Cs
+
+/-- `arctan √x / √x` (`evalI [X]` of `div (atan (sqrt x)) (sqrt x)`). -/
+def matanPosI (X : Interval64) : Interval64 := Interval64.atan (sqrtI X) * inv (sqrtI X)
+
+/-- `log ((1 + s)/(1 - s)) / (2 s)`, `s = √-x`. -/
+def matanNegI (X : Interval64) : Interval64 :=
+  logI ((ofRat 1 + sqrtI (-X)) * inv (ofRat 1 - sqrtI (-X))) * inv (ofRat 2 * sqrtI (-X))
+
+/-- Series enclosure: `[lo (P - E), hi (P + E)]`, `E = (8/259) X^18`. -/
+def matanSerI (X : Interval64) : Interval64 :=
+  ⟨(matanHornerI X matanCoeffsI - ofRat matanErrC * pown X 18).lo,
+   (matanHornerI X matanCoeffsI + ofRat matanErrC * pown X 18).hi⟩
+
+/-- Enclosure of `matan` at the float `x`. -/
+def matanPtI (x : Float) : Interval64 :=
+  match Spec.bitsToRat? x.toBits with
+  | none => whole
+  | some q =>
+    if q ≤ -1 then whole
+    else if q < -1/8 then matanNegI ⟨x, x⟩
+    else if q ≤ 1/8 then matanSerI ⟨x, x⟩
+    else matanPosI ⟨x, x⟩
+
+/-- Enclosure of `matan` on a box. -/
+def matanI (X : Interval64) : Interval64 :=
+  if X.lo.isNaN || X.hi.isNaN then whole else
+  match Spec.bitsToRat? X.lo.toBits, Spec.bitsToRat? X.hi.toBits with
+  | some a, some _ => if -1 < a then ⟨(matanPtI X.hi).lo, (matanPtI X.lo).hi⟩ else whole
+  | some a, none => if -1 < a then ⟨0, (matanPtI X.lo).hi⟩ else whole
+  | none, _ => whole
 
 def evalI (env : List Interval64) : IExpr → Interval64
   | .var i => env.getD i zeroI
@@ -201,6 +262,7 @@ def evalI (env : List Interval64) : IExpr → Interval64
   | .tan a => Interval64.tan (evalI env a)
   | .asin a => Interval64.asin (evalI env a)
   | .acos a => Interval64.acos (evalI env a)
+  | .matan a => matanI (evalI env a)
   | .ext k _ a => extI k (evalI env a)
 
 /-! ### Kernel semantics -/
@@ -219,6 +281,45 @@ def atan2K (y x : KI) : KI :=
   else bif lt 0 y.lo then KI.sub KI.halfPi (KI.atan (KI.mul x (KI.inv y)))
   else bif lt y.hi 0 then KI.sub KI.negHalfPi (KI.atan (KI.mul x (KI.inv y)))
   else KI.argHull
+
+/-! `matan` on bit patterns (`matanI` with the `KI` operations; `matanKs_toI`). -/
+
+def matanCoeffsK : List KI := matanCoeffs.map KI.ofRat
+
+def matanHornerK (X : KI) : List KI → KI
+  | [] => KI.ofRat 0
+  | C :: Cs => KI.add C (KI.mul X (matanHornerK X Cs))
+
+def matanPosK (X : KI) : KI := KI.mul (KI.atan (sqrtK X)) (KI.inv (sqrtK X))
+
+def matanNegK (X : KI) : KI :=
+  KI.mul (logK (KI.mul (KI.add (KI.ofRat 1) (sqrtK (KI.neg X)))
+      (KI.inv (KI.sub (KI.ofRat 1) (sqrtK (KI.neg X))))))
+    (KI.inv (KI.mul (KI.ofRat 2) (sqrtK (KI.neg X))))
+
+def matanSerK (X : KI) : KI :=
+  ⟨(KI.sub (matanHornerK X matanCoeffsK) (KI.mul (KI.ofRat matanErrC) (KI.pown X 18))).lo,
+   (KI.add (matanHornerK X matanCoeffsK) (KI.mul (KI.ofRat matanErrC) (KI.pown X 18))).hi⟩
+
+/-- `matanPtI` at the float with bits `b`. -/
+def matanPt (b : Nat) : KI :=
+  match Spec.bitsToRat? (UInt64.ofNat b) with
+  | none => KI.whole
+  | some q =>
+    if q ≤ -1 then KI.whole
+    else if q < -1/8 then matanNegK ⟨b, b⟩
+    else if q ≤ 1/8 then matanSerK ⟨b, b⟩
+    else matanPosK ⟨b, b⟩
+
+/-- `matanI` on bit patterns (for non-NaN `X`). -/
+def matanK (X : KI) : KI :=
+  match Spec.bitsToRat? (UInt64.ofNat X.lo), Spec.bitsToRat? (UInt64.ofNat X.hi) with
+  | some a, some _ => if -1 < a then ⟨(matanPt X.hi).lo, (matanPt X.lo).hi⟩ else KI.whole
+  | some a, none => if -1 < a then ⟨0, (matanPt X.lo).hi⟩ else KI.whole
+  | none, _ => KI.whole
+
+/-- `matanK` for `evalK` (`whole` on NaN input). -/
+def matanKs (X : KI) : KI := bif isNaN X.lo || isNaN X.hi then KI.whole else matanK X
 
 def evalK (env : List KI) : IExpr → KI
   | .var i => env.getD i zeroK
@@ -247,6 +348,7 @@ def evalK (env : List KI) : IExpr → KI
   | .tan a => KI.tan (evalK env a)
   | .asin a => KI.asin (evalK env a)
   | .acos a => KI.acos (evalK env a)
+  | .matan a => matanKs (evalK env a)
   | .ext k _ a => extK k (evalK env a)
 
 /-! ### Goal predicates on the enclosure `F` of the expression -/

@@ -26,6 +26,8 @@ import RealFPMathlib.FiniteSumTactic
 import RealFPMathlib.Examples.FiniteSum
 import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.IntervalTest
+import RealFPMathlib.Matan
+import RealFPMathlib.Tests.MatanTest
 
 #print axioms RealFP.loR_rat
 #print axioms RealFP.hiR_rat
@@ -1150,3 +1152,39 @@ import RealFPMathlib.Tests.IntervalTest
 #print axioms RealFP.FiniteSumTests.var_bound
 #print axioms RealFP.FiniteSumTests.nested
 #print axioms RealFP.FiniteSumTests.free_var
+#print axioms RealFP.matan_zero
+#print axioms RealFP.matan_of_pos
+#print axioms RealFP.matan_of_neg
+#print axioms RealFP.matan_of_neg'
+#print axioms RealFP.hasSum_matan
+#print axioms RealFP.abs_matan_sub_le
+#print axioms RealFP.abs_matan_sub_le18
+#print axioms RealFP.matan_eq_integral
+#print axioms RealFP.continuous_matan_integrand
+#print axioms RealFP.matan_antitoneOn_nonneg
+#print axioms RealFP.matan_antitoneOn_nonpos
+#print axioms RealFP.matan_antitoneOn
+#print axioms RealFP.matan_nonneg
+#print axioms RealFP.matanPtI_mem
+#print axioms RealFP.matanI_mem
+#print axioms RealFP.MatanTests.p01
+#print axioms RealFP.MatanTests.p02
+#print axioms RealFP.MatanTests.p03
+#print axioms RealFP.MatanTests.p04
+#print axioms RealFP.MatanTests.p05
+#print axioms RealFP.MatanTests.p06
+#print axioms RealFP.MatanTests.p07
+#print axioms RealFP.MatanTests.p08
+#print axioms RealFP.MatanTests.p09
+#print axioms RealFP.MatanTests.p10
+#print axioms RealFP.MatanTests.p11
+#print axioms RealFP.MatanTests.p12
+#print axioms RealFP.MatanTests.p13
+#print axioms RealFP.MatanTests.p14
+#print axioms RealFP.MatanTests.p15
+#print axioms RealFP.MatanTests.b01
+#print axioms RealFP.MatanTests.b02
+#print axioms RealFP.MatanTests.b03
+#print axioms RealFP.MatanTests.b04
+#print axioms RealFP.MatanTests.b05
+#print axioms RealFP.MatanTests.b06

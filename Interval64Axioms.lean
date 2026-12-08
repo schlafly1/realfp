@@ -158,3 +158,6 @@ import Interval64.Conv
 #print axioms Interval64.KF.sin_toI
 #print axioms Interval64.KF.cos_toI
 #print axioms Interval64.KF.evalK_toI
+#print axioms Interval64.KF.matanKs_toI
+#print axioms Interval64.KF.matanPt_toI
+#print axioms Interval64.KF.matanHornerK_toI
