@@ -250,55 +250,43 @@ theorem extI_mem (k : Nat) {X : Interval64} {x : ℝ} (hx : x ∈ X.toSet) :
       | exact mem_toSet_whole _
       | exact (ExtSem.sound k).enc _ hY hl hh ⟨Nat.blt_eq ▸ h1, Nat.blt_eq ▸ h2⟩ x (hset ▸ hx)
 
-/-! ### `matan`: soundness of the kernel enclosure `matanK`
+/-! ### `matan`: soundness of `matanI`
 
-The point enclosures `matanPosK` / `matanNegK` / `matanSerK` are, by definition, `evalK [P]` of
-built-in expressions on the point `P`; `evalK_toI` turns them into `evalI`, whose operations are
-sound. Monotonicity and the series bound are in `RealFPMathlib/Matan.lean`. -/
-
-omit [ExtTbl] [ExtSem] in
-theorem mt_mem_ptK {b : Nat} (hb0 : b < 2 ^ 64) {q : ℚ}
-    (hq : Spec.bitsToRat? (UInt64.ofNat b) = some q) : (q : ℝ) ∈ (toI (matanPtK b)).toSet := by
-  have hb : Spec.bitsToRat? (toF b).toBits = some q := by
-    unfold Spec.bitsToRat?; rw [unpack_toF hb0, ← unpackBits_ofNat hb0]; exact hq
-  have hn := isNaN_false_of_bitsToRat? hb
-  have he := toE_of_bitsToRat? hb
-  exact mem_toSet_of_toE hn hn (by show (toF b).toE ≤ _; rw [he])
-    (by show _ ≤ (toF b).toE; rw [he])
+The point enclosures `matanPosI` / `matanNegI` / `matanSerI` on `[x, x]` are, by definition,
+`evalI [[x, x]]` of built-in expressions, whose operations are sound. Monotonicity and the
+series bound are in `RealFPMathlib/Matan.lean`. (`evalK` uses `matanKs`, equal to `matanI` by
+`matanKs_toI`.) -/
 
 omit [ExtTbl] [ExtSem] in
-theorem mt_le_of_mem_lo {X : KI} (hX : WF X) (hn : isNaN X.lo = false) {a : ℚ}
-    (ha : Spec.bitsToRat? (UInt64.ofNat X.lo) = some a) {x : ℝ} (hx : x ∈ (toI X).toSet) :
-    (a : ℝ) ≤ x := by
-  have hb : Spec.bitsToRat? (toF X.lo).toBits = some a := by
-    rw [toBits_toF_of_not_nan hX.1 hn]; exact ha
+theorem mt_mem_pt {x : Float} {q : ℚ} (hq : Spec.bitsToRat? x.toBits = some q) :
+    (q : ℝ) ∈ (⟨x, x⟩ : Interval64).toSet := by
+  have hn := isNaN_false_of_bitsToRat? hq
+  have he := toE_of_bitsToRat? hq
+  exact mem_toSet_of_toE hn hn (by show x.toE ≤ _; rw [he]) (by show _ ≤ x.toE; rw [he])
+
+omit [ExtTbl] [ExtSem] in
+theorem mt_le_of_mem_lo {X : Interval64} {a : ℚ} (ha : Spec.bitsToRat? X.lo.toBits = some a)
+    {x : ℝ} (hx : x ∈ X.toSet) : (a : ℝ) ≤ x := by
   have h := (mem_toSet_iff_toE.1 hx).1.2
-  rw [show (toI X).lo = toF X.lo from rfl, toE_of_bitsToRat? hb] at h
+  rw [toE_of_bitsToRat? ha] at h
   exact_mod_cast h
 
 omit [ExtTbl] [ExtSem] in
-theorem mt_ge_of_mem_hi {X : KI} (hX : WF X) (hn : isNaN X.hi = false) {b : ℚ}
-    (hb : Spec.bitsToRat? (UInt64.ofNat X.hi) = some b) {x : ℝ} (hx : x ∈ (toI X).toSet) :
-    x ≤ (b : ℝ) := by
-  have hb' : Spec.bitsToRat? (toF X.hi).toBits = some b := by
-    rw [toBits_toF_of_not_nan hX.2 hn]; exact hb
+theorem mt_ge_of_mem_hi {X : Interval64} {b : ℚ} (hb : Spec.bitsToRat? X.hi.toBits = some b)
+    {x : ℝ} (hx : x ∈ X.toSet) : x ≤ (b : ℝ) := by
   have h := (mem_toSet_iff_toE.1 hx).2.2
-  rw [show (toI X).hi = toF X.hi from rfl, toE_of_bitsToRat? hb'] at h
+  rw [toE_of_bitsToRat? hb] at h
   exact_mod_cast h
 
 omit [ExtTbl] [ExtSem] in
 /-- The lower end of one enclosure with the upper end of another. -/
-theorem mt_mem_mix {Y Z : KI} {u v r : ℝ} (hu : u ∈ (toI Y).toSet) (hv : v ∈ (toI Z).toSet)
-    (h1 : u ≤ r) (h2 : r ≤ v) : r ∈ (toI (⟨Y.lo, Z.hi⟩ : KI)).toSet := by
+theorem mt_mem_mix {Y Z : Interval64} {u v r : ℝ} (hu : u ∈ Y.toSet) (hv : v ∈ Z.toSet)
+    (h1 : u ≤ r) (h2 : r ≤ v) : r ∈ (⟨Y.lo, Z.hi⟩ : Interval64).toSet := by
   have a := mem_toSet_iff_toE.1 hu
   have b := mem_toSet_iff_toE.1 hv
   apply mem_toSet_iff_toE.2
   exact ⟨⟨a.1.1, a.1.2.trans (by exact_mod_cast h1)⟩,
     ⟨b.2.1, (by exact_mod_cast h2 : (r : EReal) ≤ v).trans b.2.2⟩⟩
-
-omit [ExtTbl] [ExtSem] in
-theorem mt_mem_whole (y : ℝ) : y ∈ (toI KI.whole).toSet := by
-  rw [toI_whole]; exact mem_toSet_whole _
 
 /-- Horner form `c₀ + x (c₁ + x (…))` as an expression in `var 0`. -/
 def matanHornerE : List ℚ → IExpr
@@ -311,10 +299,11 @@ def matanHornerR (x : ℝ) : List ℚ → ℝ
   | c :: cs => (c : ℝ) + x * matanHornerR x cs
 
 omit [ExtSem] in
-theorem matanHornerK_eq (P : KI) : ∀ cs, matanHornerK P cs = evalK [P] (matanHornerE cs)
+theorem matanHornerI_eq (X : Interval64) :
+    ∀ cs, matanHornerI X (cs.map ofRat) = evalI [X] (matanHornerE cs)
   | [] => rfl
   | c :: cs => by
-    simp only [matanHornerK, matanHornerE, evalK, matanHornerK_eq P cs]; rfl
+    simp only [List.map_cons, matanHornerI, matanHornerE, evalI, matanHornerI_eq X cs]; rfl
 
 omit [ExtSem] in
 theorem matanHornerR_mem {X : Interval64} {x : ℝ} (hx : x ∈ X.toSet) :
@@ -347,21 +336,14 @@ theorem matanHornerR_coeffs (x : ℝ) :
   rw [neg_pow]; ring
 
 omit [ExtSem] in
-theorem matanPt_mem {b : Nat} (hb : b < 2 ^ 64) {q : ℚ}
-    (hq : Spec.bitsToRat? (UInt64.ofNat b) = some q) :
-    RealFP.matan q ∈ (toI (matanPt b)).toSet := by
-  have hP := mt_mem_ptK hb hq
-  have hw : ∀ X ∈ [matanPtK b], WF X := by
-    intro X hX; simp only [List.mem_singleton] at hX; subst hX; exact ⟨hb, hb⟩
-  have hx : (q : ℝ) ∈ ([toI (matanPtK b)].getD 0 zeroI).toSet := by simpa using hP
-  unfold matanPt; rw [hq]; dsimp only
+theorem matanPtI_mem {x : Float} {q : ℚ} (hq : Spec.bitsToRat? x.toBits = some q) :
+    RealFP.matan q ∈ (matanPtI x).toSet := by
+  have hx' := mt_mem_pt hq
+  have hx : (q : ℝ) ∈ ([(⟨x, x⟩ : Interval64)].getD 0 zeroI).toSet := by simpa using hx'
+  unfold matanPtI; rw [hq]; dsimp only
   split_ifs with h1 h2 h3
-  · exact mt_mem_whole _
+  · exact mem_toSet_whole _
   · -- `-1 < q < -1/8`: `log ((1 + s)/(1 - s)) / (2 s)`
-    have e : matanNegK (matanPtK b) = evalK [matanPtK b] (.div (.log (.div
-        (.add (.rat 1) (.sqrt (.neg (.var 0)))) (.sub (.rat 1) (.sqrt (.neg (.var 0))))))
-        (.mul (.rat 2) (.sqrt (.neg (.var 0))))) := rfl
-    rw [e, (evalK_toI hw _).1]
     have q1 : (-1 : ℝ) < q := by exact_mod_cast not_le.1 h1
     have q0 : (q : ℝ) < 0 := by
       have : (q : ℝ) < -1/8 := by exact_mod_cast h2
@@ -383,79 +365,53 @@ theorem matanPt_mem {b : Nat} (hb : b < 2 ^ 64) {q : ℚ}
     have hbd := abs_matan_sub_le18 hab
     rw [← matanHornerR_coeffs] at hbd
     have hH := matanHornerR_mem hx matanCoeffs
-    have hE : (8 / 259 * (q : ℝ) ^ 18) ∈ (evalI [toI (matanPtK b)]
-        (.mul (.rat matanErrC) (.pow (.var 0) 18))).toSet := by
+    rw [← matanHornerI_eq] at hH
+    have hE : (8 / 259 * (q : ℝ) ^ 18) ∈
+        (ofRat matanErrC * pown (⟨x, x⟩ : Interval64) 18).toSet := by
       have m := mem_toSet_ofRat matanErrC
       rw [show ((matanErrC : ℚ) : ℝ) = 8 / 259 by norm_num [matanErrC]] at m
-      exact mem_toSet_mul m (mem_pown hx 18)
-    have eS : matanSerK (matanPtK b) =
-        ⟨(evalK [matanPtK b] (.sub (matanHornerE matanCoeffs)
-            (.mul (.rat matanErrC) (.pow (.var 0) 18)))).lo,
-         (evalK [matanPtK b] (.add (matanHornerE matanCoeffs)
-            (.mul (.rat matanErrC) (.pow (.var 0) 18)))).hi⟩ := by
-      unfold matanSerK; rw [matanHornerK_eq]; rfl
-    rw [eS]
+      exact mem_toSet_mul m (mem_pown hx' 18)
+    unfold matanSerI
     apply mt_mem_mix (u := matanHornerR q matanCoeffs - 8 / 259 * (q : ℝ) ^ 18)
       (v := matanHornerR q matanCoeffs + 8 / 259 * (q : ℝ) ^ 18)
-    · rw [(evalK_toI hw _).1]; exact sub_mem_toSet hH hE
-    · rw [(evalK_toI hw _).1]; exact add_mem_toSet hH hE
+    · exact sub_mem_toSet hH hE
+    · exact add_mem_toSet hH hE
     · linarith [(abs_le.1 hbd).1]
     · linarith [(abs_le.1 hbd).2]
   · -- `q > 1/8`: `arctan √q / √q`
-    have e : matanPosK (matanPtK b) =
-        evalK [matanPtK b] (.div (.atan (.sqrt (.var 0))) (.sqrt (.var 0))) := rfl
-    rw [e, (evalK_toI hw _).1]
     have q0 : (0 : ℝ) < q := by
       have : (1/8 : ℝ) < q := by
         have := (Rat.cast_lt (K := ℝ)).2 (not_le.1 h3); push_cast at this; exact this
       linarith
     rw [matan_of_pos q0, div_eq_mul_inv]
-    exact mem_toSet_mul (atan_mem_toSet (sqrtI_mem hx)) (mem_inv (sqrtI_mem hx))
-
-omit [ExtSem] in
-theorem matanK_mem {X : KI} (hX : WF X) (hlo : isNaN X.lo = false) (hhi : isNaN X.hi = false)
-    {x : ℝ} (hx : x ∈ (toI X).toSet) : RealFP.matan x ∈ (toI (matanK X)).toSet := by
-  unfold matanK
-  split
-  · rename_i a c ha hc
-    split_ifs with h
-    · have h1 := mt_le_of_mem_lo hX hlo ha hx
-      have h2 := mt_ge_of_mem_hi hX hhi hc hx
-      have ha1 : (-1 : ℝ) < a := by exact_mod_cast h
-      have hm := matan_antitoneOn
-      exact mt_mem_mix (matanPt_mem hX.2 hc) (matanPt_mem hX.1 ha)
-        (hm (Set.mem_Ioi.2 (by linarith)) (Set.mem_Ioi.2 (by linarith)) h2)
-        (hm (Set.mem_Ioi.2 ha1) (Set.mem_Ioi.2 (by linarith)) h1)
-    · exact mt_mem_whole _
-  · rename_i a ha _
-    split_ifs with h
-    · have h1 := mt_le_of_mem_lo hX hlo ha hx
-      have ha1 : (-1 : ℝ) < a := by exact_mod_cast h
-      have h0 : (0 : ℝ) ∈ (toI zeroK).toSet := by rw [toI_zeroK]; exact zero_mem_zeroI
-      exact mt_mem_mix (Y := zeroK) h0 (matanPt_mem hX.1 ha) (matan_nonneg (by linarith))
-        (matan_antitoneOn (Set.mem_Ioi.2 ha1) (Set.mem_Ioi.2 (by linarith)) h1)
-    · exact mt_mem_whole _
-  · exact mt_mem_whole _
+    exact mem_toSet_mul (atan_mem_toSet (sqrtI_mem hx')) (mem_inv (sqrtI_mem hx'))
 
 omit [ExtSem] in
 theorem matanI_mem {X : Interval64} {x : ℝ} (hx : x ∈ X.toSet) :
     RealFP.matan x ∈ (matanI X).toSet := by
   unfold matanI
-  split_ifs with h
+  split_ifs with hN
   · exact mem_toSet_whole _
-  · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h
-    have hY := ofI_wf X
-    have hl : isNaN (ofI X).lo = false := by simp only [ofI, isNaN_toBits]; exact h.1
-    have hh : isNaN (ofI X).hi = false := by simp only [ofI, isNaN_toBits]; exact h.2
-    have hset : (toI (ofI X)).toSet = X.toSet := by
-      simp only [Interval64.toSet, toI, ofI, toBits_toF_toBits h.1, toBits_toF_toBits h.2]
-    unfold sanitizeK
-    cases h1 : Nat.blt (matanK (ofI X)).lo (2 ^ 64) <;>
-      cases h2 : Nat.blt (matanK (ofI X)).hi (2 ^ 64) <;>
-      simp only [Bool.and_true, Bool.and_false, Bool.cond_true, Bool.cond_false, toIv_eq, toI_whole]
-    all_goals first
-      | exact mem_toSet_whole _
-      | exact matanK_mem hY hl hh (hset ▸ hx)
+  split
+  · rename_i a c ha hc
+    split_ifs with h
+    · have h1 := mt_le_of_mem_lo ha hx
+      have h2 := mt_ge_of_mem_hi hc hx
+      have ha1 : (-1 : ℝ) < a := by exact_mod_cast h
+      have hm := matan_antitoneOn
+      exact mt_mem_mix (matanPtI_mem hc) (matanPtI_mem ha)
+        (hm (Set.mem_Ioi.2 (by linarith)) (Set.mem_Ioi.2 (by linarith)) h2)
+        (hm (Set.mem_Ioi.2 ha1) (Set.mem_Ioi.2 (by linarith)) h1)
+    · exact mem_toSet_whole _
+  · rename_i a ha _
+    split_ifs with h
+    · have h1 := mt_le_of_mem_lo ha hx
+      have ha1 : (-1 : ℝ) < a := by exact_mod_cast h
+      exact mt_mem_mix (Y := zeroI) zero_mem_zeroI (matanPtI_mem ha)
+        (matan_nonneg (by linarith))
+        (matan_antitoneOn (Set.mem_Ioi.2 ha1) (Set.mem_Ioi.2 (by linarith)) h1)
+    · exact mem_toSet_whole _
+  · exact mem_toSet_whole _
 
 theorem eval_sound {xs : List ℝ} {env : List Interval64}
     (h : List.Forall₂ (fun x X => x ∈ X.toSet) xs env) :

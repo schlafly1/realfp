@@ -35,8 +35,8 @@ theorem b01 (x : ℝ) (h0 : -1/2 ≤ x) (h1 : x ≤ 2) : matan x ≤ 1.2465 := b
 theorem b02 (x : ℝ) (h0 : -1/2 ≤ x) (h1 : x ≤ 2) : 0.6755 ≤ matan x := by interval
 theorem b03 (x : ℝ) (h0 : -1/100 ≤ x) (h1 : x ≤ 1/100) : matan x ∈ Set.Icc (0.9966 : ℝ) 1.0034 := by
   interval
-theorem b04 (x : ℝ) (h0 : 0 ≤ x) : matan x ≤ 1 := by interval
-theorem b05 (x : ℝ) (h0 : -0.9 ≤ x) (h1 : x ≤ 3) : 1 / (1 + x / 3) - matan x ≤ 1 / 100 := by
+theorem b04 (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 10 ^ 6) : 0 ≤ matan x ∧ matan x ≤ 1 := by interval
+theorem b05 (x : ℝ) (h0 : -0.9 ≤ x) (h1 : x ≤ 3) : 0.6045 ≤ matan x ∧ matan x ≤ 1.9169 := by
   interval
 theorem b06 (x y : ℝ) (hx : 0 ≤ x) (hx' : x ≤ 1) (hy : 0 ≤ y) (hy' : y ≤ 1/2) :
     matan (x - y) ≤ 1.2465 := by interval

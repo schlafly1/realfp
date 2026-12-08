@@ -359,24 +359,109 @@ theorem extK_toI [ExtTbl] (k : Nat) {Y : KI} (hY : WF Y) :
     rw [e]; exact ⟨rfl, hs _⟩
   all_goals exact ⟨toI_whole, wf_whole⟩
 
+theorem matanHornerK_toI {X : KI} (hX : WF X) : ∀ Cs : List KI, (∀ C ∈ Cs, WF C) →
+    toI (matanHornerK X Cs) = matanHornerI (toI X) (Cs.map toI) ∧ WF (matanHornerK X Cs)
+  | [], _ => ⟨by simp only [matanHornerK, matanHornerI, List.map_nil, (ofRat_toI 0).1],
+      (ofRat_toI 0).2⟩
+  | C :: Cs, h => by
+    have ih := matanHornerK_toI hX Cs (fun D hD => h D (List.mem_cons_of_mem _ hD))
+    have hC := h C List.mem_cons_self
+    refine ⟨?_, add_wf hC (mul_wf hX ih.2)⟩
+    simp only [matanHornerK, matanHornerI, List.map_cons]
+    rw [add_toI hC (mul_wf hX ih.2), mul_toI hX ih.2, ih.1]
+
+theorem matanCoeffsK_wf : ∀ C ∈ matanCoeffsK, WF C := by
+  intro C hC
+  simp only [matanCoeffsK, List.mem_map] at hC
+  obtain ⟨c, -, rfl⟩ := hC
+  exact (ofRat_toI c).2
+
+theorem matanCoeffsK_toI : matanCoeffsK.map toI = matanCoeffsI := by
+  simp only [matanCoeffsK, matanCoeffsI, List.map_map]
+  congr 1; funext c; exact (ofRat_toI c).1
+
+theorem matanPt_toI {b : Nat} (hb : b < 2 ^ 64) (hn : isNaN b = false) :
+    toI (matanPt b) = matanPtI (toF b) ∧ WF (matanPt b) := by
+  have hP : WF (⟨b, b⟩ : KI) := ⟨hb, hb⟩
+  have eP : toI (⟨b, b⟩ : KI) = ⟨toF b, toF b⟩ := rfl
+  have o1 := ofRat_toI 1
+  have o2 := ofRat_toI 2
+  unfold matanPt matanPtI
+  rw [toBits_toF_of_not_nan hb hn]
+  cases Spec.bitsToRat? (UInt64.ofNat b) with
+  | none => exact ⟨toI_whole, wf_whole⟩
+  | some q =>
+    dsimp only
+    by_cases h1 : q ≤ -1
+    · simp only [h1, ↓reduceIte]; exact ⟨toI_whole, wf_whole⟩
+    simp only [h1, ↓reduceIte]
+    by_cases h2 : q < -1/8
+    · simp only [h2, ↓reduceIte]
+      -- `log ((1 + s)/(1 - s)) / (2 s)`
+      have hN := neg_wf hP
+      have hS := sqrtK_toI hN
+      have hA := add_wf o1.2 hS.2
+      have hB := sub_wf o1.2 hS.2
+      have hM := mul_wf hA (inv_wf hB)
+      have hL := logK_toI hM
+      have hT := mul_wf o2.2 hS.2
+      refine ⟨?_, mul_wf hL.2 (inv_wf hT)⟩
+      simp only [matanNegK, matanNegI]
+      rw [mul_toI hL.2 (inv_wf hT), hL.1, mul_toI hA (inv_wf hB), inv_toI hB, inv_toI hT,
+        add_toI o1.2 hS.2, sub_toI o1.2 hS.2, mul_toI o2.2 hS.2, hS.1, neg_toI hP, o1.1, o2.1, eP]
+    simp only [h2, ↓reduceIte]
+    by_cases h3 : q ≤ 1/8
+    · simp only [h3, ↓reduceIte]
+      -- series
+      have hH := matanHornerK_toI hP matanCoeffsK matanCoeffsK_wf
+      have hp := pown_toI hP 18
+      have oc := ofRat_toI matanErrC
+      have hE := mul_wf oc.2 hp.2
+      have hA := sub_wf hH.2 hE
+      have hB := add_wf hH.2 hE
+      unfold matanSerK matanSerI
+      refine ⟨?_, ⟨hA.1, hB.2⟩⟩
+      have e1 : toI (KI.sub (matanHornerK ⟨b, b⟩ matanCoeffsK)
+          (KI.mul (KI.ofRat matanErrC) (KI.pown ⟨b, b⟩ 18))) =
+          matanHornerI ⟨toF b, toF b⟩ matanCoeffsI - ofRat matanErrC * pown ⟨toF b, toF b⟩ 18 := by
+        rw [sub_toI hH.2 hE, mul_toI oc.2 hp.2, hH.1, hp.1, oc.1, matanCoeffsK_toI, eP]
+      have e2 : toI (KI.add (matanHornerK ⟨b, b⟩ matanCoeffsK)
+          (KI.mul (KI.ofRat matanErrC) (KI.pown ⟨b, b⟩ 18))) =
+          matanHornerI ⟨toF b, toF b⟩ matanCoeffsI + ofRat matanErrC * pown ⟨toF b, toF b⟩ 18 := by
+        rw [add_toI hH.2 hE, mul_toI oc.2 hp.2, hH.1, hp.1, oc.1, matanCoeffsK_toI, eP]
+      rw [← e1, ← e2]; rfl
+    simp only [h3, ↓reduceIte]
+    have hS := sqrtK_toI hP
+    have hT := atan_toI hS.2
+    refine ⟨?_, mul_wf hT.2 (inv_wf hS.2)⟩
+    simp only [matanPosK, matanPosI]
+    rw [mul_toI hT.2 (inv_wf hS.2), hT.1, inv_toI hS.2, hS.1, eP]
+
 theorem matanKs_toI {Y : KI} (hY : WF Y) :
     toI (matanKs Y) = matanI (toI Y) ∧ WF (matanKs Y) := by
-  have hs : ∀ Z : KI, WF (sanitizeK Z) := by
-    intro Z; unfold sanitizeK
-    cases h1 : Nat.blt Z.lo (2 ^ 64) <;> cases h2 : Nat.blt Z.hi (2 ^ 64) <;>
-      simp only [Bool.and_true, Bool.and_false, Bool.cond_true, Bool.cond_false]
-    all_goals first | exact wf_whole | exact ⟨Nat.blt_eq ▸ h1, Nat.blt_eq ▸ h2⟩
   unfold matanKs matanI
   simp only [toI, isNaN_toF hY.1, isNaN_toF hY.2]
   cases hl : isNaN Y.lo <;> cases hh : isNaN Y.hi <;>
     simp only [Bool.or_true, Bool.or_false, Bool.cond_true, Bool.cond_false, ite_true,
       Bool.false_eq_true, ite_false]
-  · have e : ofI ⟨toF Y.lo, toF Y.hi⟩ = Y := by
-      cases Y with
-      | mk lo hi =>
-        simp only [ofI, toBits_toF_of_not_nan hY.1 hl, toBits_toF_of_not_nan hY.2 hh,
-          UInt64.toNat_ofNat_of_lt' hY.1, UInt64.toNat_ofNat_of_lt' hY.2]
-    rw [e]; exact ⟨rfl, hs _⟩
+  · unfold matanK
+    rw [toBits_toF_of_not_nan hY.1 hl, toBits_toF_of_not_nan hY.2 hh]
+    have pl := matanPt_toI hY.1 hl
+    have ph := matanPt_toI hY.2 hh
+    cases Spec.bitsToRat? (UInt64.ofNat Y.lo) <;> cases Spec.bitsToRat? (UInt64.ofNat Y.hi) <;>
+      dsimp only
+    all_goals first
+      | exact ⟨toI_whole, wf_whole⟩
+      | rename_i a _
+        by_cases ha : -1 < a
+        · simp only [ha, ↓reduceIte]
+          exact ⟨by rw [← pl.1, ← ph.1]; rfl, ⟨ph.2.1, pl.2.2⟩⟩
+        · simp only [ha, ↓reduceIte]; exact ⟨toI_whole, wf_whole⟩
+      | rename_i a
+        by_cases ha : -1 < a
+        · simp only [ha, ↓reduceIte]
+          exact ⟨by rw [← pl.1, ← toF_zero]; rfl, ⟨show (0 : Nat) < 2 ^ 64 by decide, pl.2.2⟩⟩
+        · simp only [ha, ↓reduceIte]; exact ⟨toI_whole, wf_whole⟩
   all_goals exact ⟨toI_whole, wf_whole⟩
 
 section
