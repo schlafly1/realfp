@@ -89,6 +89,20 @@ if [ -f "$L" ]; then
   [ "$(trees $K)" = "$(trees $R)" ] && ok "killed+resumed trees = uninterrupted" || bad "killed+resumed trees = uninterrupted"
   [ "$(total $K)" = "$(total $R)" ] && ok "killed+resumed totals = uninterrupted ($(total $R))" || bad "killed+resumed totals"
 fi
+# the independent geometric chain check (port of n4_chain_check.py) and the seed unit tests
+if command -v python3 > /dev/null; then
+  expect 0 "campaign_chain_check.py (complete campaign)" python3 ../campaign_chain_check.py "$C"
+  expect 0 "campaign_unit.py" python3 campaign_unit.py "$T"
+  X=$W/x; cp -r "$C" $X
+  rm $X/pass1/00000004.chunk $X/pass1/00000004.chunk.sha256
+  expect 1 "chain check: a missing pass-1 chunk (open box not tiled)" python3 ../campaign_chain_check.py $X
+  grep -q "not exactly tiled" "$W/out" && ok "  reported as not tiled" || bad "  reported as not tiled"
+  X=$W/y; cp -r "$C" $X; rm -r $X/pass2
+  expect 1 "chain check: open leaves after the last pass" python3 ../campaign_chain_check.py $X
+  X=$W/z; cp -r "$C" $X
+  sed -i 's/^# problem fnv .*/# problem fnv 0000000000000000/' $X/pass0/00000000.chunk
+  expect 1 "chain check: a foreign or edited chunk" python3 ../campaign_chain_check.py $X
+fi
 # the Lean generator: same output as the committed example
 if command -v python3 > /dev/null; then
   G=$W/gen

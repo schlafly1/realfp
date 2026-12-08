@@ -193,3 +193,61 @@ sub-certificates in 4 group files, `RealFPGridExamples/Campaign/`).
 Cost: the kernel's `rfl` for `chain` replays every split of every chunk tree; on the box this
 took about 23 s for 3920 chunks (4237 sub-certificates, `lse6` with tiny caps). Group files
 check in parallel.
+
+## What a campaign proves, and what is trusted
+
+This section follows the arithmetic and certificate notes of the four-squares project
+(`docs/squares/N4_CERT_ARITHMETIC.md`, Definition A.1 and the conditional theorem A.4), adapted to
+realfp. The difference is that in realfp both conditions are **proved in Lean**, not assumed.
+
+**Arithmetic (cf. Definition A.1).** The checker's interval operations (`+ − × /`, `√`, powers,
+`abs`, the elementary functions of `RealFPMathlib`, with binary64 ends) are *sound*: each
+contains the exact real value at every point of its arguments where the function is defined
+(`RealFP.encK_mem`, `q2F_sound`, `eval_sound`). A binary64 word, in particular every box end and
+every split point in a certificate, is read as the exact dyadic rational it denotes (`toI`); the
+split point `m` of a split is only required not to be NaN and to be a 64-bit pattern
+(`splitOK`), so the binary64 midpoint `midF` of the search is a *proposal*, never an enclosure.
+In four squares Definition A.1 is a hypothesis (H1) about `n4_iv.py` and `mpmath`; here it is
+the theorem `checkV_sound`, with Mathlib's reals and the kernel's model of the C checker
+(`native_decide`).
+
+**Certificate (cf. H2).** A campaign certificate is the list of passes (chunk trees with
+explicit splits, closed job leaves and open leaves). It is accepted when
+`campaignLeaves passes env0 = some ls` (checked by the kernel: pass 0 is the pre-split of the
+problem box, each later pass has one tree per open leaf of the previous pass, in order, and the
+last pass has none) and every closed leaf passes `leafOK` (the format-4 checker on the box the
+kernel computed). Coverage of the box by the leaves is `chain_sound` (from `CTree.cover`).
+
+**Theorem.** `proveCampaign`: if the certificate is accepted, then for every `xs` in the
+rational boxes `bs`, some atom of `as` holds at `xs`. Axioms: Lean's standard three and the
+`native_decide` of the leaf checks (as for every `interval_grid` proof).
+
+**Trusted outside Lean: nothing for the theorem.** The tool, the journal, the manifest, the
+chain checks below and the generator only decide which files Lean is asked to check; a wrong
+file makes the Lean build fail, it cannot make a false theorem. What remains outside, as in
+four squares, is the link from the atoms to the statement one cares about (for four squares:
+gauge, closest-pair labeling, Tammes `N = 4`, and that the atoms imply "not a packing"), unless
+that link is also proved in Lean.
+
+## Chain checks outside Lean
+
+Two independent checks of a finished campaign, useful before a long Lean build:
+
+* `realfp-grid campaign check DIR [--replay]` (C++): the configuration and problem hashes, every
+  chunk file (seal, sidecar, fingerprint, root path and box, structure, `end` counts, and with
+  `--replay` every leaf and monotonicity test), the chain **by paths** (pass 0 = all `2^K`
+  paths; pass `p + 1` = the re-split of pass `p`'s open paths; the last pass has none), and the
+  totals recomputed by decoding. Streaming, one chunk at a time per thread.
+* `grid/campaign_chain_check.py DIR` (Python; a port of four squares' `n4_chain_check.py`,
+  sharing no code with the tool or the generator): the chain **by box geometry**. It walks
+  each chunk's top tree from its recorded root box with the checker's split rule, and checks
+  that the pass-0 roots tile the problem box exactly (merging face-adjacent boxes), that every
+  open box of pass `p` is exactly tiled by pass-`p + 1` roots and every root lies in exactly one
+  open box, that the last pass has no open leaves, every trailer and sidecar, every
+  fingerprint, and (informational) that the journal agrees with the files. Output: JSON with
+  `ok`, `problems`, `info`; exit code 0 iff no problems.
+
+Tests: `grid/tests/campaign_test.sh` (tool, chain checks, generator) and
+`grid/tests/campaign_unit.py` (seed unit tests after four squares' `test_unit.py`: the
+midpoint rule, chunk round trip: embedded SHA-256, sidecar, root bits = box of the path, end
+counts, replay of every chunk).

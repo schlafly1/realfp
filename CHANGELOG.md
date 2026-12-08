@@ -19,6 +19,9 @@ between minor versions.
   generates the Lean files from the campaign's manifest; example `RealFPGridExamples/CampaignDemo.lean`.
   `interval_grid (export := …)` on a format-4 goal also writes `FILE.lean.txt` (`as`, `bs`, `d`).
   Certificate formats 1–4 are unchanged.
+  Independent geometric chain check `grid/campaign_chain_check.py` (a port of four squares'
+  `n4_chain_check.py`), seed tests `grid/tests/campaign_unit.py`, and a section on what a campaign
+  proves and what is trusted (after four squares' Definition A.1).
 
 - **Crash-safe certificate files** ([docs/Campaign.md](docs/Campaign.md)): the `realfp-grid` tool and
   the `interval_grid` tactic write certificates atomically (tmp file, fsync, rename, fsync of the
