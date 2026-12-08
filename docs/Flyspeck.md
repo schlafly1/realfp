@@ -64,16 +64,24 @@ export REALFP_GRID=$PWD/grid/build/realfp-grid   # or put it on PATH
   `RFG_JIT_CACHE`). `grid/build.sh` finds the driver library `libcuda` in `/usr/lib/wsl/lib` on
   WSL (sometimes only `libcuda.so.1`), in the toolkit `lib64`/`stubs`, and in the system lib
   dirs; set `RFG_CUDA_LIBDIR` if it is somewhere else.
+  **WSL2:** the GPU search and the GPU check work (tested on an RTX 5090 and on an RTX Spark N1X
+  laptop under Windows on ARM). The device memory is what `nvidia-smi` *inside WSL* shows (8 GB
+  on the N1X laptop, even though Windows calls the memory unified), not the machine's RAM, so
+  the breadth-first search has much less room than on a DGX Spark. Since this branch a search
+  that does not fit no longer stops: the leaf batches are cut to the free device memory, and if
+  the GPU still fails, fast mode continues with the CPU depth-first search (§10).
 * **DGX Spark / GB10 (aarch64, unified memory).** This is the tested GPU machine (NVIDIA GB10,
   compute capability 12.1, 20 Arm cores, CUDA 13.0). Use the aarch64 Lean toolchain from elan and
   the Mathlib cache as usual; `export PATH=/usr/local/cuda/bin:$PATH` before `grid/build.sh`. Big
   breadth-first searches (10⁸ boxes) use tens of GB of the unified memory; that is fine on the
-  128 GB Spark.
+  128 GB Spark (native Linux; under WSL see the note above).
 * **CPU only** (no NVIDIA GPU, macOS untested). `grid/build.sh` builds the CPU engines when
   `nvcc` is missing ("CPU only"), including on WSL without CUDA. Everything below works
   unchanged: fast mode uses the multithreaded CPU search and the CPU check, and no theorem uses
-  the GPU axiom. `REALFP_NO_GPU=1` (or `NOGPU=1` when building the tool) forces this on a GPU
-  machine.
+  the GPU axiom. `REALFP_NO_GPU=1`, or `set_option realfp.grid.noGpu true` in a file (Lake does
+  not rebuild when only an environment variable changes), forces this on a GPU machine: no GPU
+  search and no GPU check. (`RFG_FAST_NO_GPU=1` alone only turns off the GPU *search* of
+  `--engine fast`; `NOGPU=1` when building the tool leaves the GPU out of the tool entirely.)
 
 Without the tool at all, `interval_grid` falls back to its built-in single-threaded search, which
 is fine for small goals but far too slow for Flyspeck cases (fast mode prints a note).
@@ -111,6 +119,47 @@ Flyspeck states some inequalities with `dih_x`, which involves `acs`; realfp pro
 Strict Flyspeck bounds that are tight need a small margin (`< c − 1/1000`), exactly as in the
 original verification. Use `(explore := true)` (outside fast mode or with `(fast := false)`) to see
 how much margin there is.
+
+**Sharp inequalities** (equality is attained at a point of the domain, e.g. Flyspeck's
+`OMKYNLT 3336871894`, `TSKAJXY-RIBCYXU sharp`): interval arithmetic cannot prove `f ≤ c` on any
+box that contains the equality point, so the search splits around it until it hits its depth or
+box limit and fails (after the whole budget). Split the domain instead: a small box around the
+equality point, proved by hand (as Flyspeck does in `sharp.hl`: a local argument, e.g. the
+gradient or a Taylor bound with the right sign), and the rest of the domain by `interval_grid`
+(as a few boxes, or a disjunction `x ∉ small box ∨ f ≤ c` written as bounds). Relaxing the bound
+(`≤ c + 1/1000`) shows quickly that the rest is easy.
+
+### Named constants (`(param := x)`)
+
+A real known only through an enclosure, such as Flyspeck's `hminus` (a root, ≈ 1.2317544220903,
+known to 13 digits), should not be a search variable: format 4 splits the variables in rotation,
+so a 7th variable of width 10⁻¹³ still costs one level in seven (each one doubles the tree). Mark it
+a **parameter**: its interval is used whole in every evaluation (natural and centred enclosures)
+and never split.
+
+```lean
+-- hminus as a bound variable with its enclosure:
+theorem t : ∀ hm ∈ Set.Icc (12317544220903/10^13 : ℝ) (12317544220904/10^13),
+    ∀ x1 ∈ Set.Icc (4:ℝ) (6.3504), …, f hm x1 … < 0 ∨ g x1 … < 0 := by
+  intro hm hhm x1 hx1 …
+  interval_grid (param := hm)
+
+-- hminus as a named constant with a proved enclosure lemma:
+--   noncomputable def hminus : ℝ := …
+--   theorem hminus_mem : hminus ∈ Set.Icc (12317544220903/10^13 : ℝ) (12317544220904/10^13)
+example … : … := by
+  intro …
+  have := hminus_mem
+  interval_grid (param := hminus)   -- generalizes `hminus`, its bounds become the parameter's
+```
+
+`(param := x)` can be repeated, works in and out of fast mode, and always uses format 4. The
+proof is the ordinary `RealFP.Grid.proveV` (no new axiom): the certificate's `d` is the number
+of search variables, the parameters come last in the box list, and the checker never splits
+beyond `d`. The problem file for `realfp-grid` gets a line `split d`. Campaigns (`docs/Campaign.md`)
+do not support parameters yet. Bounds must be rational numerals; a bound that is a closed
+expression (`√8`, `2π/5`) still has to be rounded outward by hand (with a short extra step from
+the larger box to the statement).
 
 ## 3. Fast mode
 
@@ -359,7 +408,9 @@ which then only checks (about 6 min on 8 x86 cores, CPU check, no GPU axiom). Th
 | `realfp.grid.cacheDir` / `REALFP_GRID_CACHE` | `.realfp-grid-cache` in fast mode | certificate cache directory (relative to the working directory) |
 | `RFG_FAST_PROBE` | 2000000 | boxes of the CPU probe before the GPU search; `0`: GPU straight away |
 | `RFG_FAST_NO_GPU=1` | – | `--engine fast` without the GPU search |
-| `REALFP_NO_GPU=1` | – | no GPU anywhere (search and `(check := auto)`) |
+| `REALFP_NO_GPU=1` / `realfp.grid.noGpu` | – | no GPU anywhere: search on CPU threads (fast: `--engine fast` with `RFG_FAST_NO_GPU=1`), CPU check under `(check := auto)` |
+| `RFG_GPU_MEM_CAP` | – | MiB of device memory the format-4 leaf batches may use (testing a small GPU on a big one) |
+| `(param := x)` | – | `x` is a parameter: evaluated as its whole interval, never split (§2) |
 | `RFG_JIT_CACHE` | `~/.cache/realfp-grid` | compiled-kernel cache (`off` disables) |
 | `(maxBoxes := n)`, `(depth := n)` | 10⁹, 30 per variable | search limits |
 | `(orders := "1 0")` | `1` per disjunct | leaf order per disjunct (0 natural, 1 centred, 2 second order) |
@@ -381,11 +432,26 @@ recomputes every GPU check batch on the CPU and compares bit for bit (slow; for 
   set `RFG_CUDA_LIBDIR=/usr/lib/wsl/lib` and rebuild.
 * **Theorems use the GPU axiom unexpectedly**: an explicit `(check := gpu)` in the file, or fast mode
   with a certificate of ≥ 2M hex digits. Recheck with `scripts/grid_recheck_cpu.sh` (§6).
-* **"no format-4 certificate within depth … / … boxes"**: the inequality may be false or too tight.
-  Run `(explore := true)` with `(fast := false)` to see the extremum; add a margin, raise
-  `(maxBoxes := …)`, try `(orders := "2 …")` on smooth disjuncts, or split the domain.
-* **The search runs out of memory** (breadth-first search on 10⁸+ boxes): use `RFG_FAST_NO_GPU=1`
-  (depth-first, little memory) or split the domain.
+* **"no format-4 certificate within depth … / … boxes"** or **"realfp-grid found no certificate (no
+  certificate within the depth / box budget)"**: the inequality may be false, too tight, or sharp
+  (§2), or simply needs more boxes. Run `(explore := true)` with `(fast := false)` to see the
+  extremum; add a margin, raise `(maxBoxes := …)`, try `(orders := "2 …")` on smooth disjuncts,
+  or split the domain. After the tool has searched, `interval_grid` stops with the tool's own
+  output (it no longer runs the 10⁷-box built-in search, which cannot succeed where 10⁹ boxes
+  failed); the built-in search runs only if the tool cannot read the problem (exit 2).
+* **Exit codes of `realfp-grid prove`**: 0 certificate; 1 no certificate within the budget; 2 the
+  problem or certificate file; 3 a GPU failure (CUDA error, or a GPU breadth-first search that
+  does not fit) — not a property of the inequality; 4 no usable GPU for an explicit GPU engine.
+  On 3 or 4 `interval_grid` (with `(tool := auto)`) searches again with `--engine cpu`.
+* **The search runs out of memory** (breadth-first search on 10⁸+ boxes). On the GPU the leaf
+  batches are processed in chunks sized from the free device memory (one buffer shared by all
+  disjuncts), so the device memory no longer grows with the problem; the frontier itself lives in
+  host memory. If the GPU still fails, or the next level would not fit in host memory
+  (`MemAvailable`), `--engine fast` prints why and continues with the CPU depth-first search
+  (little memory); the certificate comment is the same as for any depth-first result. With
+  `RFG_FAST_NO_GPU=1` / `REALFP_NO_GPU=1` the depth-first search runs straight away. A search
+  that needs more than the default 10⁹ boxes also needs `(maxBoxes := …)`, and the CPU does about
+  3–5·10⁶ boxes/s on 20 cores; for 10¹⁰ boxes and more use a campaign (`docs/Campaign.md`).
 * **NVRTC takes minutes or is killed**: very long tapes (second order on big expressions). Use order
   1, or `(tool := cpu)` for that goal.
 * **`lake build` does not pick up `REALFP_GRID_CHECK=cpu`**: Lake does not rebuild for environment

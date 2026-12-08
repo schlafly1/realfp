@@ -41,6 +41,9 @@ Disjunctions `P₁ ∨ … ∨ Pₖ` of such inequalities (and single inequaliti
 use format-4 certificates: a disjunct index per leaf, monotonicity nodes (worst face, mean value
 theorem), per-disjunct leaf orders `(orders := "2 0 1")`, `(mono := false)`, `(faceCap := n)`,
 `(par := k)`; built-in search only; proof `RealFP.Grid.proveV` (`docs/GPU.md`).
+`(param := x)` (repeatable; format 4): `x` (a variable bounded in the context, or a constant with
+its bounds in the context, generalized first) is a parameter: evaluated as its whole interval,
+never split; the certificate's `d` counts the other variables (`docs/Flyspeck.md`).
 
 `(check := gpu)` (format 4; a single inequality switches to format 4; `(check := auto)`: see fast
 mode below) checks the certificate with
@@ -796,7 +799,7 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
 `(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu | auto)`,
-`(fast := true)`.
+`(fast := true)`, `(param := x)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
 
