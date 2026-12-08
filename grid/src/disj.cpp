@@ -300,6 +300,9 @@ int search_v4_raw(const Problem4 &P, const OptsV &o, std::vector<uint8_t> &out, 
         }
         std::vector<double> e = k->env;
         k->ok = S.dfs(k->w, k->l, e.data(), -1, 0);
+        /* the register scratch is per thread of work, not per task: every finished task stays in
+           sh.all (bits, stats), and with millions of tasks (work sharing) its scratch alone filled the RAM */
+        std::vector<IVT<double>>().swap(k->w.R);
         uint64_t f = ++nfin;
         if (o.verbose && (k->w.st.boxes > 1000000 || !k->ok)) {
           fprintf(stderr, "realfp-grid: task %llu (level %u) %s, %llu boxes, %zu given away, box", (unsigned long long)f, k->l,
