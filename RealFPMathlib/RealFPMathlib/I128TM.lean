@@ -629,7 +629,7 @@ theorem ok_tmE {M : DI} (hM : mem m M) :
   | .sin a => (ok_sinCos hT false (ok_tmE hM a)).congr fun t _ _ => by simp [IExpr.denote, scR]
   | .cos a => (ok_sinCos hT true (ok_tmE hM a)).congr fun t _ _ => by simp [IExpr.denote, scR]
   | .sqrt _ | .abs _ | .atan _ | .atan2 _ _ | .sinh _ | .cosh _ | .tanh _ | .log2 _ | .log10 _
-  | .tan _ | .asin _ | .acos _ | .ext _ _ _ => by unfold Interval128.Dy.tmE; exact ok_whole _
+  | .tan _ | .asin _ | .acos _ | .matan _ | .ext _ _ _ => by unfold Interval128.Dy.tmE; exact ok_whole _
 
 /-! ### Integration -/
 

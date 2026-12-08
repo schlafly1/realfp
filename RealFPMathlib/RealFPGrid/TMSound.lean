@@ -87,7 +87,7 @@ theorem domConds_sound {env : List KI} (hw : ∀ X ∈ env, WF X) :
     intro h
     simp only [domConds] at h
     simp only [domOK, iha h]
-  | atan2 | ext =>
+  | atan2 | matan | ext =>
     intro h
     simp [domConds, condF] at h
 

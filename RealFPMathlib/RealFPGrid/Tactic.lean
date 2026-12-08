@@ -203,6 +203,7 @@ partial def iexprSrc : IExpr → Except String String
   | .tan a => do .ok s!"(.tan {← iexprSrc a})"
   | .asin a => do .ok s!"(.asin {← iexprSrc a})"
   | .acos a => do .ok s!"(.acos {← iexprSrc a})"
+  | .matan a => do .ok s!"(.matan {← iexprSrc a})"
   | .ext .. => .error "registered extension functions cannot be exported"
 
 def ratSrc (q : ℚ) : String := s!"({q.num} / {q.den} : Rat)"

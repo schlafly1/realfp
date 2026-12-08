@@ -138,6 +138,7 @@ partial def mapLeaves (fv : Nat → IExpr) (fr : Rat → IExpr) : IExpr → IExp
   | .tan a => .tan (mapLeaves fv fr a)
   | .asin a => .asin (mapLeaves fv fr a)
   | .acos a => .acos (mapLeaves fv fr a)
+  | .matan a => .matan (mapLeaves fv fr a)
   | .ext k d a => .ext k d (mapLeaves fv fr a)
 
 /-- The rational constants of `e`, in order of occurrence. -/
@@ -148,7 +149,7 @@ partial def ratsOf : IExpr → Array Rat → Array Rat
   | .neg a, acc | .inv a, acc | .sqrt a, acc | .abs a, acc | .pow a _, acc | .exp a, acc
   | .log a, acc | .sin a, acc | .cos a, acc | .atan a, acc | .sinh a, acc | .cosh a, acc
   | .tanh a, acc | .log2 a, acc | .log10 a, acc | .tan a, acc | .asin a, acc | .acos a, acc
-  | .ext _ _ a, acc => ratsOf a acc
+  | .matan a, acc | .ext _ _ a, acc => ratsOf a acc
   | _, acc => acc
 
 /-- The summand as an `IExpr` in its constants and atoms; `↑i` is always the first atom, and the
