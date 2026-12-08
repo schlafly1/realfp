@@ -6,6 +6,9 @@ between minor versions.
 
 ## Unreleased
 
+- **Pilot: four squares as a campaign** (`grid/pilot/foursq/`): a generator for 59 witness-free
+  format-4 atoms, numeric sanity and coverage checks, and the gx10 run's numbers against four
+  squares' 78.7M nodes (not finished: at the pilot's caps the open boxes grow each pass).
 - **Campaigns: multi-pass certified searches** ([docs/Campaign.md](docs/Campaign.md)), after the
   four-squares search: `realfp-grid campaign init|run|status|check|manifest` splits a format-4 goal
   into chunks named by split paths, runs each with a box budget per pass (open leaves: an explicit
