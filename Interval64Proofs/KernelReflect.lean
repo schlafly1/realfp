@@ -359,6 +359,26 @@ theorem extK_toI [ExtTbl] (k : Nat) {Y : KI} (hY : WF Y) :
     rw [e]; exact ⟨rfl, hs _⟩
   all_goals exact ⟨toI_whole, wf_whole⟩
 
+theorem matanKs_toI {Y : KI} (hY : WF Y) :
+    toI (matanKs Y) = matanI (toI Y) ∧ WF (matanKs Y) := by
+  have hs : ∀ Z : KI, WF (sanitizeK Z) := by
+    intro Z; unfold sanitizeK
+    cases h1 : Nat.blt Z.lo (2 ^ 64) <;> cases h2 : Nat.blt Z.hi (2 ^ 64) <;>
+      simp only [Bool.and_true, Bool.and_false, Bool.cond_true, Bool.cond_false]
+    all_goals first | exact wf_whole | exact ⟨Nat.blt_eq ▸ h1, Nat.blt_eq ▸ h2⟩
+  unfold matanKs matanI
+  simp only [toI, isNaN_toF hY.1, isNaN_toF hY.2]
+  cases hl : isNaN Y.lo <;> cases hh : isNaN Y.hi <;>
+    simp only [Bool.or_true, Bool.or_false, Bool.cond_true, Bool.cond_false, ite_true,
+      Bool.false_eq_true, ite_false]
+  · have e : ofI ⟨toF Y.lo, toF Y.hi⟩ = Y := by
+      cases Y with
+      | mk lo hi =>
+        simp only [ofI, toBits_toF_of_not_nan hY.1 hl, toBits_toF_of_not_nan hY.2 hh,
+          UInt64.toNat_ofNat_of_lt' hY.1, UInt64.toNat_ofNat_of_lt' hY.2]
+    rw [e]; exact ⟨rfl, hs _⟩
+  all_goals exact ⟨toI_whole, wf_whole⟩
+
 section
 variable [ExtTbl]
 
@@ -422,6 +442,8 @@ theorem evalK_toI {env : List KI} (h : ∀ X ∈ env, WF X) :
     exact ⟨by simp only [evalK, evalI]; rw [(asin_toI iha.2).1, iha.1], (asin_toI iha.2).2⟩
   | acos a iha =>
     exact ⟨by simp only [evalK, evalI]; rw [(acos_toI iha.2).1, iha.1], (acos_toI iha.2).2⟩
+  | matan a iha =>
+    exact ⟨by simp only [evalK, evalI]; rw [(matanKs_toI iha.2).1, iha.1], (matanKs_toI iha.2).2⟩
   | ext k _ a _ iha =>
     exact ⟨by simp only [evalK, evalI]; rw [(extK_toI k iha.2).1, iha.1], (extK_toI k iha.2).2⟩
 

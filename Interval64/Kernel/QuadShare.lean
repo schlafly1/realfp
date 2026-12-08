@@ -20,7 +20,8 @@ def IExpr.varsLt (n : Nat) : IExpr → Bool
   | .pi => true
   | .add a b | .sub a b | .mul a b | .div a b | .atan2 a b => a.varsLt n && b.varsLt n
   | .neg a | .inv a | .sqrt a | .abs a | .pow a _ | .exp a | .log a | .sin a | .cos a | .atan a
-  | .sinh a | .cosh a | .tanh a | .log2 a | .log10 a | .tan a | .asin a | .acos a => a.varsLt n
+  | .sinh a | .cosh a | .tanh a | .log2 a | .log10 a | .tan a | .asin a | .acos a
+  | .matan a => a.varsLt n
   | .ext _ _ a => a.varsLt n
 
 namespace KQ
@@ -158,6 +159,7 @@ partial def shareGo (t : IExpr) : StateM (Array IExpr) IExpr := do
     | .tan a => pure <| .tan (← shareGo a)
     | .asin a => pure <| .asin (← shareGo a)
     | .acos a => pure <| .acos (← shareGo a)
+    | .matan a => pure <| .matan (← shareGo a)
     | t => pure t
   let lets ← get
   match lets.findIdx? (· == t') with
