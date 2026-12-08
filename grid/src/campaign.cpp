@@ -397,8 +397,8 @@ static int c_run(int argc, char **argv) {
     }
     if (!todo.empty() && ran >= maxRun) { printf("campaign: stopped before pass %u (--passes)\n", p); return 1; }
     if (!todo.empty()) {
-      printf("pass %u: %zu chunks, %zu valid already, %zu to run (cap %llu boxes)\n", p, S.paths.size(), ndone, todo.size(),
-             (unsigned long long)c.cap(p));
+      printf("pass %u: %zu chunks, %zu valid already, %zu to run (cap %llu %s)\n", p, S.paths.size(), ndone, todo.size(),
+             (unsigned long long)c.cap(p), c.nodeBudget ? "tree nodes" : "boxes");
       fflush(stdout);
       std::atomic<size_t> next{0}; std::atomic<int> fail{0}; std::mutex mu;
       size_t finished = 0;

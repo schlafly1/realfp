@@ -25,6 +25,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:   # manual runs on other branches (e.g. wip-* before a merge)
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -121,6 +122,12 @@ jobs:
           cmp <(tail -n 1 /tmp/nesbitt.cert) <(tail -n 1 /tmp/nesbitt_cap.cert)
           $T minmax "$P" --depth 24
           echo "REALFP_GRID=$PWD/$T" >> "$GITHUB_ENV"
+
+      - name: realfp-grid persistence and campaign tests (docs/Campaign.md)
+        run: |
+          grid/tests/persist_test.sh "$PWD/grid/build/realfp-grid"
+          grid/tests/campaign_test.sh "$PWD/grid/build/realfp-grid"
+          python3 grid/tests/campaign_unit.py "$PWD/grid/build/realfp-grid"
 
       - name: Grid examples with the tool, and their axioms
         run: |
