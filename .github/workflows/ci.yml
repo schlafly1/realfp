@@ -117,9 +117,11 @@ jobs:
           $T info
           $T prove "$P" -o /tmp/nesbitt.cert --engine auto
           # same certificate as the committed one (made by interval_grid)
-          cmp <(tail -n 1 /tmp/nesbitt.cert) <(grep -v '^#' RealFPMathlib/RealFPGridExamples/certs/nesbitt.cert | tail -n 1)
+          # (the hex line: certificate files end with a '# sha256' trailer since the crash-safe files)
+          hexline() { grep -v '^#' "$1" | tail -n 1; }
+          cmp <(hexline /tmp/nesbitt.cert) <(hexline RealFPMathlib/RealFPGridExamples/certs/nesbitt.cert)
           $T prove "$P" -o /tmp/nesbitt_cap.cert --cap 5000
-          cmp <(tail -n 1 /tmp/nesbitt.cert) <(tail -n 1 /tmp/nesbitt_cap.cert)
+          cmp <(hexline /tmp/nesbitt.cert) <(hexline /tmp/nesbitt_cap.cert)
           $T minmax "$P" --depth 24
           echo "REALFP_GRID=$PWD/$T" >> "$GITHUB_ENV"
 
