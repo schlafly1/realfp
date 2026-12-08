@@ -104,6 +104,10 @@ structure GCfg where
   collect : Bool := false
   /-- Resolved: `realfp.grid.gpuMinHex`. -/
   gpuMinHex : Nat := 2000000
+  /-- Resolved by `resolveCfg`: no GPU at all (`REALFP_NO_GPU`, `realfp.grid.noGpu`): the tool
+  searches on the CPU only (`--engine cpu`, or `--engine fast` with `RFG_FAST_NO_GPU=1`) and
+  `(check := auto)` uses the CPU check. -/
+  noGpu : Bool := false
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -171,9 +175,28 @@ def readCert (p : System.FilePath) : IO (Option String × String) := do
       chunk file? see docs/Campaign.md)"
   return (key, line)
 
-def runTool (tool : String) (args : Array String) : IO (UInt32 × String) := do
-  let out ← IO.Process.output { cmd := tool, args := args }
+def runTool (tool : String) (args : Array String)
+    (env : Array (String × Option String) := #[]) : IO (UInt32 × String) := do
+  let out ← IO.Process.output { cmd := tool, args := args, env := env }
   return (out.exitCode, out.stdout ++ out.stderr)
+
+/-- The `--engine` for `realfp-grid` from `(tool := …)`, fast mode and the no-GPU switch, and
+the environment for the tool (`RFG_FAST_NO_GPU=1` for `--engine fast` without the GPU). -/
+def toolEngine (cfg : GCfg) (fastOK : Bool) : String × Array (String × Option String) :=
+  if cfg.noGpu then
+    if cfg.tool == `auto && fastOK && cfg.fast == some true then ("fast", #[("RFG_FAST_NO_GPU", some "1")])
+    else ("cpu", #[])
+  else if cfg.tool == `auto then (if fastOK && cfg.fast == some true then "fast" else "auto", #[])
+  else (cfg.tool.toString, #[])
+
+/-- What a non-zero exit code of `realfp-grid prove` means (`grid/src/main.cpp`). -/
+def toolExitMeaning (code : UInt32) : String :=
+  match code with
+  | 1 => "no certificate within the depth / box budget"
+  | 2 => "the tool could not read the problem or write the certificate"
+  | 3 => "CUDA error (a GPU failure, not a property of the inequality)"
+  | 4 => "no usable GPU for the requested engine"
+  | c => if c ≥ 128 then s!"killed by signal {c - 128} (out of host memory?)" else s!"exit {c}"
 
 /-- Lean source of an `IExpr` (for `(export := …)`). -/
 partial def iexprSrc : IExpr → Except String String
@@ -298,9 +321,9 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
     | some tool, some prob =>
       let pp := System.FilePath.mk s!"/tmp/realfp-grid-{hexU64 (fnv prob)}.problem"
       writeAtomic pp prob
-      let eng := if cfg.tool == `auto then "auto" else cfg.tool.toString
+      let (eng, tenv) := toolEngine cfg false
       let (code, out) ← runTool tool (#["minmax", pp.toString, "--engine", eng] ++
-        (if upper then #["--max"] else #[]) ++ #["--depth", toString depth])
+        (if upper then #["--max"] else #[]) ++ #["--depth", toString depth]) tenv
       throwError "interval_grid (explore := true), realfp-grid ({(← IO.monoMsNow) - t0} ms, exit {code}):\n{out}\
         bound to prove: {fmtRat c} ({if upper then "upper" else "lower"}); variables {vars}"
     | _, _ =>
@@ -334,12 +357,12 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
         let pp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.problem"
         let cp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.cert"
         writeAtomic pp prob
-        let eng := if cfg.tool == `auto then "auto" else cfg.tool.toString
+        let (eng, tenv) := toolEngine cfg false
         let mb := if cfg.maxBoxes == 0 then 1000000000 else cfg.maxBoxes
         let (code, out) ← runTool tool #["prove", pp.toString, "-o", cp.toString, "--engine", eng,
-          "--depth", toString depth, "--max-boxes", toString mb]
+          "--depth", toString depth, "--max-boxes", toString mb] tenv
         if code != 0 then
-          throwError "interval_grid: realfp-grid found no certificate:\n{out}"
+          throwError "interval_grid: realfp-grid failed ({toolExitMeaning code}):\n{out}"
         let (_, line) ← readCert cp
         hex? := some line; how := s!"realfp-grid: {out.trimAscii}"
       else if cfg.tool != `auto then
@@ -532,25 +555,40 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
         logInfo m!"interval_grid: {err}; searching again"
   if hex?.isNone then collectStop cfg key prob?
   let t0 ← IO.monoMsNow
+  let mut toolErr := ""
   if hex?.isNone && cfg.tool != `none then
     if let some prob := prob? then
       if let some tool ← findTool then
         let pp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.problem"
         let cp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.cert"
         writeAtomic pp prob
-        let eng := if cfg.tool == `auto then (if cfg.fast == some true then "fast" else "auto")
-          else cfg.tool.toString
+        let (eng, tenv) := toolEngine cfg true
         let mb := if cfg.maxBoxes == 0 then 1000000000 else cfg.maxBoxes
-        let (code, out) ← runTool tool (#["prove", pp.toString, "-o", cp.toString, "--engine", eng,
+        let args (eng : String) := #["prove", pp.toString, "-o", cp.toString, "--engine", eng,
           "--depth", toString depth, "--max-boxes", toString mb, "--face-cap", toString cfg.faceCap] ++
-          (if mono then #[] else #["--no-mono"]))
+          (if mono then #[] else #["--no-mono"])
+        let (code, out) ← runTool tool (args eng) tenv
+        -- a GPU failure (exit 3, or 4: no usable GPU) is not a property of the problem: with
+        -- (tool := auto) search again on the CPU threads
+        let (code, out) ← if code != 0 && (code == 3 || code == 4) && cfg.tool == `auto && eng != "cpu" then do
+            logInfo m!"interval_grid: realfp-grid --engine {eng} failed ({toolExitMeaning code}); \
+              searching again with --engine cpu:\n{out}"
+            let (c2, o2) ← runTool tool (args "cpu") tenv
+            pure (c2, s!"{out}\n(then --engine cpu:)\n{o2}")
+          else pure (code, out)
         if code == 0 then
           let (_, line) ← readCert cp
           hex? := some line; how := s!"realfp-grid: {out.trimAscii}"
-        else if cfg.tool != `auto then
-          throwError "interval_grid: realfp-grid found no certificate:\n{out}"
+        else if cfg.tool != `auto || code != 2 then
+          -- the tool searched and ran out of budget (exit 1), or failed in a way the 10⁷-box
+          -- built-in search cannot repair: stop with the tool's own message
+          throwError "interval_grid: realfp-grid found no certificate ({toolExitMeaning code}). \
+            This is not evidence that the statement is false: raise (maxBoxes := …), split the \
+            domain, or see docs/Flyspeck.md. The tool's output:\n{out}"
         else
-          logInfo m!"interval_grid: realfp-grid failed on the format-4 problem; built-in search:\n{out}"
+          toolErr := s!"\nrealfp-grid failed first ({toolExitMeaning code}):\n{out}"
+          logInfo m!"interval_grid: realfp-grid failed on the format-4 problem ({toolExitMeaning code}); \
+            built-in search:\n{out}"
       else if cfg.tool != `auto then
         throwError "interval_grid: (tool := {cfg.tool}) but realfp-grid was not found"
       else if cfg.fast == some true then
@@ -571,7 +609,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
         {st.q2} second-order; per disjunct {st.perAtom.toList}), {st.mono} monotonicity nodes"
     | .error n =>
       throwError "interval_grid: no format-4 certificate within depth {depth} / {mb} boxes \
-        ({n} evaluated, built-in search)"
+        ({n} evaluated, built-in search){toolErr}"
   let some hex := hex? | throwError "interval_grid: internal (no certificate)"
   let t1 ← IO.monoMsNow
   if let some cp := certPath? then
@@ -579,7 +617,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       writeSealed cp s!"# realfp-grid certificate v4\n# problem fnv {key}\n# {how}\n{hex}\n"
   -- (check := auto): the GPU check for big certificates when a GPU is usable (docs/Flyspeck.md)
   let check ← if cfg.check == `auto then
-      (do pure (if hex.length ≥ cfg.gpuMinHex && (← gpuUsable) then `gpu else `cpu))
+      (do pure (if hex.length ≥ cfg.gpuMinHex && !cfg.noGpu && (← gpuUsable) then `gpu else `cpu))
     else pure cfg.check
   RealFP.requireNative
   withCurrHeartbeats do
@@ -707,11 +745,13 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
   let dir := if dir.isEmpty && (fast || collect) then ".realfp-grid-cache" else dir
   let cacheDir : Option System.FilePath := if dir.isEmpty then none else some (System.FilePath.mk dir)
   let minHex := realfp.grid.gpuMinHex.get opts
+  let noGpu := (← IO.getEnv "REALFP_NO_GPU").isSome || realfp.grid.noGpu.get opts
   let cfg := { cfg with fast := some fast }
   let cfg := { cfg with check := check }
   let cfg := { cfg with v4 := useV4 }
   let cfg := { cfg with cacheDir? := cacheDir }
   let cfg := { cfg with collect := collect }
+  let cfg := { cfg with noGpu := noGpu }
   return { cfg with gpuMinHex := minHex }
 
 /-- Introduce the variables, normalise the hypotheses, prove. -/

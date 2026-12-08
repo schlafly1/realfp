@@ -14,6 +14,10 @@ with the environment variables, which override the options:
   `RealFP.Grid.gpu_check_trusted` disappears), with the same cached certificates.
 * `realfp.grid.gpuMinHex`: `(check := auto)` uses the GPU check for certificates of at least this
   many hex digits (default 2·10⁶, about 2–5 s of CPU check), when the GPU is usable.
+* `realfp.grid.noGpu` / `REALFP_NO_GPU` (any value): no GPU at all: the search runs on CPU
+  threads (`--engine cpu`; in fast mode `--engine fast` with `RFG_FAST_NO_GPU=1`) and
+  `(check := auto)` uses the CPU check. (`RFG_FAST_NO_GPU=1` alone affects only the tool's fast
+  engine; it is what this option passes to the tool.)
 * `realfp.grid.cacheDir` / `REALFP_GRID_CACHE`: the certificate cache (relative paths: to the
   working directory, the package root under Lake); default `.realfp-grid-cache` in fast mode.
 -/
@@ -36,3 +40,8 @@ register_option realfp.grid.cacheDir : String := {
   defValue := ""
   descr := "interval_grid certificate cache directory (relative to the working directory); \
     default .realfp-grid-cache in fast mode (env REALFP_GRID_CACHE overrides)" }
+
+register_option realfp.grid.noGpu : Bool := {
+  defValue := false
+  descr := "interval_grid: no GPU search and no GPU check (as env REALFP_NO_GPU); the search \
+    uses CPU threads" }
