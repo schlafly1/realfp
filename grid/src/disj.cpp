@@ -16,6 +16,7 @@
 #include <chrono>
 #include <unordered_map>
 #include <mutex>
+#include <unistd.h>
 #include <condition_variable>
 #include <deque>
 #include "ops.hpp"
@@ -328,6 +329,18 @@ int search_v4_raw(const Problem4 &P, const OptsV &o, std::vector<uint8_t> &out, 
   return 0;
 }
 
+/* MemAvailable of /proc/meminfo in bytes (else free physical pages; 0 if unknown) */
+static double host_mem_available() {
+  if (FILE *f = fopen("/proc/meminfo", "r")) {
+    char line[256]; double kb = -1;
+    while (fgets(line, sizeof line, f)) if (sscanf(line, "MemAvailable: %lf kB", &kb) == 1) break;
+    fclose(f);
+    if (kb > 0) return kb * 1024.0;
+  }
+  long pg = sysconf(_SC_AVPHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
+  return pg > 0 && ps > 0 ? (double)pg * (double)ps : 0;
+}
+
 /* ---- breadth-first, batch leaf tests (GPU or CPU threads); monotonicity nodes on CPU threads ---- */
 Engine *make_gpu(const Problem &P, const Opts &o, bool fp32);
 
@@ -356,7 +369,16 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
     bool all = true;
     for (uint32_t t = 0; t < k; t++) all = all && ok[t];
     if (all) for (uint32_t t = 0; t < k; t++) G.emplace_back(es[t]);
-    else { for (auto e : es) delete e; gpu = false; }
+    else {
+      for (auto e : es) delete e;
+      std::string ge = gpu_leaf_error();
+      if (!ge.empty()) {   /* a CUDA error (out of memory ...), not a missing feature: status 3 */
+        fprintf(stderr, "realfp-grid: GPU breadth-first search not started: %s\n", ge.c_str());
+        engName = "gpu-fp64 (format 4, breadth-first; " + ge + ")";
+        return 3;
+      }
+      gpu = false;
+    }
   }
   int T = o.threads > 0 ? o.threads : (int)std::max(1u, std::thread::hardware_concurrency());
   engName = gpu ? "gpu-fp64 (format 4, breadth-first)" : "cpu-fp64 (format 4, breadth-first, " + std::to_string(T) + " threads)";
@@ -385,10 +407,21 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
       code.assign(m, 0);
       auto t0 = std::chrono::steady_clock::now();
       if (gpu) {
-        soa.resize(2 * d * m);
-        for (uint64_t r = 0; r < m; r++)
-          for (uint32_t j = 0; j < 2 * d; j++) soa[j * m + r] = cur[2 * d * idx[r] + j];
-        G[a]->leaf_batch(soa.data(), m, code.data());
+        /* in host chunks of at most 2^22 boxes (the engine splits further to fit its device buffer) */
+        const uint64_t HC = 1ull << 22;
+        for (uint64_t off = 0; off < m; off += HC) {
+          uint64_t len = std::min(HC, m - off);
+          soa.resize(2 * d * len);
+          for (uint64_t r = 0; r < len; r++)
+            for (uint32_t j = 0; j < 2 * d; j++) soa[j * len + r] = cur[2 * d * idx[off + r] + j];
+          if (!G[a]->leaf_batch(soa.data(), len, code.data() + off)) {
+            std::string ge = gpu_leaf_error();
+            fprintf(stderr, "realfp-grid: GPU leaf batch failed at level %d (%llu boxes): %s\n", L,
+                    (unsigned long long)m, ge.empty() ? "unknown error" : ge.c_str());
+            engName += "; GPU failure at level " + std::to_string(L) + ": " + (ge.empty() ? "unknown error" : ge);
+            return 3;
+          }
+        }
       } else {
         std::atomic<uint64_t> nx(0);
         std::vector<std::thread> th;
@@ -472,6 +505,18 @@ int search_v4_bfs(const Problem4 &P, const OptsV &o, bool gpu, std::string &hex,
     lev.push_back(std::move(res));
     if (splits == 0) break;
     if (L + (int)o.l0 >= o.maxDepth || st.boxes + 2 * splits > mb) return 1;
+    /* the frontier lives in host memory; if the next level cannot fit, stop with status 3 (as a
+       GPU failure: --engine fast then runs the depth-first search, which needs little memory) */
+    {
+      double avail = host_mem_available();
+      double need = 16.0 * d * 2.0 * (double)splits;
+      if (avail > 0 && need > 0.8 * avail) {
+        fprintf(stderr, "realfp-grid: breadth-first level %d needs %.1f GB of host memory, %.1f GB available\n", L + 1,
+                need / 1e9, avail / 1e9);
+        engName += "; level " + std::to_string(L + 1) + " too big for host memory";
+        return 3;
+      }
+    }
     std::vector<double> nxt(2 * d * 2 * splits);
     uint64_t q = 0;
     const std::vector<uint32_t> &R0 = lev.back();

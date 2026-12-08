@@ -227,6 +227,8 @@ static int run_chunk(const std::string &dir, const Cfg &c, const Problem4 &P, ui
     /* breadth-first engines: all or nothing per chunk (a failed chunk is one open leaf) */
     std::string hex; double bs = -1;
     r = search_v4_bfs(Q, o, c.engine == "gpu", hex, st, engName, bs);
+    /* status 3: a GPU (or host memory) failure, not a property of the chunk: an error, not an open leaf */
+    if (r == 3) { res.err = "GPU failure: " + engName; return 1; }
     if (r == 0) {
       for (char ch : hex) { int v = ch <= '9' ? ch - '0' : ch - 'a' + 10; for (int t = 3; t >= 0; t--) bits.push_back((uint8_t)((v >> t) & 1)); }
       /* the hex is padded with zero bits: cut the tree at its end below */

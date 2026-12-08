@@ -72,6 +72,8 @@ struct Engine {
 Engine *make_cpu(const Problem &P, const Opts &o);
 Engine *make_gpu(const Problem &P, const Opts &o, bool fp32);   /* nullptr if no GPU */
 bool gpu_available(std::string &desc);
+/* the first CUDA error of the format-4 leaf batches (gpu.cu), "" if none */
+std::string gpu_leaf_error();
 
 /* ---- format 4 (disjunctions, monotonicity nodes; docs/GPU.md) ----
    One Problem per atom (disjunct), fmt2 always set (fmt3 when its ord >= 2), sharing d and the

@@ -14,6 +14,7 @@
 #include <string>
 #include <chrono>
 #include <unistd.h>
+#include <mutex>
 #include "gpu_pol.hpp"
 #include "grid.hpp"
 #include "embed.h"   /* build/embed.h: ops.hpp and gpu_pol.hpp as strings, for NVRTC */
@@ -22,6 +23,67 @@
 #define TPB 128
 #define CK(x) do { cudaError_t e_ = (x); if (e_ != cudaSuccess) { \
   fprintf(stderr, "realfp-grid: CUDA error %s at %s:%d\n", cudaGetErrorString(e_), __FILE__, __LINE__); exit(3); } } while (0)
+
+/* --- device memory of the format-4 leaf batches (Engine::leaf_batch) ---
+   One buffer for the whole process, shared by the engines of all disjuncts (one engine per
+   disjunct; they run one at a time), allocated once, sized from cudaMemGetInfo, and never grown:
+   a batch larger than the buffer is processed in chunks, so the device memory used does not
+   depend on the size of a level. A CUDA error in this path is not fatal (no exit(3)):
+   leaf_batch returns false and records it in g_gpuErr, and the format-4 search then reports a
+   GPU failure (status 3), on which --engine fast continues with the CPU depth-first search.
+   Test hook: RFG_GPU_MEM_CAP=<MiB> caps the device memory these buffers may use (a GPU with
+   little memory can be imitated on a big one; docs/Flyspeck.md). */
+static std::mutex g_lbMu;
+static double *g_dlb = nullptr;      /* SoA boxes of one chunk */
+static uint8_t *g_dlc = nullptr;     /* their codes */
+static uint64_t g_lbBytes = 0;       /* bytes of g_dlb (0: not allocated yet) */
+static bool g_lbDead = false;        /* allocation failed once: do not retry */
+static std::string g_gpuErr;         /* the first CUDA error of the leaf-batch path */
+
+std::string gpu_leaf_error() { std::lock_guard<std::mutex> lk(g_lbMu); return g_gpuErr; }
+
+/* RFG_GPU_MEM_CAP in bytes, 0 = no cap */
+static uint64_t gpu_mem_cap() {
+  const char *e = getenv("RFG_GPU_MEM_CAP");
+  if (!e || !*e) return 0;
+  double mib = atof(e);
+  return mib > 0 ? (uint64_t)(mib * 1048576.0) : 1;
+}
+
+/* the leaf buffer: about a quarter of the free device memory (within the cap), at most
+   2^24 boxes of 6 variables, at least 4096 boxes; halved on allocation failure. Caller holds g_lbMu. */
+static bool lb_alloc(uint32_t d) {
+  if (g_lbBytes) return true;
+  if (g_lbDead) return false;
+  uint64_t per = 2ull * d * 8 + 1, minB = 4096ull * per;
+  size_t fr = 0, tot = 0;
+  cudaError_t e = cudaMemGetInfo(&fr, &tot);
+  if (e != cudaSuccess) { g_gpuErr = std::string("cudaMemGetInfo: ") + cudaGetErrorString(e); g_lbDead = true; return false; }
+  uint64_t avail = fr, cap = gpu_mem_cap();
+  if (cap && cap < avail) avail = cap;
+  uint64_t want = avail / 4;
+  if (want > (1ull << 24) * 97ull) want = (1ull << 24) * 97ull;
+  if (want < minB) {
+    char m[160]; snprintf(m, sizeof m, "out of memory: %llu bytes of device memory usable%s, the leaf batch needs %llu",
+                          (unsigned long long)avail, cap ? " (RFG_GPU_MEM_CAP)" : "", (unsigned long long)(4 * minB));
+    g_gpuErr = m; g_lbDead = true; return false;
+  }
+  for (;;) {
+    uint64_t nb = want / per;
+    e = cudaMalloc(&g_dlb, nb * 2 * d * 8);
+    if (e == cudaSuccess) {
+      e = cudaMalloc(&g_dlc, nb);
+      if (e == cudaSuccess) { g_lbBytes = nb * 2 * d * 8; return true; }
+      cudaFree(g_dlb); g_dlb = nullptr;
+    }
+    cudaGetLastError();   /* an allocation failure is not sticky; clear it */
+    if (want / 2 < minB) break;
+    want /= 2;
+  }
+  g_gpuErr = std::string("out of memory (cudaMalloc of the leaf batch): ") + cudaGetErrorString(e);
+  g_lbDead = true;
+  return false;
+}
 
 __constant__ uint32_t c_code[3 * RFG_GPU_MAXT];
 __constant__ double c_k[2 * RFG_GPU_MAXT];
@@ -357,7 +419,7 @@ struct GpuEngine : Engine {
     if (!J.ok && !interp) { fprintf(stderr, "realfp-grid: the tape is too long for the GPU interpreter and NVRTC failed\n"); exit(3); }
     if (!J.ok && P.fmt2) fprintf(stderr, "realfp-grid: GPU interpreter: no centred-form or second-order leaves (NVRTC failed)\n");
   }
-  ~GpuEngine() { cudaFree(dlb); cudaFree(dlc); cudaFree(dcur); cudaFree(dnxt); cudaFree(dfl); cudaFree(doff); cudaFree(dflb); cudaFree(dfail); cudaFree(dtmp); }
+  ~GpuEngine() { cudaFree(dcur); cudaFree(dnxt); cudaFree(dfl); cudaFree(doff); cudaFree(dflb); cudaFree(dfail); cudaFree(dtmp); }
   const char *name() const override { return fp32 ? (J.ok ? "gpu-fp32" : "gpu-fp32 (interpreted)") : (J.ok ? "gpu-fp64" : "gpu-fp64 (interpreted)"); }
 
   uint64_t default_cap() override {
@@ -447,23 +509,36 @@ struct GpuEngine : Engine {
     }
   }
 
-  uint64_t lbCap = 0; double *dlb = nullptr; uint8_t *dlc = nullptr;
+  /* n boxes (SoA, stride n) in chunks of the shared leaf buffer (see g_lbMu above); false on
+     a CUDA error (recorded in g_gpuErr) or when the leaf kernel is not available */
   bool leaf_batch(const double *box, uint64_t n, uint8_t *code) override {
     if (!J.ok || fp32) return false;
     if (n == 0) return true;
-    if (n > lbCap) {
-      cudaFree(dlb); cudaFree(dlc);
-      lbCap = n < 4096 ? 4096 : n;
-      CK(cudaMalloc(&dlb, lbCap * 2 * P.d * 8)); CK(cudaMalloc(&dlc, lbCap));
+    std::lock_guard<std::mutex> lk(g_lbMu);
+    if (!lb_alloc(P.d)) return false;
+    const uint64_t chunk = g_lbBytes / (2ull * P.d * 8);
+    auto fail = [&](const char *what, cudaError_t e) {
+      if (g_gpuErr.empty()) g_gpuErr = std::string(what) + ": " + cudaGetErrorString(e);
+      cudaGetLastError();
+      return false;
+    };
+    for (uint64_t off = 0; off < n; off += chunk) {
+      uint64_t len = std::min(chunk, n - off);
+      /* rows j = 0 .. 2d-1 of the caller's SoA (stride n) -> rows of the chunk (stride len) */
+      cudaError_t e = cudaMemcpy2D(g_dlb, len * 8, box + off, n * 8, len * 8, 2 * P.d, cudaMemcpyHostToDevice);
+      if (e != cudaSuccess) return fail("cudaMemcpy2D (leaf batch)", e);
+      uint64_t blocks = (len + TPB - 1) / TPB, nn = len;
+      double *dlb = g_dlb; uint8_t *dlc = g_dlc;
+      void *args[] = {&par, &nn, &dlb, &dlc};
+      if (cuLaunchKernel(J.fLeaf, (unsigned)blocks, 1, 1, TPB, 1, 1, 0, 0, args, nullptr) != CUDA_SUCCESS) {
+        if (g_gpuErr.empty()) g_gpuErr = "leaf kernel launch failed";
+        return false;
+      }
+      e = cudaGetLastError();
+      if (e != cudaSuccess) return fail("leaf kernel", e);
+      e = cudaMemcpy(code + off, g_dlc, len, cudaMemcpyDeviceToHost);
+      if (e != cudaSuccess) return fail("cudaMemcpy (leaf codes)", e);
     }
-    CK(cudaMemcpy(dlb, box, n * 2 * P.d * 8, cudaMemcpyHostToDevice));
-    uint64_t blocks = (n + TPB - 1) / TPB, nn = n;
-    void *args[] = {&par, &nn, &dlb, &dlc};
-    if (cuLaunchKernel(J.fLeaf, (unsigned)blocks, 1, 1, TPB, 1, 1, 0, 0, args, nullptr) != CUDA_SUCCESS) {
-      fprintf(stderr, "realfp-grid: kernel launch failed\n"); exit(3);
-    }
-    CK(cudaGetLastError());
-    CK(cudaMemcpy(code, dlc, n, cudaMemcpyDeviceToHost));
     return true;
   }
   void eval_mm(const double *box, uint64_t n, double *flo, double *fhi, double *plo,

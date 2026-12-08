@@ -215,6 +215,7 @@ static int prove_v4(int argc, char **argv) {
   if (o.faceCap == 0) o.faceCap = 128;
   double t0 = now();
   std::string hex; StatsV st; std::string engName = "cpu-fp64 (format 4)"; double bs = -1;
+  std::string gpuNote;   /* fast mode: why the GPU search stopped (printed, not in the certificate) */
   /* --engine gpu / cpu-bfs: breadth-first batch search */
   bool bfs = eng == "gpu" || eng == "gpu64" || eng == "cpu-bfs";
   int r;
@@ -242,7 +243,11 @@ static int prove_v4(int argc, char **argv) {
         r = search_v4_bfs(P, gq, true, hex, s1, engName, bs);
         s1.boxes += s0.boxes; st = s1;
         engName += "; fast";
-        if (r != 0 && o.verbose) fprintf(stderr, "realfp-grid: fast: the GPU search failed; CPU depth-first search\n");
+        if (r == 3) {
+          /* a GPU (or host memory) failure: not fatal here, the CPU depth-first search follows */
+          gpuNote = "; the GPU search stopped: " + engName;
+          fprintf(stderr, "realfp-grid: fast: the GPU search stopped (%s); CPU depth-first search\n", engName.c_str());
+        } else if (r != 0 && o.verbose) fprintf(stderr, "realfp-grid: fast: the GPU search failed; CPU depth-first search\n");
       }
     }
     if (r != 0) {
@@ -254,9 +259,16 @@ static int prove_v4(int argc, char **argv) {
   } else
     r = bfs ? search_v4_bfs(P, o, eng != "cpu-bfs", hex, st, engName, bs) : search_v4(P, o, hex, st);
   double t1 = now();
+  if (r == 3) {
+    /* exit 3: a GPU failure (as a CUDA error), not "no certificate" */
+    printf("FAIL: GPU failure, no certificate (%s, %.3f s, %llu boxes evaluated); try --engine cpu or fast\n",
+           engName.c_str(), t1 - t0, (unsigned long long)st.boxes);
+    return 3;
+  }
   if (r != 0) {
-    printf("FAIL: no format-4 certificate within depth %d / %llu boxes (%s, %.3f s, %llu boxes evaluated)\n",
-           o.maxDepth, (unsigned long long)o.maxBoxes, engName.c_str(), t1 - t0, (unsigned long long)st.boxes);
+    printf("FAIL: no format-4 certificate within depth %d / %llu boxes (%s, %.3f s, %llu boxes evaluated%s)\n",
+           o.maxDepth, (unsigned long long)o.maxBoxes, engName.c_str(), t1 - t0, (unsigned long long)st.boxes,
+           gpuNote.c_str());
     return 1;
   }
   std::string per;
@@ -273,7 +285,7 @@ static int prove_v4(int argc, char **argv) {
     char h[128]; snprintf(h, sizeof h, "# realfp-grid certificate v4\n# problem fnv %016llx\n", (unsigned long long)P.fnv);
     if (!write_cert_file(out, std::string(h) + "# " + info + "\n" + hex + "\n")) return 2;
   }
-  printf("OK: %s%s -> %s\n", info, tim, out);
+  printf("OK: %s%s%s -> %s\n", info, tim, gpuNote.c_str(), out);
   return 0;
 }
 
