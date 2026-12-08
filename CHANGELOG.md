@@ -6,6 +6,9 @@ between minor versions.
 
 ## Unreleased
 
+- **Pilot: four squares as a campaign** (`grid/pilot/foursq/`): a generator for 59 witness-free
+  format-4 atoms, numeric sanity and coverage checks, and the gx10 runs' numbers against four
+  squares' 78.7M nodes.
 - **Reproducible campaign and certificate files**: chunk files and `realfp-grid prove` certificates
   no longer record wall time in their `#` comments, so re-runs give byte-identical files and SHA-256
   digests (times stay in the journal and on stdout). Older files still validate.
