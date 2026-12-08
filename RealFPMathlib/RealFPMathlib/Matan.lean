@@ -137,7 +137,7 @@ theorem matan_eq_integral {x : ℝ} (hx : 0 ≤ x) :
     have := integral_one_div_one_add_sq (a := 0) (b := √x)
     rw [this, arctan_zero, sub_zero, matan_of_pos h, smul_eq_mul, div_eq_inv_mul]
 
-theorem continuous_integrand {x : ℝ} (hx : 0 ≤ x) : Continuous fun t : ℝ => 1 / (1 + x * t ^ 2) := by
+theorem continuous_matan_integrand {x : ℝ} (hx : 0 ≤ x) : Continuous fun t : ℝ => 1 / (1 + x * t ^ 2) := by
   have hc : Continuous fun t : ℝ => 1 + x * t ^ 2 := by fun_prop
   exact continuous_const.div hc fun t =>
     (by nlinarith [mul_nonneg hx (sq_nonneg t)] : (0 : ℝ) < 1 + x * t ^ 2).ne'
@@ -147,8 +147,8 @@ theorem matan_antitoneOn_nonneg : AntitoneOn matan (Set.Ici 0) := by
   simp only [Set.mem_Ici] at hx hy
   rw [matan_eq_integral hx, matan_eq_integral hy]
   apply intervalIntegral.integral_mono_on zero_le_one
-    ((continuous_integrand hy).intervalIntegrable _ _)
-    ((continuous_integrand hx).intervalIntegrable _ _)
+    ((continuous_matan_integrand hy).intervalIntegrable _ _)
+    ((continuous_matan_integrand hx).intervalIntegrable _ _)
   intro t _
   have h1 : 0 < 1 + x * t ^ 2 := by have := mul_nonneg hx (sq_nonneg t); linarith
   apply one_div_le_one_div_of_le h1
