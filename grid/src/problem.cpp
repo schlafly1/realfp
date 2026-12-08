@@ -142,6 +142,13 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
   if (next() != "d") { err = "expected d"; return false; }
   P.d = (uint32_t)atoi(next().c_str());
   if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1..16"; return false; }
+  P.ds = P.d;
+  if (i < t.size() && t[i] == "split") {   /* optional: parameters x_ds .. x_{d-1} */
+    next();
+    int s = atoi(next().c_str());
+    if (s <= 0 || (uint32_t)s > P.d) { err = "split must be 1..d"; return false; }
+    P.ds = (uint32_t)s;
+  }
   for (uint32_t j = 0; j < P.d; j++) {
     if (next() != "box") { err = "expected box"; return false; }
     P.lo[j] = from_hex(next(), ok); P.hi[j] = from_hex(next(), ok);

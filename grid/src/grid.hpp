@@ -81,6 +81,9 @@ std::string gpu_leaf_error();
    interleaved lo, hi pairs (box[2j], box[2j + 1]). */
 struct Problem4 {
   uint32_t d = 0;
+  /* split variables: only x_0 .. x_{ds-1} are split (splitVar ds); x_ds .. x_{d-1} are parameters
+     whose interval is never split (`split ds` in the problem file; interval_grid (param := x)) */
+  uint32_t ds = 0;
   double lo[RFG_MAXD], hi[RFG_MAXD];
   std::vector<Problem> atoms;
   std::vector<uint32_t> ord;

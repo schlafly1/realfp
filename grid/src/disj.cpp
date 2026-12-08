@@ -43,10 +43,10 @@ struct SearchV {
   const Problem4 &P; const OptsV &o;
   std::vector<std::unique_ptr<AtomEval>> A;
   std::vector<uint32_t> order;
-  uint32_t d, wk, wd, nreg = 1;
+  uint32_t d, ds, wk, wd, nreg = 1;   /* d: box variables; ds <= d: split variables (P.ds) */
   std::atomic<bool> *stop = nullptr;
   SearchV(const Problem4 &p, const OptsV &op) : P(p), o(op) {
-    d = P.d; wk = wOf((uint32_t)P.atoms.size()); wd = wOf(d);
+    d = P.d; ds = P.ds ? P.ds : P.d; wk = wOf((uint32_t)P.atoms.size()); wd = wOf(ds);
     for (auto &a : P.atoms) { A.emplace_back(make_atom_cpu(a)); nreg = std::max(nreg, A.back()->nregs()); }
     for (uint32_t j = 0; j < P.atoms.size(); j++) order.push_back(j);
     /* cheapest first: registers needed for f (the Lean search uses the tape length of e) */
@@ -64,8 +64,8 @@ struct SearchV {
     }
   };
   uint32_t split_var(uint32_t l, const double *env) const {
-    uint32_t i0 = l % d;
-    for (uint32_t t = 0; t < d; t++) { uint32_t i = (i0 + t) % d; if (env[2 * i] < env[2 * i + 1]) return i; }
+    uint32_t i0 = l % ds;
+    for (uint32_t t = 0; t < ds; t++) { uint32_t i = (i0 + t) % ds; if (env[2 * i] < env[2 * i + 1]) return i; }
     return i0;
   }
   void leaf(W &w, int b1, int b2, uint32_t j, int act) {
@@ -87,7 +87,7 @@ struct SearchV {
     for (uint32_t t = 0; t < nj; t++) {
       uint32_t j = js[t];
       const Problem &Q = P.atoms[j];
-      for (uint32_t i = 0; i < d; i++) {
+      for (uint32_t i = 0; i < ds; i++) {   /* the certificate's mono index is < ds */
         if (!(env[2 * i] < env[2 * i + 1])) continue;
         int s = A[j]->mono_sign(env, i, R);
         if (!s) continue;

@@ -38,10 +38,10 @@ whenever the C runtime does not apply (no fallback to the Lean specification). -
 def gpuCheckV [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
     (env : List Interval64) : Bool :=
   let a := match act with | none => 0 | some j => j + 1
-  match tapesV as d with
+  match tapesV as env.length with
   | some (cs, ks, os, ds, mt) =>
-      if env.length == d && 0 < d && d ≤ 16 && 0 < as.length && as.length ≤ 64 && l0 < 2 ^ 20 &&
-          a < 2 ^ 32 then
+      if d ≤ env.length && 0 < d && env.length ≤ 16 && 0 < as.length && as.length ≤ 64 &&
+          l0 < 2 ^ 20 && a < 2 ^ 32 then
         gpuCheckTapeV cs ks os ds mt q2Consts d.toUInt32 l0.toUInt32 a.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn
       else false

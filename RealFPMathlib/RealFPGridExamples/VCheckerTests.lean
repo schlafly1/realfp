@@ -16,9 +16,10 @@ def envOf (bs : List (Rat × Rat)) : List Interval64 := (boxes bs).map toIC
 /-- Search, check (spec and C must accept), then `nm` positions × 4 digit mutations. Returns the
 hex length. -/
 def runV (name : String) (as : List GAtom) (mono : Bool) (bs : List (Rat × Rat))
-    (nm : Nat := 150) : IO Nat := do
+    (nm : Nat := 150) (params : Nat := 0) : IO Nat := do
   let env := envOf bs
-  let d := bs.length
+  -- `params > 0`: the last `params` variables are parameters (never split; `d < env.length`)
+  let d := bs.length - params
   match searchGridV as mono d env 60 2000000 with
   | .error n => throw <| .userError s!"{name}: no certificate ({n} boxes)"
   | .ok (hex, st) =>
@@ -75,4 +76,35 @@ namespace RealFP.Grid.VTests
     unless checkGridVSpec as 3 0 hex none env && checkGridVImpl as 3 0 hex none env do
       throw <| IO.userError "par: certificate rejected"
     IO.println s!"lse3 par 3: {hex.length} hex, {st.leaves} leaves"
+end RealFP.Grid.VTests
+
+namespace RealFP.Grid.VTests
+-- Parameters (`interval_grid (param := …)`): the last variable is never split (`d < env.length`),
+-- its whole interval enters every evaluation, centred forms included. Spec and C must agree.
+def w : IExpr := .var 3
+#eval discard <| runV "param: xy·h − x²·h, h thin" [⟨.sub (.mul (.mul x y) z) (.mul (.mul x x) z), true,
+  (1/4 + 1/100) * (12317544220904/10^13), 1⟩] true
+  [(0, 1), (0, 1), (12317544220903/10^13, 12317544220904/10^13)] 150 1
+#eval discard <| runV "param: annulus·h ∨, wide h" [⟨.mul r2 z, false, 1/4, 0⟩, ⟨.mul r2 z, true, 3/4, 2⟩] true
+  [(-1, 1), (-1, 1), (1, 3/2)] 150 1
+#eval discard <| runV "param: lse3 + h·w, two params" [⟨.add lse (.mul z w), false, 109/100 - 1/64 - 1/1000, 1⟩] true
+  [(-2, 2), (-2, 2), (-1/1000, 1/1000), (1/2, 1)] 60 2
+#eval do
+  -- threaded C path with a parameter
+  let n ← runV "param: lse3 tight + h" [⟨.add lse (.mul (.rat (1/100)) w), false, 10986/10000 - 1/1000 + 1231/100000, 1⟩] true
+    [(-2, 2), (-2, 2), (-2, 2), (12317544220903/10^13, 12317544220904/10^13)] 40 1
+  unless n ≥ 4096 do throw <| IO.userError s!"param lse3: {n} hex digits, threaded path not reached"
+#eval do
+  -- the same tree is not valid when the parameter is a split variable: the C checker must still
+  -- agree with the specification (here both read the bits with d = 3)
+  let env := envOf [(0, 1), (0, 1), (1, 2)]
+  let as : List GAtom := [⟨.sub (.mul (.mul x y) z) (.mul (.mul x x) z), true, (1/4 + 1/100) * 2, 1⟩]
+  match searchGridV as true 2 env 60 2000000 with
+  | .error n => throw <| IO.userError s!"param d=2: no certificate ({n})"
+  | .ok (hex, _) =>
+    unless checkGridVSpec as 2 0 hex none env && checkGridVImpl as 2 0 hex none env do
+      throw <| IO.userError "param d=2: certificate rejected"
+    unless checkGridVSpec as 3 0 hex none env == checkGridVImpl as 3 0 hex none env do
+      throw <| IO.userError "param: d=3 reading disagrees"
+    IO.println s!"param d=2 vs 3: {hex.length} hex; read with d=3: {checkGridVSpec as 3 0 hex none env}"
 end RealFP.Grid.VTests

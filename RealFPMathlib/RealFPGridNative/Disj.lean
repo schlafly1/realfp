@@ -196,10 +196,10 @@ opaque checkTapeVExt (codes : @& Array ByteArray) (kss : @& Array FloatArray)
 def checkGridVImpl [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
     (env : List Interval64) : Bool :=
   let a := match act with | none => 0 | some j => j + 1
-  match tapesV as d with
+  match tapesV as env.length with
   | some (cs, ks, os, ds, mt) =>
-      if env.length == d && 0 < d && d ≤ 16 && 0 < as.length && as.length ≤ 64 && l0 < 2 ^ 20 &&
-          a < 2 ^ 32 then
+      if d ≤ env.length && 0 < d && env.length ≤ 16 && 0 < as.length && as.length ≤ 64 &&
+          l0 < 2 ^ 20 && a < 2 ^ 32 then
         checkTapeVExt cs ks os ds mt q2Consts d.toUInt32 l0.toUInt32 a.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn
       else checkGridVSpec as d l0 hex act env
@@ -219,11 +219,14 @@ theorem checkGridV_eq [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String)
 /-! ### Problem file (version 4) for `realfp-grid` -/
 
 /-- `realfp-grid-problem 4`: the box, then per atom its goal, `ord`, constants, tape, outputs
-(`f`, gradient, and with `ord ≥ 2` the Hessian), `econds` and side conditions. -/
-def problemTextV (as : List GAtom) (env : List Interval64) : Option String := do
+(`f`, gradient, and with `ord ≥ 2` the Hessian), `econds` and side conditions. `ds < env.length`
+(parameters, `interval_grid (param := x)`): the line `split ds` after `d`: only the first `ds`
+variables are split (`splitVar ds`), the others are parameters (their interval stays whole). -/
+def problemTextV (as : List GAtom) (env : List Interval64) (ds : Nat := env.length) : Option String := do
   let d := env.length
   let mut s := "realfp-grid-problem 4\n"
   s := s ++ s!"d {d}\n"
+  if ds < d then s := s ++ s!"split {ds}\n"
   for X in env do
     s := s ++ s!"box {hex16 X.lo.toBits.toNat} {hex16 X.hi.toBits.toNat}\n"
   s := s ++ s!"atoms {as.length}\n"

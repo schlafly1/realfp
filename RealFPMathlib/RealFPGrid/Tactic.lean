@@ -108,6 +108,11 @@ structure GCfg where
   searches on the CPU only (`--engine cpu`, or `--engine fast` with `RFG_FAST_NO_GPU=1`) and
   `(check := auto)` uses the CPU check. -/
   noGpu : Bool := false
+  /-- `(param := x)` (repeatable): variables (or, generalized first, global constants) bounded in
+  the context that are **parameters**: their interval is used whole in every evaluation and never
+  split. Format 4 only; they are placed after the search variables, and the certificate's `d` is
+  the number of search variables (`splitVar d` never reaches them; `proveV` holds for any `d`). -/
+  params : Array Name := #[]
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -484,6 +489,16 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   for (f, _) in infos do
     for v in ← collectVars f do
       unless vars.contains v do vars := vars.push v
+  -- (param := x): parameters go last; `ds` (the certificate's `d`) counts the search variables
+  let mut pvars : Array Expr := #[]
+  for n in cfg.params do
+    let some ld := (← getLCtx).findFromUserName? n
+      | throwError "interval_grid: (param := {n}): no local variable {n}"
+    let v := mkFVar ld.fvarId
+    if vars.contains v && !pvars.contains v then pvars := pvars.push v
+  vars := vars.filter (!pvars.contains ·) ++ pvars
+  let ds := vars.size - pvars.size
+  if ds == 0 then throwError "interval_grid: every variable is a (param := …); nothing to split"
   let k := infos.size
   let ords : Array Nat ← match cfg.orders with
     | none => pure (Array.replicate k (if cfg.taylor == 0 then 1 else cfg.taylor))
@@ -503,8 +518,8 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let env := envK.map toIC
   let as := atoms.toList
   let mono := cfg.mono.getD true
-  let prob? := problemTextV as env
-  let depth := if cfg.depth == 0 then min 1000 (30 * d) else cfg.depth
+  let prob? := problemTextV as env ds
+  let depth := if cfg.depth == 0 then min 1000 (30 * ds) else cfg.depth
   let asE := atoms.toList.map fun a =>
     mkApp4 (mkConst ``GAtom.mk) (iexprToExpr a.e) (toExpr a.upper) (toExpr a.c) (toExpr a.ord)
   let asLE ← mkListLit (mkConst ``GAtom) asE
@@ -525,7 +540,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
     let bsSrc := ", ".intercalate (bs.toList.map fun (a, b) => s!"({ratSrc a}, {ratSrc b})")
     writeAtomic (path.toString ++ ".lean.txt")
       s!"-- problem written by interval_grid (export := ...), format 4; fnv {hexU64 (fnv prob)}\n\
-        as : [{", ".intercalate asSrc.toList}]\nbs : [{bsSrc}]\nd : {d}\n"
+        as : [{", ".intercalate asSrc.toList}]\nbs : [{bsSrc}]\nd : {ds}\n"
     throwError "interval_grid: wrote {path} and {path}.lean.txt (format 4, fnv {hexU64 (fnv prob)}); \
       search it with realfp-grid prove {path} -o CERT [--no-mono], then (cert := \"CERT\"), or \
       run a campaign (docs/Campaign.md)"
@@ -599,9 +614,9 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
     -- sequential first (small budget: small certificates for easy goals), then the top
     -- `par` levels in parallel (`Task.spawn`)
     let par := if cfg.par == 0 then 5 else cfg.par
-    let r := match searchGridV as mono d env depth (min mb 50000) cfg.faceCap with
+    let r := match searchGridV as mono ds env depth (min mb 50000) cfg.faceCap with
       | .ok r => Except.ok r
-      | .error _ => searchGridV as mono d env depth mb cfg.faceCap par
+      | .error _ => searchGridV as mono ds env depth mb cfg.faceCap par
     match r with
     | .ok (h, st) =>
       hex? := some h
@@ -622,7 +637,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   RealFP.requireNative
   withCurrHeartbeats do
   let lemName := if check == `gpu then ``RealFP.Grid.proveVGpu else ``RealFP.Grid.proveV
-  let lem := mkAppN (mkConst lemName) #[asLE, bsE, toExpr d, mkStrLit hex]
+  let lem := mkAppN (mkConst lemName) #[asLE, bsE, toExpr ds, mkStrLit hex]
   let .forallE _ hT _ _ ← whnfR (← inferType lem) | throwError "interval_grid: internal (lemma)"
   let hM ← mkFreshExprMVar hT
   let saved ← getGoals
@@ -631,8 +646,8 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let t2 ← IO.monoMsNow
   let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
   setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
-  trace[interval] "interval_grid: {d} variable(s), {k} disjunct(s), format-4 certificate \
-    {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms ({check})"
+  trace[interval] "interval_grid: {d} variable(s){if ds < d then s!" ({d - ds} parameter(s))" else ""}, \
+    {k} disjunct(s), format-4 certificate {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms ({check})"
   let pf := mkAppN lem #[← instantiateMVars hM, xsE, ← instantiateMVars hxsM]
   closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
 
@@ -715,7 +730,7 @@ partial def gridCore (cfg : GCfg) : TacticM Unit := do
   | (``Or, #[_, _]) => proveDisj cfg (← disjuncts t)
   | (``LE.le, #[ty, _, a, b]) =>
     unless ← isDefEq ty (mkConst ``Real) do throwError "interval_grid: goal is not over ℝ"
-    if cfg.v4 then proveDisj cfg #[t] else proveLe cfg a b
+    if cfg.v4 || !cfg.params.isEmpty then proveDisj cfg #[t] else proveLe cfg a b
   | (``LT.lt, _) => throwError "interval_grid: internal (strict goal not rewritten)"
   | _ => throwError "interval_grid: unsupported goal {t}; expected `f ≤ g` or `f ≥ g` over ℝ \
       (variables bounded in context), or a conjunction of these"
@@ -729,7 +744,7 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
     | some v => v == "1" || v == "true"
     | none => realfp.grid.fast.get opts)
   let check0 := if cfg.check == `default then (if fast then `auto else `cpu) else cfg.check
-  let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || cfg.mono == some true ||
+  let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || cfg.mono == some true || !cfg.params.isEmpty ||
     (cfg.check != `default && cfg.check != `cpu)
   let ov := match ← IO.getEnv "REALFP_GRID_CHECK" with
     | some v => v
@@ -763,6 +778,19 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
   evalTactic (← `(tactic| try simp only [Set.mem_Icc, Set.mem_Ioo, Set.mem_Ico, Set.mem_Ioc,
     ge_iff_le, gt_iff_lt] at *))
   evalTactic (← `(tactic| try casesm* _ ∧ _))
+  -- (param := c) for a global constant `c` (e.g. a root known only by an enclosure): generalize
+  -- it to a local variable, so that its bounds in the context become a parameter's bounds
+  let mut ps : Array Name := #[]
+  for n in cfg.params do
+    if ((← (← getMainGoal).getDecl).lctx.findFromUserName? n).isSome then ps := ps.push n; continue
+    let c ← try realizeGlobalConstNoOverload (mkIdent n)
+      catch _ => throwError "interval_grid: (param := {n}): no local variable or constant {n}"
+    let x := Name.mkSimple s!"{c.toString.replace "." "_"}_param"
+    let cI := mkIdent c
+    let xI := mkIdent x
+    evalTactic (← `(tactic| generalize $cI:ident = $xI:ident at *))
+    ps := ps.push x
+  let cfg := { cfg with params := ps }
   gridCore cfg
 
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
@@ -807,8 +835,11 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
       let some s := v.isStrLit? | throwErrorAt o "interval_grid: (orders := \"2 0 1\")"
       cfg := { cfg with orders := some s }
     else if k == `use then cfg := { cfg with use? := some (← realizeGlobalConstNoOverloadWithInfo v) }
+    else if k == `param then
+      unless v.isIdent do throwErrorAt o "interval_grid: (param := x) with a variable or constant x"
+      cfg := { cfg with params := cfg.params.push v.getId }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
-      explore, export, use, taylor, mono, orders, faceCap, par, check, fast)"
+      explore, export, use, taylor, mono, orders, faceCap, par, check, fast, param)"
   return cfg
 
 @[tactic intervalGridTac] def evalIntervalGrid : Tactic := fun stx => do
