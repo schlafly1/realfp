@@ -17,6 +17,8 @@ fi
 "$CXX" $CFL -c src/cpu.cpp -o build/cpu.o
 "$CXX" $CFL -c src/main.cpp -o build/main.o
 "$CXX" $CFL -c src/disj.cpp -o build/disj.o
+"$CXX" $CFL -c src/persist.cpp -o build/persist.o
+"$CXX" $CFL -c src/verify.cpp -o build/verify.o
 if [ -n "$NVCC" ]; then
   CUDADIR=$(dirname "$(dirname "$NVCC")")
   if [ -d "$CUDADIR/lib64" ]; then CUDA_TKLIB="$CUDADIR/lib64"
@@ -77,11 +79,11 @@ if [ -n "$NVCC" ]; then
     "$CUDA_TKLIB") ;;
     *) RFLAGS+=(-Wl,-rpath,"$CUDALIBDIR") ;;
   esac
-  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/disj.o build/gpu.o \
+  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/disj.o build/persist.o build/verify.o build/gpu.o \
     -o build/realfp-grid "${LFLAGS[@]}" -lcudart -lnvrtc $CUDA_LFLAG -lm "${RFLAGS[@]}"
   echo "built grid/build/realfp-grid (CPU + CUDA)"
 else
   "$CXX" $CFL -c src/nogpu.cpp -o build/nogpu.o
-  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/disj.o build/nogpu.o -o build/realfp-grid -lm
+  "$CXX" -pthread build/main.o build/problem.o build/cpu.o build/disj.o build/persist.o build/verify.o build/nogpu.o -o build/realfp-grid -lm
   echo "built grid/build/realfp-grid (CPU only)"
 fi

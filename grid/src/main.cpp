@@ -19,6 +19,9 @@
 #include <functional>
 #include <memory>
 #include "grid.hpp"
+#include "persist.hpp"
+int verify_main(int argc, char **argv);
+#include "verify.hpp"
 
 static double now() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -135,16 +138,22 @@ static bool read_cert_line(const char *path, std::string &line) {
   fclose(f); return !line.empty();
 }
 
+/* Certificates are written sealed (persist.hpp): atomically, with a "# sha256" trailer line and a
+   FILE.sha256 sidecar. Readers take the first line not starting with '#', so old files still load. */
+static bool write_cert_file(const char *out, const std::string &body) {
+  std::string err;
+  if (!write_sealed(out, body, err)) { fprintf(stderr, "realfp-grid: %s\n", err.c_str()); return false; }
+  return true;
+}
+
 static bool write_split(const char *out, const Problem &P, const std::string &info, BitW &top,
                         std::vector<Job> &jobs) {
-  FILE *f = fopen(out, "wb");
-  if (!f) return false;
-  fprintf(f, "# realfp-grid split certificate v%d\n", P.fmt3 ? 3 : P.fmt2 ? 2 : 1);
-  fprintf(f, "# problem fnv %016llx\n# %s\n", (unsigned long long)P.fnv, info.c_str());
-  fprintf(f, "top %s\n", top.done().c_str());
-  for (auto &j : jobs) fprintf(f, "job %d %s\n", j.l0, j.hex.c_str());
-  fclose(f);
-  return true;
+  char h[256];
+  snprintf(h, sizeof h, "# realfp-grid split certificate v%d\n# problem fnv %016llx\n", P.fmt3 ? 3 : P.fmt2 ? 2 : 1,
+           (unsigned long long)P.fnv);
+  std::string b = std::string(h) + "# " + info + "\ntop " + top.done() + "\n";
+  for (auto &j : jobs) b += "job " + std::to_string(j.l0) + " " + j.hex + "\n";
+  return write_cert_file(out, b);
 }
 
 static void usage() {
@@ -155,7 +164,10 @@ static void usage() {
     "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
     "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n"
-    "       realfp-grid batch LIST [prove options]   (LIST lines: PROBLEM CERT [prove options]; '#' comments)\n");
+    "       realfp-grid batch LIST [prove options]   (LIST lines: PROBLEM CERT [prove options]; '#' comments)\n"
+    "                  batch also: [--resume] [--journal FILE]\n"
+    "       realfp-grid verify FILE... [--problem PROBLEM] [--replay] [--sealed] [-q]\n"
+    "       realfp-grid manifest -o MANIFEST FILE...\n");
   exit(2);
 }
 
@@ -253,10 +265,10 @@ static int prove_v4(int argc, char **argv) {
            "(%llu centred, %llu second order; per disjunct [%s]), %llu monotonicity nodes, %.3f s%s",
            engName.c_str(), (unsigned long long)st.boxes, (unsigned long long)hex.size(), (unsigned long long)st.leaves,
            (unsigned long long)st.cen, (unsigned long long)st.q2, per.c_str(), (unsigned long long)st.mono, t1 - t0, bst.c_str());
-  FILE *f = fopen(out, "wb");
-  if (!f) { fprintf(stderr, "realfp-grid: cannot write %s\n", out); return 2; }
-  fprintf(f, "# realfp-grid certificate v4\n# problem fnv %016llx\n# %s\n%s\n", (unsigned long long)P.fnv, info, hex.c_str());
-  fclose(f);
+  {
+    char h[128]; snprintf(h, sizeof h, "# realfp-grid certificate v4\n# problem fnv %016llx\n", (unsigned long long)P.fnv);
+    if (!write_cert_file(out, std::string(h) + "# " + info + "\n" + hex + "\n")) return 2;
+  }
   printf("OK: %s -> %s\n", info, out);
   return 0;
 }
@@ -267,6 +279,23 @@ static int main1(int argc, char **argv) {
   if (mode == "info") {
     std::string d; bool g = gpu_available(d);
     printf("realfp-grid 1\nengines: cpu-fp64%s\ngpu: %s\n", g ? ", gpu-fp32, gpu-fp64" : "", d.c_str());
+    return 0;
+  }
+  if (mode == "verify") return verify_main(argc, argv);
+  if (mode == "manifest") {
+    /* realfp-grid manifest -o MANIFEST FILE...: sha256sum-format digests (check with
+       `sha256sum -c MANIFEST` in the files' directory) */
+    if (argc < 5 || strcmp(argv[2], "-o") != 0) usage();
+    std::string out, err;
+    for (int i = 4; i < argc; i++) {
+      FILE *f = fopen(argv[i], "rb"); if (!f) { fprintf(stderr, "realfp-grid: cannot read %s\n", argv[i]); return 2; }
+      Sha256 h; char buf[1 << 16]; size_t n;
+      while ((n = fread(buf, 1, sizeof buf, f)) > 0) h.update(buf, n);
+      fclose(f);
+      out += h.hex() + "  " + argv[i] + "\n";
+    }
+    if (!atomic_write(argv[3], out, err)) { fprintf(stderr, "realfp-grid: %s\n", err.c_str()); return 2; }
+    printf("OK: %d files -> %s\n", argc - 4, argv[3]);
     return 0;
   }
   if (mode == "split") {
@@ -358,11 +387,12 @@ static int main1(int argc, char **argv) {
       printf("OK: %s, %zu sub-checks (split at depth %d) -> %s\n", info, jobs.size(), K, out);
       return 0;
     }
-    FILE *f = fopen(out, "wb");
-    if (!f) { fprintf(stderr, "realfp-grid: cannot write %s\n", out); return 2; }
-    fprintf(f, "# realfp-grid certificate v%d\n# problem fnv", P.fmt3 ? 3 : P.fmt2 ? 2 : 1);
-    fprintf(f, " %016llx\n# %s\n%s\n", (unsigned long long)P.fnv, info, hex.c_str());
-    fclose(f);
+    {
+      char h[128];
+      snprintf(h, sizeof h, "# realfp-grid certificate v%d\n# problem fnv %016llx\n", P.fmt3 ? 3 : P.fmt2 ? 2 : 1,
+               (unsigned long long)P.fnv);
+      if (!write_cert_file(out, std::string(h) + "# " + info + "\n" + hex + "\n")) return 2;
+    }
     printf("OK: %s -> %s\n", info, out);
     return 0;
   }
@@ -456,12 +486,37 @@ static int batch(int argc, char **argv) {
     lines.push_back(w);
   }
   fclose(f);
+  /* --resume: skip lines whose certificate is already there, sealed, with a matching sidecar and
+     problem fingerprint (a crash or kill loses at most the problem in progress: certificates are
+     written atomically). --journal FILE: one CRC'd JSON line per proved problem (persist.hpp). */
+  bool resume = false; std::string journal;
+  std::vector<std::string> pass;
+  for (int j = 3; j < argc; j++) {
+    std::string a = argv[j];
+    if (a == "--resume") resume = true;
+    else if (a == "--journal" && j + 1 < argc) journal = argv[++j];
+    else pass.push_back(a);
+  }
   /* warm up CUDA once if a GPU engine may be used */
   { std::string d; (void)gpu_available(d); }
-  double t0 = now(); int ok = 0, fail = 0;
+  double t0 = now(); int ok = 0, fail = 0, skipped = 0;
   for (size_t i = 0; i < lines.size(); i++) {
+    if (resume && file_exists(lines[i][1])) {
+      Problem P; Problem4 P4; std::string err, msg; VOpts vo; VStats vs; vo.sealed = true;
+      bool v4 = is_problem4(lines[i][0].c_str());
+      bool rd = v4 ? read_problem4(lines[i][0].c_str(), P4, err) : read_problem(lines[i][0].c_str(), P, err);
+      if (rd) {
+        if (v4) vo.P4 = &P4; else vo.P = &P;
+        if (verify_file(lines[i][1], vo, vs, msg) == 0) {
+          printf("[%zu/%zu] %s: already proved (%s)\n", i + 1, lines.size(), lines[i][0].c_str(), vs.sealMsg.c_str());
+          ok++; skipped++; continue;
+        }
+        printf("[%zu/%zu] %s: existing %s not usable (%s); proving again\n", i + 1, lines.size(), lines[i][0].c_str(),
+               lines[i][1].c_str(), msg.c_str());
+      }
+    }
     std::vector<std::string> a = {argv[0], "prove", lines[i][0], "-o", lines[i][1]};
-    for (int j = 3; j < argc; j++) a.push_back(argv[j]);
+    for (auto &x : pass) a.push_back(x);
     for (size_t j = 2; j < lines[i].size(); j++) a.push_back(lines[i][j]);
     std::vector<char *> av; for (auto &x : a) av.push_back(&x[0]);
     printf("[%zu/%zu] %s\n", i + 1, lines.size(), lines[i][0].c_str()); fflush(stdout);
@@ -470,8 +525,16 @@ static int batch(int argc, char **argv) {
     printf("[%zu/%zu] %s: %s (%.3f s)\n", i + 1, lines.size(), lines[i][0].c_str(), r == 0 ? "proved" : "FAILED", now() - t1);
     fflush(stdout);
     (r == 0 ? ok : fail)++;
+    if (!journal.empty() && r == 0) {
+      std::string body, err;
+      std::string side;
+      if (read_file(lines[i][1] + ".sha256", side)) side = side.substr(0, 64);
+      char b[256]; snprintf(b, sizeof b, "{\"line\":%zu,\"secs\":%.3f,\"sha256\":\"%s\"", i + 1, now() - t1, side.c_str());
+      body = std::string(b) + ",\"problem\":\"" + lines[i][0] + "\",\"cert\":\"" + lines[i][1] + "\"";
+      if (!journal_append(journal, journal_line(body), err)) fprintf(stderr, "realfp-grid: %s\n", err.c_str());
+    }
   }
-  printf("batch: %d proved, %d failed, %.3f s\n", ok, fail, now() - t0);
+  printf("batch: %d proved (%d already), %d failed, %.3f s\n", ok, skipped, fail, now() - t0);
   return fail ? 1 : 0;
 }
 

@@ -1,4 +1,5 @@
 import RealFPGridNative.Basic
+import RealFPGridNative.Persist
 import RealFPGridNative.Tape
 import RealFPGridNative.Search
 import RealFPGridNative.TM

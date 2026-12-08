@@ -150,6 +150,10 @@ def gpuUsable : IO Bool := do
     return out.exitCode == 0 && (out.stdout.splitOn "gpu-fp64").length > 1
   catch _ => return false
 
+/-- A certificate line: lower-case hex digits only (split certificates and campaign chunk files
+start with a word such as `top` or `root`). -/
+def isHexLine (l : String) : Bool := l.all fun ch => ('0' ≤ ch && ch ≤ '9') || ('a' ≤ ch && ch ≤ 'f')
+
 /-- The certificate line (the first line that is not empty and not a comment) and the problem
 fingerprint recorded in the header, if any. -/
 def readCert (p : System.FilePath) : IO (Option String × String) := do
@@ -158,6 +162,13 @@ def readCert (p : System.FilePath) : IO (Option String × String) := do
   let key := ls.findSome? fun l =>
     if l.startsWith "# problem fnv " then some (l.drop 14).toString.trimAscii.toString else none
   let line := ls.filter (fun l => !l.startsWith "#" && !l.isEmpty) |>.headD ""
+  -- a sealed file whose trailer does not match is corrupt (torn or truncated): no certificate
+  if sealStatus txt == some false then
+    throw <| IO.userError s!"{p}: sha256 trailer mismatch (corrupt or truncated certificate file)"
+  -- a split certificate or a campaign chunk file is not a single certificate
+  unless isHexLine line do
+    throw <| IO.userError s!"{p}: not a single certificate (a split certificate or a campaign \
+      chunk file? see docs/Campaign.md)"
   return (key, line)
 
 def runTool (tool : String) (args : Array String) : IO (UInt32 × String) := do
@@ -212,7 +223,7 @@ def collectStop (cfg : GCfg) (key : String) (prob? : Option String) : MetaM Unit
   let some d := cfg.cacheDir? | return
   let some prob := prob? | return
   IO.FS.createDirAll d
-  IO.FS.writeFile (d / s!"{key}.problem") prob
+  writeAtomic (d / s!"{key}.problem") prob
   throwError "interval_grid: collected {d / s!"{key}.problem"} (REALFP_GRID_COLLECT); run \
     realfp-grid batch on the collected problems, then build again"
 
@@ -270,13 +281,13 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
       registered extension function (not in the tool), or its tape is longer than {maxTapeLen} \
       instructions (the checker's limit; split the goal or simplify the expression)"
     let path ← relPath p
-    IO.FS.writeFile path prob
+    writeAtomic path prob
     let src ← match iexprSrc e with
       | .ok s => pure s | .error m => throwError "interval_grid: {m}"
     let bsSrc := ", ".intercalate (bs.toList.map fun (a, b) => s!"({ratSrc a}, {ratSrc b})")
     let lean := s!"-- problem written by interval_grid (export := ...); fnv {hexU64 (fnv prob)}\n\
       e : {src}\nbs : [{bsSrc}]\nc : {ratSrc c}\nupper : {upper}\n"
-    IO.FS.writeFile (path.toString ++ ".lean.txt") lean
+    writeAtomic (path.toString ++ ".lean.txt") lean
     throwError "interval_grid: wrote {path} and {path}.lean.txt (fnv {hexU64 (fnv prob)}); \
       run `realfp-grid prove {path} -o CERT`, then use (cert := \"CERT\")"
   -- (explore := true)
@@ -286,7 +297,7 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
     match tool?, prob? with
     | some tool, some prob =>
       let pp := System.FilePath.mk s!"/tmp/realfp-grid-{hexU64 (fnv prob)}.problem"
-      IO.FS.writeFile pp prob
+      writeAtomic pp prob
       let eng := if cfg.tool == `auto then "auto" else cfg.tool.toString
       let (code, out) ← runTool tool (#["minmax", pp.toString, "--engine", eng] ++
         (if upper then #["--max"] else #[]) ++ #["--depth", toString depth])
@@ -308,9 +319,13 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
   let certPath? ← certFile? cfg key
   if let some cp := certPath? then
     if ← cp.pathExists then
-      let (k, line) ← readCert cp
-      if k == some key && !line.isEmpty then hex? := some line; how := s!"cache {cp}"
-      else logInfo m!"interval_grid: {cp} was made for another problem (fnv {k}, now {key}); searching again"
+      match ← (readCert cp).toBaseIO with
+      | .ok (k, line) =>
+        if k == some key && !line.isEmpty then hex? := some line; how := s!"cache {cp}"
+        else logInfo m!"interval_grid: {cp} was made for another problem (fnv {k}, now {key}); searching again"
+      | .error err =>
+        if cfg.cert.isSome then throwError "interval_grid: {err}"
+        logInfo m!"interval_grid: {err}; searching again"
   if hex?.isNone then collectStop cfg key prob?
   let t0 ← IO.monoMsNow
   if hex?.isNone && cfg.tool != `none then
@@ -318,7 +333,7 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
       if let some tool ← findTool then
         let pp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.problem"
         let cp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.cert"
-        IO.FS.writeFile pp prob
+        writeAtomic pp prob
         let eng := if cfg.tool == `auto then "auto" else cfg.tool.toString
         let mb := if cfg.maxBoxes == 0 then 1000000000 else cfg.maxBoxes
         let (code, out) ← runTool tool #["prove", pp.toString, "-o", cp.toString, "--engine", eng,
@@ -356,7 +371,7 @@ def proveLe (cfg : GCfg) (lhs rhs : Expr) : TacticM Unit := do
   let t1 ← IO.monoMsNow
   if let some cp := certPath? then
     if !how.startsWith "cache" then
-      IO.FS.writeFile cp s!"# realfp-grid certificate v{min cfg.taylor 2 + 1}\n# problem fnv {key}\n# {how}\n{hex}\n"
+      writeSealed cp s!"# realfp-grid certificate v{min cfg.taylor 2 + 1}\n# problem fnv {key}\n# {how}\n{hex}\n"
   -- the proof: one native_decide (the C checker)
   RealFP.requireNative
   withCurrHeartbeats do
@@ -477,7 +492,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       registered extension function (not in the tool), or its tape is longer than {maxTapeLen} \
       instructions (the checker's limit; split the goal or simplify the expression)"
     let path ← relPath p
-    IO.FS.writeFile path prob
+    writeAtomic path prob
     throwError "interval_grid: wrote {path} (format 4, fnv {hexU64 (fnv prob)}); search it with \
       realfp-grid prove {path} -o CERT [--no-mono], then (cert := \"CERT\")"
   if cfg.explore then
@@ -493,13 +508,17 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let certPath? ← certFile? cfg key
   if let some cp := certPath? then
     if ← cp.pathExists then
-      let (kk, line) ← readCert cp
-      -- the tactic's own cache key, or the plain problem fnv of a `realfp-grid prove` output
-      -- (any certificate is checked below, so the key only guards against stale files)
-      let toolKey := prob?.map fun p => hexU64 (fnv p)
-      if (kk == some key || (toolKey.isSome && kk == toolKey)) && !line.isEmpty then
-        hex? := some line; how := s!"cache {cp}"
-      else logInfo m!"interval_grid: {cp} was made for another problem (fnv {kk}, now {key}); searching again"
+      match ← (readCert cp).toBaseIO with
+      | .ok (kk, line) =>
+        -- the tactic's own cache key, or the plain problem fnv of a `realfp-grid prove` output
+        -- (any certificate is checked below, so the key only guards against stale files)
+        let toolKey := prob?.map fun p => hexU64 (fnv p)
+        if (kk == some key || (toolKey.isSome && kk == toolKey)) && !line.isEmpty then
+          hex? := some line; how := s!"cache {cp}"
+        else logInfo m!"interval_grid: {cp} was made for another problem (fnv {kk}, now {key}); searching again"
+      | .error err =>
+        if cfg.cert.isSome then throwError "interval_grid: {err}"
+        logInfo m!"interval_grid: {err}; searching again"
   if hex?.isNone then collectStop cfg key prob?
   let t0 ← IO.monoMsNow
   if hex?.isNone && cfg.tool != `none then
@@ -507,7 +526,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       if let some tool ← findTool then
         let pp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.problem"
         let cp := System.FilePath.mk s!"/tmp/realfp-grid-{key}.cert"
-        IO.FS.writeFile pp prob
+        writeAtomic pp prob
         let eng := if cfg.tool == `auto then (if cfg.fast == some true then "fast" else "auto")
           else cfg.tool.toString
         let mb := if cfg.maxBoxes == 0 then 1000000000 else cfg.maxBoxes
@@ -546,7 +565,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let t1 ← IO.monoMsNow
   if let some cp := certPath? then
     if !how.startsWith "cache" then
-      IO.FS.writeFile cp s!"# realfp-grid certificate v4\n# problem fnv {key}\n# {how}\n{hex}\n"
+      writeSealed cp s!"# realfp-grid certificate v4\n# problem fnv {key}\n# {how}\n{hex}\n"
   -- (check := auto): the GPU check for big certificates when a GPU is usable (docs/Flyspeck.md)
   let check ← if cfg.check == `auto then
       (do pure (if hex.length ≥ cfg.gpuMinHex && (← gpuUsable) then `gpu else `cpu))

@@ -255,5 +255,19 @@ struct AtomCpu : AtomEval {
     if (D.hi <= 0.0) return -1;
     return 0;
   }
+  bool mono_ok(const double *box, uint32_t i, bool inc, void *Rv) const override {
+    const Problem &P = E.P;
+    IVT<double> *R = (IVT<double> *)Rv;
+    uint32_t top = P.outs[1 + i];
+    for (uint32_t k = 0; k < P.ncond(); k++) top = std::max(top, P.conds[2 * k + 1]);
+    IVT<double> X[RFG_MAXD];
+    for (uint32_t j = 0; j < P.d; j++) { X[j].lo = box[2 * j]; X[j].hi = box[2 * j + 1]; }
+    tape_eval<C64>(P.code.data(), top + 1, E.K.data(), X, P.d, R);
+    for (uint32_t k = 0; k < P.ncond(); k++)
+      if (!cond_ok<C64>(P.conds[2 * k], R[P.conds[2 * k + 1]])) return false;
+    IVT<double> D = R[P.outs[1 + i]];
+    if (isn_(D.lo) || isn_(D.hi)) return false;
+    return inc ? 0.0 <= D.lo : D.hi <= 0.0;
+  }
 };
 AtomEval *make_atom_cpu(const Problem &P) { return new AtomCpu(P); }

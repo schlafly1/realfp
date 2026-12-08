@@ -13,10 +13,15 @@ realfp-grid prove PROBLEM -o CERT [--engine auto|cpu|gpu|gpu32|gpu64] [--depth N
                   [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]
 realfp-grid split PROBLEM CERT K -o SPLITCERT
 realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]
-realfp-grid batch LIST [prove options]   # LIST lines: PROBLEM CERT [prove options]
+realfp-grid batch LIST [--resume] [--journal FILE] [prove options]   # LIST lines: PROBLEM CERT [prove options]
+realfp-grid verify FILE... [--problem PROBLEM] [--replay] [--sealed]   # docs/Campaign.md
+realfp-grid manifest -o MANIFEST FILE...
 grid/showcase.sh NAME MODULE K [K1] [ENGINE]   # big certificates → Lean theorem (docs/GPU.md)
 ```
 
+* **Certificate files** are sealed: written atomically, with a `# sha256` trailer line and a
+  `FILE.sha256` sidecar ([docs/Campaign.md](../docs/Campaign.md)); `verify` checks them, decodes
+  the tree as the checker does, and can replay every leaf test (`tests/persist_test.sh`).
 * **Problem files:** written by `interval_grid (export := "P.problem")` or by
   `#grid_export "P.problem" : statement`. The format is text: dimension, box (binary64
   bits), goal and constant, constants, and the tape. It is documented in

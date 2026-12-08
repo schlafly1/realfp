@@ -172,8 +172,10 @@ REALFP_GRID=~/realfp/grid/build/realfp-grid \
 
 Afterwards `lake build` uses the same cache (`.realfp-grid-cache`, or `REALFP_GRID_CACHE`).
 Certificate files are plain text (`# realfp-grid certificate v4`, `# problem fnv <key>`, one hex
-line); they are hints only, so a stale or corrupted file can never produce a wrong theorem (it is
-rejected and searched again, or fails the check). You can keep the cache under version control
+line, and a `# sha256` trailer with a `.sha256` sidecar); they are hints only, so a stale or
+corrupted file can never produce a wrong theorem (it is rejected and searched again, or fails the
+check). They are written atomically, so a killed run leaves no torn files, and
+`realfp-grid batch --resume` skips problems already proved ([Campaign.md](Campaign.md)). You can keep the cache under version control
 or share it between machines: a CPU-only machine can check certificates found on a GPU machine.
 
 The manual workflow (`#grid_export` / `(export := "file")`, `realfp-grid prove`, `(cert := "file")`)

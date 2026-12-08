@@ -6,6 +6,18 @@ between minor versions.
 
 ## Unreleased
 
+- **Crash-safe certificate files** ([docs/Campaign.md](docs/Campaign.md)): the `realfp-grid` tool and
+  the `interval_grid` tactic write certificates atomically (tmp file, fsync, rename, fsync of the
+  directory) and sealed (a `# sha256` trailer line and a `FILE.sha256` sidecar in `sha256sum`
+  format); problem files are written atomically. The trailer is a comment, so old certificates
+  still load and the formats, checkers and proofs are unchanged; the Lean readers reject a sealed
+  file whose digest does not match, and a split or chunk file given as a single certificate.
+  New `realfp-grid verify` (integrity, decoding as the checker decodes, optional replay of every
+  leaf and monotonicity test, constant memory), `realfp-grid manifest`, `batch --resume` (skip
+  lines with a valid certificate) and `batch --journal` (CRC-checked JSON lines). Lean side:
+  `RealFPGridNative/Persist.lean` and `RealFPMathlib/c/grid_persist.c` (SHA-256, fsync). Tests:
+  `grid/tests/persist_test.sh`.
+
 - **`grid/build.sh`**: find `libcuda` in `/usr/lib/wsl/lib` (WSL), the toolkit `lib64`/`stubs`, and
   the system lib dirs, not only `$CUDADIR/lib64`; link `libcuda.so.1` when there is no `libcuda.so`
   (`-l:libcuda.so.1`); `RFG_CUDA_LIBDIR` overrides the search. The stubs directory is used only at

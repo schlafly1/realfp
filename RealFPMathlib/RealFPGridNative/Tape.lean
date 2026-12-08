@@ -1,4 +1,5 @@
 import RealFPGridNative.Basic
+import RealFPGridNative.Persist
 import Std.Data.HashMap
 
 /-! # RealFP.Grid: the C batch checker and split certificates (Mathlib-free, precompiled)
@@ -296,7 +297,12 @@ does not start with `#`), as a string literal; the path is relative to the curre
 elab "grid_hex% " p:str : term => do
   let dir := (← getFileName) |> System.FilePath.mk |>.parent |>.getD "."
   let txt ← IO.FS.readFile (dir / p.getString)
+  if sealStatus txt == some false then
+    throwError "grid_hex%: {p.getString}: sha256 trailer mismatch (corrupt or truncated file)"
   let line := (txt.splitOn "\n").filter (fun l => !l.startsWith "#" && !l.isEmpty) |>.headD ""
+  unless line.all (fun ch => ('0' ≤ ch && ch ≤ '9') || ('a' ≤ ch && ch ≤ 'f')) do
+    throwError "grid_hex%: {p.getString}: not a single certificate (a campaign chunk file? \
+      see docs/Campaign.md)"
   return mkStrLit line
 
 end RealFP.Grid

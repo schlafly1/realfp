@@ -95,14 +95,23 @@ struct AtomEval {
   virtual bool q2(const double *box, void *R) const = 0;       /* second order (ord >= 2 only) */
   /* monoOK sign: +1 (d/dx_i >= 0), -1 (<= 0), 0 (no sign, or a side condition of f fails) */
   virtual int mono_sign(const double *box, uint32_t i, void *R) const = 0;
+  /* the checker's monoOK sign test for a recorded direction: inc: d/dx_i >= 0, else <= 0 */
+  virtual bool mono_ok(const double *box, uint32_t i, bool inc, void *R) const {
+    int s = mono_sign(box, i, R); return inc ? s > 0 : s < 0;
+  }
 };
 AtomEval *make_atom_cpu(const Problem &P);
 
 struct OptsV {
   int maxDepth = 0; uint64_t maxBoxes = 0; uint64_t faceCap = 128; bool mono = true;
   int threads = 0; int par = 6; uint64_t seqBoxes = 50000; bool verbose = false;
+  /* campaign chunks (docs/Campaign.md): the search starts at depth l0 on the problem's box (the
+     chunk's root); openLeaves: when the box budget is used up (or a box fails at the depth
+     limit) outside a face search, the node becomes an "open" leaf (Bits symbol 2) instead of
+     failing the search, so the result is a partial tree for the next pass */
+  uint32_t l0 = 0; bool openLeaves = false;
 };
-struct StatsV { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0; std::vector<uint64_t> perAtom; };
+struct StatsV { uint64_t boxes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; std::vector<uint64_t> perAtom; };
 /* 0: ok (hex set), 1: no certificate */
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);
 /* Breadth-first format-4 search (batch leaf tests per level and atom): gpu = true: one GPU

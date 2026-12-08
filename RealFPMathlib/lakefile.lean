@@ -89,6 +89,16 @@ target grid_gpu.o pkg : System.FilePath := do
       let t2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu_kernel.h"))
       return t1.mix t2)
 
+/-- Crash-safe certificate files for the Lean side (`c/grid_persist.c`: SHA-256, fsync;
+    `RealFPGridNative/Persist.lean`, `docs/Campaign.md`). Not used by any proof. -/
+target grid_persist.o pkg : System.FilePath := do
+  let oFile := pkg.buildDir / "c" / "grid_persist.o"
+  let srcJob ← inputTextFile <| pkg.dir / "c" / "grid_persist.c"
+  let weakArgs := #["-I", (← getLeanIncludeDir).toString]
+  let some cc ← cCompiler?
+    | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
+  buildO oFile srcJob weakArgs #["-fPIC", "-O2"] cc
+
 /-- Is there a C compiler (`$CC`, `cc`, `gcc`, `clang`)? Without one (native Windows, pure-Lean core build) the grid's C
     batch checker cannot be built; the archive is then empty and `RealFPGridNative` is unusable
     (the rest of the package does not need it). -/
@@ -102,7 +112,8 @@ extern_lib librealfpgrid pkg := do
     return Job.pure lib
   let o ← fetch <| pkg.target ``grid_tape.o
   let g ← fetch <| pkg.target ``grid_gpu.o
-  return (← buildStaticLib lib #[o, g])
+  let p ← fetch <| pkg.target ``grid_persist.o
+  return (← buildStaticLib lib #[o, g, p])
 
 /-- Native part of `RealFP.Grid` (no Mathlib), compiled to native code for `native_decide`. -/
 lean_lib RealFPGridNative where
