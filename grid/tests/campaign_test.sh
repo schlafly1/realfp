@@ -114,7 +114,7 @@ if [ -f "$L" ]; then
   [ "$(trees $K)" = "$(trees $R)" ] && ok "killed+resumed trees = uninterrupted" || bad "killed+resumed trees = uninterrupted"
   [ "$(total $K)" = "$(total $R)" ] && ok "killed+resumed totals = uninterrupted ($(total $R))" || bad "killed+resumed totals"
 fi
-# the independent geometric chain check (port of n4_chain_check.py) and the seed unit tests
+# the independent geometric chain check and the seed unit tests
 if command -v python3 > /dev/null; then
   expect 0 "campaign_chain_check.py (complete campaign)" python3 ../campaign_chain_check.py "$C"
   expect 0 "campaign_unit.py" python3 campaign_unit.py "$T"

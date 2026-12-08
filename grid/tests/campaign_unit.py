@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Seed unit tests for campaign files (docs/Campaign.md), after four squares' test_unit.py
-(test_cert_roundtrip, test_tiny_search_replay): a tiny campaign is run with the tool and its
+"""Seed unit tests for campaign files (docs/Campaign.md): a tiny campaign is run with the tool and its
 files are read back independently.
 
 usage: campaign_unit.py [realfp-grid]     (default ../build/realfp-grid)"""

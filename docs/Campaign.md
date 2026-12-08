@@ -2,9 +2,9 @@
 
 realfp's many-box proofs (`interval_grid`, the `realfp-grid` tool, [docs/GPU.md](GPU.md)) can
 run for hours or days. This page describes the parts of the tool that make long runs safe to
-kill, resume, move between machines, and audit. The ideas come from the certified four-squares
-search in `schlafly1/sphere-packing` (`programs/squares_cert/`, `lean/FourSquares/Tree.lean`),
-adapted to realfp's certificates.
+kill, resume, move between machines, and audit. It is general-purpose: any format-4 goal can be
+run as a campaign. (Acknowledgement: several ideas were first tried in the certified four-squares
+search in `schlafly1/sphere-packing`.)
 
 Nothing on this page is part of the trust base. The files are checked by Lean
 (`native_decide` on the C checker) whatever their history; the hashes, locks and journals only
@@ -83,13 +83,12 @@ certificates, batch resume and journal, manifests).
 A **campaign** proves one format-4 goal (a disjunction of inequalities, `interval_grid` with
 `(mono := true)`, a disjunction, or fast mode) in passes over many small files, so that a search
 too big for one process can be stopped, resumed, sharded over machines and audited chunk by
-chunk. It is the realfp form of four squares' multi-pass search (pass-0 chunks, then the open
-"survivor" boxes split again with a bigger budget).
+chunk: pass-0 chunks, then the boxes left open split again with a bigger budget.
 
 ```
 realfp-grid campaign init DIR PROBLEM [--depth0 K] [--resplit M] [--caps C0,C1,...]
                   [--max-passes P] [--depth D] [--engine cpu|cpu-bfs|gpu] [--no-mono]
-                  [--face-cap N] [--par K]
+                  [--face-cap N] [--par K] [--budget boxes|nodes]
 realfp-grid campaign run DIR [--jobs J] [--threads T] [--shard I/N] [--passes N] [-v]
 realfp-grid campaign status DIR
 realfp-grid campaign check DIR [--replay] [--jobs J]
@@ -110,6 +109,18 @@ realfp-grid campaign manifest DIR
 * **Pass `p + 1`** consists of, for each chunk of pass `p` in order and each of its open leaves
   (path `q`, in preorder), the `2^M` paths `q·s` (`--resplit M`). The campaign is complete when a
   pass has no open leaves (at most `--max-passes`).
+* **Budget unit** (`--budget`, recorded in `campaign.cfg` as `budget nodes`; absent means
+  `boxes`): by default a cap counts every box the search evaluates, including the boxes of the
+  monotonicity face searches (up to `--face-cap` each, also for face searches that fail and are
+  thrown away). On problems with many atoms these can use up most of the cap, leaving few tree
+  nodes. With `--budget nodes` the cap counts only the depth-first tree's nodes; each face search
+  is still limited by `--face-cap`. The certificate format does not change, only the search.
+* **Reproducible bytes.** Chunk files (and `prove` certificates) record no wall time, so a re-run
+  writes byte-identical files with the same SHA-256 (across machines too: the trees depend only
+  on the binary64 arithmetic). Times are kept in `journal.jsonl` (`secs`) and on stdout. Chunk
+  files written before this change have `, <t> s` at the end of their `# engine` comment; comments
+  are not part of what is checked, so they still validate (tested in `campaign_test.sh`), but
+  their digests differ from a re-run's.
 * Chunks are independent and named by `(pass, index)` with their path inside, so they can be
   run anywhere: `run --shard I/N` runs the chunks with `index mod N = I` of the current pass and
   stops when the pass is incomplete (copy the other shards' `passP/` files in, or run the other
@@ -238,8 +249,8 @@ Two independent checks of a finished campaign, useful before a long Lean build:
   `--replay` every leaf and monotonicity test), the chain **by paths** (pass 0 = all `2^K`
   paths; pass `p + 1` = the re-split of pass `p`'s open paths; the last pass has none), and the
   totals recomputed by decoding. Streaming, one chunk at a time per thread.
-* `grid/campaign_chain_check.py DIR` (Python; a port of four squares' `n4_chain_check.py`,
-  sharing no code with the tool or the generator): the chain **by box geometry**. It walks
+* `grid/campaign_chain_check.py DIR` (Python, sharing no code with the tool or the
+  generator): the chain **by box geometry**. It walks
   each chunk's top tree from its recorded root box with the checker's split rule, and checks
   that the pass-0 roots tile the problem box exactly (merging face-adjacent boxes), that every
   open box of pass `p` is exactly tiled by pass-`p + 1` roots and every root lies in exactly one
@@ -248,6 +259,5 @@ Two independent checks of a finished campaign, useful before a long Lean build:
   `ok`, `problems`, `info`; exit code 0 iff no problems.
 
 Tests: `grid/tests/campaign_test.sh` (tool, chain checks, generator) and
-`grid/tests/campaign_unit.py` (seed unit tests after four squares' `test_unit.py`: the
-midpoint rule, chunk round trip: embedded SHA-256, sidecar, root bits = box of the path, end
+`grid/tests/campaign_unit.py` (seed unit tests: the midpoint rule, chunk round trip: embedded SHA-256, sidecar, root bits = box of the path, end
 counts, replay of every chunk).

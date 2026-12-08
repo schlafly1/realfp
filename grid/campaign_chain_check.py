@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Independent cover check of a realfp-grid campaign (docs/Campaign.md), by box geometry.
 
-A port of four squares' n4_chain_check.py (schlafly1/sphere-packing,
-programs/squares_cert/n4_chain_check.py) to realfp campaign directories. It shares no code with
+General-purpose, for any campaign directory. It shares no code with
 the tool (grid/src/campaign.cpp) or the Lean generator (grid/campaign_lean.py): it reads the chunk
 files, walks each chunk's top tree with the checker's split rule from the recorded root box, and
 checks the chain by *box geometry* instead of paths:
