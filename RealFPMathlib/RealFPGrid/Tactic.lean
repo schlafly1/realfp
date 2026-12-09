@@ -116,6 +116,11 @@ structure GCfg where
   split. Format 4 only; they are placed after the search variables, and the certificate's `d` is
   the number of search variables (`splitVar d` never reaches them; `proveV` holds for any `d`). -/
   params : Array Name := #[]
+  /-- `(split := widest)`: **format 4c**, the split variable of every split node is the widest
+  one of the box (`RealFP.Grid.splitVarW`) instead of the rotation (`(split := rotate)`, the
+  default); no bits are added to the certificate. Format 4 only; checked on the CPU (the GPU
+  check's axiom covers the rotation only). Proof `RealFP.Grid.proveVR`. -/
+  split : Nat := 0
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -522,7 +527,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let env := envK.map toIC
   let as := atoms.toList
   let mono := cfg.mono.getD true
-  let prob? := problemTextV as env ds
+  let prob? := problemTextV as env ds cfg.split
   let depth := if cfg.depth == 0 then min 1000 (30 * ds) else cfg.depth
   let asE := atoms.toList.map fun a =>
     mkApp4 (mkConst ``GAtom.mk) (iexprToExpr a.e) (toExpr a.upper) (toExpr a.c) (toExpr a.ord)
@@ -555,7 +560,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let asStr ← ppExpr asLE
   let key := match prob? with
     | some p => hexU64 (fnv (p ++ s!"mono {mono}"))
-    | none => hexU64 (fnv s!"{bs.toList} {asStr} {mono}")
+    | none => hexU64 (fnv s!"{bs.toList} {asStr} {mono}{if cfg.split == 1 then " split widest" else ""}")
   let mut hex? : Option String := none
   let mut how := ""
   let certPath? ← certFile? cfg key
@@ -618,9 +623,9 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
     -- sequential first (small budget: small certificates for easy goals), then the top
     -- `par` levels in parallel (`Task.spawn`)
     let par := if cfg.par == 0 then 5 else cfg.par
-    let r := match searchGridV as mono ds env depth (min mb 50000) cfg.faceCap with
+    let r := match searchGridV as mono ds env depth (min mb 50000) cfg.faceCap (sr := cfg.split) with
       | .ok r => Except.ok r
-      | .error _ => searchGridV as mono ds env depth mb cfg.faceCap par
+      | .error _ => searchGridV as mono ds env depth mb cfg.faceCap par cfg.split
     match r with
     | .ok (h, st) =>
       hex? := some h
@@ -638,10 +643,17 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let check ← if cfg.check == `auto then
       (do pure (if hex.length ≥ cfg.gpuMinHex && !cfg.noGpu && (← gpuUsable) then `gpu else `cpu))
     else pure cfg.check
+  -- format 4c: the GPU check (axiom gpu_check_trusted) covers the rotation only: always the CPU
+  if cfg.split != 0 && check == `gpu then
+    logInfo m!"interval_grid: (split := widest) certificates are checked on the CPU (the GPU check covers the rotation only)"
+  let check := if cfg.split != 0 then `cpu else check
   RealFP.requireNative
   withCurrHeartbeats do
-  let lemName := if check == `gpu then ``RealFP.Grid.proveVGpu else ``RealFP.Grid.proveV
-  let lem := mkAppN (mkConst lemName) #[asLE, bsE, toExpr ds, mkStrLit hex]
+  let lem := if cfg.split != 0 then
+      mkAppN (mkConst ``RealFP.Grid.proveVR) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
+    else
+      let lemName := if check == `gpu then ``RealFP.Grid.proveVGpu else ``RealFP.Grid.proveV
+      mkAppN (mkConst lemName) #[asLE, bsE, toExpr ds, mkStrLit hex]
   let .forallE _ hT _ _ ← whnfR (← inferType lem) | throwError "interval_grid: internal (lemma)"
   let hM ← mkFreshExprMVar hT
   let saved ← getGoals
@@ -651,7 +663,7 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
   setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
   trace[interval] "interval_grid: {d} variable(s){if ds < d then s!" ({d - ds} parameter(s))" else ""}, \
-    {k} disjunct(s), format-4 certificate {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms ({check})"
+    {k} disjunct(s), format-4{if cfg.split != 0 then "c" else ""} certificate {hex.length * 4} bits ({how}, {t1 - t0} ms), check {t2 - t1} ms ({check})"
   let pf := mkAppN lem #[← instantiateMVars hM, xsE, ← instantiateMVars hxsM]
   closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
 
@@ -734,7 +746,7 @@ partial def gridCore (cfg : GCfg) : TacticM Unit := do
   | (``Or, #[_, _]) => proveDisj cfg (← disjuncts t)
   | (``LE.le, #[ty, _, a, b]) =>
     unless ← isDefEq ty (mkConst ``Real) do throwError "interval_grid: goal is not over ℝ"
-    if cfg.v4 || !cfg.params.isEmpty then proveDisj cfg #[t] else proveLe cfg a b
+    if cfg.v4 || !cfg.params.isEmpty || cfg.split != 0 then proveDisj cfg #[t] else proveLe cfg a b
   | (``LT.lt, _) => throwError "interval_grid: internal (strict goal not rewritten)"
   | _ => throwError "interval_grid: unsupported goal {t}; expected `f ≤ g` or `f ≥ g` over ℝ \
       (variables bounded in context), or a conjunction of these"
@@ -748,7 +760,7 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
     | some v => v == "1" || v == "true"
     | none => realfp.grid.fast.get opts)
   let check0 := if cfg.check == `default then (if fast then `auto else `cpu) else cfg.check
-  let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || cfg.mono == some true || !cfg.params.isEmpty ||
+  let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || cfg.mono == some true || !cfg.params.isEmpty || cfg.split != 0 ||
     (cfg.check != `default && cfg.check != `cpu)
   let ov := match ← IO.getEnv "REALFP_GRID_CHECK" with
     | some v => v
@@ -800,7 +812,7 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
 `(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu | auto)`,
-`(fast := true)`, `(param := x)`.
+`(fast := true)`, `(param := x)`, `(split := rotate | widest)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
 
@@ -842,8 +854,12 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
     else if k == `param then
       unless v.isIdent do throwErrorAt o "interval_grid: (param := x) with a variable or constant x"
       cfg := { cfg with params := cfg.params.push v.getId }
+    else if k == `split then
+      let t := v.getId
+      unless [`rotate, `widest].contains t do throwErrorAt o "interval_grid: (split := rotate | widest)"
+      cfg := { cfg with split := if t == `widest then 1 else 0 }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
-      explore, export, use, taylor, mono, orders, faceCap, par, check, fast, param)"
+      explore, export, use, taylor, mono, orders, faceCap, par, check, fast, param, split)"
   return cfg
 
 @[tactic intervalGridTac] def evalIntervalGrid : Tactic := fun stx => do
