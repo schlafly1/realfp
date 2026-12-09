@@ -151,3 +151,10 @@ lean_lib RealFPGridSplitQ2 where
 lean_lib RealFPSOSNative where
   roots := #[`RealFPSOSNative]
   precompileModules := true
+
+/-- Mathlib-free part of the exact LP certificates (`docs/LP.md`): rows, multipliers and the
+    exact check over `Rat`, compiled to native code (for the `realfp_lp` tactic's pre-check and,
+    later, `native_decide`). Imported by `RealFPMathlib.LP.Basic` (built with the default target). -/
+lean_lib RealFPLPNative where
+  roots := #[`RealFPLPNative]
+  precompileModules := true
