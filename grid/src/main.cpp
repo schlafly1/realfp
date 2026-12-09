@@ -163,7 +163,7 @@ static void usage() {
     "       realfp-grid prove PROBLEM -o CERT [--engine auto|fast|cpu|gpu|gpu32|gpu64|cpu-bfs] [--depth N]\n"
     "                         [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]\n"
     "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
-    "                         [--split-rule rotate|widest|widestrel|sens|hybrid|trial] (experimental:\n"
+    "                         [--budget boxes|nodes] [--split-rule rotate|widest|widestrel|sens|hybrid|trial] (experimental:\n"
     "                         statistics only; any rule but rotate writes no certificate)\n"
     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
     "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n"
@@ -209,6 +209,7 @@ static int prove_v4(int argc, char **argv) {
     else if (a == "--par") o.par = atoi(val());
     else if (a == "--cap") val();
     else if (a == "-v") o.verbose = true;
+    else if (a == "--budget") { std::string v = val(); if (v != "nodes" && v != "boxes") usage(); o.nodeBudget = v == "nodes"; }
     else if (a == "--split-rule") {
       /* EXPERIMENTAL (docs/SplitExperiment.md): search statistics only */
       std::string r = val(); statsLine = true;
