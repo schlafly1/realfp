@@ -6,6 +6,16 @@ between minor versions.
 
 ## Unreleased
 
+- **Exact LP certificates** ([docs/LP.md](docs/LP.md), phase 1): `realfp_lp` proves linear
+  inequalities (`≤ < ≥ > =`, `False`, `¬`, `≠`) over `ℝ` from linear hypotheses by weak duality or
+  Farkas, with rational multipliers checked by `decide +kernel` (standard axioms only). Matrix-form
+  theorems `le_of_dual`, `lt_of_dual`, `le_of_dual_nonneg`, `le_of_dual_eq`,
+  `not_feasible_of_farkas`, `isGreatest_of_dual`, and `le_of_checkM` for concrete rational data.
+  `RealFPLPNative` (Mathlib-free, precompiled check), `RealFPMathlib/LP/{Basic,Duality,Tactic}.lean`.
+  Search tool `lp/realfp_lp.py`: exact two-phase simplex on an integer-preserving tableau
+  (Python standard library only), Farkas rays, strict rows, counterexample points. Examples
+  `Examples/LP.lean`, `Examples/LP50.lean` (50 × 50 at its optimum), tests `Tests/LPTest.lean`,
+  `lp/test_tool.sh`.
 - **Reproducible campaign and certificate files**: chunk files and `realfp-grid prove` certificates
   no longer record wall time in their `#` comments, so re-runs give byte-identical files and SHA-256
   digests (times stay in the journal and on stdout). Older files still validate.

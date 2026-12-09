@@ -54,6 +54,7 @@ the code (`RealFPMathlib/Trust.lean`, each tactic's closing step) and from
 | `sum_bound`, `eventually_bound` | **yes, default** | opt in | compiler + the compiled check (¹) |
 | `pos_def` (exact rational `LDLᵀ` congruence) and the `Interval64.Mat` checks such as `lamMinGt`, `pdCheck` | **yes, default** (`KM` kernel mirror; e.g. `lamMinGt_hilbI3 : … := by decide +kernel`) | opt in | compiler + the compiled check (¹) |
 | `realfp_sos` (exact check over `ℚ`) | **yes, default** | opt in: `(native := true)` | compiler (`RealFPSOSNative`, precompiled Lean; no C kernel) |
+| `realfp_lp`, `le_of_checkM` (exact LP check over `ℚ`, [LP.md](LP.md)) | **yes, only mode** | not offered in phase 1 | — |
 | `Interval64.Lin`: `linCheck`/`solveCheck`, inverse, `detRho`, `eigCheck`/`eigIsPD`, counting, eigenvectors, singular values, `cond2`, least squares / minimum norm / rank, nonsymmetric (`nsCheck`, Hurwitz, Schur), double-double (`…128`) variants | **no**: the checks compute on `Float`/`FloatArray`, which the kernel cannot reduce (tried: `decide +kernel` on `eigIsPD (ratMat 2 a2)` gets stuck at `Float.toModel`) | **required** (`by native_decide`) | compiler + matrix C kernels (`c/iv64_matrix.{h,c}`) + the pthread drivers (`c/iv64_matrix_mt.h`, `c/iv64_threads.h`) when `n` is large; pure build: the Lean code compiled by the Lean compiler |
 | matrix exponential (`expmCheck`, `expmWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_mul_ii`, row-multithreaded) |
 | sparse CSR (`spLinCheck`, `spSolveCheck`, `spSolveWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_spmv`, `iv64_sp_lower/upper`, `iv64_sp_lin`) |
@@ -74,7 +75,7 @@ established.
 ## Kernel mode (the default for the tactics)
 
 `realfp`, `interval`, `root_exists`, `root_unique`, `integral_bound`,
-`sum_bound`, `eventually_bound`, `pos_def`, `realfp_sos` and the optimisation
+`sum_bound`, `eventually_bound`, `pos_def`, `realfp_sos`, `realfp_lp` and the optimisation
 tactics default to kernel checking. The resulting theorem depends only on
 Lean's three standard axioms:
 

@@ -89,6 +89,13 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 - **`pos_def`.** It is exact (`ℚ`), so its cost is the size of the rationals. Matching the
   matrix entries (`ext; fin_cases; simp`) dominates beyond about 10×10.
 
+## Linear programming certificates (`realfp_lp`)
+
+Phase 1 is exact and kernel-checked: linear arithmetic over `ℝ` only, dense rational data, and a
+plain exact simplex in the search tool, so it suits LPs up to a few hundred rows and variables
+(a 200 × 100 LP takes about 30 s to search and check). Large LPs with floating-point duals and
+SDP bounds are planned (phases 2 and 3, [LP.md](LP.md#planned-phases-2-and-3)).
+
 ## Sum-of-squares certificates (`realfp_sos`)
 - **Polynomials only**, and finding a certificate needs the Python tool `sos/` (checking does
   not). The tool's default search is small (degree + 2, multipliers up to `(1 + |x|²)²`);
