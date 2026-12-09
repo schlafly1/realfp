@@ -16,14 +16,14 @@ def envOf (bs : List (Rat × Rat)) : List Interval64 := (boxes bs).map toIC
 /-- Search, check (spec and C must accept), then `nm` positions × 4 digit mutations. Returns the
 hex length. -/
 def runV (name : String) (as : List GAtom) (mono : Bool) (bs : List (Rat × Rat))
-    (nm : Nat := 150) (params : Nat := 0) : IO Nat := do
+    (nm : Nat := 150) (params : Nat := 0) (sr : Nat := 0) : IO Nat := do
   let env := envOf bs
   -- `params > 0`: the last `params` variables are parameters (never split; `d < env.length`)
   let d := bs.length - params
-  match searchGridV as mono d env 60 2000000 with
+  match searchGridV as mono d env 60 2000000 (sr := sr) with
   | .error n => throw <| .userError s!"{name}: no certificate ({n} boxes)"
   | .ok (hex, st) =>
-    unless checkGridVSpec as d 0 hex none env && checkGridVImpl as d 0 hex none env do
+    unless checkGridVSpec as d 0 hex none env sr && checkGridVImpl as d 0 hex none env sr do
       throw <| .userError s!"{name}: certificate rejected"
     let cs := hex.toList.toArray
     let mut bad := 0
@@ -33,8 +33,8 @@ def runV (name : String) (as : List GAtom) (mono : Bool) (bs : List (Rat × Rat)
     while k < cs.size do
       for v in ['0', '3', '8', 'f'] do
         let h := String.ofList (cs.set! k v).toList
-        let a := checkGridVSpec as d 0 h none env
-        if a != checkGridVImpl as d 0 h none env then bad := bad + 1
+        let a := checkGridVSpec as d 0 h none env sr
+        if a != checkGridVImpl as d 0 h none env sr then bad := bad + 1
         if !a then rej := rej + 1
       k := k + step
     if bad > 0 then throw <| .userError s!"{name}: {bad} disagreements"
@@ -107,4 +107,35 @@ def w : IExpr := .var 3
     unless checkGridVSpec as 3 0 hex none env == checkGridVImpl as 3 0 hex none env do
       throw <| IO.userError "param: d=3 reading disagrees"
     IO.println s!"param d=2 vs 3: {hex.length} hex; read with d=3: {checkGridVSpec as 3 0 hex none env}"
+end RealFP.Grid.VTests
+
+namespace RealFP.Grid.VTests
+-- Format 4c (`interval_grid (split := widest)`, `sr = 1`): the decoder splits the widest split
+-- variable (binary64 `hi - lo`, ties to the first in the rotation from `l % ds`). Spec `splitVarW`
+-- and C `split_var` (rule passed in bits 8.. of `d`) must agree on certificates and mutants.
+#eval discard <| runV "4c: xy-x² mono" [⟨.sub (.mul x y) (.mul x x), true, 1/4 + 1/100, 0⟩] true [(0, 1), (0, 1)] (sr := 1)
+#eval discard <| runV "4c: annulus, wide x" [⟨r2, false, 1/4, 0⟩, ⟨r2, true, 1/2, 2⟩] true [(-4, 4), (-1, 1)] (sr := 1)
+#eval discard <| runV "4c: 3D disj3, anisotropic" [⟨.add (.add (.mul x x) (.mul y y)) (.mul z z), false, 3/10, 0⟩,
+  ⟨.mul (.mul x y) z, true, 1/20, 1⟩, ⟨.add (.add x y) z, true, 6/5, 2⟩] true [(0, 1), (0, 1/4), (0, 1)] (sr := 1)
+#eval discard <| runV "4c: lse3 ord2" [⟨lse, false, 109/100 - 1/64, 2⟩] false [(-2, 2), (-1, 1), (-2, 2)] 60 (sr := 1)
+#eval do
+  let n ← runV "4c: lse3 ord1 mono tight (threaded)" [⟨lse, false, 10986/10000 - 1/1000, 1⟩] true [(-2, 2), (-2, 2), (-2, 2)] 40 (sr := 1)
+  unless n ≥ 4096 do throw <| IO.userError s!"4c lse3: {n} hex digits, threaded path not reached"
+#eval discard <| runV "4c: param lse3 + h·w" [⟨.add lse (.mul z w), false, 109/100 - 1/64 - 1/1000, 1⟩] true
+  [(-2, 2), (-2, 2), (-1/1000, 1/1000), (1/2, 1)] 60 2 (sr := 1)
+#eval do
+  -- a 4c certificate read with the rotation rule (and a rotate one read with widest): spec and C
+  -- must agree whatever the outcome; sr = 2 (no such rule) is not passed to C (Impl = spec)
+  let env := envOf [(-4, 4), (-1, 1)]
+  let as : List GAtom := [⟨r2, false, 1/4, 0⟩, ⟨r2, true, 1/2, 2⟩]
+  match searchGridV as true 2 env 60 2000000 (sr := 1), searchGridV as true 2 env 60 2000000 with
+  | .ok (hw, _), .ok (hr, _) =>
+    for (nm, h, sr) in [("widest read as rotate", hw, 0), ("rotate read as widest", hr, 1)] do
+      let a := checkGridVSpec as 2 0 h none env sr
+      unless a == checkGridVImpl as 2 0 h none env sr do throw <| IO.userError s!"4c {nm}: disagree"
+      IO.println s!"4c {nm}: {a}"
+    unless checkGridVSpec as 2 0 hw none env 2 == checkGridVImpl as 2 0 hw none env 2 do
+      throw <| IO.userError "4c: sr = 2 disagree"
+    IO.println s!"4c widest {hw.length} hex vs rotate {hr.length} hex"
+  | _, _ => throw <| IO.userError "4c cross: no certificate"
 end RealFP.Grid.VTests
