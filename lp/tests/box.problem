@@ -1,0 +1,7 @@
+realfp-lp-problem 1
+# x <= 2, y <= 3, x + 2y <= 7  |-  x + y <= 9/2
+vars 2
+row le 2 0:1
+row le 3 1:1
+row le 7 0:1 1:2
+goal le 9/2 0:1 1:1

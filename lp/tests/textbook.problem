@@ -1,0 +1,9 @@
+realfp-lp-problem 1
+# max 3x + 5y s.t. x <= 4, 2y <= 12, 3x + 2y <= 18, x, y >= 0  (optimum 36 at (2, 6))
+vars 2
+row le 4 0:1
+row le 12 1:2
+row le 18 0:3 1:2
+row le 0 0:-1
+row le 0 1:-1
+goal le 36 0:3 1:5
