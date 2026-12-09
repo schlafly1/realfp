@@ -144,6 +144,11 @@ struct SearchV {
     }
     uint32_t bt = 0;
     for (uint32_t t = 1; t < nc; t++) if (sc[t] > sc[bt]) bt = t;
+    if (l == 150 && getenv("RFG_SPLITDBG")) {   /* debugging aid for the experiment */
+      fprintf(stderr, "splitdbg l=%u rule=%d act=%d chose %u of:", l, r, act, cand[bt]);
+      for (uint32_t t = 0; t < nc; t++) fprintf(stderr, " [v%u w=%.3g sc=%.3g]", cand[t], env[2*cand[t]+1]-env[2*cand[t]], sc[t]);
+      fprintf(stderr, "\n");
+    }
     return cand[bt];
   }
   void leaf(W &w, int b1, int b2, uint32_t j, int act) {
