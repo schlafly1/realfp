@@ -27,7 +27,8 @@ Contents: [Install](#1-install) · [Stating inequalities](#2-stating-inequalitie
 [Trust levels](#5-trust-levels-axioms-and-the-trust-report) ·
 [Raising the trust level](#6-raising-the-trust-level-afterwards) ·
 [When the GPU pays](#7-when-the-gpu-pays-benchmarks) · [Worked example](#8-worked-example-flyspeck-8293089898) ·
-[Tuning](#9-tuning) · [Troubleshooting](#10-troubleshooting). Background and the full option list:
+[Tuning](#9-tuning) · [Troubleshooting](#10-troubleshooting) ·
+[Memory (Windows 11 + WSL)](#11-memory-windows-11--wsl). Background and the full option list:
 [GPU.md](GPU.md).
 
 ## 1. Install
@@ -480,6 +481,171 @@ recomputes every GPU check batch on the CPU and compares bit for bit (slow; for 
   variables. Use `scripts/grid_recheck_cpu.sh`, or the `leanOptions` line of §6.
 * **"… was made for another problem; searching again"**: the statement or its bounds changed; the
   stale certificate is ignored and replaced.
+* **Out of memory on WSL** (the build is killed, or "Killed"): see §11.
 * **The cache ends up in an unexpected directory**: relative cache paths are relative to the working
   directory of the Lean process (the package root under `lake build`; the current directory under
   `lake lean`). Set an absolute `REALFP_GRID_CACHE` to share one cache.
+
+## 11. Memory (Windows 11 + WSL)
+
+There are two separate limits under WSL. The first is the **system RAM** of the WSL 2 virtual
+machine, which Lean, Lake and `realfp-grid` (for its host-side data) share. The second is the
+**GPU memory** that CUDA sees, which bounds the GPU search and the GPU check. On a Windows 11
+on ARM laptop with the NVIDIA RTX Spark N1X, the GPU search failed with "CUDA error out of
+memory" while WSL had 57 GB of system RAM. `nvidia-smi` inside WSL reported 8192 MiB of GPU
+memory there. WSL's RAM setting does not change that GPU figure ([GPU memory under
+WSL](#gpu-memory-under-wsl) below).
+
+For system RAM: neither Lean nor Lake sets a memory limit of its own. In Lean `v4.36.0` the
+default of `-M` / `--memory` is 0, which means no limit. (A nonzero `-M N` makes Lean abort once
+it uses more than about `N` MB, with "excessive memory consumption detected".) What limits WSL
+is how much RAM Windows gives the WSL 2 virtual machine. You set it in
+`%UserProfile%\.wslconfig`.
+
+**Check what WSL has** (in the WSL shell):
+
+```bash
+free -g                          # total = RAM of the WSL VM (+ swap on the Swap line)
+grep -E 'MemTotal|SwapTotal' /proc/meminfo
+ulimit -v                        # per-process limit; normally "unlimited"
+cat /sys/fs/cgroup/memory.max    # container/cgroup limit; normally "max"
+sudo dmesg -T | grep -i -E 'killed process|out of memory'   # was a lean / realfp-grid process OOM-killed?
+```
+
+Compare this with the RAM installed in Windows (PowerShell: `(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB`).
+If WSL shows about half of it, WSL is using its default. If it shows much less on a large
+machine, look for a `.wslconfig` that sets `memory=`. An 8 GB figure from `nvidia-smi` is GPU
+memory, not WSL RAM ([GPU memory under WSL](#gpu-memory-under-wsl)).
+
+**Give WSL more memory.** Create or edit `C:\Users\<you>\.wslconfig` (PowerShell:
+`notepad $env:USERPROFILE\.wslconfig`; save it without a `.txt` extension). For a machine with
+128 GB, for example:
+
+```ini
+[wsl2]
+memory=112GB     # RAM for the WSL VM; leave some for Windows
+swap=16GB        # disk-backed overflow; slow, but avoids an abrupt kill
+```
+
+Then, in PowerShell, run `wsl --shutdown` and open Ubuntu again. The change applies only after
+the WSL VM has stopped. `wsl --shutdown` stops **every** WSL distribution, including running
+jobs and `docker-desktop`, so do it when nothing is running. Check the result with `free -g`.
+
+What Microsoft documents ([Advanced settings configuration in WSL](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)):
+
+| `.wslconfig` key | Default |
+|---|---|
+| `[wsl2] memory` | 50% of total memory on Windows |
+| `[wsl2] swap` | 25% of the memory size, rounded up to the nearest GB |
+| `[wsl2] processors` | all logical processors on Windows |
+| `[experimental] autoMemoryReclaim` | `dropCache`: returns cached (unused) memory to Windows; it does not raise the limit |
+
+An older WSL default was "50% of host memory or 8 GB, whichever is less" ([WSL release notes,
+Build 20175](https://learn.microsoft.com/en-us/windows/wsl/release-notes)). The current
+reference says 50%, with no 8 GB cap.
+
+Example (checked 2026-12-09): a Windows 11 machine with WSL 3.0.5 and 61.7 GB of RAM, with no
+`.wslconfig`, shows 30 GB of RAM + 8 GB of swap inside WSL, and `ulimit -v` is unlimited. That
+fits the 50% default.
+
+**Limit parallelism if memory runs short.** `lake build` compiles independent modules at the
+same time, one `lean` process each, and by default it uses as many as there are logical
+processors. Each process has its own memory, so the peak is roughly (modules at once) × (memory
+per module). Lake has no `-j` flag; the environment variable `LEAN_NUM_THREADS` sets the
+number:
+
+```bash
+LEAN_NUM_THREADS=4 lake build MyFlyspeck          # fewer lean processes at once
+LEAN_NUM_THREADS=2 RFG_THREADS=8 lake build Big   # also cap the C checker's threads (default: all cores, max 64)
+```
+
+Inside one `lean` process, realfp's C checker uses `RFG_THREADS` threads (default: all online
+CPUs, at most 64). Threads share the memory of their process, so the number of `lean` processes
+at once matters most. If memory is short, lower `LEAN_NUM_THREADS` first. This applies to a
+case split into several piece modules, such as c23055 (three modules; its Lean check took
+2.7 h and is described as memory-heavy).
+
+**Keep single checks smaller with realfp:**
+
+* **Certificate cache.** In fast mode (§3) the search result is cached in `.realfp-grid-cache`, so
+  later builds only check. The search tool can use a lot of host memory on big breadth-first
+  searches (tens of GB for 10¹⁰-bit certificates; [GPU.md](GPU.md), limitations). Run one search
+  at a time.
+* **Campaigns** ([Campaign.md](Campaign.md)) split one big goal into chunks. `campaign_lean.py`
+  writes one group file per run of chunks, and Lake checks the group files in parallel.
+  `--group-jobs N` (default 2000 job leaves per group) sets the group size. On the four-squares
+  pilot, the Lean build of the whole campaign (11 group files, 59 MB of generated Lean) took
+  1 min 46 s with a peak of 5.7 GB.
+* Watch the memory of a single build: run it in the background and sample
+  `grep VmHWM /proc/<pid>/status`, or use `/usr/bin/time -v` (peak resident set size).
+
+### GPU memory under WSL
+
+**Two kinds of memory.** On an RTX Spark N1X (Windows 11 on ARM), the CPU and the GPU share one
+physical memory pool. Windows splits it into a **dedicated** part for the GPU and the rest for
+Windows; the GPU can also spill into the Windows part ("shared GPU memory"). You change the
+split with the GPU memory allocation slider in the NVIDIA App (System → Advanced), then restart
+([NVIDIA: RTX Spark memory settings](https://nvidia.custhelp.com/app/answers/detail/a_id/5930/)).
+NVIDIA's [Windows on Arm porting guide](https://docs.nvidia.com/rtx-spark/rtx-spark-porting-guide/latest/uma/umacuda.html)
+describes the same two segments: `cudaMalloc` lands in the dedicated segment first and spills
+into the shared segment when that is full. NVML (`nvidia-smi`) reports only the dedicated
+carve-out, while `cudaMemGetInfo` reports the dedicated plus shared budget.
+
+The WSL 2 virtual machine takes its RAM from the Windows part. So raising `[wsl2] memory` in
+`.wslconfig` gives Lean more RAM, but it does not enlarge the dedicated GPU part, and a larger
+dedicated GPU part leaves less for Windows and WSL.
+
+**Check both:**
+
+```bash
+free -g                                   # system RAM of the WSL VM
+nvidia-smi                                # GPU memory (on WSL: /usr/lib/wsl/lib/nvidia-smi)
+nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv
+realfp-grid info                          # GPU name, SMs, compute capability (no memory figure)
+```
+
+**What realfp does when the GPU runs out of memory.** `realfp-grid` allocates its GPU buffers
+with `cudaMalloc`. After the fixes for the Flyspeck report (merged into main), the format-4 leaf
+batches use one buffer shared by all disjuncts. It is sized to about a quarter of the free device memory
+(`cudaMemGetInfo`) and is never grown: a larger batch is processed in chunks. A CUDA error in
+this path is no longer fatal. The GPU search reports a GPU failure (exit 3), and `--engine fast`
+continues with the CPU depth-first search (§10). The breadth-first frontier lives in host
+memory, so a level that would not fit in host RAM also stops the GPU search with exit 3.
+`RFG_GPU_MEM_CAP=<MiB>` lowers the device memory that the leaf-batch buffer may use. It is a
+test hook for imitating a small GPU on a big one; it cannot raise the limit.
+
+In the report's own reruns with `RFG_FAST_NO_GPU=1`, two of the out-of-memory records still did
+not close within the default 10⁹ boxes on the CPU. Avoiding the crash is not the same as
+finishing the search.
+
+**Smaller searches:**
+
+* **Widest split rule:** `interval_grid (split := widest)` (problem line `splitrule widest`). On
+  Flyspeck records it needed 2.5× fewer tree nodes than rotation on average, and up to 5× on
+  anisotropic boxes ([CertificateFormats §2.6a](CertificateFormats.md)). On the four-squares
+  pilot, a widest campaign closed all 4096 chunks in the first pass (23.2M leaves). The rotate
+  campaign left 740 chunks open after 175.8M leaves (the two runs were on different machines).
+Widest certificates are checked on the CPU
+  in Lean; the GPU checker does not take them yet.
+* **Campaigns** ([Campaign.md](Campaign.md)) cut one big goal into chunks with their own box
+  budgets. The chunks can be resumed and are checked one by one in Lean. Campaigns also accept
+  the widest rule.
+
+**Can the GPU get more memory under WSL?**
+
+* **Raise the dedicated GPU part** with the NVIDIA App slider (NVIDIA documents this for
+  Windows), then restart. Reviews of N1X machines mention the same split in the BIOS or in
+  MyASUS. One review ([XDA](https://www.xda-developers.com/things-nobody-tells-you-before-buying-an-rtx-spark-laptop/))
+  reports that WSL 2 showed the GPU memory set in the NVIDIA App at both 16 GB and 48 GB. We have
+  not tested this on the N1X laptop of the Flyspeck report (it was offline). Leave enough for
+  Windows and the WSL VM: NVIDIA suggests at least 16 GB for Windows and basic apps.
+* **Shared GPU memory:** on native Windows, `cudaMalloc` can spill into the shared segment. We
+  found no NVIDIA statement on whether CUDA *under WSL* can allocate past the dedicated part on
+  an N1X. Treat this as unknown until it is measured (`cudaMemGetInfo` inside WSL against
+  `nvidia-smi`).
+* **CUDA managed memory** does not help. NVIDIA's [CUDA on WSL guide](https://docs.nvidia.com/cuda/wsl-user-guide/index.html)
+  says full managed-memory support is not available on WSL, and the CUDA programming guide says oversubscription of GPU
+  memory is not allowed on Windows and WSL. realfp uses `cudaMalloc` anyway.
+* **Native Linux** on the N1X: a DGX Spark (GB10, native Linux) lets the GPU use the unified
+  memory of the machine. We found no NVIDIA documentation on how much GPU memory native Linux
+  sees on an N1X laptop.
