@@ -149,6 +149,13 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
     if (s <= 0 || (uint32_t)s > P.d) { err = "split must be 1..d"; return false; }
     P.ds = (uint32_t)s;
   }
+  P.sr = 0;
+  if (i < t.size() && t[i] == "splitrule") {   /* optional: format 4c (problemTextV sr = 1) */
+    next();
+    std::string r = next();
+    if (r == "widest") P.sr = 1;
+    else if (r != "rotate") { err = "splitrule must be rotate or widest"; return false; }
+  }
   for (uint32_t j = 0; j < P.d; j++) {
     if (next() != "box") { err = "expected box"; return false; }
     P.lo[j] = from_hex(next(), ok); P.hi[j] = from_hex(next(), ok);
