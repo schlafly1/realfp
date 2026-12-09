@@ -63,11 +63,7 @@ struct SearchV {
       return gl ? gl->load(std::memory_order_relaxed) >= glMax : (nodeBudget ? st.nodes : st.boxes) >= maxBoxes;
     }
   };
-  uint32_t split_var(uint32_t l, const double *env) const {
-    uint32_t i0 = l % ds;
-    for (uint32_t t = 0; t < ds; t++) { uint32_t i = (i0 + t) % ds; if (env[2 * i] < env[2 * i + 1]) return i; }
-    return i0;
-  }
+  uint32_t split_var(uint32_t l, const double *env) const { return rfg_split_var(P.sr, ds, l, env); }
   void leaf(W &w, int b1, int b2, uint32_t j, int act) {
     w.bits.push(0); w.bits.push(b1); w.bits.push(b2);
     if (act < 0) w.bits.num(j, wk);

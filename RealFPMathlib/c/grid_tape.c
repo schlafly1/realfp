@@ -318,6 +318,8 @@ typedef struct {
   uint32_t ds;                              /* split variables (the `d` of splitVar / decV):
                                                format 4 may have d > ds, the variables ds..d-1
                                                being parameters that are never split; else = d */
+  uint32_t sr;                              /* format 4 split rule (`splitVarR`): 0 splitVar,
+                                               1 splitVarW (format 4c, the widest variable) */
   const uint8_t *s; size_t slen;            /* hex string */
   size_t pos;                               /* next bit */
   lean_object *fns, *atan2fn;               /* Tape.unaryFns, Tape.atan2Fn (borrowed) */
@@ -750,7 +752,7 @@ static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t 
     }
   }
   S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
-  S.upper = upper != 0; S.c = c; S.d = d; S.ds = d;
+  S.upper = upper != 0; S.c = c; S.d = d; S.ds = d; S.sr = 0;
   S.s = (const uint8_t *)lean_string_cstr(hex);
   S.slen = lean_string_size(hex) - 1;                      /* UTF-8 bytes without the NUL */
   const double *bx = lean_float_array_cptr(box);
@@ -1074,6 +1076,20 @@ static inline uint32_t read_bits(st_t *S, uint32_t w) {
    lo < hi, else l % d */
 static inline uint32_t split_var(const st_t *S, uint32_t l) {
   uint32_t i0 = l % S->ds;
+  if (S->sr == 1) {
+    /* splitVarW (format 4c): the largest binary64 width hi - lo among lo < hi, ties (and NaN
+       widths, never greater) to the first in the cyclic order from l % ds */
+    int have = 0; uint32_t best = i0; double bw = 0;
+    for (uint32_t t = 0; t < S->ds; t++) {
+      uint32_t i = (i0 + t) % S->ds;
+      if (S->env[i].lo < S->env[i].hi) {
+        double w = S->env[i].hi - S->env[i].lo;
+        if (!have) { have = 1; best = i; bw = w; }
+        else if (bw < w) { best = i; bw = w; }
+      }
+    }
+    return best;
+  }
   for (uint32_t t = 0; t < S->ds; t++) {
     uint32_t i = (i0 + t) % S->ds;
     if (S->env[i].lo < S->env[i].hi) return i;
@@ -1245,6 +1261,11 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
       lean_array_size(condss) != na || lean_sarray_size(meta) != 20 * na) return 0;
   /* d: the split variables (checkGridV's d); nv = env.length >= d: the box's variables, the last
      nv - d of them parameters (never split: decV only splits among the first d) */
+  /* bits 8..: the split rule (`checkGridVImpl` passes d + 256 * sr, sr <= 1); the GPU check is
+     trusted (gpu_check_trusted) for sr = 0 only, so it rejects format 4c */
+  const uint32_t sr = d >> 8;
+  d &= 255u;
+  if (sr > 1 || (gpu && sr != 0)) return 0;
   size_t bsz = lean_sarray_size(box);
   if (bsz % 2 != 0) return 0;
   const uint32_t nv = (uint32_t)(bsz / 2);
@@ -1304,7 +1325,7 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
   if (!(S.reg = reg_buf(S.nreg))) return 0;
   S.wk = wOf((uint32_t)na); S.wd = wOf(d);
   S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
-  S.d = nv; S.ds = d;
+  S.d = nv; S.ds = d; S.sr = sr;
   S.s = (const uint8_t *)lean_string_cstr(hex);
   S.slen = lean_string_size(hex) - 1;
   const double *bx = lean_float_array_cptr(box);

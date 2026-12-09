@@ -77,6 +77,39 @@ theorem proveCampaign (as : List GAtom) (bs : List (ℚ × ℚ)) (d : Nat) (pass
     AnyHolds as xs :=
   campaign_sound as d passes (boxes bs) ls hc hl xs ⟨boxes_wf bs, RealFP.boxes_mem hxs⟩
 
+/-! ### Format 4c campaigns (`leafOKR`, split rule `sr`) -/
+
+/-- A closed leaf that passes `leafOKR` (any split rule `sr`) proves some atom on its box. -/
+theorem leafOKR_sound (as : List GAtom) (d sr : Nat) (p : List KI × CLeaf)
+    (h : leafOKR as d sr p = true) : ∀ xs, KMem p.1 xs → AnyHolds as xs := by
+  intro xs ⟨hw, hxs⟩
+  obtain ⟨env, k⟩ := p
+  cases k with
+  | opn => simp [leafOKR] at h
+  | job l0 hex =>
+    simp only [leafOKR] at h
+    rw [checkGridV_eq (sr := sr)] at h
+    obtain ⟨j, a, hj, -, hh⟩ := checkV_sound as _ none env xs hw hxs h
+    exact anyHolds_of_mem hj hh
+
+/-- **Soundness of a campaign certificate** whose sub-certificates use the split rule `sr`. -/
+theorem campaign_soundR (as : List GAtom) (d sr : Nat) (passes : List (List PTree))
+    (env0 : List KI) (ls : List (List KI × CLeaf)) (hc : campaignLeaves passes env0 = some ls)
+    (hl : ls.all (leafOKR as d sr) = true) :
+    ∀ xs, KMem env0 xs → AnyHolds as xs := by
+  intro xs hx
+  refine chain_sound kiSys CLeaf.isOpen (AnyHolds as) passes [env0] ls hc ?_ env0
+    (List.mem_singleton_self _) xs hx
+  intro p hp ys hy
+  exact leafOKR_sound as d sr p (List.all_eq_true.1 hl p hp) ys hy
+
+/-- **A campaign certificate on rational boxes**, split rule `sr` (`1`: format 4c). -/
+theorem proveCampaignR (as : List GAtom) (bs : List (ℚ × ℚ)) (d sr : Nat)
+    (passes : List (List PTree)) (ls : List (List KI × CLeaf))
+    (hc : campaignLeaves passes (boxes bs) = some ls) (hl : ls.all (leafOKR as d sr) = true)
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs :=
+  campaign_soundR as d sr passes (boxes bs) ls hc hl xs ⟨boxes_wf bs, RealFP.boxes_mem hxs⟩
+
 /-- `List.all` over a concatenation of groups (for generated proofs: one `native_decide` per
 group file). -/
 theorem all_append_of {α : Type} (f : α → Bool) (a b : List α) (ha : a.all f = true)

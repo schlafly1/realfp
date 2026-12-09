@@ -246,6 +246,17 @@ theorem proveV (as : List GAtom) (bs : List (ℚ × ℚ)) (d : Nat) (hex : Strin
   obtain ⟨j, a, hj, -, hh⟩ := checkV_sound as _ none _ xs (boxes_wf bs) (RealFP.boxes_mem hxs) h
   exact anyHolds_of_mem hj hh
 
+/-- **Format 4c** (`interval_grid (split := widest)`): `proveV` for a certificate decoded with the
+split rule `sr` (`splitVarR`; `sr = 1`: the widest variable, `splitVarW`). The same proof: the
+soundness of `checkV` does not depend on which variable a split node splits. CPU check only (the
+GPU axiom `gpu_check_trusted` covers `sr = 0` alone). -/
+theorem proveVR (as : List GAtom) (bs : List (ℚ × ℚ)) (d sr : Nat) (hex : String)
+    (h : checkGridV as d 0 hex none ((boxes bs).map toIC) sr = true)
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs := by
+  rw [checkGridV_eq (sr := sr)] at h
+  obtain ⟨j, a, hj, -, hh⟩ := checkV_sound as _ none _ xs (boxes_wf bs) (RealFP.boxes_mem hxs) h
+  exact anyHolds_of_mem hj hh
+
 /-- `proveV` from the **GPU** check (`gpuCheckV`, `RealFPGridNative/Gpu.lean`), through the
 axiom `gpu_check_trusted`: theorems using it show that axiom in `#print axioms`. -/
 theorem proveVGpu (as : List GAtom) (bs : List (ℚ × ℚ)) (d : Nat) (hex : String)

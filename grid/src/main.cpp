@@ -277,7 +277,7 @@ static int prove_v4(int argc, char **argv) {
   std::string bst = bs >= 0 ? ", leaf batches " + std::to_string(bs) + " s" : "";
   snprintf(info, sizeof info, "engine %s, %llu boxes evaluated, certificate %llu hex / %llu leaves "
            "(%llu centred, %llu second order; per disjunct [%s]), %llu monotonicity nodes",
-           engName.c_str(), (unsigned long long)st.boxes, (unsigned long long)hex.size(), (unsigned long long)st.leaves,
+           (engName + (P.sr == 1 ? "; format 4c (split widest)" : "")).c_str(), (unsigned long long)st.boxes, (unsigned long long)hex.size(), (unsigned long long)st.leaves,
            (unsigned long long)st.cen, (unsigned long long)st.q2, per.c_str(), (unsigned long long)st.mono);
   /* the certificate's comment has no timings, so the file is reproducible; they are printed only */
   char tim[128]; snprintf(tim, sizeof tim, ", %.3f s%s", t1 - t0, bst.c_str());

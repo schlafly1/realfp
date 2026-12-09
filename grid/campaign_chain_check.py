@@ -25,6 +25,35 @@ def f2b(x): return struct.unpack('<Q', struct.pack('<d', x))[0]
 def midF(lo, hi): return lo * 0.5 + hi * 0.5
 
 
+def split_var(d, l, env, sr=0):
+    """the checker's split variable on a float box (sr = 1, format 4c: the widest, ties to the
+    first in the rotation from l mod d)"""
+    i0 = l % d
+    if sr == 1:
+        best, bw = None, 0.0
+        for t in range(d):
+            q = (i0 + t) % d
+            if env[q][0] < env[q][1]:
+                w = env[q][1] - env[q][0]
+                if best is None: best, bw = q, w
+                elif bw < w: best, bw = q, w
+        return i0 if best is None else best
+    for t in range(d):
+        q = (i0 + t) % d
+        if env[q][0] < env[q][1]: return q
+    return i0
+
+
+def problem_head(toks):
+    """d, split rule (0 rotate, 1 widest: format 4c, a `splitrule widest` line) and the index of
+    the first `box` token of a version-4 problem (no `split` line: campaigns split every variable)"""
+    d = int(toks[3]); i = 4; sr = 0
+    if toks[i] == 'splitrule':
+        if toks[i + 1] not in ('rotate', 'widest'): raise ValueError('bad splitrule')
+        sr = 1 if toks[i + 1] == 'widest' else 0; i += 2
+    return d, sr, i
+
+
 def read_sealed(p, problems):
     raw = open(p, 'rb').read()
     i = raw.rfind(b'\n# sha256 ', 0, len(raw) - 1)
@@ -76,8 +105,8 @@ def main():
     ptext = open(os.path.join(cdir, 'problem.problem'), 'rb').read()
     if hashlib.sha256(ptext).hexdigest() != cfg.get('problem_sha256'): problems.append('problem.problem: SHA-256 differs from campaign.cfg')
     toks = [t for l in ptext.decode().splitlines() if not l.startswith('#') for t in l.split()]
-    d = int(toks[3])
-    dom = tuple(b2f(int(toks[5 + 3 * j + q], 16)) for j in range(d) for q in (0, 1))
+    d, sr, b0 = problem_head(toks)
+    dom = tuple(b2f(int(toks[b0 + 1 + 3 * j + q], 16)) for j in range(d) for q in (0, 1))
     K = int(cfg['depth0'])
 
     def walk(top, recs, l, env):
@@ -88,10 +117,7 @@ def main():
             b = bits[pos[0]] if pos[0] < len(bits) else None; pos[0] += 1
             if b is None: raise ValueError('top tree runs past its hex')
             if b == '1':
-                i0 = l % d; i = i0
-                for t in range(d):
-                    q = (i0 + t) % d
-                    if env[q][0] < env[q][1]: i = q; break
+                i = split_var(d, l, env, sr)
                 m = midF(env[i][0], env[i][1])
                 if m != m: raise ValueError('NaN split')
                 L = [list(x) for x in env]; L[i][1] = m

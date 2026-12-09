@@ -122,11 +122,7 @@ struct Walk {
     }
     return true;
   }
-  uint32_t split_var(uint32_t l, const double *env) const {
-    uint32_t i0 = l % ds;
-    for (uint32_t t = 0; t < ds; t++) { uint32_t i = (i0 + t) % ds; if (env[2 * i] < env[2 * i + 1]) return i; }
-    return i0;
-  }
+  uint32_t split_var(uint32_t l, const double *env) const { return rfg_split_var(P4 ? P4->sr : 0, ds, l, env); }
   /* format 4 (decV / checkV) */
   bool tree4(HexIn &h, int act, uint32_t l, double *env) {
     depth(l);
@@ -215,8 +211,7 @@ bool path_box(const Problem4 &P, const std::string &path, double *env, uint32_t 
   l = 0;
   for (char c : path) {
     if (c != '0' && c != '1') { err = "bad path"; return false; }
-    uint32_t i0 = l % ds, i = i0;
-    for (uint32_t t = 0; t < ds; t++) { uint32_t q = (i0 + t) % ds; if (env[2 * q] < env[2 * q + 1]) { i = q; break; } }
+    uint32_t i = rfg_split_var(P.sr, ds, l, env);   /* the checker's rule (format 4c: widest) */
     double m = midF_(env[2 * i], env[2 * i + 1]);
     if (m != m) { err = "NaN split point on the path"; return false; }
     if (c == '0') env[2 * i + 1] = m; else env[2 * i] = m;

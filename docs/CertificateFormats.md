@@ -273,6 +273,47 @@ var  = wOf(d) bits;   inc = 1 bit
 
 Soundness: `checkV_sound`, entry points `proveV` and `proveVGpu` (`RealFPGrid/DisjSound.lean`).
 
+### 2.6a Format 4c: widest split rule (prototype, branch `wip-format4c`)
+
+Format 4c is format 4 (§2.6) with **one** change: the decoder's split rule. The bit grammar,
+leaves, monotonicity nodes, parameters, `wOf`, `midF`, the preorder and the text container are
+those of format 4; a 4c certificate carries no extra bits.
+
+* **Rule** (`splitVarW` in `RealFPGridNative/Disj.lean`, `split_var` in `c/grid_tape.c`,
+  `rfg_split_var` in `grid/src/grid.hpp`). At depth `l`, over the split variables `i = (l mod ds
+  + t) mod ds`, `t = 0 … ds−1`, with `lo < hi`, take the one of **largest binary64 width**
+  `hi − lo` (computed in binary64, round to nearest). Ties, and any later candidate whose width
+  is not strictly larger (`bw < w` is false, e.g. a NaN), go to the first in that rotation order.
+  With no candidate (all `lo = hi`), `l mod ds`, as `splitVar`. Parameters (`x_ds … x_{d−1}`) are
+  never candidates. The split point is `midF` as in format 4.
+* **Where the rule is selected.** `interval_grid (split := widest)` (default `rotate`, i.e.
+  format 4). The problem file gets the line `splitrule widest` right after `d` / `split`
+  (`problemTextV … sr`); without it the problem text, its fnv key and every format 1–4
+  certificate are unchanged. `realfp-grid` reads the line (`Problem4.sr`) and its search and
+  `verify` use the same rule. An older `realfp-grid` rejects such a problem ("expected box"), and
+  the tactic falls back to its built-in search.
+* **Lean side.** `decV sr …`, `decodeGridV`, `checkGridVSpec`, `checkGridV` take `sr`
+  (`0` = format 4, `1` = 4c; default `0`). The C checker receives `d + 256·sr` and rejects
+  `sr > 1`. Soundness is untouched: `checkV` reads the split variable and point from the decoded
+  tree, so `checkV_sound` holds for any split rule; the entry point is
+  `proveVR as bs d sr hex` (`RealFPGrid/DisjSound.lean`).
+* **Checking.** CPU only (`native_decide`). The GPU checker rejects `sr ≠ 0`, and the GPU axiom
+  `gpu_check_trusted` is stated for `sr = 0` and is not used: `(check := gpu)` / `auto` with
+  `(split := widest)` checks on the CPU (with a note).
+* **Campaigns** accept 4c problems (`docs/Campaign.md`, "Format 4c campaigns"): chunk paths
+  and job sub-certificates use the widest rule; Lean `leafOKR … 1`, `proveCampaignR`.
+* **Not supported yet.** GPU checking of 4c.
+* **Why.** On a set of Flyspeck records (`docs/SplitExperiment.md`, branch `wip-splitexp`) the
+  widest rule needed 2.5× fewer tree nodes than rotation (geometric mean), up to 5× on
+  anisotropic boxes; e.g. `OXLZLEZ_6346351218_4_45` (d = 6): see the table below.
+
+| `OXLZLEZ_6346351218_4_45`, box (8 threads), `fast` CPU engine | rotate (format 4) | widest (4c) |
+|---|---|---|
+| boxes evaluated | 9,288,570 | 1,705,471 |
+| certificate (hex digits / leaves) | 4,619,500 / 4,619,199 | 827,774 / 827,720 |
+| tool search | 277.8 s | 56.6 s |
+| Lean check (`native_decide`, CPU; rerun from the certificate file) | 54.3 s | 8.9 s |
+
 ### 2.7 The text container
 
 **Single certificate file** (written by the tactic and by `realfp-grid prove`):
@@ -497,6 +538,8 @@ proof term and checked by a Lean function.
     certificate from an earlier version, and the fix is `rm` the cache file and re-search.
   * *A change in the split rule, the leaf encodings, `wOf`, `midF`, the preorder or the version
     numbers* would silently reinterpret every committed certificate. These are fixed.
+    (Format 4c, §2.6a, does not change the format-4 rule: it is selected by its own problem line
+    `splitrule widest`, so its certificates have a different key.)
 * **Rule.** Changing a certificate format (bit layout, split rule, problem-file grammar, header or
   trailer grammar, key computation) needs the maintainer's explicit approval, as does a version
   bump. New formats should get a new problem-file version number rather than reuse an old one.
