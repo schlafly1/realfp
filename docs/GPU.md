@@ -9,7 +9,8 @@ builds with or without CUDA; without CUDA it runs on all CPU cores.
 level. This page is the reference.
 
 Contents: [What it is](#what-it-is) · [When to use it](#when-to-use-it) ·
-[Trust](#trust-what-a-proof-depends-on) · [Install](#install) ·
+[Trust](#trust-what-a-proof-depends-on) · [Install](#install) (including
+[CUDA on Windows 11 + WSL](#installing-and-testing-cuda-on-windows-11-wsl)) ·
 [Workflow](#workflow) · [Showcases and timings](#showcases-and-timings) ·
 [Limitations](#limitations)
 
@@ -283,6 +284,135 @@ grid/build/realfp-grid info    # engines and GPU
   checker requires a little-endian host. macOS and native Windows were not tested; WSL is
   supported for the CPU build, and for the CUDA build when the Windows NVIDIA driver exposes
   `/usr/lib/wsl/lib/libcuda.so*`.
+
+### Installing and testing CUDA on Windows 11 (WSL)
+
+The steps above assume that `nvcc` is already installed. This section installs the CUDA toolkit
+inside WSL and checks that `realfp-grid` really uses the GPU. You need it only for the GPU
+engines; realfp and the CPU engines of `realfp-grid` work without CUDA.
+
+**1. Windows: the driver.** The Windows NVIDIA driver already gives WSL access to the GPU.
+**Never install a Linux NVIDIA driver inside WSL**; it can break GPU access there. In
+PowerShell, update WSL and check that it sees the GPU:
+
+```powershell
+wsl --update
+wsl -- nvidia-smi
+```
+
+The second command should list your NVIDIA GPU. If it does not, update the Windows NVIDIA
+driver first.
+
+**2. WSL Ubuntu: compilers and tools.** In the Ubuntu terminal:
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake git curl wget pkg-config
+```
+
+`grid/build.sh` itself needs only a C++17 compiler (`build-essential`); the other packages are
+for downloading and for other builds.
+
+**3. The CUDA toolkit**, from NVIDIA's WSL-Ubuntu repository. This repository installs the
+toolkit only, not a driver:
+
+```bash
+wget https://developer.download.nvidia.com/compute/cuda/repos/wsl-ubuntu/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb
+sudo apt update
+sudo apt install -y cuda-toolkit-12-9
+```
+
+The number is the CUDA version (12.9 on our WSL machine with an RTX 5090; the DGX Spark tests
+used CUDA 13.0). Another recent version works too; change `12-9` in the package name. *Alternative, without `sudo`:* put a CUDA
+toolkit in a folder of your own (for example under your home directory) and point the build at
+it with `CUDA=/path/to/cuda` (step 5). `grid/build.sh` looks for
+`nvcc` on `PATH` first, then in `$CUDA/bin`, where `CUDA` defaults to `$CUDA_HOME`, then
+`/usr/local/cuda`.
+
+**4. Paths.** Add to `~/.bashrc`, then open a new terminal (or run `source ~/.bashrc`):
+
+```bash
+export PATH=/usr/local/cuda/bin:$PATH
+```
+
+The `libcuda` gotcha: on WSL the CUDA driver library is in `/usr/lib/wsl/lib`, which linkers do
+not search by default, and it may be only `libcuda.so.1`, which `-lcuda` does not find.
+**`grid/build.sh` handles both by itself**: it searches `/usr/lib/wsl/lib` (then the toolkit
+`lib64`/`lib` and their `stubs`, then the system library directories), links `-l:libcuda.so.1`
+when there is no `libcuda.so`, and records the directory in the executable's rpath, so no
+`LIBRARY_PATH` / `LD_LIBRARY_PATH` setting is needed for `realfp-grid`. (`RFG_CUDA_LIBDIR`
+overrides the search.) The Lean side's opt-in GPU check loads `libcuda.so.1` and `libnvrtc` at
+run time with `dlopen`; for a toolkit outside `/usr/local/cuda`, `REALFP_NVRTC` can name the
+`libnvrtc` library.
+
+**5. Test.**
+
+```bash
+nvcc --version        # the toolkit, e.g. "release 12.9"
+nvidia-smi            # the GPU and the driver
+cd grid
+CUDA=/usr/local/cuda ./build.sh
+```
+
+The build's last line must be `built grid/build/realfp-grid (CPU + CUDA)`. If it says
+`(CPU only)`, `nvcc` was not found (see Troubleshooting below). Then:
+
+```bash
+build/realfp-grid info
+```
+
+With a usable GPU the output lists the GPU engines and the card, for example
+
+```
+realfp-grid 1
+engines: cpu-fp64, gpu-fp32, gpu-fp64
+gpu: NVIDIA GeForce RTX 5090 (… SMs, cc 12.0)
+```
+
+A CPU-only build prints `gpu: not built with CUDA (build.sh without nvcc)` instead.
+
+For a real GPU search, use a problem file of version 1–3 (first line `realfp-grid-problem 1`,
+`2` or `3`), such as the committed Nesbitt example:
+
+```bash
+build/realfp-grid prove tests/data/nesbitt.problem -o /tmp/nesbitt.cert --engine gpu
+```
+
+The `OK:` line names the engine: `engine gpu-fp32` (or `gpu-fp64` with `--engine gpu64`) means
+the GPU ran the search. If there is no usable GPU, this command stops with
+`realfp-grid: no usable GPU (engine gpu)` and exit code 4. **Format-4 problem files are not a
+good test**: for them `--engine gpu` silently uses the breadth-first search on CPU threads when
+there is no GPU (`engine cpu-fp64 (format 4, breadth-first, N threads)`). The tool's
+certificate is untrusted; Lean re-checks it.
+
+*Optional, the toolkit alone:* a minimal CUDA program,
+
+```bash
+printf '#include <cstdio>\n__global__ void hi() { printf("hello from the GPU\\n"); }\nint main() { hi<<<1, 1>>>(); return cudaDeviceSynchronize(); }\n' > /tmp/hi.cu
+nvcc -o /tmp/hi /tmp/hi.cu && /tmp/hi      # hello from the GPU
+```
+
+**GPU architecture.** You do not need to choose one. `grid/build.sh` compiles with
+`-arch="$ARCH"`, and `ARCH` defaults to `native` (the GPU in the machine); the tapes that the
+tool and the Lean GPU check compile at run time with NVRTC target the device's own compute
+capability. Set `ARCH` only to override, e.g. `ARCH=sm_89` (RTX 4080 SUPER) or `ARCH=sm_120`
+(RTX 5090).
+
+**Troubleshooting**
+
+* **A link error about `-lcuda`** (`cannot find -lcuda`, or `grid/build.sh: found nvcc but not
+  libcuda.so or libcuda.so.1`). The build did not see `/usr/lib/wsl/lib`. Update realfp, or
+  rebuild with `RFG_CUDA_LIBDIR=/usr/lib/wsl/lib`.
+* **The build says `(CPU only)`**, or `realfp-grid info` says `not built with CUDA`. `nvcc` was
+  not on `PATH` and not in `$CUDA/bin` when `build.sh` ran. Check `nvcc --version`, fix `PATH`
+  (step 4) or pass `CUDA=/path/to/cuda`, and rebuild. `NOGPU=1 ./build.sh` leaves the GPU out on
+  purpose.
+* **Forgotten WSL password** (`passwd: Authentication token manipulation error` when you try to
+  change it as your own user). Reset it from a root shell, which does not ask for the old
+  password. In PowerShell: `wsl -d Ubuntu -u root` (use your distribution's name from
+  `wsl -l -v`), then in that shell `passwd <user>` (`ls /home` lists the user names) and
+  `exit`. If it still fails, `mount -o remount,rw /` fixes a read-only root file system.
 
 ## Workflow
 

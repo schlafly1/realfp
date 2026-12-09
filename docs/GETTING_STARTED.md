@@ -106,6 +106,10 @@ Lean is many times slower on the Windows side of the file system.
 `code .`; VS Code then runs inside Linux, and you install the **Lean 4**
 extension there (VS Code offers "Install in WSL: Ubuntu").
 
+**3.5 NVIDIA GPU (optional).** You do not need a GPU for realfp. To use the GPU engines of
+the `realfp-grid` search tool, install the CUDA toolkit inside WSL and test it as described in
+[GPU.md: Installing and testing CUDA on Windows 11 (WSL)](GPU.md#installing-and-testing-cuda-on-windows-11-wsl).
+
 *Tested:* Windows 11 with WSL 2 + Ubuntu 24.04 on a 16-core AMD Ryzen 9 9950X
 (32 threads, 30 GB available to WSL): downloading Lean and Mathlib took about
 4 minutes, building realfp and an example about 75 seconds.
@@ -498,7 +502,9 @@ polynomial and Taylor bounds) take seconds. Details in [PURE_LEAN.md](PURE_LEAN.
 
 You do not need a GPU for realfp. If you have an NVIDIA GPU with CUDA, the opt-in
 `interval_grid` tactic and its `realfp-grid` search tool can prove some bounds that need
-billions of boxes. Without a GPU, they run on all your CPU cores. See [GPU.md](GPU.md).
+billions of boxes. Without a GPU, they run on all your CPU cores. See [GPU.md](GPU.md);
+for installing and testing CUDA in WSL, see
+[Installing and testing CUDA on Windows 11 (WSL)](GPU.md#installing-and-testing-cuda-on-windows-11-wsl).
 
 ---
 
