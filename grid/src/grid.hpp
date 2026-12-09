@@ -133,7 +133,8 @@ struct OptsV {
      0 rotate (splitVar, the only rule a certificate can use), 1 widest (absolute width),
      2 widest relative to the root box, 3 sens (max |grad_i| * width_i), 4 hybrid (sens, but the
      rotation's variable when its score is >= half the best), 5 trial (the variable whose
-     split gives the smallest worse-child goal excess). Rules != 0 build a tree that the format-4
+     split gives the smallest worse-child goal excess), 6 sens2 (sens with a non-finite gradient
+     bound replaced by the largest finite one among the candidates). Rules != 0 build a tree that the format-4
      checker cannot decode: prove refuses to write a certificate. */
   int splitRule = 0;
 };

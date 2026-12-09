@@ -163,7 +163,7 @@ static void usage() {
     "       realfp-grid prove PROBLEM -o CERT [--engine auto|fast|cpu|gpu|gpu32|gpu64|cpu-bfs] [--depth N]\n"
     "                         [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]\n"
     "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
-    "                         [--budget boxes|nodes] [--split-rule rotate|widest|widestrel|sens|hybrid|trial] (experimental:\n"
+    "                         [--budget boxes|nodes] [--split-rule rotate|widest|widestrel|sens|hybrid|trial|sens2] (experimental:\n"
     "                         statistics only; any rule but rotate writes no certificate)\n"
     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
     "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n"
@@ -213,10 +213,10 @@ static int prove_v4(int argc, char **argv) {
     else if (a == "--split-rule") {
       /* EXPERIMENTAL (docs/SplitExperiment.md): search statistics only */
       std::string r = val(); statsLine = true;
-      const char *names[] = {"rotate", "widest", "widestrel", "sens", "hybrid", "trial"};
+      const char *names[] = {"rotate", "widest", "widestrel", "sens", "hybrid", "trial", "sens2"};
       int k = -1;
-      for (int t = 0; t < 6; t++) if (r == names[t]) k = t;
-      if (k < 0) { fprintf(stderr, "realfp-grid: --split-rule rotate|widest|widestrel|sens|hybrid|trial\n"); return 2; }
+      for (int t = 0; t < 7; t++) if (r == names[t]) k = t;
+      if (k < 0) { fprintf(stderr, "realfp-grid: --split-rule rotate|widest|widestrel|sens|hybrid|trial|sens2\n"); return 2; }
       o.splitRule = k; ruleName = r;
     }
     else usage();

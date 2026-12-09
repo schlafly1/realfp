@@ -122,9 +122,17 @@ struct SearchV {
           sc[t] = -std::max(e1, e2);   /* larger score is better */
         }
       } else {
+        /* r == 6 (sens2): a non-finite gradient bound (a division by an interval around 0 gives
+           +inf) must not win every time: it is replaced by the largest finite bound among the
+           candidates (1 if none), so such variables are ranked by width like the others */
+        double fm = 0; bool anyf = false;
+        if (r == 6) for (uint32_t t = 0; t < nc; t++) { double g = bestMag[cand[t]]; if (g == g && g < __builtin_huge_val()) { fm = std::max(fm, g); anyf = true; } }
+        if (r == 6 && !anyf) fm = 1;
         for (uint32_t t = 0; t < nc; t++) {
           uint32_t i = cand[t]; double w = env[2 * i + 1] - env[2 * i];
-          double s = bestMag[i] * w;
+          double g = bestMag[i];
+          if (r == 6 && !(g == g && g < __builtin_huge_val())) g = fm;
+          double s = g * w;
           sc[t] = s == s ? s : __builtin_huge_val();
         }
         if (r == 4) {
