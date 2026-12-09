@@ -63,10 +63,80 @@ struct SearchV {
       return gl ? gl->load(std::memory_order_relaxed) >= glMax : (nodeBudget ? st.nodes : st.boxes) >= maxBoxes;
     }
   };
-  uint32_t split_var(uint32_t l, const double *env) const {
+  uint32_t split_var(uint32_t l, const double *env, int act = -1) const {
     uint32_t i0 = l % ds;
+    if (o.splitRule) return split_var_exp(l, env, act);
     for (uint32_t t = 0; t < ds; t++) { uint32_t i = (i0 + t) % ds; if (env[2 * i] < env[2 * i + 1]) return i; }
     return i0;
+  }
+  /* EXPERIMENTAL split rules (OptsV::splitRule != 0; search statistics only, no certificate).
+     Candidates: the split variables (i < ds) with lo < hi. Ties go to the first candidate in the
+     rotation's cyclic order from l mod ds. The atom used by sens / hybrid / trial is act inside a
+     restricted subtree, else the atom whose natural enclosure is closest to passing, measured
+     as excess / enclosure width. */
+  uint32_t split_var_exp(uint32_t l, const double *env, int act) const {
+    uint32_t i0 = l % ds;
+    uint32_t cand[RFG_MAXD], nc = 0;
+    for (uint32_t t = 0; t < ds; t++) { uint32_t i = (i0 + t) % ds; if (env[2 * i] < env[2 * i + 1]) cand[nc++] = i; }
+    if (nc == 0) return i0;
+    if (nc == 1) return cand[0];
+    double sc[RFG_MAXD];
+    int r = o.splitRule;
+    if (r == 1 || r == 2) {
+      for (uint32_t t = 0; t < nc; t++) {
+        uint32_t i = cand[t]; double w = env[2 * i + 1] - env[2 * i];
+        if (r == 2) { double w0 = P.hi[i] - P.lo[i]; w = w0 > 0 ? w / w0 : 0; }
+        sc[t] = w;
+      }
+    } else {
+      static thread_local std::vector<IVT<double>> R;
+      if (R.size() < nreg) R.resize(nreg);
+      /* the atom */
+      int j = act;
+      double mag[RFG_MAXD], bestMag[RFG_MAXD]; bool have = false;
+      if (j < 0) {
+        double bestG = __builtin_huge_val();
+        for (uint32_t t = 0; t < order.size(); t++) {
+          double flo, fhi;
+          if (!A[order[t]]->grad(env, R.data(), &flo, &fhi, mag)) continue;
+          double ex = A[order[t]]->upper() ? fhi - P.atoms[order[t]].c : P.atoms[order[t]].c - flo;
+          double g = ex / (fhi - flo);
+          if (!(g == g)) g = __builtin_huge_val();
+          if (!have || g < bestG) { bestG = g; j = (int)order[t]; memcpy(bestMag, mag, sizeof mag); have = true; }
+        }
+      } else {
+        double flo, fhi;
+        have = A[j]->grad(env, R.data(), &flo, &fhi, bestMag);
+      }
+      if (!have || j < 0) return cand[0];
+      if (r == 5) {
+        /* trial splits: the worse child's excess (centred enclosure when ord >= 1) */
+        int kind = P.ord[j] >= 1 ? 1 : 0;
+        double b[2 * RFG_MAXD];
+        memcpy(b, env, 16 * d);
+        for (uint32_t t = 0; t < nc; t++) {
+          uint32_t i = cand[t]; double lo = env[2 * i], hi = env[2 * i + 1], m = midF(lo, hi);
+          b[2 * i + 1] = m; double e1 = A[j]->excess(b, R.data(), kind);
+          b[2 * i + 1] = hi; b[2 * i] = m; double e2 = A[j]->excess(b, R.data(), kind);
+          b[2 * i] = lo;
+          sc[t] = -std::max(e1, e2);   /* larger score is better */
+        }
+      } else {
+        for (uint32_t t = 0; t < nc; t++) {
+          uint32_t i = cand[t]; double w = env[2 * i + 1] - env[2 * i];
+          double s = bestMag[i] * w;
+          sc[t] = s == s ? s : __builtin_huge_val();
+        }
+        if (r == 4) {
+          double mx = sc[0];
+          for (uint32_t t = 1; t < nc; t++) mx = std::max(mx, sc[t]);
+          if (sc[0] >= 0.5 * mx) return cand[0];
+        }
+      }
+    }
+    uint32_t bt = 0;
+    for (uint32_t t = 1; t < nc; t++) if (sc[t] > sc[bt]) bt = t;
+    return cand[bt];
   }
   void leaf(W &w, int b1, int b2, uint32_t j, int act) {
     w.bits.push(0); w.bits.push(b1); w.bits.push(b2);
@@ -121,6 +191,7 @@ struct SearchV {
     if (stop && stop->load(std::memory_order_relaxed)) return false;
     w.st.boxes++;
     if (!faceLim) w.st.nodes++;
+    if (l > w.st.maxl) w.st.maxl = l;
     if (w.gl && (!w.nodeBudget || !faceLim)) w.gl->fetch_add(1, std::memory_order_relaxed);
     uint32_t one = (uint32_t)act;
     const uint32_t *js = act >= 0 ? &one : order.data();
@@ -148,7 +219,7 @@ struct SearchV {
       return false;
     }
     {
-      uint32_t i = split_var(l, env);
+      uint32_t i = split_var(l, env, act);
       double lo = env[2 * i], hi = env[2 * i + 1], m = midF(lo, hi);
       if (isn_(m)) return false;
       w.bits.push(1);
@@ -243,7 +314,7 @@ static std::string to_hex(const Bits &b) {
 }
 
 static void add(StatsV &a, const StatsV &b) {
-  a.boxes += b.boxes; a.nodes += b.nodes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono; a.open += b.open;
+  a.boxes += b.boxes; a.nodes += b.nodes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono; a.open += b.open; a.maxl = std::max(a.maxl, b.maxl);
   /* tasks never started (the search stopped early) have empty statistics */
   for (size_t j = 0; j < a.perAtom.size() && j < b.perAtom.size(); j++) a.perAtom[j] += b.perAtom[j];
 }

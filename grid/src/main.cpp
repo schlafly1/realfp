@@ -163,6 +163,8 @@ static void usage() {
     "       realfp-grid prove PROBLEM -o CERT [--engine auto|fast|cpu|gpu|gpu32|gpu64|cpu-bfs] [--depth N]\n"
     "                         [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]\n"
     "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
+    "                         [--split-rule rotate|widest|widestrel|sens|hybrid|trial] (experimental:\n"
+    "                         statistics only; any rule but rotate writes no certificate)\n"
     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
     "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n"
     "       realfp-grid batch LIST [prove options]   (LIST lines: PROBLEM CERT [prove options]; '#' comments)\n"
@@ -193,6 +195,7 @@ static void print_box(const Problem &P, const double *b) {
 static int prove_v4(int argc, char **argv) {
   const char *pf = argv[2], *out = nullptr;
   OptsV o; std::string eng = "auto";
+  bool statsLine = false; std::string ruleName = "rotate";
   for (int i = 3; i < argc; i++) {
     std::string a = argv[i];
     auto val = [&]() -> const char * { if (i + 1 >= argc) usage(); return argv[++i]; };
@@ -206,6 +209,15 @@ static int prove_v4(int argc, char **argv) {
     else if (a == "--par") o.par = atoi(val());
     else if (a == "--cap") val();
     else if (a == "-v") o.verbose = true;
+    else if (a == "--split-rule") {
+      /* EXPERIMENTAL (docs/SplitExperiment.md): search statistics only */
+      std::string r = val(); statsLine = true;
+      const char *names[] = {"rotate", "widest", "widestrel", "sens", "hybrid", "trial"};
+      int k = -1;
+      for (int t = 0; t < 6; t++) if (r == names[t]) k = t;
+      if (k < 0) { fprintf(stderr, "realfp-grid: --split-rule rotate|widest|widestrel|sens|hybrid|trial\n"); return 2; }
+      o.splitRule = k; ruleName = r;
+    }
     else usage();
   }
   if (!out) usage();
@@ -259,6 +271,16 @@ static int prove_v4(int argc, char **argv) {
   } else
     r = bfs ? search_v4_bfs(P, o, eng != "cpu-bfs", hex, st, engName, bs) : search_v4(P, o, hex, st);
   double t1 = now();
+  if (statsLine)
+    printf("STATS rule=%s closed=%d boxes=%llu nodes=%llu leaves=%llu cen=%llu q2=%llu mono=%llu maxdepth=%u secs=%.3f engine=%s\n",
+           ruleName.c_str(), r == 0, (unsigned long long)st.boxes, (unsigned long long)st.nodes,
+           (unsigned long long)st.leaves, (unsigned long long)st.cen, (unsigned long long)st.q2,
+           (unsigned long long)st.mono, st.maxl, t1 - t0, engName.c_str());
+  if (o.splitRule != 0) {
+    /* an experimental rule's tree is not a format-4 certificate (the checker splits by splitVar) */
+    printf("%s: experimental --split-rule %s, no certificate written\n", r == 0 ? "CLOSED" : "OPEN", ruleName.c_str());
+    return r == 0 ? 0 : 1;
+  }
   if (r == 3) {
     /* exit 3: a GPU failure (as a CUDA error), not "no certificate" */
     printf("FAIL: GPU failure, no certificate (%s, %.3f s, %llu boxes evaluated); try --engine cpu or fast\n",

@@ -269,5 +269,30 @@ struct AtomCpu : AtomEval {
     if (isn_(D.lo) || isn_(D.hi)) return false;
     return inc ? 0.0 <= D.lo : D.hi <= 0.0;
   }
+  bool grad(const double *box, void *Rv, double *flo, double *fhi, double *mag) const override {
+    const Problem &P = E.P;
+    if (P.outs.size() < 1 + P.d) return false;
+    IVT<double> *R = (IVT<double> *)Rv;
+    uint32_t top = 0;
+    for (uint32_t j = 0; j <= P.d; j++) top = std::max(top, P.outs[j]);
+    IVT<double> X[RFG_MAXD];
+    for (uint32_t j = 0; j < P.d; j++) { X[j].lo = box[2 * j]; X[j].hi = box[2 * j + 1]; }
+    tape_eval<C64>(P.code.data(), top + 1, E.K.data(), X, P.d, R);
+    IVT<double> F = R[P.outs[0]];
+    *flo = F.lo; *fhi = F.hi;
+    for (uint32_t i = 0; i < P.d; i++) {
+      IVT<double> D = R[P.outs[1 + i]];
+      double m = std::max(std::fabs(D.lo), std::fabs(D.hi));
+      mag[i] = (isn_(D.lo) || isn_(D.hi) || isn_(m)) ? __builtin_huge_val() : m;
+    }
+    return true;
+  }
+  double excess(const double *box, void *Rv, int kind) const override {
+    IVT<double> F = kind ? E.cen1(box, 1, 0, (IVT<double> *)Rv) : E.eval1(box, 1, 0, (IVT<double> *)Rv);
+    if (isn_(F.lo) || isn_(F.hi)) return __builtin_huge_val();
+    double x = E.P.upper ? F.hi - E.P.c : E.P.c - F.lo;
+    return isn_(x) ? __builtin_huge_val() : x;
+  }
+  bool upper() const override { return E.P.upper; }
 };
 AtomEval *make_atom_cpu(const Problem &P) { return new AtomCpu(P); }

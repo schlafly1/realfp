@@ -104,6 +104,17 @@ struct AtomEval {
   virtual bool mono_ok(const double *box, uint32_t i, bool inc, void *R) const {
     int s = mono_sign(box, i, R); return inc ? s > 0 : s < 0;
   }
+  /* EXPERIMENTAL (--split-rule, search statistics only; never used for a certificate):
+     natural enclosure of f on the box -> flo, fhi, and mag[i] = max |d/dx_i f| over the box
+     (natural enclosure of the derivative register; +inf if NaN or unbounded), i < d.
+     false: not available (mag untouched). */
+  virtual bool grad(const double *box, void *R, double *flo, double *fhi, double *mag) const {
+    (void)box; (void)R; (void)flo; (void)fhi; (void)mag; return false;
+  }
+  /* EXPERIMENTAL: the goal excess of the natural (kind 0) or centred (kind 1) enclosure on the
+     box: fhi - c for f <= c, c - flo for c <= f (<= 0: the leaf test holds); +inf if NaN */
+  virtual double excess(const double *box, void *R, int kind) const { (void)box; (void)R; (void)kind; return __builtin_huge_val(); }
+  virtual bool upper() const { return true; }
 };
 AtomEval *make_atom_cpu(const Problem &P);
 
@@ -118,8 +129,15 @@ struct OptsV {
   /* nodeBudget: maxBoxes counts the depth-first tree's nodes only, so the boxes of monotonicity
      face searches (at most faceCap each) do not use up the budget (campaign `budget nodes`) */
   bool nodeBudget = false;
+  /* EXPERIMENTAL split-variable rule (docs/SplitExperiment.md), search statistics only:
+     0 rotate (splitVar, the only rule a certificate can use), 1 widest (absolute width),
+     2 widest relative to the root box, 3 sens (max |grad_i| * width_i), 4 hybrid (sens, but the
+     rotation's variable when its score is >= half the best), 5 trial (the variable whose
+     split gives the smallest worse-child goal excess). Rules != 0 build a tree that the format-4
+     checker cannot decode: prove refuses to write a certificate. */
+  int splitRule = 0;
 };
-struct StatsV { uint64_t boxes = 0, nodes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; std::vector<uint64_t> perAtom; };
+struct StatsV { uint64_t boxes = 0, nodes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; uint32_t maxl = 0; std::vector<uint64_t> perAtom; };
 /* 0: ok (hex set), 1: no certificate */
 int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);
 /* the same search's preorder bits: 0, 1, and 2 = open leaf (o.openLeaves; campaign.cpp) */
