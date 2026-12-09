@@ -625,8 +625,7 @@ finishing the search.
   anisotropic boxes ([CertificateFormats §2.6a](CertificateFormats.md)). On the four-squares
   pilot, a widest campaign closed all 4096 chunks in the first pass (23.2M leaves). The rotate
   campaign left 740 chunks open after 175.8M leaves (the two runs were on different machines).
-Widest certificates are checked on the CPU
-  in Lean; the GPU checker does not take them yet.
+  Widest certificates are checked on the CPU, or on the GPU with `(check := gpu)` / `auto`.
 * **Campaigns** ([Campaign.md](Campaign.md)) cut one big goal into chunks with their own box
   budgets. The chunks can be resumed and are checked one by one in Lean. Campaigns also accept
   the widest rule.
