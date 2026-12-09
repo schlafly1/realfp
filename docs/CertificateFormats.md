@@ -300,8 +300,9 @@ those of format 4; a 4c certificate carries no extra bits.
 * **Checking.** CPU only (`native_decide`). The GPU checker rejects `sr ≠ 0`, and the GPU axiom
   `gpu_check_trusted` is stated for `sr = 0` and is not used: `(check := gpu)` / `auto` with
   `(split := widest)` checks on the CPU (with a note).
-* **Not supported yet.** Campaigns (`campaign init` / `run` reject a `splitrule` line), GPU
-  checking of 4c.
+* **Campaigns** accept 4c problems (`docs/Campaign.md`, "Format 4c campaigns"): chunk paths
+  and job sub-certificates use the widest rule; Lean `leafOKR … 1`, `proveCampaignR`.
+* **Not supported yet.** GPU checking of 4c.
 * **Why.** On a set of Flyspeck records (`docs/SplitExperiment.md`, branch `wip-splitexp`) the
   widest rule needed 2.5× fewer tree nodes than rotation (geometric mean), up to 5× on
   anisotropic boxes; e.g. `OXLZLEZ_6346351218_4_45` (d = 6): see the table below.

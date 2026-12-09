@@ -11,7 +11,7 @@
      MANIFEST.sha256, manifest.tsv   written when the campaign is complete (campaign manifest)
 
    A chunk is named by a path: a string of 0/1 split choices from the problem box under the
-   checker's split rule (verify.cpp path_box); its depth is the length of the path. Pass 0 is all
+   checker's split rule (verify.cpp path_box; format 4c, `splitrule widest`: the widest rule); its depth is the length of the path. Pass 0 is all
    2^depth0 paths of length depth0 (in binary counting order). A chunk's file is a format-4 search
    from its root box with at most caps[p] boxes; boxes left over when the budget is used up are
    "open" leaves. Pass p+1 consists of, for each chunk of pass p in order and each of its open
@@ -116,7 +116,6 @@ static bool load_problem(const std::string &dir, const Cfg &c, Problem4 &P, std:
   if (sha256_hex(text.data(), text.size()) != c.problemSha) { err = "problem.problem: SHA-256 differs from campaign.cfg"; return false; }
   if (!read_problem4(pf.c_str(), P, err)) return false;
   if (P.ds != P.d) { err = "problems with parameters (a `split` line) are not supported by campaigns"; return false; }
-  if (P.sr != 0) { err = "format-4c problems (a `splitrule widest` line) are not supported by campaigns yet"; return false; }
   char h[32]; snprintf(h, sizeof h, "%016llx", (unsigned long long)P.fnv);
   if (c.problemFnv != h) { err = "problem.problem: fingerprint differs from campaign.cfg"; return false; }
   return true;
@@ -236,6 +235,7 @@ static int run_chunk(const std::string &dir, const Cfg &c, const Problem4 &P, ui
       /* the hex is padded with zero bits: cut the tree at its end below */
     } else { bits.assign(1, 2); st.open = 1; }
   }
+  if (P.sr == 1) engName += "; format 4c (split widest)";
   Conv C(bits, (uint32_t)P.atoms.size(), P.d);
   size_t e;
   if (!C.scan(0, -1, e)) { res.err = "internal: malformed search bits"; return 1; }
@@ -328,9 +328,6 @@ static int c_init(int argc, char **argv) {
   if (P.ds != P.d) {
     /* the Lean side of campaigns (RealFPGrid/Pass.lean) splits all d variables */
     fprintf(stderr, "campaign: problems with parameters (a `split` line) are not supported yet\n"); return 2;
-  }
-  if (P.sr != 0) {
-    fprintf(stderr, "campaign: format-4c problems (a `splitrule widest` line) are not supported yet\n"); return 2;
   }
   if (!read_file(pf, text)) { fprintf(stderr, "cannot read %s\n", pf.c_str()); return 2; }
   if (c.maxDepth <= 0) c.maxDepth = std::min(1000, 30 * (int)P.d);

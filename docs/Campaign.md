@@ -204,6 +204,16 @@ The Lean side (`RealFPGridNative/Campaign.lean`, `RealFPGrid/Pass.lean`,
 `RealFPGridExamples/CampaignDemo.lean` is a small example end to end (3 passes, 16 chunks, 14
 sub-certificates in 4 group files, `RealFPGridExamples/Campaign/`).
 
+**Format 4c campaigns** (`docs/CertificateFormats.md` §2.6a, branch `wip-format4c`). A problem
+with the line `splitrule widest` (`interval_grid (split := widest) (export := …)`) gives a
+campaign whose chunk paths, chunk trees and job sub-certificates all use the widest split rule
+(`rfg_split_var`; `path_box`, the search and `verify` agree). `campaign_lean.py` then reads the
+trees with the same rule and writes `ls.all (leafOKR as d 1)` and `proveCampaignR as bs d 1`
+(`RealFPGrid/Campaign.lean`: `leafOKR_sound`, `campaign_soundR`; the chunk trees carry explicit
+splits, so only the job checks depend on the rule). `campaign_chain_check.py` follows the rule
+too. Without the line every file is as before. Example: `rosen_widest` in
+`RealFPGridExamples/CampaignDemo.lean` (`RealFPGridExamples/CampaignW/`, 2 passes).
+
 Cost: the kernel's `rfl` for `chain` replays every split of every chunk tree; on the box this
 took about 23 s for 3920 chunks (4237 sub-certificates, `lse6` with tiny caps). Group files
 check in parallel.
