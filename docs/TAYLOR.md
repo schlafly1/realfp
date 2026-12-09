@@ -31,7 +31,7 @@ problem file). Without the tool the built-in Lean search (`searchGridT`) is used
 
 ## Design: untrusted search, checked leaves
 
-* **Certificate (format 2).** Preorder bits as in format 1, but a leaf takes two bits:
+* **Certificate (format 2)** (all formats: [CertificateFormats.md](CertificateFormats.md)). Preorder bits as in format 1, but a leaf takes two bits:
   `1` = split (variable `level mod d` at the binary64 midpoint), `00` = natural leaf,
   `01` = centred leaf. The centring is not in the certificate: every variable with
   `lo < hi` is centred at its midpoint, outermost variable first (`cenOf`). The search tool

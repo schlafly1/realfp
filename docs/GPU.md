@@ -36,7 +36,8 @@ The same few operations run on every box, which is the kind of work a GPU is goo
 
    A soundness theorem (`RealFP.Grid.prove_le`/`prove_ge`, in `RealFPGrid/Sound.lean`) turns
    a `true` result into `∀ x ∈ box, f x ≤ c` over `ℝ`. A wrong or forged certificate can only
-   make the check return `false`.
+   make the check return `false`. The exact certificate formats (bit layout, problem file,
+   header, cache key) are specified in [CertificateFormats.md](CertificateFormats.md).
 
 Three Lean libraries, all outside the default build:
 

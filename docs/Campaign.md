@@ -135,7 +135,7 @@ Directory layout:
 | `problem.problem` | the problem (and `problem.problem.lean.txt`, its Lean source, if the export wrote one) |
 | `LOCK` | `flock` of the single writer (`run`, `init`, `manifest`); released when the process dies |
 | `journal.jsonl` | one CRC'd JSON line per finished chunk (pass, index, path, SHA-256, counts, time, host): informational |
-| `pass<p>/<index>.chunk` | the chunk files, sealed, with `.sha256` sidecars |
+| `pass<p>/<index>.chunk` (index zero-padded to 8 digits) | the chunk files, sealed, with `.sha256` sidecars |
 | `bad/` | chunk files that failed validation, **moved** there (never deleted) and run again |
 | `manifest.tsv`, `MANIFEST.sha256` | written by `campaign manifest` when complete |
 
@@ -144,6 +144,9 @@ chunk file of the pass (seal, sidecar, fingerprint, root path and box, structure
 and runs only the missing or invalid ones. A `kill -9` at any point (also between a chunk file
 and its sidecar) loses at most the chunks in progress. The totals that `status` and `check`
 print are recomputed from the files by decoding, never read from the journal.
+
+The format-4 trees inside a chunk are specified in [CertificateFormats.md](CertificateFormats.md#2-grid-formats-1–4),
+the whole campaign layout in [its §3](CertificateFormats.md#3-campaign-files).
 
 **Chunk file** (format 4 container, sealed):
 

@@ -155,7 +155,9 @@ A real known only through an enclosure, such as Flyspeck's `hminus` (a root, ≈
 known to 13 digits), should not be a search variable: format 4 splits the variables in rotation,
 so a 7th variable of width 10⁻¹³ still costs one level in seven (each one doubles the tree). Mark it
 a **parameter**: its interval is used whole in every evaluation (natural and centred enclosures)
-and never split.
+and never split. (The natural enclosure uses the whole interval; a centred or second-order leaf
+centres a parameter at its midpoint like any other variable:
+[CertificateFormats.md §2.6](CertificateFormats.md#26-format-4-disjunctions-monotonicity-nodes-parameters-decv-checkv).)
 
 ```lean
 -- hminus as a bound variable with its enclosure:

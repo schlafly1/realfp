@@ -14,6 +14,7 @@
 - [Python package](PYTHON.md) — `pip install realfp==0.2.0` (PyPI), or install from GitHub for unreleased changes: numpy/cvxpy find the certificate, Lean checks it; bounds, roots and 128-bit, linear algebra, SOS, sums, integrals, eventual bounds, CLI; what `proved` means. [How releases are made](PYPI.md)
 - [Taylor-model leaves](TAYLOR.md) — centred-form and second-order Taylor-model leaves for `interval_grid`
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
+- [Certificate formats](CertificateFormats.md) — the exact bit layouts, problem files, headers, cache keys and campaign files of the `interval_grid` certificates (formats 1–4), the other certificate kinds, versioning and known limits
 - [Pure-Lean backend](PURE_LEAN.md) — build and run without a C compiler (native Windows); emulated directed rounding, speed, tests, trust
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI
 - [Philosophy](PHILOSOPHY.md) — design rationale
