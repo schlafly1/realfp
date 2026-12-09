@@ -1261,11 +1261,12 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
       lean_array_size(condss) != na || lean_sarray_size(meta) != 20 * na) return 0;
   /* d: the split variables (checkGridV's d); nv = env.length >= d: the box's variables, the last
      nv - d of them parameters (never split: decV only splits among the first d) */
-  /* bits 8..: the split rule (`checkGridVImpl` passes d + 256 * sr, sr <= 1); the GPU check is
-     trusted (gpu_check_trusted) for sr = 0 only, so it rejects format 4c */
+  /* bits 8..: the split rule (`checkGridVImpl` / `gpuCheckV` pass d + 256 * sr, sr <= 1: 0 the
+     rotation, 1 format 4c, the widest variable). The certificate walk (split_var, per box) is the
+     same on the CPU and GPU paths; the GPU only evaluates leaves */
   const uint32_t sr = d >> 8;
   d &= 255u;
-  if (sr > 1 || (gpu && sr != 0)) return 0;
+  if (sr > 1) return 0;
   size_t bsz = lean_sarray_size(box);
   if (bsz % 2 != 0) return 0;
   const uint32_t nv = (uint32_t)(bsz / 2);

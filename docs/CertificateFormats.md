@@ -273,7 +273,7 @@ var  = wOf(d) bits;   inc = 1 bit
 
 Soundness: `checkV_sound`, entry points `proveV` and `proveVGpu` (`RealFPGrid/DisjSound.lean`).
 
-### 2.6a Format 4c: widest split rule (prototype, branch `wip-format4c`)
+### 2.6a Format 4c: widest split rule
 
 Format 4c is format 4 (§2.6) with **one** change: the decoder's split rule. The bit grammar,
 leaves, monotonicity nodes, parameters, `wOf`, `midF`, the preorder and the text container are
@@ -297,12 +297,13 @@ those of format 4; a 4c certificate carries no extra bits.
   `sr > 1`. Soundness is untouched: `checkV` reads the split variable and point from the decoded
   tree, so `checkV_sound` holds for any split rule; the entry point is
   `proveVR as bs d sr hex` (`RealFPGrid/DisjSound.lean`).
-* **Checking.** CPU only (`native_decide`). The GPU checker rejects `sr ≠ 0`, and the GPU axiom
-  `gpu_check_trusted` is stated for `sr = 0` and is not used: `(check := gpu)` / `auto` with
-  `(split := widest)` checks on the CPU (with a note).
+* **Checking.** On the CPU (`native_decide`, `proveVR`), or on the GPU with `(check := gpu)`,
+  and with `(check := auto)` / `(fast := true)` for big certificates, as for format 4: `gpuCheckV
+  … sr`, proof `proveVGpuR as bs d sr hex`, axiom `gpu_check_trusted` (which takes `sr`;
+  `docs/GPU.md`). The GPU checker walks the certificate on the host with the same `split_var`
+  as the CPU checker (the GPU evaluates leaves only), so the rule needs no kernel change.
 * **Campaigns** accept 4c problems (`docs/Campaign.md`, "Format 4c campaigns"): chunk paths
   and job sub-certificates use the widest rule; Lean `leafOKR … 1`, `proveCampaignR`.
-* **Not supported yet.** GPU checking of 4c.
 * **Why.** On a set of Flyspeck records (`docs/SplitExperiment.md`, branch `wip-splitexp`) the
   widest rule needed 2.5× fewer tree nodes than rotation (geometric mean), up to 5× on
   anisotropic boxes; e.g. `OXLZLEZ_6346351218_4_45` (d = 6): see the table below.

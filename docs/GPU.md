@@ -119,7 +119,7 @@ to the C kernels, and are attached to the Lean specifications with `@[implemente
 path trusts the C kernel). Set `REALFP_NO_GPU=1`, or use the CPU names, to keep the GPU out of a
 proof; the CPU check then gives the same answer.
 
-### Opt-in GPU certificate check: `(check := gpu)` (format 4)
+### Opt-in GPU certificate check: `(check := gpu)` (format 4 and 4c)
 
 For very large format-4 certificates the CPU check dominates (Flyspeck 8293089898: 89.5M leaves,
 6 minutes on 8 x86 cores, 2 minutes on 20 Arm cores). `interval_grid … (check := gpu)` checks the certificate on the GPU instead:
@@ -128,11 +128,27 @@ disjunct whose expression uses only `+ − × ÷ neg pow sqrt abs inv atan acos`
 batches (other disjuncts, e.g. those with `matan`, second-order leaves and monotonicity nodes stay on the CPU). A single
 inequality with `(check := gpu)` is proved as a one-disjunct format-4 goal.
 
+**Format 4c** (`(split := widest)`, `docs/CertificateFormats.md` §2.6a) is checked on the GPU
+too: with `(check := gpu)`, and with `(check := auto)` / fast mode when the certificate is big.
+The split variable of each node is chosen on the host by the same `split_var` (`sr = 1`, the
+widest variable) as in the CPU checker; the kernel only evaluates leaves, so it is unchanged. The
+proof is `RealFP.Grid.proveVGpuR as bs d sr hex` (format 4: `proveVGpu`, unchanged).
+Measured 2026-12-09 on cyber1 (Windows 11 + WSL, RTX 5090, 32 threads; Lean 4.36.0, `lake lean`)
+on `OXLZLEZ_6346351218_4_45` with the widest rule (827,774 hex digits, 827,720 centred leaves,
+1.7M boxes): the tactic's check took 3.2 s on the CPU and 0.8 s on the GPU (1.6 s on the first
+run, including the NVRTC compile; all 827,720 leaves on the GPU in 32–33 batches, 0 redone on the
+CPU). The 8-core box without a GPU: 8.9 s. Four corrupted copies (one hex digit changed at 25%,
+50%, 75% and 99.9% of the certificate, sha256 trailer recomputed) were rejected by both checkers
+with the same `native_decide` error. `RFG_GPU_VERIFY=1` on `GpuCheckerTests.lean` (format 4 and
+4c, with mutants): 0 mismatches.
+
 **Trust model.** This mode *does* trust the GPU, and says so:
 
-* **Which axiom shows it.** The proof is `RealFP.Grid.proveVGpu`, which uses the axiom
-  **`RealFP.Grid.gpu_check_trusted`** (`RealFPMathlib/RealFPGridNative/Gpu.lean`):
-  `gpuCheckV as d l0 hex act env = true → checkGridVSpec as d l0 hex act env = true`. Every theorem
+* **Which axiom shows it.** The proof is `RealFP.Grid.proveVGpu` (format 4c: `proveVGpuR`),
+  which uses the axiom **`RealFP.Grid.gpu_check_trusted`**
+  (`RealFPMathlib/RealFPGridNative/Gpu.lean`): for the split rule `sr` (0 the rotation, 1 the
+  widest variable; `gpuCheckV` returns `false` for `sr > 1`),
+  `gpuCheckV as d l0 hex act env sr = true → checkGridVSpec as d l0 hex act env sr = true`. Every theorem
   proved with `(check := gpu)` lists it in `#print axioms` (next to the `native_decide` axiom that
   records running `gpuCheckV`). Theorems proved without the option never use it: the axiom audit
   shows it only on the opt-in examples.
