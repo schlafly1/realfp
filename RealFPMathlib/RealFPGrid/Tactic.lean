@@ -47,7 +47,7 @@ never split; the certificate's `d` counts the other variables (`docs/Flyspeck.md
 
 `(check := gpu)` (format 4; a single inequality switches to format 4; `(check := auto)`: see fast
 mode below) checks the certificate with
-the opt-in GPU checker: proof `RealFP.Grid.proveVGpu`, which uses the **axiom**
+the opt-in GPU checker: proof `RealFP.Grid.proveVGpu` (`proveVGpuR` with `(split := widest)`), which uses the **axiom**
 `RealFP.Grid.gpu_check_trusted` (GPU arithmetic is trusted; `#print axioms` shows it). Without a
 usable GPU the same check runs on the CPU. Default `(check := cpu)`: `native_decide` only.
 
@@ -118,8 +118,8 @@ structure GCfg where
   params : Array Name := #[]
   /-- `(split := widest)`: **format 4c**, the split variable of every split node is the widest
   one of the box (`RealFP.Grid.splitVarW`) instead of the rotation (`(split := rotate)`, the
-  default); no bits are added to the certificate. Format 4 only; checked on the CPU (the GPU
-  check's axiom covers the rotation only). Proof `RealFP.Grid.proveVR`. -/
+  default); no bits are added to the certificate. Format 4 only. Proof `RealFP.Grid.proveVR`, or
+  `RealFP.Grid.proveVGpuR` with the GPU check (`check`). -/
   split : Nat := 0
 
 declare_syntax_cat gridOpt
@@ -643,14 +643,12 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   let check ← if cfg.check == `auto then
       (do pure (if hex.length ≥ cfg.gpuMinHex && !cfg.noGpu && (← gpuUsable) then `gpu else `cpu))
     else pure cfg.check
-  -- format 4c: the GPU check (axiom gpu_check_trusted) covers the rotation only: always the CPU
-  if cfg.split != 0 && check == `gpu then
-    logInfo m!"interval_grid: (split := widest) certificates are checked on the CPU (the GPU check covers the rotation only)"
-  let check := if cfg.split != 0 then `cpu else check
   RealFP.requireNative
   withCurrHeartbeats do
+  -- format 4c (`(split := widest)`): `proveVR` / `proveVGpuR` with the split rule
   let lem := if cfg.split != 0 then
-      mkAppN (mkConst ``RealFP.Grid.proveVR) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
+      let lemName := if check == `gpu then ``RealFP.Grid.proveVGpuR else ``RealFP.Grid.proveVR
+      mkAppN (mkConst lemName) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
     else
       let lemName := if check == `gpu then ``RealFP.Grid.proveVGpu else ``RealFP.Grid.proveV
       mkAppN (mkConst lemName) #[asLE, bsE, toExpr ds, mkStrLit hex]

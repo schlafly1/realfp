@@ -14,7 +14,7 @@ import RealFPGridExamples.SplitWidest
 /-! Axiom audit of the grid libraries (`RealFPGridNative`, `RealFPGrid`, `RealFPGridExamples`):
 every theorem declared in them may use only `propext`, `Classical.choice`, `Quot.sound` and
 `native_decide` axioms, except that the GPU axiom `RealFP.Grid.gpu_check_trusted` is allowed in
-`RealFP.Grid.proveVGpu`, `RealFP.Grid.GpuExamples.*` (the opt-in `(check := gpu)` proofs) and
+`RealFP.Grid.proveVGpu`, `RealFP.Grid.proveVGpuR`, `RealFP.Grid.GpuExamples.*` (the opt-in `(check := gpu)` proofs) and
 `RealFP.Grid.FastExamples.gpu_*` (`(check := auto)` on a machine with a GPU) only. `sorryAx` is never allowed. The build fails otherwise. -/
 
 open Lean Elab Command
@@ -44,7 +44,7 @@ elab "#grid_audit_axioms" : command => do
     let ax ← liftCoreM <| collectAxioms n
     let extra := ax.toList.filter fun a => !standard.contains a
     if extra.any isNative then nNative := nNative + 1
-    let gpuOK := n == ``RealFP.Grid.proveVGpu || (`RealFP.Grid.GpuExamples).isPrefixOf n ||
+    let gpuOK := n == ``RealFP.Grid.proveVGpu || n == ``RealFP.Grid.proveVGpuR || (`RealFP.Grid.GpuExamples).isPrefixOf n ||
       ((`RealFP.Grid.FastExamples).isPrefixOf n && n.getString!.startsWith "gpu_")
     if extra.contains ``RealFP.Grid.gpu_check_trusted then gpu := gpu.push n
     let disallowed := extra.filter fun a => !(isNative a || (gpuOK && a == ``RealFP.Grid.gpu_check_trusted))

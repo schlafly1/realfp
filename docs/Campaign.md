@@ -204,7 +204,7 @@ The Lean side (`RealFPGridNative/Campaign.lean`, `RealFPGrid/Pass.lean`,
 `RealFPGridExamples/CampaignDemo.lean` is a small example end to end (3 passes, 16 chunks, 14
 sub-certificates in 4 group files, `RealFPGridExamples/Campaign/`).
 
-**Format 4c campaigns** (`docs/CertificateFormats.md` §2.6a, branch `wip-format4c`). A problem
+**Format 4c campaigns** (`docs/CertificateFormats.md` §2.6a). A problem
 with the line `splitrule widest` (`interval_grid (split := widest) (export := …)`) gives a
 campaign whose chunk paths, chunk trees and job sub-certificates all use the widest split rule
 (`rfg_split_var`; `path_box`, the search and `verify` agree). `campaign_lean.py` then reads the

@@ -25,4 +25,9 @@ theorem atan_cpu : ∀ x ∈ Set.Icc (0 : ℝ) 1, ∀ y ∈ Set.Icc (0 : ℝ) 1,
     Real.arctan (x * y) ≤ 8 / 10 := by
   interval_grid (tool := none) (mono := true)
 
+/-- Format 4c (`(split := widest)`) checked on the GPU (`proveVGpuR`). -/
+theorem skew_gpu_widest : ∀ x ∈ Set.Icc (0 : ℝ) 4, ∀ y ∈ Set.Icc (0 : ℝ) 1,
+    Real.arctan (x * y / 4) ≤ 8 / 10 := by
+  interval_grid (tool := none) (check := gpu) (split := widest)
+
 end RealFP.Grid.GpuExamples
