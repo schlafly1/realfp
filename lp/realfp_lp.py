@@ -774,9 +774,56 @@ def lpf_cert_text(sense, y, bound) -> str:
             + " ".join(float_hex(t) for t in y) + "\n")
 
 
+def parse_lpf_cert(txt):
+    """(sense, bound or None, y floats) of a `realfp-lpf-cert 1` text."""
+    sense, bound, y = None, None, None
+    for line in txt.splitlines():
+        w = line.split("#")[0].split()
+        if not w:
+            continue
+        if w[0] == "sense":
+            sense = w[1]
+        elif w[0] == "bound":
+            bound = num(w[1])
+        elif w[0] == "y":
+            y = [struct.unpack(">d", bytes.fromhex(h))[0] for h in w[1:]]
+    if y is None:
+        raise SystemExit("realfp-lp: certificate has no `y` line")
+    return sense, bound, y
+
+
+def verify_float(d: LPData, cert_txt, sense=None, bound=None):
+    """Re-check a float certificate with the outward-rounded Neumaier–Shcherbina bound
+    (`ns_bound`, a superset of Lean's directed-rounding enclosure: Lean's bound is <= ours).
+    Returns (ok, certified bound as float, reason). A pre-check; Lean is the judge."""
+    csense, cbound, y = parse_lpf_cert(cert_txt)
+    sense = sense or csense or "le"
+    if len(y) != len(d.rows):
+        return False, None, f"{len(y)} multipliers for {len(d.rows)} rows"
+    for (e, _, _), t in zip(d.rows, y):
+        if not math.isfinite(t) or (not e and t < 0):
+            return False, None, "a multiplier is not finite, or negative on a <= row"
+    obj = [(j, -a) for j, a in d.obj] if sense == "ge" else ([] if sense == "inf" else d.obj)
+    b = ns_bound(d, y, obj=obj)
+    if not math.isfinite(b):
+        return False, None, "the bound is not finite"
+    if sense == "inf":
+        return b < 0, b, "" if b < 0 else "the Farkas value is not negative"
+    cert = -b if sense == "ge" else b       # >= the max, resp. <= the min
+    want = bound if bound is not None else cbound
+    if want is None:
+        return True, cert, ""
+    ok = F(cert) >= want if sense == "ge" else F(cert) <= want
+    return ok, cert, "" if ok else f"certified bound {cert:.12g} misses {float(want):.12g}"
+
+
 def main_float(args) -> int:
     txt = sys.stdin.read() if args.problem == "-" else open(args.problem).read()
     d = parse_data(txt)
+    if args.check:
+        ok, b, why = verify_float(d, open(args.check).read(), args.sense if args.sense != "le" else None)
+        print(f"realfp-lp: ok: certified bound {b:.12g}" if ok else f"realfp-lp: REJECTED: {why}")
+        return 0 if ok else 1
     try:
         status, y, bound = float_certificate(d, args.sense, args.solver)
     except (NoCertificate, SimplexFail) as e:
@@ -803,6 +850,8 @@ def main(argv=None):
     ap.add_argument("-o", "--output", help="write the certificate here (default stdout)")
     ap.add_argument("--sense", choices=["le", "ge", "inf"], default="le",
                     help="float mode: upper bound (le), lower bound (ge), or infeasibility (inf)")
+    ap.add_argument("--check", metavar="CERT", help="do not search: re-check this certificate file "
+                    "(float: outward-rounded bound; exact: the Lean check in rationals)")
     ap.add_argument("--solver", choices=["auto", "highs", "simplex"], default="auto",
                     help="float mode: HiGHS via scipy (auto: when installed) or the built-in simplex")
     args = ap.parse_args(argv)
@@ -813,6 +862,11 @@ def main(argv=None):
             return main_float(args)
     txt = sys.stdin.read() if args.problem == "-" else open(args.problem).read()
     p = parse_problem(txt)
+    if args.check:
+        ys = [num(t) for t in open(args.check).read().split("y", 1)[1].split()]
+        ok = len(ys) == len(p.rows) and check(p, ys)
+        print(f"realfp-lp: {'ok' if ok else 'REJECTED'}")
+        return 0 if ok else 1
     try:
         y = find_certificate(p)
     except NoCertificate as e:

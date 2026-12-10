@@ -19,11 +19,17 @@ using `⟨Z − λI, X⟩ ≥ 0` for two PSD matrices (spectral theorem). A solv
 slightly indefinite; the `λ` term pays for that rigorously. Lower bounds use `−C`;
 infeasibility uses `C = 0` and a negative bound (a Farkas certificate).
 
-Contents: [Usage](#usage) · [Data format](#data-format) · [Certificates](#certificates) ·
-[Theorems](#theorems) · [The tool](#the-tool) · [Polynomial bounds (SOS)](#polynomial-and-quadratic-form-bounds) ·
+The workflow is that of the LP certificates ([LP.md](LP.md)): an untrusted solver finds the
+multipliers, Lean checks them. A wrong certificate is rejected, never a wrong theorem.
+
+Contents: [Quick start](#usage) · [Exact or float?](#exact-or-float) · [Certificate workflow](#certificate-workflow) ·
+[Data format](#data-format) · [Certificates](#certificates) · [Theorems](#theorems) ·
+[The tool](#the-tool) · [Python](#python) · [Polynomial bounds (SOS)](#polynomial-and-quadratic-form-bounds) ·
 [Examples and timings](#examples-and-timings) · [Trust](#trust) · [Limitations](#limitations)
 
 ## Usage
+
+Quick start (the tool needs `numpy`, `cvxpy` and `clarabel`; see [The tool](#the-tool)):
 
 ```lean
 import RealFPMathlib.SDP.Tactic
@@ -60,6 +66,37 @@ exists, else the tool runs and writes it; `(cert := "…")` inline certificate t
 no `cert` — run the tool each time; `(float := true | false)` — force the float or exact
 checker (default: exact for `n ≤ 6`, float above; an existing certificate's header decides);
 `(timing := true)`, `(quiet := true)`.
+
+## Exact or float?
+
+| | **exact** (`realfp-sdp-cert 1`) | **float** (`realfp-sdpf-cert 1`) |
+|---|---|---|
+| certificate | rational `y`, `λ` (tool `--exact`) | binary64 `y`, `λ` as hex |
+| check | `decide +kernel` on `checkQ` (exact `LDLᵀ` congruence): standard axioms only | `native_decide` on `checkF` (interval `Z`, interval Cholesky): adds the compiler-trust axiom |
+| size | `n ≲ 10` (rational `LDLᵀ` growth; the tool's rounding must keep `Z − λI` positive definite) | `n` in the low hundreds (100 × 100: about 1 s) |
+| bound | rounded-rational, a few digits looser than the optimum | the same, plus ≈10⁻⁸·‖Z‖ from `λ` |
+
+The tactic chooses exact for `n ≤ 6` and float above; `(float := true | false)` overrides it, and
+an existing certificate's header (`realfp-sdp-cert` / `realfp-sdpf-cert`) decides which checker
+runs. For the exact path give the data as a structure literal (or the Python
+`SDP.lean()` output) so the kernel can evaluate it: `parse "…"` of a string is opaque to the
+kernel, and the tactic then checks the same exact certificate with `native_decide` and says so.
+
+## Certificate workflow
+
+1. `realfp_sdp (cert := "name.cert")`: if the file exists it is checked; otherwise the tool runs
+   once and writes it (path relative to the Lean file). Commit the file.
+2. `realfp_sdp` with no `cert`: the tool runs at every elaboration and logs what it used.
+3. Inline `realfp_sdp (cert := "realfp-sdpf-cert 1\nlambda …\ny …")`: self-contained, no tool.
+4. Offline: `python sdp/realfp_sdp.py data.sdp [--sense le|ge|inf] [--exact] -o name.cert`, and
+   `--check name.cert` to re-check a certificate in exact arithmetic without Lean.
+5. From Python: `realfp.SDP(...).prove()` ([PYTHON.md](PYTHON.md#linear-and-semidefinite-programs-lp-sdp)).
+
+Environment: `REALFP_SDP` (the tool: `sdp/realfp_sdp.py` or a program; default `realfp-sdp` on
+`PATH`, then `sdp/realfp_sdp.py` of the checkout) and `REALFP_SDP_PYTHON` (the Python that runs
+it, falling back to `REALFP_SOS_PYTHON`, then `python3`; it needs numpy, cvxpy, clarabel, e.g. the
+SOS environment). When the tool is missing, cannot start, or lacks a module, the tactic's error
+names these variables and the missing module.
 
 ## Data format
 
@@ -131,6 +168,21 @@ It solves the dual `min bᵀy` s.t. `Σ yᵢAᵢ − C ⪰ 0`, sets `λ = λ_min
 `sdp/realfp_sdp.py` next to the package; the Python is `$REALFP_SDP_PYTHON`, else
 `$REALFP_SOS_PYTHON`, else `python3`. Tests: `sdp/test_tool.sh`.
 
+## Python
+
+```python
+import realfp
+sdp = realfp.SDP.maxcut(5, [(i, (i + 1) % 5) for i in range(5)])
+cert = sdp.certificate()           # exact=True for rationals
+sdp.verify(cert).ok                # exact rational re-check in Python
+print(sdp.lean(cert))              # complete Lean file
+sdp.prove(cert).proved             # Lean decides
+```
+
+`realfp.SDP.from_matrices(C, [A1, …], [b1, …], kinds=[…])` takes numpy / scipy.sparse symmetric
+matrices; `realfp sdp data.sdp --prove` is the command line. Details in
+[PYTHON.md](PYTHON.md#linear-and-semidefinite-programs-lp-sdp).
+
 ## Polynomial and quadratic-form bounds
 
 Polynomial lower bounds `p ≥ γ` are Gram-matrix SDPs (`p − γ = mᵀQm`, `Q ⪰ 0`); realfp
@@ -166,9 +218,15 @@ variable); the check is dominated by the interval Cholesky (`O(n³)`).
 
 ## Trust
 
-The exact checker is kernel-checked (standard axioms). The float checker needs `native_decide`
-(compiler + the interval C kernels behind `Interval64`), like the float LP check; the
-soundness theorems themselves use standard axioms only. The tool is never trusted.
+* The **exact** checker (`checkQ`, `decide +kernel`) and every theorem in [the table](#theorems)
+  use only `propext`, `Classical.choice`, `Quot.sound`; there is no `sorry`.
+* The **float** checker (`checkF`) computes on `Float`/`FloatArray`, which the kernel cannot
+  reduce: applications close `checkF … = true` by `native_decide` (compiler + the interval C
+  kernels behind `Interval64`, like the float LP check) and so depend on that proof's compiler-trust
+  axiom. The axiom audits allow this only under `RealFP.Examples`.
+* The tool, the Python wrappers and the tactic's pre-check are never trusted; a wrong certificate
+  is rejected by the check (`Tests/SDPTest.lean`).
+
 See [SOUNDNESS.md](SOUNDNESS.md).
 
 ## Limitations

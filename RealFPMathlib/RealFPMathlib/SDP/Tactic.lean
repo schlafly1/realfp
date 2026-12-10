@@ -81,19 +81,15 @@ def findTool : IO (Option (String × Array String)) := do
   return none
 
 def runTool (data : String) (sense : Sense) (exact : Bool) : MetaM String := do
-  let some (cmd, pre) ← findTool | throwError
-    "realfp_sdp: no certificate given and the realfp-sdp tool was not found (set REALFP_SDP, \
-     or give (cert := …)); see docs/SDP.md"
+  let some (cmd, pre) ← findTool | do
+    RealFP.LP.Tac.toolMissing "realfp_sdp" "REALFP_SDP" "REALFP_SDP_PYTHON" "realfp-sdp"
+      "sdp/realfp_sdp.py"
+    return ""
   let (h, path) ← IO.FS.createTempFile
   h.putStr data; h.flush
-  let out ← IO.Process.output
-    { cmd := cmd, args := pre ++ #[path.toString, "--sense", sense.toolArg] ++
-        (if exact then #["--exact"] else #[]) }
-  IO.FS.removeFile path
-  if out.exitCode != 0 then
-    let msg := out.stderr.trimAscii.toString
-    throwError "realfp_sdp: {if msg.startsWith "realfp-sdp: " then msg.drop 12 else msg}"
-  return out.stdout
+  try RealFP.LP.Tac.runProc "realfp_sdp" "REALFP_SDP" "REALFP_SDP_PYTHON" cmd
+        (pre ++ #[path.toString, "--sense", sense.toolArg] ++ (if exact then #["--exact"] else #[]))
+  finally IO.FS.removeFile path
 
 unsafe def evalRatSDPUnsafe (D : Expr) : MetaM RatSDP := evalExpr RatSDP (mkConst ``RatSDP) D
 @[implemented_by evalRatSDPUnsafe] opaque evalRatSDP (D : Expr) : MetaM RatSDP

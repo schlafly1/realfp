@@ -231,18 +231,39 @@ def findTool : IO (Option (String × Array String)) := do
       if ← p.pathExists then return some (py, #[p.toString])
   return none
 
-def runTool (problem : String) (args : Array String := #[]) : MetaM String := do
-  let some (cmd, pre) ← findTool | throwError
-    "realfp_lp: no certificate given and the realfp-lp tool was not found (set REALFP_LP, \
-     or give (cert := …)); see docs/LP.md"
-  let (h, path) ← IO.FS.createTempFile
-  h.putStr problem; h.flush
-  let out ← IO.Process.output { cmd := cmd, args := pre ++ #[path.toString] ++ args }
-  IO.FS.removeFile path
+/-- Run a search tool; friendly errors when the program cannot start or a Python module is
+missing. `who` is the tactic name, `toolEnv`/`pyEnv` the environment variables that select the
+tool and its Python (named in the messages). -/
+def runProc (who toolEnv pyEnv : String) (cmd : String) (args : Array String) : MetaM String := do
+  let out ← try IO.Process.output { cmd := cmd, args := args }
+    catch e => throwError "{who}: could not run `{cmd}` ({e.toMessageData}). Set {pyEnv} to a Python 3 \
+      that can run the tool (default `python3`), or give (cert := …)"
   if out.exitCode != 0 then
     let msg := out.stderr.trimAscii.toString
-    throwError "realfp_lp: {if msg.startsWith "realfp-lp: " then msg.drop 11 else msg}"
+    let pre := who.replace "realfp_" "realfp-" ++ ": "
+    let msg := if msg.startsWith pre then (msg.drop pre.length).toString else msg
+    let hint := if (msg.splitOn "No module named").length > 1 then
+        s!" (install the missing package, or set {pyEnv} to a Python that has it)"
+      else if (msg.splitOn "could not execute").length > 1 then
+        s!" (the program `{cmd}` could not be started: set {pyEnv} to a Python 3 that can run the \
+          tool, default `python3`; or give (cert := …))"
+      else ""
+    throwError "{who}: {msg}{hint}"
   return out.stdout
+
+def toolMissing (who toolEnv pyEnv tool script : String) : MetaM Unit :=
+  throwError "{who}: no certificate given and the {tool} tool was not found. Set {toolEnv} to \
+    {script} (and {pyEnv} to the Python 3 that runs it, default `python3`), or put `{tool}` on \
+    PATH, or give (cert := …); see docs/{if who == "realfp_sdp" then "SDP" else "LP"}.md"
+
+def runTool (problem : String) (args : Array String := #[]) : MetaM String := do
+  let some (cmd, pre) ← findTool | do
+    toolMissing "realfp_lp" "REALFP_LP" "REALFP_LP_PYTHON" "realfp-lp" "lp/realfp_lp.py"
+    return ""
+  let (h, path) ← IO.FS.createTempFile
+  h.putStr problem; h.flush
+  try runProc "realfp_lp" "REALFP_LP" "REALFP_LP_PYTHON" cmd (pre ++ #[path.toString] ++ args)
+  finally IO.FS.removeFile path
 
 /-! ### The tactic -/
 

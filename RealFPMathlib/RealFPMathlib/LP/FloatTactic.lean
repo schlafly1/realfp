@@ -70,18 +70,14 @@ def goalShape? (tgt : Expr) : MetaM (Option (Expr × Sense × Option Expr)) := d
 
 /-- Run the tool on LP data with `--sense`; returns the certificate text. -/
 def runToolF (data : String) (sense : Sense) : MetaM String := do
-  let some (cmd, pre) ← RealFP.LP.Tac.findTool | throwError
-    "realfp_lp: no certificate given and the realfp-lp tool was not found (set REALFP_LP, \
-     or give (cert := …)); see docs/LP.md"
+  let some (cmd, pre) ← RealFP.LP.Tac.findTool | do
+    RealFP.LP.Tac.toolMissing "realfp_lp" "REALFP_LP" "REALFP_LP_PYTHON" "realfp-lp" "lp/realfp_lp.py"
+    return ""
   let (h, path) ← IO.FS.createTempFile
   h.putStr data; h.flush
-  let out ← IO.Process.output
-    { cmd := cmd, args := pre ++ #[path.toString, "--sense", sense.toolArg] }
-  IO.FS.removeFile path
-  if out.exitCode != 0 then
-    let msg := out.stderr.trimAscii.toString
-    throwError "realfp_lp: {if msg.startsWith "realfp-lp: " then msg.drop 11 else msg}"
-  return out.stdout
+  try RealFP.LP.Tac.runProc "realfp_lp" "REALFP_LP" "REALFP_LP_PYTHON" cmd
+        (pre ++ #[path.toString, "--sense", sense.toolArg])
+  finally IO.FS.removeFile path
 
 unsafe def evalRatLPUnsafe (D : Expr) : MetaM RatLP := evalExpr RatLP (mkConst ``RatLP) D
 @[implemented_by evalRatLPUnsafe] opaque evalRatLP (D : Expr) : MetaM RatLP

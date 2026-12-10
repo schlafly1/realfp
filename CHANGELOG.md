@@ -6,51 +6,54 @@ between minor versions.
 
 ## Unreleased
 
-- **Exact LP certificates** ([docs/LP.md](docs/LP.md), phase 1): `realfp_lp` proves linear
-  inequalities (`≤ < ≥ > =`, `False`, `¬`, `≠`) over `ℝ` from linear hypotheses by weak duality or
-  Farkas, with rational multipliers checked by `decide +kernel` (standard axioms only). Matrix-form
-  theorems `le_of_dual`, `lt_of_dual`, `le_of_dual_nonneg`, `le_of_dual_eq`,
-  `not_feasible_of_farkas`, `isGreatest_of_dual`, and `le_of_checkM` for concrete rational data.
-  `RealFPLPNative` (Mathlib-free, precompiled check), `RealFPMathlib/LP/{Basic,Duality,Tactic}.lean`.
-  Search tool `lp/realfp_lp.py`: exact two-phase simplex on an integer-preserving tableau
-  (Python standard library only), Farkas rays, strict rows, counterexample points. Examples
-  `Examples/LP.lean`, `Examples/LP50.lean` (50 × 50 at its optimum), tests `Tests/LPTest.lean`,
-  `lp/test_tool.sh`.
-- **Floating-point LP certificates** ([docs/LP.md](docs/LP.md#phase-2-large-lps-with-floating-point-duals), phase 2):
-  rigorous Neumaier–Shcherbina bounds `Σ yᵢ bᵢ + Σ (c − Aᵀy)ⱼ [lⱼ, uⱼ]` from binary64 dual vectors,
-  evaluated in outward-rounded `Interval64` arithmetic and checked by `native_decide`, for
-  box-bounded LPs with sparse rational data (`RealFP.LP.F.RatLP`, text format
-  `realfp-lp-data 1`, `include_str`-friendly). Upper, strict, lower bounds and infeasibility:
-  `le_of_check`, `lt_of_checkLt`, `ge_of_checkGe`, `infeasible_of_checkInf`,
-  `not_exists_of_checkInf` (standard axioms). `realfp_lp` (and `realfp_lpf`) prove such goals
-  from a certificate file or the tool. `RealFPLPFloat` (Mathlib-free, precompiled),
-  `RealFPMathlib/LP/{Float,FloatTactic}.lean`. Tool: float mode of `lp/realfp_lp.py` (HiGHS via
-  scipy when installed, else a built-in bounded-variable float simplex; standard library only),
-  `lp/gen_float_bench.py`. Examples `Examples/LPFloat.lean` (500 × 500 to 5000 × 5000, equality
-  rows, infeasibility), tests `Tests/LPFloatTest.lean`, `lp/tests/test_float.py`.
-- **SDP bounds** ([docs/SDP.md](docs/SDP.md), phase 3): `realfp_sdp` proves
-  `∀ X : D.Mat, X.PosSemidef → D.feasible X → D.objVal X ≤ v` (also `<`, `≥`) and
-  `¬ ∃ X, X.PosSemidef ∧ D.feasible X` for SDPs with rational data (`RealFP.SDP.RatSDP`, text
-  format `realfp-sdp-data 1`, generators `maxcut`, `theta`) by weak duality with a Jansson-style
-  term `max(0, −λ) · tr-bound` for a slightly indefinite slack. Two checkers: binary64 `y` with
-  interval `Z` and `Interval64.Mat.lamMinGt` (`native_decide`; `le_of_checkF`, `lt_of_checkFLt`,
-  `ge_of_checkFGe`, `not_exists_of_checkFInf`) and exact rational `y` with an `LDLᵀ` congruence
-  (`decide +kernel`; `le_of_checkQ`, `lt_of_checkQLt`, `ge_of_checkQGe`,
-  `not_exists_of_checkQInf`); all standard axioms. `RealFPSDPFloat` (Mathlib-free, precompiled),
-  `RealFPMathlib/SDP/{Basic,Tactic}.lean`. Tool `sdp/realfp_sdp.py` (cvxpy + Clarabel). Examples
-  `Examples/SDP.lean` (max-cut and Lovász theta of `C₅`, random max-cut `n = 60, 100`, theta
-  `n = 40`, an SOS polynomial lower bound), tests `Tests/SDPTest.lean`, `sdp/test_tool.sh`.
-- **Float mode for hypothesis-style LP goals** ([docs/LP.md](docs/LP.md#phase-2b-float-mode-for-hypothesis-style-goals), phase 2b):
-  `realfp_lp` checks binary64 dual certificates on ordinary goals (real variables, linear
-  hypotheses, goal `≤ < ≥ >` or `False`) with `(float := true)`, with a float certificate, or
-  automatically when hypotheses × variables ≥ 20000; exact mode stays the default below that
-  and for `=` goals. The box comes from single-variable hypotheses inside the checked function;
-  if a bound is missing the tactic falls back to exact mode with a message. Theorems
-  `RealFP.LP.F.le_of_checkLF`, `lt_of_checkLF`, `false_of_checkLFInf`
-  (`RealFPMathlib/LP/FloatRows.lean`, standard axioms); `ofRows`, `boxOf`, `checkLF`,
-  `checkLFInf` in `RealFPLPFloat`. `(problem := "file")` writes the float LP. Example
-  `Examples/LPFloatHyps.lean` (600 hypotheses × 200 variables in ≈ 12 s), tests
-  `Tests/LPFloatHypsTest.lean`, generator `lp/gen_float_hyps.py`.
+- **Linear and semidefinite programming certificates** (`realfp_lp`, `realfp_sdp`;
+  [docs/LP.md](docs/LP.md), [docs/SDP.md](docs/SDP.md)). Weak-duality bounds whose multipliers come
+  from an untrusted solver and are checked by Lean: a wrong certificate is rejected, never a wrong
+  theorem. Exact checks use standard axioms only; the float checks run by `native_decide` (the
+  soundness theorems still use standard axioms only; applications add the compiler-trust axiom).
+  - *Exact LP* (phase 1): `realfp_lp` proves linear inequalities (`≤ < ≥ > =`, `False`, `¬`, `≠`)
+    over `ℝ` from linear hypotheses by weak duality or Farkas, with rational multipliers checked by
+    `decide +kernel`. Matrix-form theorems `le_of_dual`, `lt_of_dual`, `le_of_dual_nonneg`,
+    `le_of_dual_eq`, `not_feasible_of_farkas`, `isGreatest_of_dual`, `le_of_checkM`.
+    `RealFPLPNative` (Mathlib-free, precompiled), `RealFPMathlib/LP/{Basic,Duality,Tactic}.lean`.
+    Tool `lp/realfp_lp.py`: exact two-phase simplex on an integer-preserving tableau (standard
+    library only), Farkas rays, strict rows, counterexample points.
+  - *Float LP* (phase 2): Neumaier–Shcherbina bounds `Σ yᵢ bᵢ + Σ (c − Aᵀy)ⱼ [lⱼ, uⱼ]` from
+    binary64 duals in outward-rounded `Interval64` arithmetic, for box-bounded LPs with sparse
+    rational data (`RealFP.LP.F.RatLP`, `realfp-lp-data 1`, `include_str`-friendly): upper, strict
+    and lower bounds and infeasibility (`le_of_check`, `lt_of_checkLt`, `ge_of_checkGe`,
+    `infeasible_of_checkInf`, `not_exists_of_checkInf`). 5000 × 5000 with 5·10⁵ nonzeros checks in
+    about 1 s. Tool: float mode of `lp/realfp_lp.py` (HiGHS via scipy, else a built-in
+    bounded-variable simplex), `lp/gen_float_bench.py`. `RealFPLPFloat`, `LP/{Float,FloatTactic}.lean`.
+  - *Float mode for hypothesis-style goals* (phase 2b): `realfp_lp` checks binary64 certificates on
+    ordinary goals (real variables, linear hypotheses) with `(float := true)`, with a float
+    certificate, or automatically at hypotheses × variables ≥ 20000; the box comes from
+    single-variable hypotheses, with an exact-mode fallback. `le_of_checkLF`, `lt_of_checkLF`,
+    `false_of_checkLFInf` (`LP/FloatRows.lean`); `(problem := "file")` writes the float LP;
+    generator `lp/gen_float_hyps.py`.
+  - *SDP* (phase 3): `realfp_sdp` proves `∀ X : D.Mat, X.PosSemidef → D.feasible X → D.objVal X ≤ v`
+    (also `<`, `≥`) and `¬ ∃ X, X.PosSemidef ∧ D.feasible X` for `RealFP.SDP.RatSDP` data
+    (`realfp-sdp-data 1`; generators `maxcut`, `theta`) with a Jansson-style term
+    `max(0, −λ) · tr-bound` for a slightly indefinite slack. Float checker (`checkF`: interval `Z`,
+    `Interval64.Mat.lamMinGt`; `le_of_checkF`, `lt_of_checkFLt`, `ge_of_checkFGe`,
+    `not_exists_of_checkFInf`) and exact checker (`checkQ`: rational `y`, `LDLᵀ` congruence,
+    `decide +kernel`; `le_of_checkQ`, `lt_of_checkQLt`, `ge_of_checkQGe`, `not_exists_of_checkQInf`).
+    `RealFPSDPFloat`, `RealFPMathlib/SDP/{Basic,Tactic}.lean`; tool `sdp/realfp_sdp.py`
+    (cvxpy + Clarabel).
+  - *Search tools re-check certificates*: `lp/realfp_lp.py --check CERT` (outward-rounded float
+    bound, or the exact test) and `sdp/realfp_sdp.py --check CERT` (exact rational `LDLᵀ`).
+  - *Friendlier tactic errors*: a missing tool, a Python that cannot start, or a missing module
+    now names `REALFP_LP` / `REALFP_LP_PYTHON` / `REALFP_SDP` / `REALFP_SDP_PYTHON` and what to
+    install.
+  - *Python* ([docs/PYTHON.md](docs/PYTHON.md#linear-and-semidefinite-programs-lp-sdp)):
+    `realfp.LP` and `realfp.SDP` (build from lists, numpy, scipy.sparse, dicts; max-cut / theta
+    generators), `.certificate()`, `.verify()` (Python re-check: outward-rounded for LPs, exact
+    rationals for SDPs), `.lean()` (a complete Lean file), `.prove()`; `realfp.prove_linear` (exact
+    LP duality on hypothesis goals); CLI `realfp lp|sdp`; extras `[lp]`, `[sdp]`. The wrappers import
+    the `lp/` and `sdp/` scripts (one copy of the code). Tests `python/tests/test_lp_sdp.py`.
+  - *Examples and tests*: `Examples/{LP,LP50,LPFloat,LPFloatHyps,SDP}.lean`,
+    `Tests/{LP,LPFloat,LPFloatHyps,SDP,LPSDPDocs}Test.lean` (the last compiles the Lean examples of
+    the docs), `lp/test_tool.sh`, `lp/tests/test_float.py`, `sdp/test_tool.sh`.
 - **Reproducible campaign and certificate files**: chunk files and `realfp-grid prove` certificates
   no longer record wall time in their `#` comments, so re-runs give byte-identical files and SHA-256
   digests (times stay in the journal and on stdout). Older files still validate.

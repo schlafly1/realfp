@@ -93,6 +93,7 @@ import RealFPMathlib.Tests.LPTest
 import RealFPMathlib.Tests.LPFloatTest
 import RealFPMathlib.Tests.LPFloatHypsTest
 import RealFPMathlib.Tests.SDPTest
+import RealFPMathlib.Tests.LPSDPDocsTest
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc

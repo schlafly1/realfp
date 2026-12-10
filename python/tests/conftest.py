@@ -45,3 +45,14 @@ def have(mod):
         return True
     except Exception:
         return False
+
+
+def sdp_search_ok():
+    """True if the Python that `realfp.SDP.certificate` would use has numpy, cvxpy and clarabel."""
+    import subprocess
+    from realfp import _search
+    try:
+        return subprocess.run([_search.python_for("sdp"), "-c", "import numpy, cvxpy, clarabel"],
+                              capture_output=True, timeout=120).returncode == 0
+    except Exception:
+        return False

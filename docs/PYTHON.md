@@ -13,7 +13,7 @@ You need [elan](https://github.com/leanprover/elan) (`lake` on `PATH`) and Pytho
 ```bash
 git clone https://github.com/schlafly1/realfp.git
 cd realfp
-pip install "./python[mpmath]"          # numpy; add ,scipy or use "./python[sos]" for SOS
+pip install "./python[mpmath]"          # numpy; add ,scipy or use "./python[sos]" for SOS, "./python[lp]" / "./python[sdp]" for LP / SDP
 python -c "import realfp; realfp.init('myproject')"
 cd myproject && lake update && lake exe cache get
 ```
@@ -59,7 +59,7 @@ GitHub tag: `realfp.init("myproject", realfp_path="~/realfp")`.
 
 Contents: [Soundness](#soundness-what-proved-means) · [Install](#install) · [Project](#projects-and-running-lean) ·
 [API](#api) · [Finite sums](#finite-sums-finite_sums) · [Eventual bounds](#eventual-bounds-eventual_bounds) ·
-[Expressions](#expression-translator) · [Pre-checks](#python-pre-checks-not-proofs) ·
+[LP / SDP](#linear-and-semidefinite-programs-lp-sdp) · [Expressions](#expression-translator) · [Pre-checks](#python-pre-checks-not-proofs) ·
 [CLI](#command-line) · [Windows](#windows-and-the-pure-lean-backend) · [Tests](#tests-and-verified-runs) ·
 [Limits](#limits) · [Examples](#examples)
 
@@ -104,6 +104,7 @@ Read the Lean `theorem` to see exactly what was proved; the file is also kept un
 pip install ./python                 # from a checkout; numpy only
 pip install "./python[mpmath,scipy]" # pre-checks, scipy
 pip install "./python[sos]"          # scipy cvxpy clarabel sympy: the SOS search tool
+pip install "./python[lp]"           # scipy (HiGHS) for large LPs; "[sdp]": cvxpy clarabel for SDP certificates
 ```
 
 The released version, 0.2.0, is on PyPI: `pip install realfp==0.2.0` (or `pip install "realfp[mpmath,scipy]==0.2.0"`).
@@ -302,6 +303,45 @@ The tool is found via `$REALFP_SOS`, `realfp-sos` on `PATH`, or `sos/realfp_sos.
 `native=True` checks with `native_decide`; `args="--mult 1 --products 3"` passes options to the tool.
 Only polynomials are accepted (the translator refuses `sin`, `sqrt`, … here).
 
+### Linear and semidefinite programs ([LP](LP.md), [SDP](SDP.md))
+
+```python
+import realfp
+# an LP from arrays (lists, numpy, scipy.sparse, dicts); box-bounded: the certificate bounds c·x
+lp = realfp.LP(c=[3, 5], A_ub=[[1, 0], [0, 2], [3, 2]], b_ub=[4, 12, 18], bounds=(0, 10))
+cert = lp.certificate()           # float duals (HiGHS if scipy is installed, else the stdlib simplex)
+cert.bound                        # Fraction: a decimal just above the optimum 36
+lp.verify(cert).ok                # Python re-check, outward-rounded arithmetic (a pre-check)
+print(lp.lean(cert))              # a complete Lean file: data + theorem + realfp_lp (cert := …)
+lp.prove(cert).proved             # Lean checks it (native_decide: r.trust == "native")
+lp.prove(sense="ge")              # lower bound of c·x;  sense="inf": the LP is infeasible
+
+# an SDP: max-cut / Lovász theta, or any symmetric matrices
+sdp = realfp.SDP.maxcut(5, [(i, (i + 1) % 5) for i in range(5)])
+sdp = realfp.SDP.from_matrices(C, [A1, A2], [1.0, 0.5], kinds=["eq", "ge"])   # numpy / scipy.sparse
+cert = sdp.certificate()          # binary64 certificate (cvxpy + Clarabel); exact=True for rationals
+sdp.verify(cert).ok               # exact rational re-check (Z − λI ≻ 0 by exact LDLᵀ)
+sdp.prove(cert).proved            # float: native_decide; exact: decide +kernel (trust == "kernel")
+
+# exact LP duality for hypothesis-style goals (like linarith, with a kernel-checked certificate)
+realfp.prove_linear("3*x + 5*y <= 36", ["x <= 4", "2*y <= 12", "3*x + 2*y <= 18"])
+```
+
+`LP` / `SDP` also have `to_text()`, `write(path)`, `from_text` / `from_file`, `statement(...)` and
+`lean(..., data="inline" | "file" | "literal")` (`"file"` uses `include_str`). Floats in the data
+keep their exact binary value; pass strings / `Fraction`s, or `limit_denominator=`, for decimals.
+**Python is untrusted** here as everywhere: `verify` is a pre-check (an LP bound with one-ulp
+outward rounding, an SDP re-check in exact rationals, skipped above `max_n = 80`), and `proved`
+comes only from Lean. The search tools are `lp/realfp_lp.py` and `sdp/realfp_sdp.py` of a
+checkout (one copy of the code: the package imports them); they are found via `$REALFP_LP` /
+`$REALFP_SDP`, `realfp-lp` / `realfp-sdp` on `PATH`, `$REALFP_REPO`, the project, or the
+checkout this package lives in, and run with `$REALFP_LP_PYTHON` / `$REALFP_SDP_PYTHON` (SDP falls
+back to `$REALFP_SOS_PYTHON`, then the current interpreter). Extras: `pip install "./python[lp]"`
+(scipy), `"./python[sdp]"` (cvxpy, clarabel); without them the LP search uses the stdlib simplex
+and SDP certificates must come from elsewhere (hand-written ones still re-check and prove). CLI:
+`realfp lp data.lp [--sense le|ge|inf] [--solver …] [-o cert] [--check cert] [--lean] [--prove]`,
+`realfp sdp data.sdp [--exact] …`.
+
 ### Checking any Lean file
 
 `Project.check_file(path)` / `realfp check FILE`: a copy with `#print axioms` appended for every
@@ -379,6 +419,8 @@ python -m realfp [--project DIR] [--json] [--show-source] [--timeout S] COMMAND
   eventually "n**3 <= 2**n" [--var n] [--kind nat|real] [--cutoff N] [--exists] [--at-top]
              [--least] [--native] [--strategy poly|plain|log|exp|inv|all]
   sos GOAL [--hyp "x >= 0"]...      doctor      init DIR [--realfp-path P]
+  lp DATA [--sense le|ge|inf] [--solver auto|highs|simplex] [-o CERT] [--check CERT] [--lean] [--prove]
+  sdp DATA [--sense le|ge|inf] [--exact] [-o CERT] [--check CERT] [--lean] [--prove]
 ```
 
 Exit status 0 = proved by Lean, 1 = not proved, 2 = setup/usage error. Write a negative lower end
@@ -445,6 +487,9 @@ stability, and SOS (needs scipy, cvxpy, clarabel).
 * `solve` uses one Lean run to pick bounds (`bounds="auto"`), so two runs of about 4 s plus start-up.
 * The SOS driver reuses `sos/realfp_sos.py` (cvxpy needed, same limits as [SOS](SOS.md)); the Gram matrix
   search is not reimplemented in Python.
+* `LP` / `SDP` reuse the scripts `lp/realfp_lp.py` and `sdp/realfp_sdp.py` of a checkout (a plain
+  `pip install realfp` has no copy of them: set `$REALFP_REPO`); limits as in [LP](LP.md#limitations) and
+  [SDP](SDP.md#limitations). Data must be box-bounded (LP) and real symmetric (SDP).
 * The expression translator is deliberately small (see above); `integral` needs one variable.
 * Not yet: Python wrappers for `interval_grid` and Taylor models. Roots and the 128-bit path:
   one variable or a square system (no under- or over-determined systems), box-wise claims, and

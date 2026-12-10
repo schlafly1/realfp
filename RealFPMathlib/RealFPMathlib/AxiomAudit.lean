@@ -161,6 +161,7 @@ import RealFPMathlib.Tests.LPTest
 import RealFPMathlib.Tests.LPFloatTest
 import RealFPMathlib.Tests.LPFloatHypsTest
 import RealFPMathlib.Tests.SDPTest
+import RealFPMathlib.Tests.LPSDPDocsTest
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.EventualTest

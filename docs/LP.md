@@ -1,32 +1,96 @@
 # Linear programming certificates (`realfp_lp`)
 
-`realfp_lp` proves linear inequalities over `ℝ` from linear hypotheses with an **exact** LP
-certificate: rational multipliers `y`, checked by weak duality (or Farkas' lemma when the
-hypotheses are infeasible). The certificate is found by an untrusted exact simplex
-(`lp/realfp_lp.py`, Python standard library only) and checked by `decide +kernel`, so only
-Lean's kernel is trusted: standard axioms, no `native_decide`, no floating point.
+`realfp_lp` proves linear inequalities over `ℝ` from linear hypotheses, and bounds large
+box-constrained LPs, by **weak duality**: a vector `y` of multipliers (found by an untrusted
+solver) is *checked* by Lean. A wrong `y` is rejected; it can never produce a wrong theorem.
+Semidefinite programs work the same way: see [SDP.md](SDP.md).
+
+## Quick start
 
 ```lean
 import RealFPMathlib
 
+-- exact: rational multipliers, checked by the kernel (no `native_decide`)
 example (x y : ℝ) (h₁ : x ≤ 4) (h₂ : 2 * y ≤ 12) (h₃ : 3 * x + 2 * y ≤ 18)
     (hx : 0 ≤ x) (hy : 0 ≤ y) : 3 * x + 5 * y ≤ 36 := by realfp_lp   -- tight: (2, 6)
 example (x y : ℝ) (h₁ : x + y ≤ 1) (h₂ : 1 ≤ x) (h₃ : 1 ≤ y) : False := by realfp_lp
 example (x y : ℝ) (h₁ : x < 1) (h₂ : y ≤ 2) : x + y < 3 := by realfp_lp
 ```
 
-This is **phase 1** of LP/SDP support (exact certificates, small and medium problems).
-**Phase 2** ([below](#phase-2-large-lps-with-floating-point-duals)) handles large LPs
-(thousands of rows and variables) with binary64 dual vectors and rigorous
-Neumaier–Shcherbina bounds, checked by `native_decide`. Phase 3 (SDP bounds) is in
-[SDP.md](SDP.md).
+With no certificate the tactic runs the search tool and logs the certificate so that you can paste
+it in (`realfp_lp (cert := "y 0 3/2 1 0 0")`); afterwards the proof no longer needs Python.
+For a big LP with data in a file, use the float path:
+
+```lean
+open RealFP.LP.F in
+def lp1 : RatLP := parse "realfp-lp-data 1
+vars 2
+boxall 0 10
+row le 4 0:1
+row le 12 1:2
+row le 18 0:3 1:2
+obj 0:3 1:5
+"
+
+open RealFP.LP.F in
+theorem lp1_max : ∀ x, lp1.inBox x → lp1.feasible x → lp1.objVal x ≤ 36.0000001 := by
+  realfp_lp (cert := "realfp-lpf-cert 1
+y 0000000000000000 3ff8000000000000 3ff0000000000000")
+```
+
+From Python: `realfp.LP(c, A_ub, b_ub, bounds=(0, 10)).prove()` builds the data, finds the
+certificate and has Lean check it ([PYTHON.md](PYTHON.md#linear-and-semidefinite-programs-lp-sdp)).
+
+## Which mode?
+
+| | **exact** (phase 1) | **float** (phases 2, 2b) |
+|---|---|---|
+| goal | linear inequality from hypotheses (`≤ < ≥ > = ≠`, `False`) | `∀ x, D.inBox x → D.feasible x → D.objVal x ≤ v` for `D : RatLP`, or hypothesis goals with many variables |
+| certificate | rational `y` (`realfp-lp-cert 1`) | binary64 `y` as hex (`realfp-lpf-cert 1`) |
+| check | `decide +kernel`: standard axioms only | `native_decide`: adds the compiler-trust axiom |
+| size | up to a few hundred rows and variables | thousands (5000 × 5000 with 5·10⁵ nonzeros: about 1 s) |
+| tool | exact simplex, stdlib only | HiGHS (scipy) or a built-in float simplex |
+| needs | nothing | a finite box on every variable |
+
+Use exact when the problem is small enough: the proof is then kernel-checked. Use float when
+you need size, or are happy to trust the compiler like the other `native_decide` certificates
+(grid, linear algebra). In the float mode the bound is slightly loose (≈10⁻¹⁰ relative); the
+exact mode proves the true optimum.
+
+## Certificate workflow
+
+1. **No certificate** (`realfp_lp`): the tool runs at every elaboration and the tactic logs the
+   inline certificate to paste.
+2. **Certificate file** (`realfp_lp (cert := "name.cert")`): the path is relative to the Lean
+   file; if the file does not exist the tool runs once and writes it, later runs only check.
+   Commit the file.
+3. **Inline** (`realfp_lp (cert := "y …")`): self-contained, no tool.
+4. **Offline tool** (`python3 lp/realfp_lp.py data.lp --sense le|ge|inf -o name.cert`;
+   `(problem := "file")` makes the tactic write the problem file for the tool).
+   `--check CERT` re-checks a certificate without Lean.
+5. **Python**: `realfp.LP(...)`, `realfp.prove_linear(...)`.
+
+Environment variables: `REALFP_LP` (the tool: `lp/realfp_lp.py` or a program; default: `realfp-lp`
+on `PATH`, then `lp/realfp_lp.py` of the checkout), `REALFP_LP_PYTHON` (the Python that runs it,
+default `python3`; point it at one with scipy to use HiGHS from the tactic). When the tool is
+missing or cannot start, the error message names these variables.
+
+## Trust and axioms in one place
+
+* The **exact** theorems and checks use only `propext`, `Classical.choice`, `Quot.sound`.
+* The **float** soundness theorems (`le_of_check`, `lt_of_checkLt`, `ge_of_checkGe`,
+  `infeasible_of_checkInf`, `not_exists_of_checkInf`, `le_of_checkLF`, …) also use only the
+  standard axioms; an *application* that closes `check … = true` by `native_decide` additionally
+  depends on that proof's compiler-trust axiom. The axiom audits allow it only under
+  `RealFP.Examples`. See [SOUNDNESS.md](SOUNDNESS.md).
+* The tool, the Python wrappers and the tactic's pre-check are never trusted.
 
 Contents: [Certificates](#what-a-certificate-is) · [Usage](#usage) ·
 [Matrix statements](#matrix-statements) · [Trust](#trust) · [The tool](#the-tool) ·
 [Examples and timings](#examples-and-timings) · [Compared with `linarith`](#compared-with-linarith) ·
 [Phase 2: float duals](#phase-2-large-lps-with-floating-point-duals) ·
 [Phase 2b: hypotheses](#phase-2b-float-mode-for-hypothesis-style-goals) ·
-[Limitations](#limitations) · [Phase 3: SDP](SDP.md)
+[Limitations](#limitations) · [SDP](SDP.md) · [Python](PYTHON.md#linear-and-semidefinite-programs-lp-sdp)
 
 ## What a certificate is
 

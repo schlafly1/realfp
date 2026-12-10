@@ -29,7 +29,11 @@ Needs numpy and cvxpy with Clarabel (SCS fallback): `pip install -r sos/requirem
 import argparse, math, struct, sys
 from fractions import Fraction as F
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    raise SystemExit("realfp-sdp: needs numpy and cvxpy with Clarabel (No module named 'numpy'): "
+                     "pip install numpy cvxpy clarabel")
 
 
 def log(*a):
@@ -90,7 +94,11 @@ def hexf(x):
 
 def solve_dual(n, Cs, rows, inf, shift=0.0):
     """min b.y s.t. sum y_i A_i - Cs >= shift I, y >= 0 on le rows."""
-    import cvxpy as cp
+    try:
+        import cvxpy as cp
+    except ImportError:
+        raise SystemExit("realfp-sdp: needs cvxpy with Clarabel (No module named 'cvxpy'): "
+                         "pip install cvxpy clarabel")
     m = len(rows)
     y = cp.Variable(m)
     As = [dense(n, es) for _, _, es in rows]
@@ -255,14 +263,128 @@ def certificate(txt, sense="le", exact=False):
     return "\n".join(out) + "\n", bv
 
 
+def parse_cert(txt):
+    """(kind, sense, lambda, y, mu) of a `realfp-sdpf-cert 1` / `realfp-sdp-cert 1` text, exact."""
+    kind = sense = None
+    lam = y = None
+    mu = []
+    for raw in txt.splitlines():
+        w = raw.split("#")[0].split()
+        if not w:
+            continue
+        if w[0] in ("realfp-sdpf-cert", "realfp-sdp-cert"):
+            kind = "float" if w[0] == "realfp-sdpf-cert" else "exact"
+        elif w[0] == "sense":
+            sense = w[1]
+        elif w[0] == "lambda":
+            lam = unhex(w[1]) if kind == "float" else parse_rat(w[1])
+        elif w[0] == "y":
+            y = [unhex(t) if kind == "float" else parse_rat(t) for t in w[1:]]
+        elif w[0] == "mu":
+            mu = [parse_rat(t) for t in w[1:]]
+    if kind is None or lam is None or y is None:
+        raise SystemExit("realfp-sdp: certificate needs a header, `lambda` and `y` lines")
+    return kind, sense, lam, y, mu
+
+
+def unhex(h):
+    """The exact value of a binary64 given as 16 hex digits (a Fraction)."""
+    x = struct.unpack(">d", bytes.fromhex(h))[0]
+    if not math.isfinite(x):
+        raise SystemExit(f"realfp-sdp: non-finite float {h}")
+    return F(x)
+
+
+def verify(problem_txt, cert_txt, sense=None, bound=None, max_n=80):
+    """Re-check a certificate in exact rational arithmetic (no rounding at all; the Lean float
+    checker encloses the same quantities with outward rounding, so this is a pre-check, not a
+    proof). Returns a dict: ok, bound (the certified bound as a Fraction: an upper bound of the
+    objective, a lower bound for `ge`, the Farkas value for `inf`), reason."""
+    n, obj, rows = parse(problem_txt)
+    kind, csense, lam, y, mu = parse_cert(cert_txt)
+    sense = sense or csense or "le"
+    res = {"ok": False, "bound": None, "reason": "", "kind": kind, "sense": sense}
+    if len(y) != len(rows):
+        res["reason"] = f"{len(y)} multipliers for {len(rows)} rows"
+        return res
+    if n > max_n:
+        res["reason"] = f"n = {n} > {max_n}: exact re-check skipped"
+        res["skipped"] = True
+        return res
+    for (kd, _, _), t in zip(rows, y):
+        if kd == "le" and t < 0:
+            res["reason"] = "a multiplier of a <= row is negative"
+            return res
+    sign = -1 if sense == "ge" else 1
+    Cq = [] if sense == "inf" else [(p, q, sign * v) for p, q, v in obj]
+    Z = [[F(0)] * n for _ in range(n)]
+    for t, (_, _, es) in zip(y, rows):
+        if t:
+            for p, q, v in es:
+                Z[p][q] += t * v
+                if p != q:
+                    Z[q][p] += t * v
+    for p, q, v in Cq:
+        Z[p][q] -= v
+        if p != q:
+            Z[q][p] -= v
+    if not ldl_pd([[Z[i][j] - (lam if i == j else 0) for j in range(n)] for i in range(n)]):
+        res["reason"] = "Z - lambda*I is not positive definite"
+        return res
+    yb = sum((t * bb for t, (_, bb, _) in zip(y, rows)), F(0))
+    if lam < 0:
+        if len(mu) != len(rows):
+            res["reason"] = "lambda < 0 needs `mu` (sum mu_i A_i = I)"
+            return res
+        acc = {}
+        for m_, (kd, _, es) in zip(mu, rows):
+            if kd == "le" and m_ < 0:
+                res["reason"] = "a mu of a <= row is negative"
+                return res
+            if m_:
+                for p, q, v in es:
+                    k = (min(p, q), max(p, q))
+                    acc[k] = acc.get(k, F(0)) + m_ * v
+        for p in range(n):
+            for q in range(p, n):
+                if acc.get((p, q), F(0)) != (1 if p == q else 0):
+                    res["reason"] = "sum mu_i A_i != I"
+                    return res
+        yb += -lam * sum((m_ * bb for m_, (_, bb, _) in zip(mu, rows)), F(0))
+    certified = -yb if sense == "ge" else yb
+    res["bound"] = certified
+    if sense == "inf":
+        res["ok"] = yb < 0
+        res["reason"] = "" if res["ok"] else "the Farkas value is not negative"
+    elif bound is not None:
+        res["ok"] = certified >= bound if sense == "ge" else certified <= bound
+        res["reason"] = "" if res["ok"] else f"certified bound {float(certified):.12g} misses {float(bound):.12g}"
+    else:
+        res["ok"] = True
+    return res
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("problem", help="problem file ('-' for stdin)")
     ap.add_argument("-o", "--output", help="write the certificate here (default stdout)")
     ap.add_argument("--sense", choices=["le", "ge", "inf"], default="le")
     ap.add_argument("--exact", action="store_true", help="rational certificate (exact path)")
+    ap.add_argument("--max-n", type=int, default=80, help="largest n for --check (exact LDL)")
+    ap.add_argument("--check", metavar="CERT", help="do not search: re-check this certificate "
+                    "file in exact arithmetic (a pre-check; Lean is the judge)")
     a = ap.parse_args(argv)
     txt = sys.stdin.read() if a.problem == "-" else open(a.problem).read()
+    if a.check:
+        r = verify(txt, open(a.check).read(), a.sense if a.sense != "le" else None, max_n=a.max_n)
+        if r.get("skipped"):
+            print(f"realfp-sdp: skipped: {r['reason']} (raise --max-n)")
+            return 2
+        if r["ok"]:
+            print(f"realfp-sdp: ok: {r['kind']} certificate, certified bound {float(r['bound']):.12g}")
+        else:
+            print(f"realfp-sdp: REJECTED: {r['reason']}")
+        return 0 if r["ok"] else 1
     out, bv = certificate(txt, a.sense, a.exact)
     rel = {"le": "<=", "ge": ">=", "inf": ""}[a.sense]
     log("realfp-sdp: infeasible" if a.sense == "inf" else f"realfp-sdp: objective {rel} {float(bv):.12g}")
