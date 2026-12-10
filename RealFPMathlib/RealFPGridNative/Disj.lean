@@ -226,7 +226,7 @@ def checkGridVImpl [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act :
   let a := match act with | none => 0 | some j => j + 1
   match tapesV as env.length with
   | some (cs, ks, os, ds, mt) =>
-      if d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length && as.length ≤ 64 &&
+      if d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length && as.length ≤ gridMaxAtoms &&
           l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 then
         checkTapeVExt cs ks os ds mt q2Consts (d + 256 * sr).toUInt32 l0.toUInt32 a.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn

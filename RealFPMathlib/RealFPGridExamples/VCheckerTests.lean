@@ -158,9 +158,16 @@ def bigBox (n : Nat) : List (Rat × Rat) := [(-1, 1), (-1, 1)] ++ List.replicate
 -- 20 variables, 4 of them parameters
 #eval discard <| runV "annulus d=20 params" [⟨r2n 20, false, 1/4, 1⟩, ⟨r2n 20, true, 1/2, 0⟩] true
   (bigBox 20) 60 (params := 4) (sr := 1)
--- 17 variables, the cyclic rule (format 4): monotonicity and centred leaves
-#eval discard <| runV "xy-x² + thin d=17 rotate" [⟨IExpr.add (.sub (.mul x y) (.mul x x)) (.sub (r2n 17) r2), true,
-  1/4 + 1/50, 1⟩] true (((bigBox 17).set 0 (0, 1)).set 1 (0, 1)) 60
+-- 17 variables, the cyclic rule (format 4): monotonicity nodes (`x`, `y` only appear)
+#eval discard <| runV "xy-x² mono d=17 rotate" [⟨.sub (.mul x y) (.mul x x), true, 1/4 + 1/100, 1⟩] true
+  (((bigBox 17).set 0 (0, 1)).set 1 (0, 1)) 60
+-- 100 atoms (`gridMaxAtoms = 256`; was 64): `[0,1]` covered by 100 small intervals, one atom
+-- each, so the leaves use 7- and 8-bit atom indices
+def cellAtoms (n : Nat) (w : Rat) : List GAtom :=
+  (List.range n).map fun (j : Nat) =>
+    ⟨.pow (.sub x (.rat ((2 * (j : Rat) + 1) / (2 * (n : Rat))))) 2, true, w, 0⟩
+#eval discard <| runV "100 cells" (cellAtoms 100 ((6/1000)^2)) false [(0, 1)] 60
+#eval discard <| runV "200 cells" (cellAtoms 200 ((3/1000)^2)) false [(0, 1)] 40
 -- 33 variables: above `gridMaxD`, `checkGridVImpl` is the specification
 #eval do
   let env := envOf (bigBox 33)

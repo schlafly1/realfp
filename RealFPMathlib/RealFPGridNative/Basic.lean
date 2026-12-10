@@ -31,6 +31,11 @@ and `grid/src/grid.hpp`; was 16). Larger boxes are checked by the compiled Lean 
 certificate format: the bit grammar has no fixed-width field that depends on it (`wOf d`). -/
 def gridMaxD : Nat := 32
 
+/-- The most atoms (disjuncts) the format-4 C checker accepts (`RFG_MAXATOMS`; was 64). More
+atoms are checked by the compiled specification. The GPU check keeps 64. Not part of the format:
+a leaf's atom index has `wOf k` bits for `k` atoms. -/
+def gridMaxAtoms : Nat := 256
+
 /-- The split point of `[lo, hi]`: `lo·½ + hi·½` in binary64 round-to-nearest (exact halving, one
 rounding; it lies in `[lo, hi]`). The search tool (`grid/`) computes the same value. -/
 @[inline] def midF (lo hi : Float) : Float := lo * 0.5 + hi * 0.5

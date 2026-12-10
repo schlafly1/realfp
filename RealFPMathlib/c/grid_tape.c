@@ -65,6 +65,9 @@ double iv64_dir_atan_up(double a);
 #ifndef RFG_MAXD
 #define RFG_MAXD 32
 #endif
+/* atoms (disjuncts) of a format-4 problem (`RealFP.Grid.gridMaxAtoms`; was 64). The GPU check keeps
+   64 (its leaf batch stores the atom in 7 bits; gpu_setup falls back to the CPU above it). */
+#define RFG_MAXATOMS 256
 
 typedef struct { double lo, hi; } iv;
 
@@ -1018,6 +1021,7 @@ static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, i
   memset(G, 0, sizeof *G);
   G->d = d; G->prof = prof;
   if (d > RFG_GPU_MAXD) return 0;                          /* the kernel's arrays: CPU check */
+  if (na > 64) return 0;                                   /* cap[64], 7-bit atom in meta */
   const char *v = getenv("RFG_GPU_VERIFY");
   G->verify = v && v[0] && strcmp(v, "0") != 0;
   const char *bc = getenv("RFG_GPU_BATCH");
@@ -1259,11 +1263,11 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
                               b_lean_obj_arg hex, b_lean_obj_arg box, b_lean_obj_arg fns,
                               b_lean_obj_arg atan2fn, int gpu) {
   static __thread st_t S;
-  static __thread struct atom_s A[64];
+  static __thread struct atom_s A[RFG_MAXATOMS];
   const uint32_t one = 1;
   if (*(const uint8_t *)&one != 1) return 0;
   size_t na = lean_array_size(codes);
-  if (na == 0 || na > 64 || lean_array_size(kss) != na || lean_array_size(outss) != na ||
+  if (na == 0 || na > RFG_MAXATOMS || lean_array_size(kss) != na || lean_array_size(outss) != na ||
       lean_array_size(condss) != na || lean_sarray_size(meta) != 20 * na) return 0;
   /* d: the split variables (checkGridV's d); nv = env.length >= d: the box's variables, the last
      nv - d of them parameters (never split: decV only splits among the first d) */

@@ -162,7 +162,7 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
   }
   if (next() != "atoms") { err = "expected atoms"; return false; }
   int na = atoi(next().c_str());
-  if (na <= 0 || na > 64) { err = "atoms must be 1..64"; return false; }
+  if (na <= 0 || na > RFG_MAXATOMS) { err = "atoms must be 1.." + std::to_string(RFG_MAXATOMS); return false; }
   for (int a = 0; a < na; a++) {
     Problem A; A.d = P.d; A.fmt2 = true; A.fnv = P.fnv;
     for (uint32_t j = 0; j < P.d; j++) { A.lo[j] = P.lo[j]; A.hi[j] = P.hi[j]; }
