@@ -25,5 +25,21 @@ python3 realfp_lp.py tests/infeasible12.inf.lp --sense inf
 python3 realfp_lp.py lp500.lp --solver simplex       # force the built-in solver
 ```
 
+**lp2.** Data may use `-inf` / `inf` bounds and `free j`; the float bound then needs a sign on
+each one-sided reduced cost (the tool re-solves with perturbed costs to get it). Exact point
+certificates (`realfp-lpp-cert 1`):
+
+```bash
+python3 realfp_lp.py tests/halfline2.lp --sense feas       # a feasible point x
+python3 realfp_lp.py tests/halfline2.lp --sense opt        # an optimal point (value line)
+python3 realfp_lp.py tests/halfline2.lp --sense encl       # point + dual: opt ∈ [a, b]
+python3 realfp_lp.py tests/free3.unb.lp --sense unb        # point x0 + ray d (unb-min: below)
+python3 realfp_lp.py tests/free3.unb.lp --sense unb --check c.cert   # exact re-check
+python3 realfp_lp.py goal.problem --sense point            # a point for a hypothesis system
+```
+
+`tests/*.unb.lp` must get a ray, every other `tests/*.lp` a feasible point;
+`tests/test_points.py` tests the point and ray checks (including rejected certificates).
+
 `tests/*.lp` must get a bound, `tests/*.inf.lp` an infeasibility certificate;
 `tests/test_float.py` compares the bounds with exact optima.

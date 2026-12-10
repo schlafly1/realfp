@@ -101,11 +101,18 @@ example (x y : ℝ) (h₁ : x + y ≤ 2) (h₂ : 1 ≤ x) (h₃ : 1 ≤ y) (h4 :
       realfp_lp (float := true) (cert := "y 3ff0000000000000 3ff0000000000000 3ff0000000000000 0000000000000000 0000000000000000")
   trivial
 
--- a float certificate needs a box
+-- since lp2 a float certificate no longer needs a box: `y` has no upper bound, and its reduced
+-- cost `0 - 0 = 0` is `≤ 0` (before lp2 this certificate was rejected)
+example (x y : ℝ) (h₁ : x ≤ 4) (h₃ : 3 * x + 2 * y ≤ 18) (hx : 0 ≤ x) (hy : 0 ≤ y) :
+    3 * x ≤ 12 := by
+  realfp_lp (cert := "y 4008000000000000 0000000000000000 0000000000000000 0000000000000000")
+
+-- … but the sign condition is checked: with the objective `3 x + y` the reduced cost of the
+-- unbounded `y` is `1 - 0 > 0`: rejected
 example (x y : ℝ) (h₁ : x ≤ 4) (h₃ : 3 * x + 2 * y ≤ 18) (hx : 0 ≤ x) (hy : 0 ≤ y) : True := by
   fail_if_success
-    have : 3 * x ≤ 12 := by
-      realfp_lp (cert := "y 4008000000000000 0000000000000000 0000000000000000 0000000000000000")
+    have : 3 * x + y ≤ 12 := by
+      realfp_lp (float := true) (cert := "y 4008000000000000 0000000000000000 0000000000000000 0000000000000000")
   trivial
 
 -- an exact certificate with `(float := true)` (the box is present)

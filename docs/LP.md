@@ -50,7 +50,7 @@ certificate and has Lean check it ([PYTHON.md](PYTHON.md#linear-and-semidefinite
 | check | `decide +kernel`: standard axioms only | `native_decide`: adds the compiler-trust axiom |
 | size | up to a few hundred rows and variables | thousands (5000 × 5000 with 5·10⁵ nonzeros: about 1 s) |
 | tool | exact simplex, stdlib only | HiGHS (scipy) or a built-in float simplex |
-| needs | nothing | a finite box on every variable |
+| needs | nothing | bounds: finite box, or one-sided / free variables with a sign condition (lp2) |
 
 Use exact when the problem is small enough: the proof is then kernel-checked. Use float when
 you need size, or are happy to trust the compiler like the other `native_decide` certificates
@@ -65,7 +65,7 @@ exact mode proves the true optimum.
    file; if the file does not exist the tool runs once and writes it, later runs only check.
    Commit the file.
 3. **Inline** (`realfp_lp (cert := "y …")`): self-contained, no tool.
-4. **Offline tool** (`python3 lp/realfp_lp.py data.lp --sense le|ge|inf -o name.cert`;
+4. **Offline tool** (`python3 lp/realfp_lp.py data.lp --sense le|ge|inf|feas|opt|encl|unb|unb-min -o name.cert`;
    `(problem := "file")` makes the tactic write the problem file for the tool).
    `--check CERT` re-checks a certificate without Lean.
 5. **Python**: `realfp.LP(...)`, `realfp.prove_linear(...)`.
@@ -83,6 +83,10 @@ missing or cannot start, the error message names these variables.
   standard axioms; an *application* that closes `check … = true` by `native_decide` additionally
   depends on that proof's compiler-trust axiom. The axiom audits allow it only under
   `RealFP.Examples`. See [SOUNDNESS.md](SOUNDNESS.md).
+* The point certificates (lp2: `exists_of_checkFeas`, `unbounded_of_checkUnb`, …) are exact
+  rational checks: by `decide +kernel` (standard axioms only) when the data is a small structure
+  literal, else `native_decide`. The enclosure `optVal_mem_of_checks` combines a point with a
+  float dual, so it always uses `native_decide`.
 * The tool, the Python wrappers and the tactic's pre-check are never trusted.
 
 Contents: [Certificates](#what-a-certificate-is) · [Usage](#usage) ·
@@ -90,6 +94,7 @@ Contents: [Certificates](#what-a-certificate-is) · [Usage](#usage) ·
 [Examples and timings](#examples-and-timings) · [Compared with `linarith`](#compared-with-linarith) ·
 [Phase 2: float duals](#phase-2-large-lps-with-floating-point-duals) ·
 [Phase 2b: hypotheses](#phase-2b-float-mode-for-hypothesis-style-goals) ·
+[lp2: infinite bounds, points, rays](#lp2-infinite-bounds-feasibility-unboundedness-enclosures) ·
 [Limitations](#limitations) · [SDP](SDP.md) · [Python](PYTHON.md#linear-and-semidefinite-programs-lp-sdp)
 
 ## What a certificate is
@@ -431,24 +436,127 @@ The "tool" column includes reifying the hypotheses; the rest of the file time is
 the long statement and the kernel's check of the final proof term. The committed `hyp200`
 (certificate file given) builds in about 12 s.
 
+## lp2: infinite bounds, feasibility, unboundedness, enclosures
+
+**Infinite bounds.** `RatLP` has two optional flag arrays, `noLo` and `noHi` (missing entries
+are `false`, so existing data and certificates keep their meaning). In the text format a bound
+may be `-inf` (lower) or `inf` (upper), and `free j` is `box j -inf inf`; certificates never
+contain infinities (hex `y` must be finite, points are rationals). The Neumaier–Shcherbina bound
+then uses, for each variable,
+
+| bounds of `xⱼ` | condition on the reduced-cost enclosure `Rⱼ ∋ (c − Aᵀy)ⱼ` | term in the bound |
+|---|---|---|
+| `[lⱼ, uⱼ]` | none | `Rⱼ · [lⱼ, uⱼ]` |
+| `[lⱼ, ∞)` | `Rⱼ ≤ 0` (`hiLe 0`) | `Rⱼ · lⱼ` |
+| `(−∞, uⱼ]` | `Rⱼ ≥ 0` (`loGe 0`) | `Rⱼ · uⱼ` |
+| free | `Rⱼ = [0, 0]` | `0` |
+
+(`colOk`, `colsOk` in `RealFPLPFloat`; `term_le`, `objVal_le_mem` in `LP/Float.lean`). The
+soundness theorems `le_of_check`, `lt_of_checkLt`, `ge_of_checkGe`, `infeasible_of_checkInf`
+are unchanged in statement; `inBox` now only asks for the finite ends. For hypothesis-style
+float goals (`checkLF`) a variable with no bound among the hypotheses gets the flag instead of
+forcing exact mode; in automatic mode, if the float certificate cannot meet the sign condition
+the tactic falls back to exact mode.
+
+```lean
+open RealFP.LP.F in
+def U1 : RatLP := parse "realfp-lp-data 1
+vars 2
+box 0 0 inf
+box 1 0 inf
+row le 4 0:1 1:-1
+row le 6 0:-1 1:2
+obj 0:1 1:1
+"
+open RealFP.LP.F in
+theorem u1_le : ∀ x, U1.inBox x → U1.feasible x → U1.objVal x ≤ 24.000001 := by
+  realfp_lp (cert := "y 4008000000001a64 4000000000001198")
+```
+
+**Point certificates** (`realfp-lpp-cert 1`, exact rationals, `RealFPMathlib/LP/Point.lean`):
+
+| goal | certificate | check | theorem |
+|---|---|---|---|
+| `∃ x, D.inBox x ∧ D.feasible x` | `x …` | `checkFeas` | `exists_of_checkFeas` |
+| `∃ x, D.inBox x ∧ D.feasible x ∧ v ≤ D.objVal x` (or `<`) | `x …` | `checkFeasGe` / `Gt` | `exists_ge_of_checkFeasGe` / `exists_gt_of_checkFeasGt` |
+| `∀ M : ℝ, ∃ x, D.inBox x ∧ D.feasible x ∧ M < D.objVal x` | `x …`, `d …` | `checkUnb` | `unbounded_of_checkUnb` |
+| `¬ ∃ B : ℝ, ∀ x, D.inBox x → D.feasible x → D.objVal x ≤ B` | `x …`, `d …` | `checkUnb` | `not_bdd_of_checkUnb` |
+| `∀ M : ℝ, ∃ x, … ∧ D.objVal x < M` | `x …`, `d …` | `checkUnbBelow` | `unbounded_below_of_checkUnbBelow` |
+| `D.optVal ∈ Set.Icc a b` | `x …`, `y HEX…` | `checkFeasGe` and `check` | `optVal_mem_of_checks` |
+
+A ray `d` must satisfy `A d ≤ 0` (`= 0` on equality rows), `dⱼ ≥ 0` where `xⱼ` has a lower
+bound and `dⱼ ≤ 0` where it has an upper bound (so `dⱼ = 0` in a finite box), and `c·d > 0`;
+then `x + t d` is feasible for every `t ≥ 0` and its objective grows without bound.
+`RatLP.optVal D = sSup {c·x | x feasible}`; with a feasible point of value `≥ a` and a dual
+certificate for `≤ b` it lies in `[a, b]`. The checks are exact rational arithmetic: the tactic
+uses `decide +kernel` (standard axioms only) when `D` unfolds to a `RatLP` structure literal of
+moderate size, else `native_decide`.
+
+```lean
+open RealFP.LP.F in
+def U3 : RatLP :=
+  { n := 3, rows := #[[(0, -1), (1, 2)], [(2, 1), (0, -1)]], rhs := #[6, 1],
+    isEq := #[false, true], obj := [(0, 1), (1, 1), (2, 1)], lo := #[0, 0, 0], hi := #[0, 5, 0],
+    noLo := #[false, true, true], noHi := #[true, false, true] }
+open RealFP.LP.F in
+theorem u3_unb : ∀ M : ℝ, ∃ x, U3.inBox x ∧ U3.feasible x ∧ M < U3.objVal x := by
+  realfp_lp (cert := "x 4 5 5\nd 1 0 1")            -- decide +kernel
+open RealFP.LP.F in
+theorem u1_opt : U1.optVal ∈ Set.Icc (24 : ℝ) 24.000001 := by
+  realfp_lp (cert := "x 14 10\ny 4008000000001a64 4000000000001198")
+```
+
+**`∃` goals over ℝ.** `realfp_lp` on a closed goal `∃ x₁ … xₖ : ℝ, P` (a conjunction of linear
+(in)equalities in the `xᵢ`, intervals `x ∈ Set.Icc a b` allowed) asks the tool for a rational
+point (`--sense point` on the problem file; strict rows strictly, by maximizing the margin),
+supplies it and checks `P` with `norm_num`:
+
+```lean
+example : ∃ x y : ℝ, x + y < 4 ∧ 0 ≤ x ∧ 0 < y ∧ x - y = 1 := by
+  realfp_lp (cert := "x 2 1")
+```
+
+**Tool.** `lp/realfp_lp.py data.lp --sense feas|opt|encl|unb|unb-min` (exact rational simplex up
+to (rows + variables)² ≈ 60000; above that HiGHS and exact rounding of its point / ray, with a
+tightened re-solve). `--sense opt --with-dual` adds the dual; `--check CERT` re-checks a point or
+ray exactly. Dual bounds with infinite bounds use HiGHS with `None` bounds, or the built-in
+float simplex over a large artificial box (the certificate is still checked against the true
+bounds). Python: `LP(..., bounds=(0, None))`, `LP.certificate("unb")` → `LPPointCertificate`,
+`LP.verify`, `LP.lean`, `LP.prove` ([PYTHON.md](PYTHON.md#linear-and-semidefinite-programs-lp-sdp)).
+
+**Timings** (box, this machine, HiGHS): `randomLP 1000 1000 10 7` with every upper bound removed
+(`x ≥ 0` only): dual bound 1.5 s search + 0.8 s `native_decide`; optimal point (`∃ x, … ∧ 1 ≤
+c·x`) 2.5 s search (rounding and one tightened re-solve) + 0.15 s check; enclosure
+`optVal ∈ [344.7, 344.75]` 3.4 s + 0.9 s. The small examples in `Tests/LP2Test.lean` take a few
+milliseconds each.
+
 ## Limitations
 
 * Linear arithmetic over `ℝ` only (`ℚ`, `ℤ`, `ℕ` goals are not handled; cast them first).
 * Phase 1 is exact: the dense rational tableau of the tool and the kernel check are fine up to a
   few hundred rows and variables, not for 10⁴–10⁵ constraints (use phase 2).
-* Phase 2 needs a finite box for every variable (unbounded variables would need `rⱼ = 0`
-  exactly, which a float `y` does not give; the standard fix of an exact correction is not
-  implemented). It proves bounds, not optimality. On hypothesis-style goals the box must come from
-  single-variable hypotheses (no derived bounds), strict hypotheses count as `≤`, and `=`
-  goals are exact only. It trusts the
-  compiler (`native_decide`). The built-in float simplex is dense and slow beyond a few hundred
-  rows (42 s at 500 × 500, 13.5 min at 1000 × 1000); use HiGHS for large problems. Strict rows (`<`) are not in the
-  data format (a `≤` row gives the same bound).
+* Phase 2 with infinite bounds (lp2) needs the reduced cost of a one-sided variable to have a
+  rigorous sign, and of a **free** variable to be exactly `0` in interval arithmetic: that
+  happens when the products are exact (integer data and short binary duals), otherwise split
+  `x = x⁺ − x⁻` or give a finite bound (no exact correction step is implemented). The tool gets
+  the sign by re-solving with slightly perturbed costs, so such bounds are a little looser
+  (≈10⁻¹² relative). On hypothesis-style goals bounds come only from single-variable hypotheses
+  (no derived bounds), strict hypotheses count as `≤`, and `=` goals are exact only. It trusts
+  the compiler (`native_decide`). The built-in float simplex is dense and slow beyond a few
+  hundred rows (42 s at 500 × 500, 13.5 min at 1000 × 1000); use HiGHS for large problems.
+  Strict rows (`<`) are not in the data format (a `≤` row gives the same bound).
+* Point certificates must be exactly feasible rationals. Above the exact-simplex limit the tool
+  rounds a HiGHS point (re-solving with rows tightened by 10⁻⁶ relative when rounding breaks a
+  row), which fails on equality rows without a short rational solution; rays are rounded the
+  same way (`limit_denominator`). Without scipy, point and ray certificates are limited to the
+  exact simplex (about (rows + variables)² ≤ 60000).
+* `∃` goals over ℝ (`realfp_lp` on `∃ x y : ℝ, …`) are closed goals only: the body may mention
+  only the bound variables, and the point is checked by `norm_num` (fine for small systems).
 * Coefficients are dense lists in the check; very sparse problems with many variables pay for
   the zeros.
 * The tool is a plain simplex: no presolve, no warm start, no sparse LU.
 * No CI step runs the tool yet (the examples and tests carry inline certificates and do not
-  need it).
+  need it); the drafted CI patch is pending.
 
 ## Phase 3: SDP
 

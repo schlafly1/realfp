@@ -27,7 +27,7 @@ from .bounds import (Cutoff, Extremum, bound, eventually, finite_sum, integral, 
                      maximize, minimize, prove)
 from .emit import LeanFile, default_project, set_default_project
 from .expr import TranslationError, translate
-from .lp import LP, LPCertificate, prove_linear
+from .lp import LP, LPCertificate, LPPointCertificate, prove_linear
 from .sdp import SDP, SDPCertificate
 from .linalg import (eigenvalues, expm, least_squares, pos_def, singular_values, solve,
                      sparse_solve, stability)
@@ -46,7 +46,7 @@ __all__ = [
     "root", "root_system", "no_root", "find_root", "find_root_system",
     "solve", "eigenvalues", "pos_def", "singular_values", "least_squares", "stability", "expm",
     "sparse_solve",
-    "prove_sos", "LP", "LPCertificate", "prove_linear", "SDP", "SDPCertificate",
+    "prove_sos", "LP", "LPCertificate", "LPPointCertificate", "prove_linear", "SDP", "SDPCertificate",
     "translate", "TranslationError",
     "Precheck", "precheck_bound", "precheck_sum", "precheck_integral", "precheck_linear",
     "precheck_posdef",
