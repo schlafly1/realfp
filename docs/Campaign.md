@@ -285,3 +285,12 @@ per-box overlap witnesses and pair refinement. The atoms cover the domain with a
 so subdivision alone can close the open boxes. At these caps, though, the open count still grows
 each pass: the cyclic split rule spends most splits on the rotation angles too slowly. The README
 has the numbers and the reasons.
+
+With the **widest split rule** (format 4c, a problem with the line `splitrule widest`, see
+"Format 4c campaigns" above) the same campaign closes in one pass: 4,096 chunks, 0
+open leaves, 46.8M tree nodes and 23.2M leaves in 1 h 49 min on 32 threads (the cyclic rule, same
+settings: 740 open leaves after 362M nodes and 5 h 22 min on gx10). `campaign check --replay` and the
+chain check pass, and the generated Lean theorem builds in 1 min 46 s (standard axioms and
+`native_decide` only). `run_widest.sh` and `campaign_to_lean.sh` in the pilot directory reproduce
+the run; the generated Lean files (59 MB) are not committed. The Lean statement is that the 59
+atoms cover the gauge box; linking them to the sphere-packing development is open.

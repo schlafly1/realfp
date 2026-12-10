@@ -10,3 +10,4 @@ __pycache__/
 .realfp-grid-cache/
 .*.recheck.lean
 .*.recheck.lean.log
+RealFPMathlib/RealFPGridShowcase/Pilot4c*/

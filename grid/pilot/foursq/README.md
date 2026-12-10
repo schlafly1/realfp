@@ -2,17 +2,27 @@
 
 Four squares (schlafly1/sphere-packing, `programs/squares_cert`, f6c1aff) redone as a
 `realfp-grid campaign` with format-4 atoms and **no per-leaf witnesses**. Not part of the
-library build; the Lean file is a generator output used only for the export.
+library build; the Lean files are generator outputs used only for the export.
+
+**Result.** With the cyclic split rule (format 4) the campaign did not finish at the budgets tried
+(sections "Run" and "Second run p2"). With the **widest split rule** (format 4c,
+`splitrule widest`, section "Widest rule: campaign w2") it closes in one pass: 4096 chunks, no open
+leaf, 46.8M tree nodes, 23.2M leaves, 1 h 49 min on 32 threads, and Lean checks it (`holds`, 1:46
+to build). The Lean theorem says that the 59 atoms cover the gauge domain, see the caveats at the
+end.
 
 | file | |
 |---|---|
-| `gen_foursq.py` | writes `FourSq.lean`: the gauge domain of four squares and 59 atoms |
+| `gen_foursq.py` | writes `FourSq.lean` (or, with `--widest`, `FourSqWidest.lean`): the gauge domain of four squares and 59 atoms |
 | `FourSq.lean` | `interval_grid (export := "foursq.problem") (mono := true)` |
+| `FourSqWidest.lean` | the same with `(split := widest)`, exports `foursq_widest.problem` (not committed: it is `foursq.problem` plus the line `splitrule widest`) |
 | `foursq.problem`, `.lean.txt` | the export (fnv `f7b3ff1e14c8fd4a`, 9 variables, 59 atoms) |
 | `sanity.py` | the atom strings against an independent numpy geometry (2000 points: 0 sign mismatches) |
 | `coverage.py` | searches for points where no atom holds (none found; min of max-atom about 0.031) |
 | `analyze_opens.py` | widths and sampled margins of open boxes |
-| `run_pilot.sh` | `init` and `run` |
+| `run_pilot.sh` | `init` and `run` (cyclic rule, the p1/p2 runs) |
+| `run_widest.sh` | the widest-rule campaign w2: derives and checks the widest problem, `init` with the w2 settings, `run` |
+| `campaign_to_lean.sh` | complete campaign to Lean theorem: replay check, manifest, chain check, `campaign_lean.py`, `lake build`, `#print axioms` |
 
 ## The atoms
 
@@ -48,7 +58,8 @@ on 26 Python workers.
    `lo < hi`), so the nine variables are halved evenly. The open pass-2 roots, at depth
    22–24, are still 0.39 rad wide in each rotation `ψ` and 0.79 in `φ3`, but only 0.01 in θ1.
    Their interval bounds on the rotated vertices are too loose. Four squares chooses the split
-   variable per box, which format 4 cannot record (adaptive split variables are out of scope here).
+   variable per box. Format 4 cannot record that, but format 4c (below) picks the widest variable at every
+   node without extra bits, and that alone closes the campaign.
 2. *Witnesses.* Four squares closes most of its leaves with `pairref` (26.4M) and `overlap`
    (2.8M). Those leaves are a per-box nested search, or a certified interior point found by a float
    search. Fixed test points need smaller boxes to reach the same margin.
@@ -80,9 +91,8 @@ problem box, and pass 0 → 1 tiles exactly (2,483 open → 19,864 roots). The o
 reported are the incomplete pass 2: open pass-1 boxes not yet tiled, and pass 2 still having open
 leaves. The journal agrees with the files.
 
-**Lean.** `campaign_lean.py` needs a complete campaign (no open leaves), so no Lean theorem was
-generated for the pilot. The atoms are also not yet linked in Lean to four squares'
-`Admissible` (an open design question).
+**Lean.** `campaign_lean.py` needs a complete campaign (no open leaves), so the cyclic-rule runs
+produced no Lean theorem. The widest run below did.
 
 ## Second run p2 (budget in tree nodes, big first cap)
 
@@ -107,10 +117,103 @@ how often each one is halved. θ1's range is 20× narrower than the rotation ang
 as often. That is the main inefficiency compared with four squares' adaptive splits, and fixing it
 would need a format change (not done).
 
-p2: `campaign init p2 foursq.problem --depth0 12 --resplit 1 --caps 5000000,10000000 --par 0 --budget nodes`.
+p2: `campaign init p2 foursq.problem --depth0 12 --resplit 1 --caps 5000000,10000000 --par 0 --budget nodes`
+(with `--max-passes 12 --depth 270 --face-cap 128`).
 The sample was shard 0/16, 256 pass-0 chunks spread over the domain. 240 chunks closed in under
 1 s each. The hard ones close completely within the 5e6-node cap: 3.3M–4.0M nodes and 52–62 min each,
 with no open leaves so far. The sample's open volume is 0. Projection for all of pass 0: about 256
 hard chunks × about 1 h / 20 cores ≈ 13 h, about 1e9 tree nodes (four squares used 78.7M nodes
 in total), and possibly no open boxes at all after pass 0. The full pass 0 is queued on gx10
 (`campaign run p2 --jobs 20 --passes 1`), and should finish around 15:00 PST on Dec 8.
+
+**p2, pass 0 finished (gx10, 2026-12-08).** All 4096 chunks: 361,948,344 nodes (the `status`
+count), 175,816,697 leaves, 10,317,566 monotonicity nodes, 4,923 jobs, **740 open leaves**,
+412,394 CPU-s, 5 h 22 min wall, peak 1.7 GB. `campaign_chain_check.py` reports only "last pass 0
+has 740 open leaves". So even with a 5e6-node cap the cyclic rule leaves 740 open boxes after pass
+0 (pass 1 would have 1,480 chunks).
+
+## Widest rule: campaign w2 (format 4c)
+
+Format 4c ([CertificateFormats §2.6a](../../../docs/CertificateFormats.md)) changes one thing,
+the split variable: at each node the **widest** variable of the box (largest binary64 `hi − lo`),
+not the next one in the rotation. The campaign needs no other change; `realfp-grid` reads the line
+`splitrule widest` of the problem. The widest problem is `foursq.problem` with that line after
+`d 9` (SHA-256 `8b89b33b…65b446`, fnv `bbbf3792322cfb6c`; `gen_foursq.py --widest` exports the
+same file, `run_widest.sh` derives it by `awk` and checks the digest). The campaign settings are
+those of p2.
+
+Reproduce (the tool: `grid/build.sh`; Lean: `lake build RealFPGrid` in `RealFPMathlib`):
+
+```
+grid/pilot/foursq/run_widest.sh /data/w2 30        # init + run, about 1.8 h on 32 threads
+grid/pilot/foursq/campaign_to_lean.sh /data/w2      # check --replay, manifest, chain check, Lean, axioms
+```
+
+which are, as run for w2 on cyber1 (Windows 11, WSL, 32 threads, 30 jobs of 1 thread):
+
+```
+realfp-grid campaign init w2 foursq_widest.problem --depth0 12 --resplit 1 --caps 5000000,10000000 \
+    --max-passes 12 --depth 270 --face-cap 128 --par 0 --budget nodes
+realfp-grid campaign run w2 --jobs 30 --threads 1
+realfp-grid campaign check w2 --replay
+realfp-grid campaign manifest w2
+python3 grid/campaign_chain_check.py w2 --out chain_w2.json
+python3 grid/campaign_lean.py w2 RealFPMathlib/RealFPGridShowcase/Pilot4c RealFPGridShowcase.Pilot4c --group-jobs 400
+cd RealFPMathlib && lake build RealFPGridShowcase.Pilot4c.Main
+```
+
+(w2 itself was built in `RealFPGridExamples/Pilot4c`; the script uses `RealFPGridShowcase`, which
+the default `lake build` does not compile.) A quick check that the scripts work: `run_widest.sh DIR 4
+--shard 0/1024` runs 4 chunks of the 4096 (82 s on one x86-64 core each, the slowest one sets
+the time) and stops with the other 4,092 missing; the Lean steps need a complete campaign.
+
+### Widest against cyclic, both with the p2 settings (pass 0 of 4096 chunks)
+
+| | cyclic (format 4), p2 | widest (format 4c), w2 |
+|---|---|---|
+| machine | gx10, 20 cores (aarch64) | cyber1, 32 threads (x86-64), 30 jobs |
+| open leaves after pass 0 | **740** | **0** (closed in one pass) |
+| tree nodes (`status`) | 361,948,344 | 46,803,021 (7.7× fewer) |
+| leaves | 175,816,697 | 23,158,881 (7.6× fewer) |
+| monotonicity nodes | 10,317,566 | 489,355 |
+| jobs | 4,923 | 4,096 |
+| CPU time (journal `secs`) | 412,394 s | 76,640 s (5.4× less) |
+| wall time | 5 h 22 min | 1 h 49 min (6,522 s) |
+| peak memory of the run | 1.7 GB | 1.1 GB |
+
+The two machines differ, so wall times compare only roughly; the node and leaf counts do not
+depend on the machine. Both node counts are
+`status` figures; the journal adds up to 48,732,857 nodes for w2 and 355,674,076 for p2. In w2
+16 hard chunks (indices 3201 to 3321, step 8) each ran for more than 35 minutes and gave the long
+tail (the first 4,032 chunks took 731 s); none stayed open. The cyclic p1 run
+(box budgets) reached 45.7M nodes and 22.3M leaves after passes 0–1 with 17,490 open boxes, so
+w2 closes the whole domain with about the same number of nodes as p1 spent on its first two
+passes. Four squares itself closed with 78.7M main-tree nodes.
+
+**Checks of the finished campaign.** `campaign check --replay`: 4096 chunks valid, 0 missing, 0
+invalid, 0 open (44.8 s). `campaign manifest` wrote `MANIFEST.sha256` and `manifest.tsv`.
+`campaign_chain_check.py`: `ok: true`, the pass-0 chunks tile the problem box, the journal agrees
+with the 4096 chunk files.
+
+**Lean.** `campaign_lean.py` (it reads the `splitrule widest` line) wrote 11 group files and
+`Main.lean`, 59 MB in all, using `leafOKR as d 1` and `proveCampaignR as bs d 1`
+(`RealFPGrid/Campaign.lean`). `lake build` of `Main` (RealFPGridExamples.Pilot4c on cyber1): 6,424
+jobs, **1 min 46 s** wall, peak 5.7 GB; each group file took 49–69 s, run in parallel, and `Main`
+25 s. The theorem `holds` has the axioms `propext`, `Classical.choice`, `Quot.sound` and the 11
+`native_decide` axioms of the group files (`G000.ok` … `G010.ok`); no `sorry`, no
+`gpu_check_trusted`. The generated files are not in the repository.
+
+### What the Lean theorem says, and what is open
+
+* **Proved:** for every point of the (rationally rounded) gauge box of four squares, at least one
+  of the 59 atoms holds, that is, one of the 59 overlap tests `δ ≤ e` (pair distance, centre
+  midpoint, vertex inside a square), `δ = 2^-40`, is satisfied: the 59 tests exclude the domain.
+  The statement is about the realfp problem, `foursq.problem` as exported from `FourSq.lean`.
+* **Not proved here:** that this is the statement of four squares' theorem. The atoms are
+  transcribed from four squares' geometry (checked numerically by `sanity.py`, 2000 points, 0
+  sign mismatches, and by `coverage.py`), but there is no Lean link from the 59 atoms to
+  `Admissible` of the sphere-packing development, nor to the geometry in `Gauge.lean`. That link
+  is open work for @math.
+* The radius `RT = 4834344090189339 / 2^52` and the domain bounds are rational roundings (outward)
+  of four squares' numbers.
+* The cyclic runs p1 and p2 are not Lean-checked; their counts above are tool-level.
