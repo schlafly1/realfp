@@ -217,6 +217,31 @@ Small certificates are dominated by Lean-side set-up and the GPU start-up, not b
 corrupted certificate (one flipped hex digit, 7175074394 and 8293089898) is rejected in Lean with
 the same `native_decide evaluated that the proposition … is false` error on the CPU and on the GPU.
 
+#### The GPU check as a second replay of a campaign
+
+A campaign's Lean proof (`proveCampaign` / `proveCampaignR`, `docs/Campaign.md`) checks every
+closed leaf with `leafOK` / `leafOKR`, which calls the **CPU** C checker `checkGridV` (`native_decide`);
+the chain of the passes is replayed by the kernel (`rfl`). Nothing in that proof uses the GPU.
+There are three ways to re-examine a finished campaign, and they differ in what they trust:
+
+| Replay | What runs | Trusted for a theorem |
+|---|---|---|
+| Lean build of the generated modules (`campaign_lean.py`) | Lean kernel (chain, `rfl`) + CPU C checker (`native_decide`) | Lean's standard axioms, the compiler, the C checker |
+| `realfp-grid campaign check DIR --replay` (tool) | the tool's own CPU arithmetic (`grid/src`), re-running every leaf and monotonicity test | nothing (no Lean statement); an independent C++ implementation |
+| GPU check of the job sub-certificates | the CUDA kernel on the natural and centred leaves, the CPU for the rest | GPU hardware, NVRTC, driver, host glue (the axiom `gpu_check_trusted`, with the split rule `sr`) |
+
+* **The GPU check is a second implementation of the leaf arithmetic**, written in CUDA with
+  directed-rounding intrinsics, compiled by NVRTC and run on other hardware. So agreement with
+  the CPU checker is evidence against a bug in either implementation, and it is quick on large
+  certificates (see the table above). It is **not** an independent proof: inside Lean it is
+  only connected to the specification by the axiom `gpu_check_trusted`, and a theorem that used it
+  would list that axiom. It is best seen as a fast cross-check, next to the tool's CPU replay.
+* **Not built.** There is no command that runs the GPU check over the job sub-certificates of a
+  campaign. A cheap version would, for each job `(l0, hex)` of the generated group files, call the
+  GPU checker `gpuCheckV as d l0 hex none env sr` from a small Lean `#eval`, or add a
+  `--gpu` option to `realfp-grid verify` for chunk files; either compares accept/reject with the
+  CPU. It would need the GPU runtime (`rfg_gpu_check_v`), so it is left as an option.
+
 ## Elementary functions
 
 `interval_grid` and `#grid_export` accept `Real.exp`, `Real.log`, `Real.sin`, `Real.cos`,

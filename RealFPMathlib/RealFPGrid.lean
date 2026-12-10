@@ -9,4 +9,6 @@ import RealFPGrid.Campaign
 import RealFPGrid.Tactic
 import RealFPGrid.Trust
 
+import RealFPGrid.AnyHolds
+
 /-! `import RealFPGrid`: many-box certificates for realfp (`docs/GPU.md`). -/

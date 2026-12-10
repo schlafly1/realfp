@@ -217,3 +217,47 @@ jobs, **1 min 46 s** wall, peak 5.7 GB; each group file took 49–69 s, run in p
 * The radius `RT = 4834344090189339 / 2^52` and the domain bounds are rational roundings (outward)
   of four squares' numbers.
 * The cyclic runs p1 and p2 are not Lean-checked; their counts above are tool-level.
+
+### The cover statement as a named definition, and `realfp_any_holds`
+
+Another project that wants to *use* this result (four squares' link to `Admissible`, @math's
+branch `foursq-realfp-link`) needs the statement as something it can import, not as a copy of the
+text of an `example`.
+
+| what | where | imports |
+|---|---|---|
+| `RealFP.Grid.Pilot.FourSqCover : Prop` | `RealFPMathlib/RealFPGrid/Pilot/FourSqCover.lean` | `Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic`, `Mathlib.Order.Interval.Set.Basic` only |
+| `realfp_any_holds h` (tactic) | `RealFPMathlib/RealFPGrid/AnyHolds.lean` (imported by `RealFPGrid`) | the grid tactic glue |
+| `holds : ∀ xs, InBoxes xs bs → AnyHolds as xs` | the generated `Main.lean` of the campaign (`campaign_to_lean.sh`; not committed) | `RealFPGrid` and the group files (59 MB for w2) |
+
+* **The statement.** `def FourSqCover : Prop :=` followed by the statement of `FourSqWidest.lean`,
+  character for character. The SHA-256 of the statement text (from the first `∀`, surrounding
+  whitespace removed) is `9bb944e5…0604`, the digest @math's copy checks.
+  `python3 grid/pilot/foursq/check_cover_digest.py` compares the two files and that digest.
+* **Light.** The statement module does not import the grid checker, so importing it neither
+  builds nor loads the campaign machinery, and plain `lake env lean` can run it.
+* **The proof is not in the repository.** It comes from the campaign. Generate the Lean files with
+  `campaign_to_lean.sh CAMPAIGN_DIR Pilot4c` (they go to
+  `RealFPMathlib/RealFPGridShowcase/Pilot4c/`, ignored by git), then:
+
+```lean
+import RealFPGrid.Pilot.FourSqCover
+import RealFPGridShowcase.Pilot4c.Main
+
+open RealFP.Grid
+
+theorem fourSqCover_proved : RealFP.Grid.Pilot.FourSqCover := by
+  unfold RealFP.Grid.Pilot.FourSqCover
+  intro t1 h1 p0 h2 p1 h3 t2 h4 f2 h5 p2 h6 t3 h7 f3 h8 p3 h9
+  have h := RealFPGridShowcase.Pilot4c.holds [t2, t1, t3, f2, f3, p0, p1, p2, p3] (by
+    -- `InBoxes` for the list in the problem's variable order (the order of `bs`)
+    …)
+  realfp_any_holds h
+```
+
+  The list `[t2, t1, t3, f2, f3, p0, p1, p2, p3]` and the `InBoxes` proof are as in @math's
+  `Cover.lean` (`realfp_close`), which this tactic replaces: `realfp_any_holds h` has the same
+  semantics (`closeDisj` with every `subs` flag `false`), reads the atoms from `as` (a list literal
+  or a constant), and is tested in `RealFPGridExamples/AnyHoldsTactic.lean`. A project that only
+  needs the statement (for example to prove that it implies another statement) imports the
+  statement module alone.

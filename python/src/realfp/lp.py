@@ -86,6 +86,22 @@ class LPCertificate:
 
 
 @dataclass
+class LPPointCertificate:
+    """A point certificate (``realfp-lpp-cert 1``), exact rationals: the point ``x``, the ray
+    ``d`` (``unb`` / ``unb-min``), and for ``encl`` binary64 duals ``y`` with the upper
+    ``bound``; ``value`` is ``c·x`` (``opt`` / ``encl``)."""
+    sense: str
+    text: str
+    x: List[Fraction]
+    d: Optional[List[Fraction]] = None
+    y: Optional[List[float]] = None
+    bound: Optional[Fraction] = None
+    value: Optional[Fraction] = None
+    seconds: float = 0.0
+    stderr: str = ""
+
+
+@dataclass
 class Check:
     """Outcome of a Python-side re-check (a pre-check, never a proof)."""
     ok: bool
@@ -104,8 +120,10 @@ class LP:
         c: objective (length ``n``; dense, or ``{j: a}``, or ``[(j, a), ...]``).
         A_ub, b_ub, A_eq, b_eq: constraints as in ``scipy.optimize.linprog`` (dense arrays, lists,
             scipy sparse matrices, or rows given as dicts / lists of ``(j, a)``).
-        bounds: ``(lo, hi)`` for every variable, or a list of such pairs.  **Both ends must be
-            finite**: the certificate bounds the objective over the box.
+        bounds: ``(lo, hi)`` for every variable, or a list of such pairs.  ``None`` (or
+            ``±inf``) is a missing bound: ``(0, None)`` is ``x ≥ 0``, ``(None, None)`` a free
+            variable.  Dual certificates then need the reduced cost of such a variable to have a
+            rigorous sign (exactly ``0`` for a free one); see ``docs/LP.md``.
         n: number of variables (default: ``len(c)``).
         limit_denominator: round float data to rationals with this denominator limit
             (default: use each float's exact binary value).
@@ -141,11 +159,8 @@ class LP:
             raise ValueError(f"bounds: need a (lo, hi) pair or {n} pairs")
         self.lo, self.hi = [], []
         for lo, hi in bounds:
-            if lo is None or hi is None or lo in (float("inf"), float("-inf")) or hi in (
-                    float("inf"), float("-inf")):
-                raise ValueError("every variable needs a finite box (lo, hi)")
-            self.lo.append(_num(lo, ld))
-            self.hi.append(_num(hi, ld))
+            self.lo.append(None if _infinite(lo, -1) else _num(lo, ld))
+            self.hi.append(None if _infinite(hi, 1) else _num(hi, ld))
         for _, r, _ in self.rows:
             for j, _ in r:
                 if not 0 <= j < n:
@@ -180,7 +195,9 @@ class LP:
         """The problem in ``realfp-lp-data 1`` format (what ``RealFP.LP.F.parse`` reads)."""
         out = ["realfp-lp-data 1", f"vars {self.n}"]
         for j in range(self.n):
-            out.append(f"box {j} {_fmt(self.lo[j])} {_fmt(self.hi[j])}")
+            lo = "-inf" if self.lo[j] is None else _fmt(self.lo[j])
+            hi = "inf" if self.hi[j] is None else _fmt(self.hi[j])
+            out.append(f"box {j} {lo} {hi}")
         for e, r, b in self.rows:
             out.append(f"row {'eq' if e else 'le'} {_fmt(b)} " + " ".join(f"{j}:{_fmt(a)}" for j, a in r))
         out.append("obj " + " ".join(f"{j}:{_fmt(a)}" for j, a in self.obj))
@@ -196,10 +213,16 @@ class LP:
 
     # ---- search and re-check ---------------------------------------------------------
     def certificate(self, sense: str = "le", solver: str = "auto",
-                    project: Optional[Project] = None, timeout: Optional[float] = 600) -> LPCertificate:
-        """Find a binary64 dual certificate (untrusted).  ``solver``: ``"auto"`` (HiGHS when scipy
-        is installed, else the built-in simplex), ``"highs"`` or ``"simplex"``.  Raises
-        :class:`~realfp.RealfpError` when there is none (the message says why)."""
+                    project: Optional[Project] = None, timeout: Optional[float] = 600):
+        """Find a certificate (untrusted).
+
+        ``sense``: ``"le"`` / ``"ge"`` / ``"inf"`` give an :class:`LPCertificate` (binary64
+        duals); ``"feas"`` (a feasible point), ``"opt"`` (an optimal point), ``"encl"`` (optimal
+        point plus duals: the optimum lies in ``[value, bound]``), ``"unb"`` / ``"unb-min"``
+        (a point and a ray: unbounded above / below) give an :class:`LPPointCertificate` with
+        exact rationals.  ``solver``: ``"auto"`` (exact simplex for small problems, HiGHS when
+        scipy is installed, else the built-in simplex), ``"highs"``, ``"simplex"`` or ``"exact"``
+        (point senses).  Raises :class:`~realfp.RealfpError` when there is none."""
         _check_sense(sense)
         import time
         t0 = time.time()
@@ -207,30 +230,55 @@ class LP:
         if rc != 0:
             raise RealfpError("no LP certificate: " + tool_error("lp", err))
         tool = load_tool("lp", project)
+        if sense in POINT_SENSES:
+            c = tool.parse_lpp_cert(out)
+            return LPPointCertificate(sense, out, c["x"], c["d"], c["y"], c["bound"], c["value"],
+                                      time.time() - t0, err)
         s, bound, y = tool.parse_lpf_cert(out)
         return LPCertificate(sense, out, y, Fraction(bound), time.time() - t0, err)
 
-    def verify(self, cert: Union[LPCertificate, str], bound=None, sense: Optional[str] = None,
+    def verify(self, cert, bound=None, sense: Optional[str] = None,
                project: Optional[Project] = None) -> Check:
-        """Re-check ``cert`` here with outward-rounded float arithmetic (the tool's
-        ``ns_bound``: each operation widened by one ulp, so Lean's directed-rounding bound is at
-        least as good).  A pre-check; Lean is the judge.  ``bound``: the claim to test (default:
+        """Re-check ``cert`` here.  Dual certificates: outward-rounded float arithmetic (the
+        tool's ``ns_bound``: each operation widened by one ulp, so Lean's directed-rounding
+        bound is at least as good), including the sign condition for infinite bounds.  Point
+        certificates: exact rational arithmetic, the same tests as Lean's ``checkFeas`` /
+        ``checkUnb``.  A pre-check; Lean is the judge.  ``bound``: the claim to test (default:
         the certificate's)."""
         tool = load_tool("lp", project)
         d = tool.parse_data(self.to_text())
-        text = cert.text if isinstance(cert, LPCertificate) else cert
-        sense = sense or (cert.sense if isinstance(cert, LPCertificate) else None)
+        text = cert.text if isinstance(cert, (LPCertificate, LPPointCertificate)) else cert
+        sense = sense or (cert.sense if isinstance(cert, (LPCertificate, LPPointCertificate))
+                          else _sense_of(text))
+        if sense in POINT_SENSES:
+            ok, why = tool.verify_point(d, text, sense)
+            if ok and sense == "opt" and bound is not None:
+                v = tool.lin_q(d.obj, tool.parse_lpp_cert(text)["x"])
+                if v < _num(bound):
+                    ok, why = False, f"the point's objective {v} is below {bound}"
+            return Check(bool(ok), None, why)
         want = None if bound is None else _num(bound)
         ok, b, why = tool.verify_float(d, text, sense, want)
         return Check(bool(ok), b, why)
 
     # ---- Lean ---------------------------------------------------------------------------
-    def statement(self, sense: str, bound=None, name: str = "D") -> str:
-        """The Lean proposition (``D`` the name of the ``RatLP``)."""
+    def statement(self, sense: str, bound=None, name: str = "D", lower=None) -> str:
+        """The Lean proposition (``D`` the name of the ``RatLP``).  ``opt``: ``bound`` is the
+        value reached; ``encl``: ``lower`` and ``bound`` are the ends of the enclosure."""
         _check_sense(sense)
         if sense == "inf":
             return f"¬ ∃ x, {name}.inBox x ∧ {name}.feasible x"
+        if sense == "feas":
+            return f"∃ x, {name}.inBox x ∧ {name}.feasible x"
+        if sense == "unb":
+            return f"∀ M : ℝ, ∃ x, {name}.inBox x ∧ {name}.feasible x ∧ M < {name}.objVal x"
+        if sense == "unb-min":
+            return f"∀ M : ℝ, ∃ x, {name}.inBox x ∧ {name}.feasible x ∧ {name}.objVal x < M"
         v = f"({rat(bound)} : ℝ)"
+        if sense == "opt":
+            return f"∃ x, {name}.inBox x ∧ {name}.feasible x ∧ {v} ≤ {name}.objVal x"
+        if sense == "encl":
+            return f"{name}.optVal ∈ Set.Icc ({rat(lower)} : ℝ) {v}"
         rel = f"{name}.objVal x ≤ {v}" if sense == "le" else f"{v} ≤ {name}.objVal x"
         return f"∀ x, {name}.inBox x → {name}.feasible x → {rel}"
 
@@ -245,14 +293,25 @@ class LP:
         write the file with :meth:`write`)."""
         if cert is None:
             cert = self.certificate(sense or "le", project=project)
-        text = cert.text if isinstance(cert, LPCertificate) else cert
-        sense = sense or (cert.sense if isinstance(cert, LPCertificate) else _sense_of(text))
-        if bound is None and sense != "inf":
+        text = cert.text if isinstance(cert, (LPCertificate, LPPointCertificate)) else cert
+        sense = sense or (cert.sense if isinstance(cert, (LPCertificate, LPPointCertificate))
+                          else _sense_of(text))
+        lower = None
+        if sense in ("opt", "encl"):
+            c = cert if isinstance(cert, LPPointCertificate) else None
+            val = c.value if c else _value_of(text)
+            if sense == "opt":
+                bound = val if bound is None else bound
+            else:
+                lower = val
+                if bound is None:
+                    bound = c.bound if c else _bound_of(text)
+        elif bound is None and sense not in ("inf",) + tuple(POINT_SENSES):
             bound = cert.bound if isinstance(cert, LPCertificate) else _bound_of(text)
         ns = ident(name)
         src = (f"import RealFPMathlib\n\nopen RealFP.LP.F\n\nnamespace RealfpGen.{ns}\n\n"
                f"def D : RatLP := parse {_data_expr(self.to_text(), data, data_file)}\n\n"
-               f"theorem claim : {self.statement(sense, bound)} := by\n"
+               f"theorem claim : {self.statement(sense, bound, lower=lower)} := by\n"
                f"  realfp_lp (cert := {lean_string(text)})\n\nend RealfpGen.{ns}\n")
         return src
 
@@ -265,7 +324,7 @@ class LP:
         need_mathlib(proj)
         if cert is None:
             cert = self.certificate(sense or "le", project=proj)
-        c = cert if isinstance(cert, LPCertificate) else None
+        c = cert if isinstance(cert, (LPCertificate, LPPointCertificate)) else None
         sense = sense or (c.sense if c else _sense_of(cert))
         if precheck:
             chk = self.verify(cert, bound=bound if bound is not None else None, sense=sense, project=proj)
@@ -286,9 +345,37 @@ class LP:
 
 # ---------------------------------------------------------------------------------------------
 
+POINT_SENSES = ["feas", "opt", "encl", "unb", "unb-min"]
+
+
 def _check_sense(sense: str) -> None:
-    if sense not in ("le", "ge", "inf"):
-        raise ValueError("sense must be 'le', 'ge' or 'inf'")
+    if sense not in ["le", "ge", "inf"] + POINT_SENSES:
+        raise ValueError("sense must be 'le', 'ge', 'inf', 'feas', 'opt', 'encl', 'unb' or 'unb-min'")
+
+
+def _infinite(v, sign: int) -> bool:
+    """`v` is a missing bound: None, or the infinity on its side (the wrong one is an error)."""
+    if v is None:
+        return True
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return False
+    if f != f:
+        raise ValueError("NaN bound")
+    if f in (float("inf"), float("-inf")):
+        if (f > 0) != (sign > 0):
+            raise ValueError("a lower bound of +inf or an upper bound of -inf")
+        return True
+    return False
+
+
+def _value_of(text: str) -> Fraction:
+    for l in text.splitlines():
+        w = l.split()
+        if len(w) == 2 and w[0] == "value":
+            return Fraction(w[1])
+    raise ValueError("the point certificate has no `value` line: pass bound=")
 
 
 def _sense_of(text: str) -> str:

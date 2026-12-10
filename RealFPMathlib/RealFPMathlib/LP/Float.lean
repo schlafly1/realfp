@@ -28,9 +28,9 @@ noncomputable def lin (l : List (ℕ × ℚ)) (x : ℕ → ℝ) : ℝ := (l.map 
 @[irreducible] def RatLP.feasible (D : RatLP) (x : ℕ → ℝ) : Prop :=
   ∀ i < D.m, if D.eq i then lin (D.row i) x = (D.b i : ℝ) else lin (D.row i) x ≤ (D.b i : ℝ)
 
-/-- `x` lies in the box. -/
+/-- `x` lies in the box (only the finite ends count: `hasLo` / `hasHi`). -/
 @[irreducible] def RatLP.inBox (D : RatLP) (x : ℕ → ℝ) : Prop :=
-  ∀ j < D.n, (D.l j : ℝ) ≤ x j ∧ x j ≤ (D.u j : ℝ)
+  ∀ j < D.n, (D.hasLo j = true → (D.l j : ℝ) ≤ x j) ∧ (D.hasHi j = true → x j ≤ (D.u j : ℝ))
 
 /-- Objective value `c·x`. -/
 @[irreducible] noncomputable def RatLP.objVal (D : RatLP) (x : ℕ → ℝ) : ℝ := lin D.obj x
@@ -186,22 +186,80 @@ theorem mem_sumYB {D : RatLP} {y : FloatArray} :
     rw [he] at this
     simpa [sumYB] using this
 
-theorem mem_sumRX {D : RatLP} {R : Array Interval64} {r x : ℕ → ℝ} (hR : Inv D.n R r)
-    (hx : D.inBox x) :
+/-- The point at which the reduced cost of `x_j` is evaluated: `x_j` itself in a finite box,
+    the finite end for a one-sided variable, `0` for a free one. -/
+noncomputable def zpt (D : RatLP) (x : ℕ → ℝ) (j : ℕ) : ℝ :=
+  if D.hasLo j then (if D.hasHi j then x j else (D.l j : ℝ))
+  else (if D.hasHi j then (D.u j : ℝ) else 0)
+
+theorem mem_zIv {D : RatLP} {x : ℕ → ℝ} (hx : D.inBox x) {j : ℕ} (hj : j < D.n) :
+    zpt D x j ∈ (zIv D j).toSet := by
+  unfold RatLP.inBox at hx
+  have hb := hx j hj
+  unfold zpt zIv
+  cases hl : D.hasLo j <;> cases hh : D.hasHi j <;> simp only [hl, hh, ite_true, Bool.false_eq_true,
+    ite_false] at hb ⊢
+  · exact zero_mem_zI
+  · exact rat_mem _
+  · exact rat_mem _
+  · exact mem_boxIv (hb.1 trivial) (hb.2 trivial)
+
+/-- With the sign condition, `rⱼ xⱼ ≤ rⱼ zⱼ` on the box. -/
+theorem term_le {D : RatLP} {R : Array Interval64} {r : ℝ} {x : ℕ → ℝ} (hx : D.inBox x) {j : ℕ}
+    (hj : j < D.n) (hr : r ∈ (R.getD j zI).toSet) (hc : colOk D R j = true) :
+    r * x j ≤ r * zpt D x j := by
+  unfold RatLP.inBox at hx
+  have hb := hx j hj
+  unfold zpt
+  unfold colOk at hc
+  cases hl : D.hasLo j <;> cases hh : D.hasHi j <;> simp only [hl, hh, ite_true, Bool.false_eq_true,
+    ite_false, Bool.and_eq_true] at hb hc ⊢
+  · have h1 := le_of_mem_hiLe hr hc.1
+    have h2 := ge_of_mem_loGe hr hc.2
+    simp only [Rat.cast_zero] at h1 h2
+    have : r = 0 := le_antisymm h1 h2
+    simp [this]
+  · have h2 := ge_of_mem_loGe hr hc
+    simp only [Rat.cast_zero] at h2
+    exact mul_le_mul_of_nonneg_left (hb.2 trivial) h2
+  · have h1 := le_of_mem_hiLe hr hc
+    simp only [Rat.cast_zero] at h1
+    exact mul_le_mul_of_nonpos_left (hb.1 trivial) h1
+  · exact le_rfl
+
+theorem mem_sumRX {D : RatLP} {R : Array Interval64} {r z : ℕ → ℝ} (hR : Inv D.n R r)
+    (hz : ∀ j < D.n, z j ∈ (zIv D j).toSet) :
     ∀ (L : List ℕ) (T : Interval64) (t : ℝ), (∀ j ∈ L, j < D.n) → t ∈ T.toSet →
-    t + (L.map fun j => r j * x j).sum ∈ (sumRX D R T L).toSet
+    t + (L.map fun j => r j * z j).sum ∈ (sumRX D R T L).toSet
   | [], T, t, _, h => by simpa [sumRX] using h
   | j :: L, T, t, hL, h => by
     have hj := hL j List.mem_cons_self
-    have hx' := hx
-    unfold RatLP.inBox at hx'
-    have h1 := add_mem_toSet h (mem_toSet_mul (hR.2 j hj) (mem_boxIv (hx' j hj).1 (hx' j hj).2))
-    have := mem_sumRX hR hx L _ _ (fun k hk => hL k (List.mem_cons_of_mem _ hk)) h1
-    have he : t + r j * x j + (L.map fun j => r j * x j).sum =
-        t + ((j :: L).map fun j => r j * x j).sum := by
+    have h1 := add_mem_toSet h (mem_toSet_mul (hR.2 j hj) (hz j hj))
+    have := mem_sumRX hR hz L _ _ (fun k hk => hL k (List.mem_cons_of_mem _ hk)) h1
+    have he : t + r j * z j + (L.map fun j => r j * z j).sum =
+        t + ((j :: L).map fun j => r j * z j).sum := by
       simp only [List.map_cons, List.sum_cons]; ring
     rw [he] at this
     simpa [sumRX] using this
+
+theorem getD_false_of_all {A : Array Bool} (h : A.all (! ·) = true) (j : ℕ) : A.getD j false = false := by
+  rw [Array.all_eq_true] at h
+  rw [Array.getD_eq_getD_getElem?]
+  by_cases hj : j < A.size
+  · rw [Array.getElem?_eq_getElem hj, Option.getD_some]
+    simpa using h j hj
+  · rw [Array.getElem?_eq_none (Nat.le_of_not_lt hj)]; rfl
+
+theorem colOk_of_colsOk {D : RatLP} {y : FloatArray} (h : colsOk D y = true) (j : ℕ) (hj : j < D.n) :
+    colOk D (resid D y) j = true := by
+  unfold colsOk at h
+  simp only [Bool.or_eq_true, List.all_eq_true, List.mem_range] at h
+  rcases h with h | h
+  · simp only [allBounded, Bool.and_eq_true] at h
+    have h1 : D.hasLo j = true := by simp [RatLP.hasLo, getD_false_of_all h.1 j]
+    have h2 : D.hasHi j = true := by simp [RatLP.hasHi, getD_false_of_all h.2 j]
+    simp [colOk, h1, h2]
+  · exact h j hj
 
 /-! ## Soundness -/
 
@@ -222,7 +280,7 @@ theorem obj_lt {D : RatLP} (h : idxOk D = true) : ∀ p ∈ D.obj, p.1 < D.n := 
 
 /-- The real value enclosed by `bound D y`, and `c·x ≤` it. -/
 theorem objVal_le_mem {D : RatLP} {y : FloatArray} (hi : idxOk D = true) (hy : yOk D y = true)
-    {x : ℕ → ℝ} (hb : D.inBox x) (hf : D.feasible x) :
+    (hc : colsOk D y = true) {x : ℕ → ℝ} (hb : D.inBox x) (hf : D.feasible x) :
     ∃ τ, τ ∈ (bound D y).toSet ∧ D.objVal x ≤ τ := by
   have hrow := rows_lt hi
   have hobj := obj_lt hi
@@ -246,7 +304,8 @@ theorem objVal_le_mem {D : RatLP} {y : FloatArray} (hi : idxOk D = true) (hy : y
       funext j; simp [r]
     rw [e] at hR; exact hR
   have hT1 := mem_sumYB (D := D) (List.range D.m) zI 0 hfin zero_mem_zI
-  have hT := mem_sumRX hR' hb (List.range D.n) _ _ (fun j hj => List.mem_range.1 hj) hT1
+  have hT := mem_sumRX hR' (fun j hj => mem_zIv hb hj) (List.range D.n) _ _
+    (fun j hj => List.mem_range.1 hj) hT1
   refine ⟨_, hT, ?_⟩
   rw [list_sum_range, list_sum_range, zero_add]
   -- the identity c·x = Σ yᵢ (A x)ᵢ + Σ rⱼ xⱼ
@@ -259,7 +318,9 @@ theorem objVal_le_mem {D : RatLP} {y : FloatArray} (hi : idxOk D = true) (hy : y
     rw [sum_comm (s := range D.m)]
     simp only [mul_assoc]; ring
   rw [hid]
-  refine add_le_add (Finset.sum_le_sum fun i hi' => ?_) le_rfl
+  refine add_le_add (Finset.sum_le_sum fun i hi' => ?_)
+    (Finset.sum_le_sum fun j hj => term_le hb (mem_range.1 hj) (hR'.2 j (mem_range.1 hj))
+      (colOk_of_colsOk hc j (mem_range.1 hj)))
   have hyi := hy i (mem_range.1 hi')
   have hfi := hf i (mem_range.1 hi')
   unfold yOk1 at hyi
@@ -277,7 +338,7 @@ theorem objVal_le_mem {D : RatLP} {y : FloatArray} (hi : idxOk D = true) (hy : y
 theorem le_of_check {D : RatLP} {y : FloatArray} {v : ℚ} (h : check D y v = true)
     {x : ℕ → ℝ} (hb : D.inBox x) (hf : D.feasible x) : D.objVal x ≤ v := by
   simp only [check, Bool.and_eq_true] at h
-  obtain ⟨τ, hτ, hle⟩ := objVal_le_mem h.1.1 h.1.2 hb hf
+  obtain ⟨τ, hτ, hle⟩ := objVal_le_mem h.1.1.1 h.1.1.2 h.1.2 hb hf
   exact hle.trans (le_of_mem_hiLe hτ h.2)
 
 theorem lt_of_mem_hiLt {X : Interval64} {x : ℝ} {q : ℚ} (hx : x ∈ X.toSet)
@@ -294,7 +355,7 @@ theorem lt_of_mem_hiLt {X : Interval64} {x : ℝ} {q : ℚ} (hx : x ∈ X.toSet)
 theorem lt_of_checkLt {D : RatLP} {y : FloatArray} {v : ℚ} (h : checkLt D y v = true)
     {x : ℕ → ℝ} (hb : D.inBox x) (hf : D.feasible x) : D.objVal x < v := by
   simp only [checkLt, Bool.and_eq_true] at h
-  obtain ⟨τ, hτ, hle⟩ := objVal_le_mem h.1.1 h.1.2 hb hf
+  obtain ⟨τ, hτ, hle⟩ := objVal_le_mem h.1.1.1 h.1.1.2 h.1.2 hb hf
   exact hle.trans_lt (lt_of_mem_hiLt hτ h.2)
 
 /-- **Lower bound**: `checkGe D y v` gives `v ≤ c·x`. -/
