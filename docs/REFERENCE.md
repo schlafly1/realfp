@@ -72,6 +72,26 @@ tactics stop with a clear message that prints these flags (`RealFP.requireNative
 implementation` error. Loading the plugin from inside Lean at run time is not possible (it
 crashes), so the flags cannot be applied automatically.
 
+**`interval_grid` needs two more flags.** The grid checker has its own compiled code. With the
+two flags above, `lake env lean` on a file that uses `interval_grid` (or `native_decide` on the
+grid checker) fails with `Could not find native implementation of external declaration
+'RealFP.Grid.checkTapeVExt'`. Add the grid libraries, in this order (checked with Lean 4.36.0,
+from `RealFPMathlib/`):
+
+```
+lake env lean \
+  --load-dynlib=<core>/.lake/build/lib/libleaninterval64.so \
+  --plugin=<core>/.lake/build/lib/libinterval64_Interval64.so \
+  --load-dynlib=<core>/RealFPMathlib/.lake/build/lib/librealfpgrid.so \
+  --plugin=<core>/RealFPMathlib/.lake/build/lib/librealfp__mathlib_RealFPGridNative.so File.lean
+```
+
+`<core>` is the repository root. Each `--load-dynlib` must come before the `--plugin` that uses
+it (the reverse order gives `symbol lookup error: … undefined symbol`). `lake lean File.lean`
+and `lake build` load all of these themselves, so they need no flags. A file that only imports
+a statement module such as `RealFPGrid.Pilot.FourSqCover` (Mathlib only) runs under plain
+`lake env lean`.
+
 A downstream project can `require interval64 from` a local path to this repository
 (core only), or `require realfp_mathlib from` the `RealFPMathlib/` subdirectory
 (theorems about `ℝ` and the tactics). See the [README](../README.md) for the
