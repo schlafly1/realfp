@@ -291,8 +291,8 @@ evaluation and `native_decide` overhead (≈ 0.13 s in all for 500 × 500).
 |---|---|---|---|---|---|---|
 | 100 × 100 | 995 | 0.4 s | 0.13 s | 3 ms | 10 s | 6.6 s (file 18 s) |
 | 200 × 200 | 3 949 | 0.4 s | 1.2 s | 9 ms | 435 s | 55 s (file 111 s) |
-| 500 × 500 | 24 628 | 0.5 s | 42 s | 51 ms | > 20 min (stopped) | — |
-| 1000 × 1000 (`dens` 10) | 100 735 | 0.9 s | — | 0.21 s | — | — |
+| 500 × 500 | 24 628 | 0.5 s | 42 s | 51 ms | no result in 20 min (stopped) | — |
+| 1000 × 1000 (`dens` 10) | 100 735 | 0.9 s | 807 s | 0.21 s | — | — |
 | 2000 × 2000 (`dens` 20) | 200 015 | 2.5 s | — | 0.37 s | — | — |
 | 5000 × 5000 (`dens` 50) | 500 559 | 25 s | — | 1.0 s | — | — |
 
@@ -309,7 +309,7 @@ digit denominators. The float bounds are within 10⁻¹⁰ of the exact optima.)
   implemented). It proves bounds, not optimality, and only for `RatLP`-shaped statements: the
   hypothesis-style goals of phase 1 are not converted to `RatLP` (open item). It trusts the
   compiler (`native_decide`). The built-in float simplex is dense and slow beyond a few hundred
-  rows (42 s at 500 × 500); use HiGHS for large problems. Strict rows (`<`) are not in the
+  rows (42 s at 500 × 500, 13.5 min at 1000 × 1000); use HiGHS for large problems. Strict rows (`<`) are not in the
   data format (a `≤` row gives the same bound).
 * Coefficients are dense lists in the check; very sparse problems with many variables pay for
   the zeros.
