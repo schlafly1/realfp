@@ -1,0 +1,7 @@
+realfp-lp-problem 1
+# x + y <= 1, x >= 1, y >= 1 are infeasible (goal 0 < 0, i.e. False)
+vars 2
+row le 1 0:1 1:1
+row le -1 0:-1
+row le -1 1:-1
+goal lt 0

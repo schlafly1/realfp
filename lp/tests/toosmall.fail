@@ -1,0 +1,9 @@
+realfp-lp-problem 1
+# the textbook LP with a bound below the optimum 36
+vars 2
+row le 4 0:1
+row le 12 1:2
+row le 18 0:3 1:2
+row le 0 0:-1
+row le 0 1:-1
+goal le 35 0:3 1:5

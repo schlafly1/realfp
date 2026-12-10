@@ -1,0 +1,6 @@
+realfp-lp-problem 1
+# x < 0 and x > 0 (only the strict rows make it infeasible)
+vars 1
+row lt 0 0:1
+row lt 0 0:-1
+goal lt 0

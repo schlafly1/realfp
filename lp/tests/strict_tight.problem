@@ -1,0 +1,6 @@
+realfp-lp-problem 1
+# x < 1, y <= 2  |-  x + y < 3  (bound attained only in the closure)
+vars 2
+row lt 1 0:1
+row le 2 1:1
+goal lt 3 0:1 1:1

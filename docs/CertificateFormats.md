@@ -504,6 +504,10 @@ proof term and checked by a Lean function.
   `q · p = eps + Σ g_K · σ_K` with each `σ_K` a sum of squares. Checked by `RealFP.SOS.Cert.check`
   (`RealFPSOSNative.lean`, kernel or native), used through `Cert.nonneg` / `Cert.pos`
   (`RealFPMathlib/SOS/Basic.lean`).
+* **SDP** (`realfp_sdp`, [SDP.md](SDP.md#certificates)): text `realfp-sdpf-cert 1` (`lambda HEX`,
+  `y HEX…`, optional `mu RAT…`) or `realfp-sdp-cert 1` (the same with rationals). Checked by
+  `RealFP.SDP.checkF` (`RealFPSDPFloat.lean`, `native_decide`) or `checkQ`
+  (`RealFPMathlib/SDP/Basic.lean`, `decide +kernel`).
 * **ODE** ([ODE.md](ODE.md) §2): `List LStepV` (Lohner steps; `lohCheckP`, `lohCheckPD`,
   `Interval64/Kernel/ODEPoly.lean`, `ODELohner.lean`), `List TStepV` (Taylor-model steps;
   `tmCheckP`, `ODETM.lean`), `SplitCert C` (`Interval128/ODESplit.lean`) and `TmTree`

@@ -1,0 +1,456 @@
+# Linear programming certificates (`realfp_lp`)
+
+`realfp_lp` proves linear inequalities over `ℝ` from linear hypotheses, and bounds large
+box-constrained LPs, by **weak duality**: a vector `y` of multipliers (found by an untrusted
+solver) is *checked* by Lean. A wrong `y` is rejected; it can never produce a wrong theorem.
+Semidefinite programs work the same way: see [SDP.md](SDP.md).
+
+## Quick start
+
+```lean
+import RealFPMathlib
+
+-- exact: rational multipliers, checked by the kernel (no `native_decide`)
+example (x y : ℝ) (h₁ : x ≤ 4) (h₂ : 2 * y ≤ 12) (h₃ : 3 * x + 2 * y ≤ 18)
+    (hx : 0 ≤ x) (hy : 0 ≤ y) : 3 * x + 5 * y ≤ 36 := by realfp_lp   -- tight: (2, 6)
+example (x y : ℝ) (h₁ : x + y ≤ 1) (h₂ : 1 ≤ x) (h₃ : 1 ≤ y) : False := by realfp_lp
+example (x y : ℝ) (h₁ : x < 1) (h₂ : y ≤ 2) : x + y < 3 := by realfp_lp
+```
+
+With no certificate the tactic runs the search tool and logs the certificate so that you can paste
+it in (`realfp_lp (cert := "y 0 3/2 1 0 0")`); afterwards the proof no longer needs Python.
+For a big LP with data in a file, use the float path:
+
+```lean
+open RealFP.LP.F in
+def lp1 : RatLP := parse "realfp-lp-data 1
+vars 2
+boxall 0 10
+row le 4 0:1
+row le 12 1:2
+row le 18 0:3 1:2
+obj 0:3 1:5
+"
+
+open RealFP.LP.F in
+theorem lp1_max : ∀ x, lp1.inBox x → lp1.feasible x → lp1.objVal x ≤ 36.0000001 := by
+  realfp_lp (cert := "realfp-lpf-cert 1
+y 0000000000000000 3ff8000000000000 3ff0000000000000")
+```
+
+From Python: `realfp.LP(c, A_ub, b_ub, bounds=(0, 10)).prove()` builds the data, finds the
+certificate and has Lean check it ([PYTHON.md](PYTHON.md#linear-and-semidefinite-programs-lp-sdp)).
+
+## Which mode?
+
+| | **exact** (phase 1) | **float** (phases 2, 2b) |
+|---|---|---|
+| goal | linear inequality from hypotheses (`≤ < ≥ > = ≠`, `False`) | `∀ x, D.inBox x → D.feasible x → D.objVal x ≤ v` for `D : RatLP`, or hypothesis goals with many variables |
+| certificate | rational `y` (`realfp-lp-cert 1`) | binary64 `y` as hex (`realfp-lpf-cert 1`) |
+| check | `decide +kernel`: standard axioms only | `native_decide`: adds the compiler-trust axiom |
+| size | up to a few hundred rows and variables | thousands (5000 × 5000 with 5·10⁵ nonzeros: about 1 s) |
+| tool | exact simplex, stdlib only | HiGHS (scipy) or a built-in float simplex |
+| needs | nothing | a finite box on every variable |
+
+Use exact when the problem is small enough: the proof is then kernel-checked. Use float when
+you need size, or are happy to trust the compiler like the other `native_decide` certificates
+(grid, linear algebra). In the float mode the bound is slightly loose (≈10⁻¹⁰ relative); the
+exact mode proves the true optimum.
+
+## Certificate workflow
+
+1. **No certificate** (`realfp_lp`): the tool runs at every elaboration and the tactic logs the
+   inline certificate to paste.
+2. **Certificate file** (`realfp_lp (cert := "name.cert")`): the path is relative to the Lean
+   file; if the file does not exist the tool runs once and writes it, later runs only check.
+   Commit the file.
+3. **Inline** (`realfp_lp (cert := "y …")`): self-contained, no tool.
+4. **Offline tool** (`python3 lp/realfp_lp.py data.lp --sense le|ge|inf -o name.cert`;
+   `(problem := "file")` makes the tactic write the problem file for the tool).
+   `--check CERT` re-checks a certificate without Lean.
+5. **Python**: `realfp.LP(...)`, `realfp.prove_linear(...)`.
+
+Environment variables: `REALFP_LP` (the tool: `lp/realfp_lp.py` or a program; default: `realfp-lp`
+on `PATH`, then `lp/realfp_lp.py` of the checkout), `REALFP_LP_PYTHON` (the Python that runs it,
+default `python3`; point it at one with scipy to use HiGHS from the tactic). When the tool is
+missing or cannot start, the error message names these variables.
+
+## Trust and axioms in one place
+
+* The **exact** theorems and checks use only `propext`, `Classical.choice`, `Quot.sound`.
+* The **float** soundness theorems (`le_of_check`, `lt_of_checkLt`, `ge_of_checkGe`,
+  `infeasible_of_checkInf`, `not_exists_of_checkInf`, `le_of_checkLF`, …) also use only the
+  standard axioms; an *application* that closes `check … = true` by `native_decide` additionally
+  depends on that proof's compiler-trust axiom. The axiom audits allow it only under
+  `RealFP.Examples`. See [SOUNDNESS.md](SOUNDNESS.md).
+* The tool, the Python wrappers and the tactic's pre-check are never trusted.
+
+Contents: [Certificates](#what-a-certificate-is) · [Usage](#usage) ·
+[Matrix statements](#matrix-statements) · [Trust](#trust) · [The tool](#the-tool) ·
+[Examples and timings](#examples-and-timings) · [Compared with `linarith`](#compared-with-linarith) ·
+[Phase 2: float duals](#phase-2-large-lps-with-floating-point-duals) ·
+[Phase 2b: hypotheses](#phase-2b-float-mode-for-hypothesis-style-goals) ·
+[Limitations](#limitations) · [SDP](SDP.md) · [Python](PYTHON.md#linear-and-semidefinite-programs-lp-sdp)
+
+## What a certificate is
+
+The hypotheses are rows `aᵢ · x  ≤ | < | =  bᵢ`, the goal is `c · x ≤ v` (or `< v`). A
+certificate is one rational multiplier `yᵢ` per row, `yᵢ ≥ 0` for `≤` and `<` rows (any sign
+for `=` rows), such that either
+
+* **weak duality:** `Σ yᵢ aᵢ = c` and `Σ yᵢ bᵢ ≤ v`; for a strict goal `Σ yᵢ bᵢ < v`, or
+  `Σ yᵢ bᵢ ≤ v` with `yᵢ > 0` on some strict row; or
+* **Farkas:** `Σ yᵢ aᵢ = 0` and `Σ yᵢ bᵢ < 0` (or `≤ 0` with a strict row used): the
+  hypotheses are contradictory, so every goal (in particular `False`) holds.
+
+Then at every point satisfying the rows, `c · x = Σ yᵢ (aᵢ · x) ≤ Σ yᵢ bᵢ ≤ v`. By LP duality a
+certificate exists whenever the bound follows from the hypotheses (for non-strict rows; with
+strict rows, whenever the closed relaxation implies it or the strictness is used as above).
+
+Certificates are one line of multipliers, in the order of the rows:
+
+    realfp-lp-cert 1
+    y 0 3/2 1 0 0
+
+Rows are the hypotheses in context order (or the order of `realfp_lp [h₁, …]`); a conjunction
+or an interval membership `x ∈ Set.Icc l u` gives two rows (`l ≤ x`, `x ≤ u`), an equation one
+(`=` row). An `=` goal is split into `≤` and `≥` and needs two `y` lines.
+
+## Usage
+
+Goal shapes (after `intros`): `a ≤ b`, `a < b`, `a ≥ b`, `a > b`, `a = b`, `False`, `¬ P` and
+`a ≠ b` (the negated statement becomes a hypothesis). `a`, `b` are linear: `+`, `-`, rational
+numerals, multiplication by a numeral on either side, division by a numeral. Any other subterm
+(`x * y`, `x ^ 2`, `Real.sqrt 2`, `f x`) is an atom, i.e. a variable of the LP, matched up to
+reducible definitional equality.
+
+| option | meaning |
+|---|---|
+| `(cert := "y 1/2 0 1/2")` | inline certificate (also `"realfp-lp-cert 1\ny …"`); an `=` goal takes two lines |
+| `(cert := "file")` | certificate file, relative to the Lean file; if missing, the tool is run and the file written |
+| `[h₁, h₂]` | use exactly these hypotheses (default: all linear hypotheses over `ℝ` in the context) |
+| `(problem := "file")` | write the problem file for the tool and stop |
+| `(timing := true)` | report search, kernel check and reification times |
+| `(quiet := true)` | no "certificate from realfp-lp" message |
+
+Without `(cert := …)` the tactic runs the tool and prints the certificate so it can be pasted
+in, after which the proof no longer needs the tool:
+
+    realfp_lp: certificate from realfp-lp (5 constraints, 2 variable(s)). To check it without the tool:
+      realfp_lp (cert := "y 0 3/2 1 0 0")
+
+When the bound does not follow, the tool says why, with the best bound and a point attaining it
+(a counterexample when the goal is too strong):
+
+    realfp_lp: no certificate: the best bound is 9/2, attained at x = 2, y = 5/2
+
+Only the rows with a nonzero multiplier go into the proof term, so unused hypotheses are not
+referenced (as with `linarith`, the unused-variables linter then flags them).
+
+## Matrix statements
+
+`RealFPMathlib/LP/Duality.lean` states LP duality in Mathlib's matrix language
+(`A : Matrix m n ℝ`, `A *ᵥ x ≤ b` componentwise, `c ⬝ᵥ x`):
+
+| theorem | statement |
+|---|---|
+| `RealFP.LP.le_of_dual` | `0 ≤ y`, `Aᵀ *ᵥ y = c`, `b ⬝ᵥ y ≤ v`, `A *ᵥ x ≤ b` ⇒ `c ⬝ᵥ x ≤ v` |
+| `RealFP.LP.lt_of_dual` | the same with `b ⬝ᵥ y < v` ⇒ `c ⬝ᵥ x < v` |
+| `RealFP.LP.le_of_dual_nonneg` | `x ≥ 0`, `c ≤ Aᵀ *ᵥ y` (instead of `=`) |
+| `RealFP.LP.le_of_dual_eq` | equality constraints `A *ᵥ x = b`, `y` of any sign |
+| `RealFP.LP.not_feasible_of_farkas` | `0 ≤ y`, `Aᵀ *ᵥ y = 0`, `b ⬝ᵥ y < 0` ⇒ `¬ ∃ x, A *ᵥ x ≤ b` |
+| `RealFP.LP.isGreatest_of_dual` | a dual bound attained by a feasible `x₀` is the maximum (`IsGreatest`) |
+
+For concrete rational data, `matOf m n A` and `vecOf n b` build the real matrix and vector from
+lists, and one `decide +kernel` proves the matrix statement:
+
+```lean
+open RealFP.LP Matrix in
+example (x : Fin 2 → ℝ)
+    (hx : matOf 5 2 [[1, 0], [0, 2], [3, 2], [-1, 0], [0, -1]] *ᵥ x ≤ vecOf 5 [4, 12, 18, 0, 0]) :
+    vecOf 2 [3, 5] ⬝ᵥ x ≤ (36 : ℚ) :=
+  le_of_checkM (ys := [0, 3/2, 1, 0, 0]) (by decide +kernel) x hx
+```
+
+`le_of_checkM_nonneg` adds `0 ≤ x` (its multipliers follow those of `A`), `lt_of_checkM` is the
+strict version and `infeasible_of_checkM` the Farkas one. `lp/gen_bench.py` writes such files.
+
+## Trust
+
+* **Checked by the kernel.** The data and the check `RealFP.LP.check` (rows, multipliers,
+  `Σ yᵢ aᵢ = c`, the bound, signs, the Farkas case) are in the Mathlib-free module
+  `RealFPLPNative.lean`; `check_sound` / `checkL_sound` (`RealFPMathlib/LP/Basic.lean`) prove
+  that a passing check implies the goal at every real point satisfying the rows. The tactic
+  reifies each hypothesis into a `RealFP.LP.LExpr` with a proof, node by node, that its value is
+  the original term (`norm_num` only for the numerals), and closes `checkL … = true` by
+  `decide +kernel`.
+* **Axioms:** `propext`, `Classical.choice`, `Quot.sound` only. All LP theorems, examples and
+  tests are in the axiom audits (`RealFPMathlib.AxiomAudit`, `AxiomAuditCore`).
+* Phase 2 (float duals) is different: its check runs by `native_decide`; see
+  [Phase 2](#phase-2-large-lps-with-floating-point-duals). Its soundness theorems use standard
+  axioms; the applications (`Examples/LPFloat.lean`, `Tests/LPFloatTest.lean`, under
+  `RealFP.Examples`) add the compiler-trust axiom that `native_decide` creates for each use.
+* **Not trusted:** the tool and the tactic's own pre-check. A wrong certificate is rejected by
+  the check (see `Tests/LPTest.lean`).
+* All loops in the check are structural and linear, and coefficient vectors are accumulated
+  term by term, so the kernel evaluates each piece once.
+
+## The tool
+
+`lp/realfp_lp.py` (Python 3, standard library only; no numpy, scipy or LP solver) reads a problem
+file (written by the tactic, or by hand):
+
+    realfp-lp-problem 1
+    vars 2
+    row le 2 0:1               # x₀ ≤ 2
+    row le 3 1:1               # x₁ ≤ 3
+    row le 7 0:1 1:2           # x₀ + 2x₁ ≤ 7
+    goal le 9/2 0:1 1:1        # prove x₀ + x₁ ≤ 9/2
+    name 0 x                   # optional, for messages
+
+and solves the dual LP `min b·y` s.t. `Aᵀy = c`, `yᵢ ≥ 0` on `≤`/`<` rows (free `=` rows are
+split as `y⁺ − y⁻`):
+
+* exact two-phase simplex on an **integer-preserving (Edmonds–Bareiss) tableau**: rows are
+  scaled to integers and every pivot divides exactly by the previous pivot, so no fractions are
+  reduced while pivoting; Dantzig's rule, switching to Bland's rule (which cannot cycle) after
+  50 degenerate pivots;
+* if the dual is unbounded, its ray is a Farkas certificate; if the optimum equals the bound of a
+  strict goal, a second LP looks for multipliers that use a strict row; if the bound does not
+  follow, a normalized Farkas LP (and its strict version) is tried before giving up;
+* the final basis gives the primal maximizer (the dual multipliers of `Aᵀy = c`), reported when
+  the goal is too strong;
+* every certificate is re-checked exactly (the same test as Lean's) before it is printed.
+
+```bash
+python3 lp/realfp_lp.py lp/tests/box.problem      # prints realfp-lp-cert 1 / y 1/2 0 1/2
+lp/test_tool.sh                                   # problem files + randomized unit tests
+```
+
+The tactic finds the tool through `$REALFP_LP` (a `.py` file is run with `$REALFP_LP_PYTHON`,
+default `python3`), then `realfp-lp` on `PATH`, then `lp/realfp_lp.py` in the realfp checkout.
+
+## Examples and timings
+
+`RealFPMathlib/Examples/LP.lean` (textbook LP with its optimum, `IsGreatest` in matrix form, a
+diet-style `≥` bound, Farkas, strict-only infeasibility, a strict bound attained only in the
+closure, equalities, Beale's degenerate cycling example, atoms, boxes, matrix-form checks) and
+`Tests/LPTest.lean` (all goal and hypothesis shapes, rejected certificates, the parser).
+
+`RealFPMathlib/Examples/LP50.lean` (generated by `lp/gen_bench.py 50 50 lp50`): a random packing
+LP `max c·x`, `A x ≤ b`, `x ≥ 0`, 50 × 50 with small integer data, at its exact optimum
+`556590967/451319` (tight), proved both ways. Box (x86-64, one core), Lean v4.36.0:
+
+| proof | rows × vars | search (tool) | kernel check |
+|---|---|---|---|
+| `lp50_data` (matrix form, one `decide +kernel`) | 100 × 50 | < 1 s | ≈ 2 s |
+| `lp50_tactic` (`realfp_lp`, 100 hypotheses, certificate given) | 100 × 50 | < 1 s | 0.9 s (+ 0.1 s reification proofs) |
+| both, 100 × 100 (not committed) | 200 × 100 | ≈ 8 s | ≈ 6 s each |
+
+The whole `LP50.lean` file takes 6.2 s (including about 1.5 s to load the imports), the
+100 × 100 version 31 s. The tactic's kernel check covers only the rows with a nonzero multiplier (50 of 100 here). The
+tool's randomized tests (`lp/tests/test_realfp_lp.py`: 250 random LPs at their optimum, just
+below it, strict and equality rows, a 50 × 50 case) run in about 1 s.
+
+## Compared with `linarith`
+
+Mathlib's `linarith` proves the same goals (it also runs an exact simplex, in Lean) and needs
+no tool. Its final step is a `ring_nf` normalization of the whole linear combination, which
+grows with the problem: on `lp50_tactic` it takes about 14 s, against 1 s for `realfp_lp` with
+the certificate given. `realfp_lp` adds stored certificates (re-checking costs no search), the
+matrix-form theorems, counterexamples when the bound fails, and the large floating-point
+problems of phase 2. For a handful of hypotheses, use whichever is handy.
+
+## Phase 2: large LPs with floating-point duals
+
+For an LP with **box bounds** `l ≤ x ≤ u`, rows `aᵢ·x ≤ bᵢ` (or `= bᵢ`) and objective `c·x`,
+any vector `y` (`yᵢ ≥ 0` on `≤` rows) gives, for every feasible `x` in the box,
+
+    c·x = Σᵢ yᵢ (aᵢ·x) + r·x ≤ Σᵢ yᵢ bᵢ + Σⱼ max(rⱼ lⱼ, rⱼ uⱼ),     r = c − Aᵀy
+
+(Neumaier–Shcherbina). `y` is an approximate binary64 dual from a float LP solver; the right
+side is evaluated in realfp's outward-rounded `Interval64` arithmetic, so rounding errors in
+`y`, in `r` and in the sum only loosen the bound a little (about 10⁻¹⁰ relative on the
+examples). With `c = 0` and a negative bound the same check proves **infeasibility**.
+
+```lean
+import RealFPMathlib
+open RealFP.LP.F
+
+def big : RatLP := parse (include_str "big.lp")          -- or randomLP 500 500 10 5, …
+
+theorem big_max : ∀ x, big.inBox x → big.feasible x → big.objVal x ≤ 403.6159471681 := by
+  realfp_lp (cert := "big.cert")       -- runs the tool and writes big.cert when it is missing
+theorem big_min : ∀ x, big.inBox x → big.feasible x → -12.5 ≤ big.objVal x := by
+  realfp_lp (cert := "big_ge.cert")
+theorem empty : ¬ ∃ x, other.inBox x ∧ other.feasible x := by realfp_lp (cert := "other.cert")
+```
+
+* **Data** `RealFP.LP.F.RatLP` (`RealFPMathlib/RealFPLPFloat.lean`, Mathlib-free and
+  precompiled): `n` variables, sparse rows `List (ℕ × ℚ)` with right sides and `≤`/`=` flags,
+  a sparse objective, and rational boxes. `parse` reads the text format
+  ```
+  realfp-lp-data 1
+  vars 3
+  box 0 0 10              # 0 ≤ x₀ ≤ 10   (or: boxall LO HI)
+  box 1 -1/2 2.5
+  box 2 -5 5
+  row le 7 0:1 1:2.5      # x₀ + 2.5 x₁ ≤ 7
+  row eq 1 1:1 2:-1       # x₁ − x₂ = 1
+  obj 0:3 2:-1.25         # objective 3x₀ − 1.25 x₂
+  ```
+  (integers, `p/q`, decimals and `1e-3` forms; numbers are exact rationals, not floats).
+  Duplicate entries add up. The statement is about the real semantics `RatLP.inBox`,
+  `RatLP.feasible`, `RatLP.objVal` (`RealFPMathlib/LP/Float.lean`).
+* **Certificate** (`realfp-lpf-cert 1`): `y` as IEEE-754 bit patterns, 16 hex digits per float
+  (exact, no decimal round trip), plus an informational bound. Inline:
+  `(cert := "y 3fe8000000000000 0000000000000000 …")`.
+* **Check** `check D y v` (`checkLt`, `checkGe`, `checkInf`): indices in range; every `yᵢ`
+  finite, and `≥ 0` on `≤` rows (exact test of its rational value); then
+  `r = c − Aᵀy` by a scatter over the nonzeros (`Array.modify`, in place),
+  `T = Σ yᵢ bᵢ + Σ rⱼ [lⱼ, uⱼ]`, and `T.hi ≤ v` compared exactly. Coefficients that are exact
+  binary64 numbers (integers, dyadic decimals) become point intervals; others are rounded
+  outward (`ofRat`). Linear in the number of nonzeros: about 2 µs per nonzero.
+* **Soundness** (standard axioms only): `RealFP.LP.F.le_of_check`, `lt_of_checkLt`,
+  `ge_of_checkGe`, `infeasible_of_checkInf`, `not_exists_of_checkInf`. The applications close
+  `check … = true` by `native_decide`, which trusts the compiled checker and realfp's C interval
+  kernels (each use adds a compiler-trust axiom), as for the grid and linear-algebra certificates.
+* **Tactic:** `realfp_lp` on a goal of the four shapes above (with a closed `D`) uses this path;
+  `realfp_lpf` is the same entry under its own name. The bound may be `((v : ℚ) : ℝ)` or any
+  real numeral `norm_num` evaluates. Options: `(cert := "file" | "y …")`, `(timing := true)`,
+  `(quiet := true)`. Without a certificate the tool runs on every elaboration; with
+  `(cert := "file")` it runs once and the file is reused. A failing certificate reports the
+  bound it does give.
+* **Tool:** `lp/realfp_lp.py` switches to float mode when the file starts with
+  `realfp-lp-data 1`: `--sense le` (upper bound, default), `ge` (lower bound), `inf`
+  (infeasibility). It solves the LP with **HiGHS** through scipy when scipy is installed
+  (`--solver highs`), else with a built-in **bounded-variable primal simplex** in floats
+  (dense tableau, standard library only; `--solver simplex`). For infeasible LPs the duals of
+  the phase-1 (minimum total violation) problem are the Farkas vector. It then rounds `y` to
+  binary64, clamps negative entries on `≤` rows, evaluates the bound with one-ulp-widened
+  round-to-nearest intervals (a superset of Lean's directed rounding, so Lean's bound is never
+  larger) and prints the bound rounded up to a short decimal. Set `$REALFP_LP_PYTHON` to a
+  Python with scipy to use HiGHS from the tactic.
+
+```bash
+python3 lp/gen_float_bench.py 500 500 10 5 > lp500.lp     # same LP as randomLP 500 500 10 5
+python3 lp/realfp_lp.py lp500.lp -o lp500.cert            # realfp-lp: objective <= 403.6159471681
+python3 lp/realfp_lp.py data.lp --sense inf -o data.cert   # infeasibility
+```
+
+### Phase 2 examples and timings
+
+`RealFPMathlib/Examples/LPFloat.lean`: random packing LPs `randomLP m n dens seed` (generated
+inside Lean, coefficients 1–9, box `[0, 10]`) of 500 × 500 up to 5000 × 5000; `mixed150`
+(signed decimals, every fifth row an equality, box `[-5, 5]`, from `lpdata/mixed150.lp`) with
+upper and lower bounds; `infeas60` (infeasibility). `Tests/LPFloatTest.lean`: goal shapes,
+equality rows with negative multipliers, duplicates, rejected certificates (bound, sign, NaN,
+∞, index, non-Farkas), the parsers. The whole examples file (seven theorems, up to
+5000 × 5000) builds in about 15 s.
+
+Same random packing LPs (`randomLP k k 10 5` = `gen_bench`-style data plus the box), box
+(x86-64), Lean v4.36.0. "Check" is the compiled `check` alone; the tactic adds the data
+evaluation and `native_decide` overhead (≈ 0.13 s in all for 500 × 500).
+
+| LP | nonzeros | tool: HiGHS | tool: stdlib simplex | float check | phase 1: tool | phase 1: kernel check |
+|---|---|---|---|---|---|---|
+| 100 × 100 | 995 | 0.4 s | 0.13 s | 3 ms | 10 s | 6.6 s (file 18 s) |
+| 200 × 200 | 3 949 | 0.4 s | 1.2 s | 9 ms | 435 s | 55 s (file 111 s) |
+| 500 × 500 | 24 628 | 0.5 s | 42 s | 51 ms | no result in 20 min (stopped) | — |
+| 1000 × 1000 (`dens` 10) | 100 735 | 0.9 s | 807 s | 0.21 s | — | — |
+| 2000 × 2000 (`dens` 20) | 200 015 | 2.5 s | — | 0.37 s | — | — |
+| 5000 × 5000 (`dens` 50) | 500 559 | 25 s | — | 1.0 s | — | — |
+
+(The phase-1 rows include the 2n box rows; its certificates are exact rationals with 25–47
+digit denominators. The float bounds are within 10⁻¹⁰ of the exact optima.)
+
+### Phase 2b: float mode for hypothesis-style goals
+
+`realfp_lp` uses the float certificates on ordinary goals too: real variables, linear
+hypotheses in the context, goal `≤`, `<`, `≥`, `>` or `False`.
+
+```lean
+example (x y : ℝ) (h₁ : x ≤ 4) (h₂ : 2 * y ≤ 12) (h₃ : 3 * x + 2 * y ≤ 18)
+    (hx : 0 ≤ x) (hy : 0 ≤ y) : 3 * x + 5 * y ≤ 36 := by
+  realfp_lp (float := true)           -- runs the tool, prints the inline float certificate
+theorem big (x0 … x199 : ℝ) (h0 : …) … : … ≤ 473.81781463 := by
+  realfp_lp (cert := "big.cert")      -- 600 hypotheses × 200 variables: float mode automatically
+```
+
+* **When.** `(float := true)` forces float mode, `(float := false)` exact mode. Without the
+  option, float mode is used when the certificate is a float one (`realfp-lpf-cert 1`, or a
+  `y` line of 16-hex-digit floats), or when there is no exact certificate and
+  (hypotheses × variables) ≥ 20000 (`RealFP.LP.Tac.floatThreshold`). Smaller problems stay
+  exact by default. `=` goals are exact only (`(float := true)` on one is an error).
+* **Box.** Float mode needs `l ≤ xⱼ ≤ u` for every variable. The box is read from the
+  hypotheses with a single variable (`a·xⱼ ≤ b`, `≥`, `=`, after moving constants; the
+  tightest bound wins), inside the checked function `RealFP.LP.F.boxOf`, so the proof covers
+  it. If a bound is missing, the tactic logs `float mode needs finite bounds … (missing for
+  [y]); using exact mode` and continues in exact mode (with an exact certificate, or the tool);
+  with a float certificate it stops with that error. Bounds are not derived from the other rows
+  (an LP per variable would do it; not implemented).
+* **Rows.** All linear hypotheses (or `realfp_lp [h₁, …]`), in context order, conjunctions split;
+  the single-variable rows stay rows as well (their multipliers may be nonzero). Strict
+  hypotheses are read as `≤` in float mode, so a strict goal needs a bound strictly below the
+  goal's right side (exact mode can use the strictness).
+* **Certificates.** As for `RatLP` goals: `(cert := "file")` reads the file, or runs the tool
+  (`lp/realfp_lp.py --sense le|inf` on the generated `realfp-lp-data` text) and writes it;
+  without `cert` the tool runs on every elaboration and, for up to 12 rows, prints an inline
+  `(cert := "y …")`. `(problem := "file")` writes the float LP and stops. A certificate that
+  does not check reports the bound it gives. The tactic finds the tool as in phase 1; set
+  `$REALFP_LP_PYTHON` to a Python with scipy for HiGHS (the stdlib simplex took 103 s on the
+  400-variable instance below).
+* **Proof.** The tactic reifies the rows, drops those with a zero multiplier (keeping the box
+  rows), closes `checkLF n hs g y = true` (or `checkLFInf`) by `native_decide` and applies
+  `RealFP.LP.F.le_of_checkLF`, `lt_of_checkLF` or `false_of_checkLFInf`
+  (`RealFPMathlib/LP/FloatRows.lean`; standard axioms only): if `checkLF` accepts `y`, every `x`
+  satisfying the hypotheses satisfies the goal. `checkLF` builds the `RatLP` (`ofRows`: sparse
+  rows, objective, `boxOf`), requires every box entry to be finite (`boxOk`) and runs `check` /
+  `checkLt`.
+
+`RealFPMathlib/Examples/LPFloatHyps.lean`: `hyp200` (200 variables, the 200 rows of
+`randomLP 200 200 10 5` plus 400 box hypotheses, goal `c·x ≤ v`), and the 20-variable instance
+in both modes (`hyp20`, `hyp20_exact`). `lp/gen_float_hyps.py M N DENS SEED NAME [CERT]` writes
+such theorems. `Tests/LPFloatHypsTest.lean`: `≤`, `<`, `≥`, `>`, `False`, equality and
+conjunction hypotheses, inexact multipliers, signed boxes, both certificate formats, the
+missing-box fallback, `=` goals, and rejected certificates (bound, strict at the bound, sign,
+non-Farkas, no box, exact certificate with `(float := true)`, `=` with `(float := true)`).
+
+Timings (`randomLP k k 10 5` as 3k hypotheses over k variables, box; whole file with
+`lake lean`, minus the 4.6 s import; tool HiGHS unless noted):
+
+| k | hypotheses × vars | float: tactic (tool + `native_decide` + reification) | float: file | exact: tool / kernel | exact: file | `linarith`: file |
+|---|---|---|---|---|---|---|
+| 20 | 60 × 20 | 0.53 + 0.03 + 0.05 s | 0.9 s | 0.13 / 0.16 s | 0.3 s | 0.2 s |
+| 50 | 150 × 50 | 0.60 + 0.06 + 0.09 s | 0.6 s | 0.4 / 1.0 s | 1.4 s | 5.1 s |
+| 100 | 300 × 100 | 0.67 + 0.17 + 0.18 s | 1.9 s | 9.9 / 4.1 s | 14.7 s | > 15 min (stopped) |
+| 200 | 600 × 200 | 1.26 + 0.35 + 0.47 s | 6.3 s | 435 / 55 s (phase 2 table) | 111 s | — |
+| 400 | 1200 × 400 | 3.1 + 1.1 + 1.8 s | 26 s | — | — | — |
+
+The "tool" column includes reifying the hypotheses; the rest of the file time is elaborating
+the long statement and the kernel's check of the final proof term. The committed `hyp200`
+(certificate file given) builds in about 12 s.
+
+## Limitations
+
+* Linear arithmetic over `ℝ` only (`ℚ`, `ℤ`, `ℕ` goals are not handled; cast them first).
+* Phase 1 is exact: the dense rational tableau of the tool and the kernel check are fine up to a
+  few hundred rows and variables, not for 10⁴–10⁵ constraints (use phase 2).
+* Phase 2 needs a finite box for every variable (unbounded variables would need `rⱼ = 0`
+  exactly, which a float `y` does not give; the standard fix of an exact correction is not
+  implemented). It proves bounds, not optimality. On hypothesis-style goals the box must come from
+  single-variable hypotheses (no derived bounds), strict hypotheses count as `≤`, and `=`
+  goals are exact only. It trusts the
+  compiler (`native_decide`). The built-in float simplex is dense and slow beyond a few hundred
+  rows (42 s at 500 × 500, 13.5 min at 1000 × 1000); use HiGHS for large problems. Strict rows (`<`) are not in the
+  data format (a `≤` row gives the same bound).
+* Coefficients are dense lists in the check; very sparse problems with many variables pay for
+  the zeros.
+* The tool is a plain simplex: no presolve, no warm start, no sparse LU.
+* No CI step runs the tool yet (the examples and tests carry inline certificates and do not
+  need it).
+
+## Phase 3: SDP
+
+Implemented: see [SDP.md](SDP.md) (`realfp_sdp`, weak-duality bounds with float and exact
+checkers).

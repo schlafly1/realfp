@@ -14,7 +14,7 @@ For unreleased changes on `main`, install from a GitHub checkout:
 ```bash
 git clone https://github.com/schlafly1/realfp.git
 cd realfp
-pip install "./python[mpmath]"             # numpy; add ,scipy or "./python[sos]" for SOS
+pip install "./python[mpmath]"             # numpy; add ,scipy or "./python[sos]" for SOS, "./python[lp]" / "./python[sdp]" for LP / SDP
 python -c "import realfp; realfp.init('myproject')"
 cd myproject && lake update && lake exe cache get
 ```
@@ -43,6 +43,9 @@ realfp.bound("exp(x)", hi="1 + x + x**2", domain={"x": (0, 1)})   # Lean's `real
 realfp.solve([[4, 1], [2, 3]], [1, 2])               # numpy certificate, Lean's linCheck
 realfp.eigenvalues(A, pd=True)                       # eigCheck + positive definiteness
 realfp.prove_sos("2*x*y <= x**2 + y**2")             # cvxpy SDP, exact rational certificate, kernel check
+realfp.LP(c, A_ub, b_ub, bounds=(0, 10)).prove()     # LP bound from binary64 duals (HiGHS), Lean checks it
+realfp.SDP.maxcut(5, edges).prove()                  # SDP bound by weak duality (cvxpy + Clarabel), Lean checks it
+realfp.prove_linear("3*x + 5*y <= 36", ["x <= 4", "2*y <= 12", "3*x + 2*y <= 18"])   # exact LP duality
 realfp.finite_sum("1/i**2", "i", 1, 100, lo="pi**2/6 - 1/100")
 realfp.eventually("n**3 <= 2**n", cutoff=10)
 realfp.root("cos(x) == x", (0, 1), digits=19)         # mpmath finds it, Lean proves exactly one root in a 1e-19 box
@@ -56,6 +59,8 @@ python -m realfp check Foo.lean          # judge any Lean file (axioms of every 
 python -m realfp check --replay Foo.lean # stronger: replay the .olean with leanchecker (see docs/PYTHON.md)
 python -m realfp bound "exp(x)" --hi "1 + x + x**2" --var x=0:1
 python -m realfp eventually "n**3 <= 2**n" --cutoff 10
+python -m realfp lp problem.lp --lean                # LP / SDP: search, re-check in Python, print the Lean theorem
+python -m realfp sdp problem.sdp --exact --prove
 python -m realfp root "cos(x) == x" --in=0:1 --digits 19      # 128-bit path chosen for digits > 12
 python -m realfp bound "sqrt(2)" --lo 1.4142135623730950488 --var x=0:1 --precision 128
 ```

@@ -1,0 +1,5 @@
+realfp-lp-problem 1
+# x >= 0 alone: x + y <= 10 does not follow (unbounded)
+vars 2
+row le 0 0:-1
+goal le 10 0:1 1:1

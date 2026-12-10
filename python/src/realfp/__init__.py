@@ -14,6 +14,9 @@ Quick tour (needs a Lean project that depends on realfp: ``realfp.init(dir)`` ma
     realfp.eigenvalues(A, pd=True)       # symmetric rational matrix A
     realfp.solve(A, b)                   # invertibility + enclosure of the solution
     realfp.prove_sos("2*x*y <= x**2 + y**2")
+    realfp.LP(c, A_ub, b_ub, bounds=(0, 10)).prove()      # float duals, Lean checks (docs/LP.md)
+    realfp.SDP.maxcut(5, edges).prove()                   # SDP weak-duality bound (docs/SDP.md)
+    realfp.prove_linear("3*x + 5*y <= 36", ["x <= 4", "2*y <= 12", "3*x + 2*y <= 18"])
     realfp.finite_sum("1/i**2", "i", 1, 100, lo="pi**2/6 - 1/100")
     realfp.eventually("n**3 <= 2**n", cutoff=10)
     realfp.root("cos(x) == x", (0, 1), digits=19)     # exactly one root, 19 digits (128-bit path)
@@ -24,6 +27,8 @@ from .bounds import (Cutoff, Extremum, bound, eventually, finite_sum, integral, 
                      maximize, minimize, prove)
 from .emit import LeanFile, default_project, set_default_project
 from .expr import TranslationError, translate
+from .lp import LP, LPCertificate, prove_linear
+from .sdp import SDP, SDPCertificate
 from .linalg import (eigenvalues, expm, least_squares, pos_def, singular_values, solve,
                      sparse_solve, stability)
 from .precheck import (Precheck, precheck_bound, precheck_integral, precheck_linear,
@@ -41,7 +46,8 @@ __all__ = [
     "root", "root_system", "no_root", "find_root", "find_root_system",
     "solve", "eigenvalues", "pos_def", "singular_values", "least_squares", "stability", "expm",
     "sparse_solve",
-    "prove_sos", "translate", "TranslationError",
+    "prove_sos", "LP", "LPCertificate", "prove_linear", "SDP", "SDPCertificate",
+    "translate", "TranslationError",
     "Precheck", "precheck_bound", "precheck_sum", "precheck_integral", "precheck_linear",
     "precheck_posdef",
     "__version__", "LEAN_TOOLCHAIN", "REALFP_REV", "REALFP_URL",

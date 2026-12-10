@@ -86,6 +86,11 @@ import RealFPMathlib.Examples.Jordan
 import RealFPMathlib.Examples.LogIneq
 import RealFPMathlib.Examples.MatrixPD
 import RealFPMathlib.Examples.Motzkin
+import RealFPMathlib.Examples.LP
+import RealFPMathlib.Examples.LP50
+import RealFPMathlib.Examples.LPFloat
+import RealFPMathlib.Examples.LPFloatHyps
+import RealFPMathlib.Examples.SDP
 import RealFPMathlib.Examples.SOS
 import RealFPMathlib.Examples.Ops
 import RealFPMathlib.Examples.Optimization
@@ -152,6 +157,11 @@ import RealFPMathlib.TaylorBound
 import RealFPMathlib.Tests.IntervalTest
 import RealFPMathlib.Tests.KernelNativeAgree
 import RealFPMathlib.Tests.TouchTest
+import RealFPMathlib.Tests.LPTest
+import RealFPMathlib.Tests.LPFloatTest
+import RealFPMathlib.Tests.LPFloatHypsTest
+import RealFPMathlib.Tests.SDPTest
+import RealFPMathlib.Tests.LPSDPDocsTest
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.EventualTest
