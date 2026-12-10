@@ -51,7 +51,7 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   P.fmt2 = ver == "2" || P.fmt3;
   if (next() != "d") { err = "expected d"; return false; }
   P.d = (uint32_t)atoi(next().c_str());
-  if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1..16"; return false; }
+  if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1.." + std::to_string(RFG_MAXD); return false; }
   for (uint32_t j = 0; j < P.d; j++) {
     if (next() != "box") { err = "expected box"; return false; }
     P.lo[j] = from_hex(next(), ok); P.hi[j] = from_hex(next(), ok);
@@ -141,7 +141,7 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
   if (next() != "realfp-grid-problem" || next() != "4") { err = "not a version-4 problem file"; return false; }
   if (next() != "d") { err = "expected d"; return false; }
   P.d = (uint32_t)atoi(next().c_str());
-  if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1..16"; return false; }
+  if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1.." + std::to_string(RFG_MAXD); return false; }
   P.ds = P.d;
   if (i < t.size() && t[i] == "split") {   /* optional: parameters x_ds .. x_{d-1} */
     next();

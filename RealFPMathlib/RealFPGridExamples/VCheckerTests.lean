@@ -139,3 +139,36 @@ namespace RealFP.Grid.VTests
     IO.println s!"4c widest {hw.length} hex vs rotate {hr.length} hex"
   | _, _ => throw <| IO.userError "4c cross: no certificate"
 end RealFP.Grid.VTests
+
+namespace RealFP.Grid.VTests
+/-! Boxes with more than 16 variables (`gridMaxD = 32`, `RFG_MAXD` in `c/grid_tape.c`): the C
+checker must agree with the specification on 17..32 variables; 33 runs the specification only.
+Annulus in `x₀, x₁` plus small terms in every other variable. -/
+
+/-- `r² + Σ_{i=2}^{n-1} xᵢ/1000` -/
+def r2n (n : Nat) : IExpr :=
+  (List.range (n - 2)).foldl (fun acc i => .add acc (.mul (.rat (1/1000)) (.var (i + 2)))) r2
+
+def bigBox (n : Nat) : List (Rat × Rat) := [(-1, 1), (-1, 1)] ++ List.replicate (n - 2) (0, 1/100)
+
+#eval discard <| runV "annulus d=18 widest" [⟨r2n 18, false, 1/4, 1⟩, ⟨r2n 18, true, 1/2, 1⟩] true
+  (bigBox 18) 60 (sr := 1)
+#eval discard <| runV "annulus d=32 widest" [⟨r2n 32, false, 1/4, 1⟩, ⟨r2n 32, true, 1/2, 2⟩] true
+  (bigBox 32) 60 (sr := 1)
+-- 20 variables, 4 of them parameters
+#eval discard <| runV "annulus d=20 params" [⟨r2n 20, false, 1/4, 1⟩, ⟨r2n 20, true, 1/2, 0⟩] true
+  (bigBox 20) 60 (params := 4) (sr := 1)
+-- 17 variables, the cyclic rule (format 4): monotonicity and centred leaves
+#eval discard <| runV "xy-x² + thin d=17 rotate" [⟨IExpr.add (.sub (.mul x y) (.mul x x)) (.sub (r2n 17) r2), true,
+  1/4 + 1/50, 1⟩] true (((bigBox 17).set 0 (0, 1)).set 1 (0, 1)) 60
+-- 33 variables: above `gridMaxD`, `checkGridVImpl` is the specification
+#eval do
+  let env := envOf (bigBox 33)
+  let as : List GAtom := [⟨r2n 33, false, 1/4, 1⟩, ⟨r2n 33, true, 1/2, 1⟩]
+  match searchGridV as true 33 env 60 2000000 (sr := 1) with
+  | .error n => throw <| IO.userError s!"d=33: no certificate ({n})"
+  | .ok (hex, _) =>
+    unless checkGridVSpec as 33 0 hex none env 1 && checkGridVImpl as 33 0 hex none env 1 do
+      throw <| IO.userError "d=33: certificate rejected"
+    IO.println s!"annulus d=33 (spec only): {hex.length} hex"
+end RealFP.Grid.VTests

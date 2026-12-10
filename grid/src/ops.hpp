@@ -21,7 +21,10 @@ typedef unsigned char uint8_t;
 #endif
 
 template <class T> struct IVT { T lo, hi; };
-#define RFG_MAXD_OPS 16
+/* the JIT source (gpu.cu, jit_source) defines it as the problem's d */
+#ifndef RFG_MAXD_OPS
+#define RFG_MAXD_OPS 32
+#endif
 
 template <class T> HD bool isn_(T x) { return x != x; }
 template <class T> HD bool isinf_(T x) { return x - x != x - x && x == x; }

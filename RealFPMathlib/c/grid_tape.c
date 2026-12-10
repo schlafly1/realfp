@@ -59,7 +59,12 @@ double iv64_dir_atan_down(double a);
 double iv64_dir_atan_up(double a);
 
 #define RFG_MAXREG 65536   /* = RealFP.Grid.maxTapeLen; the register file is heap-allocated */
-#define RFG_MAXD 16
+/* variables of a box (`RealFP.Grid.gridMaxD` on the Lean side must equal this; a larger box makes
+   every C checker return 0 and the Lean gates use the compiled spec instead). The GPU check has its
+   own limit RFG_GPU_MAXD (grid_gpu.h); gpu_setup falls back to the CPU above it. */
+#ifndef RFG_MAXD
+#define RFG_MAXD 32
+#endif
 
 typedef struct { double lo, hi; } iv;
 
@@ -1012,6 +1017,7 @@ static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, i
   static int noted = 0;
   memset(G, 0, sizeof *G);
   G->d = d; G->prof = prof;
+  if (d > RFG_GPU_MAXD) return 0;                          /* the kernel's arrays: CPU check */
   const char *v = getenv("RFG_GPU_VERIFY");
   G->verify = v && v[0] && strcmp(v, "0") != 0;
   const char *bc = getenv("RFG_GPU_BATCH");

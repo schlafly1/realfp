@@ -93,7 +93,7 @@ template <class R>
 __device__ __forceinline__ IVT<typename R::T> eval_box(const Par &p, const double *box, uint64_t stride,
                                                         uint64_t i, bool point) {
   typedef typename R::T T;
-  IVT<T> X[RFG_MAXD], K[1];
+  IVT<T> X[RFG_GPU_MAXD_STATIC], K[1];
   (void)K;
   IVT<T> Reg[RFG_GPU_MAXT];
   for (uint32_t j = 0; j < p.d; j++) {
@@ -200,6 +200,7 @@ static void jit_op(std::ostringstream &s, const Problem &P, uint32_t k, bool fro
 
 static std::string jit_source(const Problem &P, bool fp32) {
   std::ostringstream s;
+  s << "#define RFG_MAXD_OPS " << (P.d ? P.d : 1u) << "\n";   /* ops.hpp's stack arrays: exactly d */
   s << "#include \"gpu_pol.hpp\"\n";
   s << "typedef " << (fp32 ? "G32" : "G64") << " R;\ntypedef R::T T;\n";
   s << "__device__ __forceinline__ IVT<T> jit_f(const double *box, uint64_t n, uint64_t i, bool point) {\n";
@@ -575,5 +576,6 @@ Engine *make_gpu(const Problem &P, const Opts &o, bool fp32) {
   std::string d;
   if (!gpu_available(d)) return nullptr;
   if (P.n() > RFG_MAXT) return nullptr;
+  if (P.d > RFG_GPU_MAXD_STATIC) return nullptr;
   return new GpuEngine(P, o, fp32);
 }

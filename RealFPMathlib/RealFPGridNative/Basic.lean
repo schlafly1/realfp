@@ -25,6 +25,12 @@ namespace RealFP.Grid
 @[inline] def bitAtC (s : ByteArray) (i : Nat) : Bool :=
   (hexValC (s.get! (i / 4))).testBit (3 - i % 4)
 
+/-- The largest box (number of variables) the C checkers accept (`RFG_MAXD` in `c/grid_tape.c`
+and `grid/src/grid.hpp`; was 16). Larger boxes are checked by the compiled Lean specification
+(much slower). The GPU check keeps its own limit of 16 (`gpuCheckV`). Not part of any
+certificate format: the bit grammar has no fixed-width field that depends on it (`wOf d`). -/
+def gridMaxD : Nat := 32
+
 /-- The split point of `[lo, hi]`: `lo·½ + hi·½` in binary64 round-to-nearest (exact halving, one
 rounding; it lies in `[lo, hi]`). The search tool (`grid/`) computes the same value. -/
 @[inline] def midF (lo hi : Float) : Float := lo * 0.5 + hi * 0.5

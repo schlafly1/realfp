@@ -4,7 +4,13 @@
 #include <string>
 #include <vector>
 
-#define RFG_MAXD 16
+/* variables of a problem; must not exceed the C checker's RFG_MAXD (c/grid_tape.c, = RealFP.Grid.gridMaxD) */
+#ifndef RFG_MAXD
+#define RFG_MAXD 32
+#endif
+/* the static GPU engine of formats 1-3 (gpu.cu, eval_box) keeps its old array size; make_gpu
+   returns nullptr (CPU engine) above it. The JIT kernels size their arrays by the problem's d. */
+#define RFG_GPU_MAXD_STATIC 16
 #define RFG_MAXT 65536  /* tape instructions (= RealFP.Grid.maxTapeLen and RFG_MAXREG of the C checker) */
 
 struct Problem {

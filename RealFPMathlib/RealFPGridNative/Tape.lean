@@ -165,7 +165,7 @@ def checkGridImpl [ExtTbl] (fe : FExpr) (upper : Bool) (c d l0 : Nat) (hex : Str
     (env : List Interval64) : Bool :=
   match toTape fe with
   | some (code, ks) =>
-      if env.length == d && 0 < d && d ≤ 16 && c < 2 ^ 64 && l0 < 2 ^ 20 then
+      if env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 then
         checkTapeExt code ks (if upper then 1 else 0) c.toUInt64 d.toUInt32 l0.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn
       else checkGridSpec fe upper c d l0 hex env
