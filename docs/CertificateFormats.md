@@ -91,7 +91,8 @@ certificate can only make the check return `false` (see [SOUNDNESS.md](SOUNDNESS
 | campaign | the chain `campaignLeaves … = some ls` by kernel `rfl`; every closed leaf by `checkGridV` (`native_decide`) | as format 4 on the CPU |
 
 Only the plain `interval` tactic's certificates (`Cert`/`MCert`, §4) are checked by the kernel
-alone. There is no kernel-only mode for `interval_grid`. The GPU check exists only for format 4.
+alone, and format-4 trees with `interval_grid (kernel := true)` (`checkVK`, [N6Prep.md](N6Prep.md): same
+certificate, decoded natively, small trees only, no second-order leaves). The GPU check exists only for format 4.
 `REALFP_GRID_CHECK=cpu` rechecks every cached certificate on the CPU without editing a file.
 
 The soundness theorems (`checkC_sound`, `checkT3_sound`, `checkQ_sound`, `checkV_sound`,
@@ -131,7 +132,8 @@ specs (`RealFPGridExamples/*CheckerTests.lean`) but are trusted code.
   not NaN (neither endpoint, nor `c`) and `fhi ≤ c`; `gGe c` (goal `c ≤ f`): the same with
   `c ≤ flo` (`gLe`, `gGe` in `Interval64/Kernel/Reflect.lean`).
   `c` is a binary64 pattern: `(KI.ofRat c).lo` for `≤`, `.hi` for `≥`.
-* **Limits (spec and C checker).** `1 ≤ d ≤ 16`, `l0 < 2^20`, tape at most
+* **Limits (spec and C checker).** `1 ≤ d ≤ 32` (`gridMaxD`; 16 before the N=6 preparation, the
+  GPU check still 16), `l0 < 2^20`, tape at most
   `maxTapeLen = 65536` instructions. Outside these the C path is not used and the (much slower)
   compiled Lean spec runs instead (`checkGridImpl` and its relatives); the GPU check returns
   `false`.
@@ -145,7 +147,7 @@ for the tool. Every 64-bit pattern is 16 hex digits (`hex16`).
 
 ```
 realfp-grid-problem <1|2|3|4>          the version; it selects the format
-d <d>                                  number of variables, 1..16
+d <d>                                  number of variables, 1..32
 split <ds>                             (version 4 only, only with parameters, §2.6)
 box <lo bits> <hi bits>                d lines: the variable's interval
 goal le|ge <c bits>                    (versions 1-3)
@@ -233,7 +235,7 @@ registers in the problem (`outs` with `1 + d + d²` entries). Soundness: `checkQ
 
 ### 2.6 Format 4: disjunctions, monotonicity nodes, parameters (`decV`, `checkV`)
 
-A format-4 certificate proves `P₀ ∨ … ∨ P_{k−1}` on the box, `k ≤ 64` atoms (`k = 1` for a single
+A format-4 certificate proves `P₀ ∨ … ∨ P_{k−1}` on the box, `k ≤ 256` atoms (`gridMaxAtoms`; 64 on the GPU check; `k = 1` for a single
 inequality). With `wOf n = 0` if `n ≤ 1`, else `⌈log₂ n⌉` (`wOf` in `RealFPGridNative/Disj.lean`,
 `wOf` in `grid/src/disj.cpp`), and `act` the atom the current subtree is restricted to
 (`none` at the root):
@@ -575,7 +577,7 @@ proof term and checked by a Lean function.
 5. **Parameters (`(param := x)`):** format 4 only; centred and second-order leaves centre them
    too (§2.6), which can make those leaves weaker than for a split variable;
    campaigns do not accept them.
-6. **Hard limits.** `d ≤ 16`, at most 64 atoms, a tape of at most 65536 instructions, `l0 < 2^20`,
+6. **Hard limits.** `d ≤ 32` (GPU check: 16), at most 256 atoms (GPU check: 64), a tape of at most 65536 instructions, `l0 < 2^20`,
    default depth `min(1000, 30·ds)`. Expressions containing `ext` functions have no tape (no
    `interval_grid`); `atan2`, `matan` and `ext` have no centred, second-order or monotonicity
    steps (their side condition is `never`).

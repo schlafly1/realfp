@@ -218,4 +218,4 @@ the spec on a 37 kB certificate and 39 mutants).
   attempts; it is only tried after the natural and centred forms fail.
 * **Domain conditions.** Functions without a derivative rule in realfp's kernel (`abs`,
   `atan2`, `ext`) make every centred leaf fall back to natural.
-* Everything else (16 variables, tape sizes, `native_decide`) as in [GPU.md](GPU.md#limitations).
+* Everything else (32 variables, tape sizes, `native_decide`) as in [GPU.md](GPU.md#limitations).

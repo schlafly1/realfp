@@ -65,7 +65,7 @@ following hold:
 | **Operations** | everything realfp supports, including registered extension functions | `+ − * /`, negation, `√`, powers, and realfp's built-in elementary functions (`exp`, `log`, `sin`, `cos`, `atan`, …; see [Elementary functions](#elementary-functions)) |
 | **Trust** | `kernel` (default, standard axioms only) or `native` | always `native_decide` (+ the C checker) |
 | **Boxes needed** | up to about 10⁴ to 10⁵. It ran at 20–60 boxes/s on the 6–8-variable showcases, faster in low dimension; each box also tries derivative tests, which often cut the count by orders of magnitude | 10⁵ to 10¹⁰ plain bisection boxes |
-| **Dimension** | 1–3 comfortably; more if the margin is wide | 2–16 variables; it pays off most in 4–8 dimensions |
+| **Dimension** | 1–3 comfortably; more if the margin is wide | 2–32 variables (GPU check: 16); it pays off most in 4–8 dimensions |
 | **Margin** | comfortable or moderate | tight: the count grows like δ^-k as the margin δ shrinks |
 
 Rules of thumb:
@@ -797,7 +797,8 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
   plus monotonicity nodes in format 4. Leaves use the natural interval
   extension, or, with `(taylor := true)`, also the first-order centred form
   ([TAYLOR.md](TAYLOR.md)); second-order leaves with `(taylor := 2)`.
-* **Size limits:** at most 16 variables. The tape may have at most 65536 instructions
+* **Size limits:** at most 32 variables (the opt-in GPU check and the static GPU engine of formats
+  1–3: 16; larger problems run on the CPU), at most 256 disjuncts (GPU check: 64). The tape may have at most 65536 instructions
   (`RealFP.Grid.maxTapeLen`; the same limit in the C checker and in the tool), enough for
   second-order (Hessian) tapes of large expressions (Flyspeck TEWNSCJ: 5665). The opt-in GPU check
   keeps register files of tapes over 4096 instructions in global memory, at most

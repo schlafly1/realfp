@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **N=6 preparation** (`docs/N6Prep.md`; no certificate-format change). Variable limit 16 → 32
+  (`RFG_MAXD`, `gridMaxD`) and disjunct limit 64 → 256 (`RFG_MAXATOMS`, `gridMaxAtoms`) in the C
+  checker, the tool and the Lean gates (the GPU check keeps 16 / 64 and falls back to the CPU);
+  `interval_grid (kernel := true)`: format-4/4c trees checked by the kernel (`decide +kernel`,
+  `RealFP.Grid.checkVK`/`proveVK`, standard axioms only, small trees, no second-order leaves);
+  `grid/pilot/sphtri/gen_sphtri.py`: overlap atoms for spherical triangles (vertex inside, centre
+  inside, edge crossing), checked end to end on a pair of triangles.
+
 - **Pilot: four squares as a campaign** (`grid/pilot/foursq/`): a generator for 59 witness-free
   format-4 atoms, numeric sanity and coverage checks, and the gx10 runs' numbers against four
   squares' 78.7M nodes.
