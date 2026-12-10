@@ -16,7 +16,8 @@ example (x y : ℝ) : 0 ≤ x ^ 4 * y ^ 2 + x ^ 2 * y ^ 4 - 3 * x ^ 2 * y ^ 2 + 
 
 Contents: [When to use it](#when-to-use-it) · [Certificates](#what-a-certificate-is) ·
 [Trust](#trust) · [Install the tool](#install-the-tool) · [Usage](#usage) ·
-[Examples and timings](#examples-and-timings) · [How the tool works](#how-the-tool-works) ·
+[Examples and timings](#examples-and-timings) · [Gram certificates](#gram-certificates) ·
+[Lower bounds](#lower-bounds) · [How the tool works](#how-the-tool-works) ·
 [Limitations](#limitations) · [Related work](#related-work)
 
 ## When to use it
@@ -132,6 +133,8 @@ Problem files are written by `realfp_sos (problem := "file")`:
 * `(native := true)` — check with `native_decide`.
 * `(problem := "file")` — write the problem file and stop (for the command line).
 * `(timing := true)` — report the time of the check and of the polynomial identities.
+* `(float := true)` — ask the tool for a Gram-matrix certificate (`--gram`, see
+  [Gram certificates](#gram-certificates)); checked by `native_decide`.
 
 Goals: `a ≤ b`, `a < b`, `a ≥ b`, `a > b` over `ℝ`, after `intros` (so `∀ x ∈ Set.Icc l u, …`
 works). `a`, `b` are built from `+ - * ^` (natural exponents), rational numerals and division
@@ -179,6 +182,64 @@ random sparse integer polynomials of degree ≤ 2, 30% made strict by adding 1) 
 a certificate for all 80, each in 0.6–3 s. Without hints, Mathlib's `nlinarith` proves none
 of the twelve theorems in the table.
 
+## Gram certificates
+
+For big Gram matrices the exact `L D Lᵀ` factorisation makes the rationals (and the
+certificate) blow up, and `decide +kernel` gets slow. A **Gram certificate** keeps the Gram
+matrix instead:
+
+    realfp-sos-gram 1
+    qc 1                    # as in realfp-sos-cert 1: qc, qsq, eps, block / sq are allowed
+    eps 0
+    gram -                  # a Gram block over g_K (- = 1; else 0,2 …)
+    b 1@                    # basis element 0 (any polynomial; usually a monomial)
+    b 1@1                   # basis element 1
+    q 0 0 2                 # Q[0][0] = 2
+    q 0 1 -1/2              # Q[0][1] = Q[1][0] = -1/2 (each off-diagonal entry once)
+    q 1 1 1
+
+The block stands for `σ_K = bᵀ Q b = Σᵢⱼ Qᵢⱼ bᵢ bⱼ`. Lean checks
+
+* the identity `q · p = eps + Σ g_K σ_K` **exactly** over `ℚ`, as before (the Gram blocks are
+  expanded as `Σᵢⱼ Qᵢⱼ bᵢ bⱼ`), and
+* `Q ≻ 0` for every Gram block: `Q` is exactly symmetric and the interval enclosure of `Q`
+  (binary64, outward rounded) passes realfp's interval Cholesky test `Interval64.Mat.isPD`
+  ([LINALG](LINALG.md)), proved sound in `RealFP.Mat.posDef_of_isPD`.
+
+Both run under `native_decide` (the certificate is passed as a string and parsed inside the
+check, `RealFP.SOS.GCert.checkText`, so the compiled term stays small). Soundness:
+`GramBlock.eval_nonneg`, `GCert.nonneg_text`, `GCert.pos_text` in
+`RealFPMathlib/SOS/Gram.lean` (standard axioms; the uses pay `Lean.ofReduceBool` like every
+`native_decide`). Use it with `realfp_sos (float := true)` (the tool is run with `--gram`), or
+give a `realfp-sos-gram 1` certificate with `(cert := …)`.
+
+The price: `Q` must be positive **definite** with some margin, not just semidefinite. The
+tool's facial reduction (zeros, kernels) already removes the exact kernel, so in practice
+attained bounds (Motzkin, Cauchy–Schwarz, AM–GM) work; a hand-written singular `Q` is rejected
+("Gram block k is not proved positive definite").
+
+`Examples/SOSGram.lean` (8 + 2 theorems; `cd RealFPMathlib && lake lean …`, check times):
+
+| theorem | Gram blocks | Gram check | exact certificate |
+|---|---|---|---|
+| `lower_quartic`: `-1.25001 ≤ x⁴ - 3x² + 1` | 3 | 36 ms | |
+| `box_lower`: `-1.00001 ≤ x³ + y³ - 3xy` on `[0,2]²` | 11 blocks of 3–6 | 0.1 s | |
+| `motzkin` (multiplier `1 + x² + y²`) | 5 (polynomial basis) | 0.2 s | |
+| `hurwitz6` (AM–GM, 6 variables) | 40 | 0.2 s | 2.7 kB, kernel |
+| `dense4`: `1 + Σ xᵢ⁶ +` 6 random squares, 4 variables | 35 (dense) | 40 ms, 5.5 kB | 44 kB; `native_decide` 0.5 s, `decide +kernel` out of heartbeats |
+
+## Lower bounds
+
+`sos/realfp_sos.py --lower` ignores the goal line and maximises `γ` such that
+`p - γ = σ₀ + Σ g_K σ_K` (multiplier `1`), rounds `γ` down to `--digits` (default 6)
+significant digits, and writes a certificate for `p - γ ≥ 0` (exact, or Gram with `--gram`),
+with a comment line `# lower γ`. From Python, `realfp.SOS.lower_bound("x**4 - 3*x**2 + 1")`
+(or `realfp.sos_lower_bound`, or `realfp sos --lower "x**4 - 3*x**2 + 1"`) runs the search and
+proves `γ ≤ p` in Lean; `Result.extra["lower"]` is `γ`. On a box, pass the box as hypotheses:
+`realfp.SOS.lower_bound("x**3 - 3*x", ["x >= 0", "x <= 2"])`. The bound is the SOS bound of
+the chosen degree, which can be below the true minimum (it is exact for univariate and for
+quadratic problems, and often in practice).
+
 ## How the tool works
 
 1. **Monomial bases.** For each block `K`, all monomials of degree ≤ `(D - deg g_K)/2`. For
@@ -198,6 +259,8 @@ of the twelve theorems in the table.
    exactly onto the coefficient equations (least-norm correction, `python-flint` rationals),
    and factor each `Q_K = L D Lᵀ` over `ℚ`. If all `D ≥ 0`, the rows of `L` give the squares.
    The certificate is re-checked with exact arithmetic before it is printed.
+   With `--gram` (Peyrl–Parrilo): after the exact projection, keep `Q` itself if its smallest
+   eigenvalue is safely positive (no `L D Lᵀ`; Lean checks `Q ≻ 0` by interval Cholesky).
 
 ## Limitations
 
@@ -213,7 +276,8 @@ of the twelve theorems in the table.
   zeros the tool does not find can make the exact rounding fail. The tool says so; it never
   produces a wrong proof.
 * **Size.** Kernel checking is quadratic-ish in the number of terms: up to ~20 basis
-  monomials per block a few seconds; beyond, use `(native := true)`. The SDP grows with
+  monomials per block a few seconds; beyond, use `(native := true)` or Gram certificates
+  (`(float := true)`), which avoid the `L D Lᵀ` rationals. The SDP grows with
   `C(n + d, d)²`; problems with more than ~100 basis monomials per block are slow on a laptop.
 * **Hybrid with the interval grid**: not yet. A natural next step is SOS near the zeros of
   `p` (where the grid needs infinitely many boxes) and the grid elsewhere.

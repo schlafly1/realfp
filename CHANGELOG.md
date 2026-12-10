@@ -6,6 +6,31 @@ between minor versions.
 
 ## Unreleased
 
+- **Gram-matrix SOS certificates and lower bounds** ([docs/SOS.md](docs/SOS.md#gram-certificates)).
+  `realfp-sos-gram 1`: per block a basis (polynomials) and a rational symmetric Gram matrix,
+  mixed freely with the explicit squares of `realfp-sos-cert 1`. `RealFPSOSGram` (precompiled:
+  `GramBlock`, `GCert`, `parseGCert?`, `GCert.checkText` / `checkPosText`): exact identity over
+  `ℚ`, `Q ≻ 0` by interval Cholesky (`Interval64.Mat.isPD`). Soundness `GramBlock.eval_nonneg`,
+  `GCert.nonneg_text`, `GCert.pos_text` (`SOS/Gram.lean`, standard axioms).
+  `realfp_sos (float := true)` (tool `--gram`, `native_decide`); a `realfp-sos-gram` certificate
+  given by `(cert := …)` is recognised. Tool: `--gram` (Peyrl–Parrilo projection, no `LDLᵀ`),
+  `--lower [--digits]` (best `γ` with `p - γ` SOS, rounded down). Python `realfp.SOS` (with
+  `.prove()`, `SOS.lower_bound`), `realfp.sos_lower_bound`, `prove_sos(..., gram=True)`; CLI
+  `realfp sos --gram`, `--lower`. Examples `Examples/SOSGram.lean` (lower bounds globally and
+  on a box, Motzkin, AM–GM, Schur, Cauchy–Schwarz, Hurwitz; a dense `35 × 35` block: 40 ms,
+  5.5 kB vs 44 kB / 0.5 s native for the exact certificate), tests `Tests/SOSGramTest.lean`,
+  `python/tests/test_sos_gram.py`; `sos/test_tool.sh` runs every problem in both modes.
+- **Multi-block SDPs** ([docs/SDP.md](docs/SDP.md#multi-block-sdps)). `RatBSDP` (block sizes,
+  entries `(k, p, q, v)`), `parseB` (`blocks` line, `k:p:q:v`; single-block files read as one
+  block), `ofSDP`, `maxcutBlocks`; semantics `RatBSDP.Mat` / `feasible` / `objVal`
+  (`Σₖ ⟨Mₖ, Xₖ⟩`). The single-block certificate is checked block by block (`Zₖ − λI ≻ 0`):
+  `checkBF` (float, `native_decide`) and `checkBQ` (exact, `decide +kernel`) with
+  `le_of_checkBF`, `lt_of_checkBFLt`, `ge_of_checkBFGe`, `not_exists_of_checkBFInf` and the `BQ`
+  analogues (`SDP/Block.lean`, standard axioms). `realfp_sdp` proves block goals. Tool:
+  `blocks` files, sparse slack assembly (`n = 240`: 3 s, was out of memory). Python
+  `realfp.BlockSDP`; `realfp sdp` reads block files. Examples `Examples/SDPBlock.lean`
+  (20 blocks of 12: 0.53 s vs 13.8 s as one 240 × 240 block), tests `Tests/SDPBlockTest.lean`,
+  `python/tests/test_block_sdp.py`.
 - **N=6 preparation** (`docs/N6Prep.md`; no certificate-format change). Variable limit 16 → 32
   (`RFG_MAXD`, `gridMaxD`) and disjunct limit 64 → 256 (`RFG_MAXATOMS`, `gridMaxAtoms`) in the C
   checker, the tool and the Lean gates (the GPU check keeps 16 / 64 and falls back to the CPU);

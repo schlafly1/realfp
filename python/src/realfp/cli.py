@@ -55,8 +55,13 @@ def _lp_sdp(args) -> int:
     """``realfp lp|sdp DATA``: search (untrusted), Python re-check, optional Lean proof."""
     from pathlib import Path
     from .lp import LP
-    from .sdp import SDP
-    prob = (LP if args.cmd == "lp" else SDP).from_file(args.data)
+    from .sdp import SDP, BlockSDP
+    if args.cmd == "lp":
+        prob = LP.from_file(args.data)
+    else:
+        txt = Path(args.data).read_text(encoding="utf-8")
+        blocks = any(l.split()[:1] == ["blocks"] for l in txt.splitlines())
+        prob = (BlockSDP if blocks else SDP).from_text(txt)
     if args.check:
         cert = Path(args.check).read_text(encoding="utf-8")
     else:
@@ -194,9 +199,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     so.add_argument("--hyp", action="append", default=[])
     so.add_argument("--native", action="store_true")
     so.add_argument("--args", default="", help="options for the search tool, e.g. '--mult 1'")
+    so.add_argument("--gram", action="store_true",
+                    help="Gram-matrix certificate (float PSD check by native_decide)")
+    so.add_argument("--lower", action="store_true",
+                    help="GOAL is a polynomial: find and prove its best rational lower bound")
+    so.add_argument("--digits", type=int, default=6, help="--lower: significant digits")
 
     for kind, what in (("lp", "an LP (realfp-lp-data 1 file): binary64 dual certificate"),
-                       ("sdp", "an SDP (realfp-sdp-data 1 file): weak-duality certificate")):
+                       ("sdp", "an SDP (realfp-sdp-data 1 file, one block or `blocks`): weak-duality certificate")):
         q = sub.add_parser(kind, help=f"bound {what}, re-check it in Python, optionally have Lean prove it")
         q.add_argument("data", help=f"data file (docs/{kind.upper()}.md)")
         q.add_argument("--sense", choices=["le", "ge", "inf"], default="le",
@@ -313,7 +323,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             from . import roots as R
             r = R.no_root(args.expr, _domain(args.var), args.value, trust=trust, **popt, **kw)
         elif args.cmd == "sos":
-            r = S.sos(args.goal, args.hyp, native=args.native, args=args.args, **kw)
+            if args.lower:
+                r = S.lower_bound(args.goal, args.hyp, gram=args.gram, digits=args.digits,
+                                  args=args.args, **kw)
+                if "lower" in r.extra and not getattr(args, "json", False):
+                    print("lower bound:", r.extra["lower"])
+            else:
+                r = S.sos(args.goal, args.hyp, native=args.native, args=args.args, gram=args.gram,
+                          **kw)
         else:  # pragma: no cover
             return 2
         return _report(r, args)

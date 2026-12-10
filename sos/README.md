@@ -9,7 +9,9 @@ python3 -m venv ~/sosenv && ~/sosenv/bin/pip install -r sos/requirements.txt
 export REALFP_SOS_PYTHON=~/sosenv/bin/python      # the tactic runs sos/realfp_sos.py with it
 sos/realfp_sos.py PROBLEM [-o CERT] [--mult K] [--degree D] [--products K] [--squares]
                   [--zeros "1,1;-1,1"] [--no-zeros] [--no-newton] [--box B]
-sos/test_tool.sh                                  # smoke test: problems in sos/tests/
+sos/realfp_sos.py PROBLEM --gram                  # Gram-matrix certificate (realfp-sos-gram 1)
+sos/realfp_sos.py PROBLEM --lower [--digits 6]    # best lower bound g of p; certificate for p - g
+sos/test_tool.sh                                  # smoke test: problems in sos/tests/ (exact and --gram), --lower
 ```
 
 * **Problem files** are written by `realfp_sos (problem := "file")`, or by hand (format in

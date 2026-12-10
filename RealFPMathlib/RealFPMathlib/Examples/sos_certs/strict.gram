@@ -1,0 +1,12 @@
+realfp-sos-gram 1
+qc 1
+eps 1/4
+gram -
+b 1@
+b 1@1
+b 1@2
+q 0 0 3/4
+q 0 1 -1/2
+q 0 2 -2/5
+q 1 1 4/5
+q 2 2 1

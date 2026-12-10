@@ -505,7 +505,11 @@ proof term and checked by a Lean function.
   `block` and `sq <coef>@<exponents>`; it asserts the exact polynomial identity
   `q · p = eps + Σ g_K · σ_K` with each `σ_K` a sum of squares. Checked by `RealFP.SOS.Cert.check`
   (`RealFPSOSNative.lean`, kernel or native), used through `Cert.nonneg` / `Cert.pos`
-  (`RealFPMathlib/SOS/Basic.lean`).
+  (`RealFPMathlib/SOS/Basic.lean`). The Gram variant `realfp-sos-gram 1` adds blocks `gram K`
+  with basis lines `b <poly>` and entries `q i j v` (`σ_K = bᵀ Q b`); checked by
+  `RealFP.SOS.GCert.checkText` (`RealFPSOSGram.lean`: exact identity, `Q ≻ 0` by interval
+  Cholesky, `native_decide`), used through `GCert.nonneg_text` / `GCert.pos_text`
+  (`RealFPMathlib/SOS/Gram.lean`).
 * **SDP** (`realfp_sdp`, [SDP.md](SDP.md#certificates)): text `realfp-sdpf-cert 1` (`lambda HEX`,
   `y HEX…`, optional `mu RAT…`) or `realfp-sdp-cert 1` (the same with rationals). Checked by
   `RealFP.SDP.checkF` (`RealFPSDPFloat.lean`, `native_decide`) or `checkQ`
