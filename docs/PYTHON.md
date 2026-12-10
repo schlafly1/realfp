@@ -315,6 +315,13 @@ lp.verify(cert).ok                # Python re-check, outward-rounded arithmetic 
 print(lp.lean(cert))              # a complete Lean file: data + theorem + realfp_lp (cert := …)
 lp.prove(cert).proved             # Lean checks it (native_decide: r.trust == "native")
 lp.prove(sense="ge")              # lower bound of c·x;  sense="inf": the LP is infeasible
+# lp2: one-sided / free bounds (None or ±inf), point and ray certificates (exact rationals)
+lp = realfp.LP(c=[1, 1], A_ub=[[1, -1], [-1, 2]], b_ub=[4, 6], bounds=(0, None))
+lp.certificate("le")              # dual bound; reduced costs of x ≥ 0 are rigorously ≤ 0
+lp.prove(sense="encl")            # optVal ∈ [a, b]: feasible point (exact) + dual (float)
+lp2 = realfp.LP(c=[1, 0], A_ub=[[-1, 1]], b_ub=[1], bounds=(0, None))
+cert = lp2.certificate("unb")     # LPPointCertificate: point x and ray d
+lp2.prove(cert).proved            # ∀ M, ∃ x feasible, M < c·x  (sense "unb-min": below)
 
 # an SDP: max-cut / Lovász theta, or any symmetric matrices
 sdp = realfp.SDP.maxcut(5, [(i, (i + 1) % 5) for i in range(5)])

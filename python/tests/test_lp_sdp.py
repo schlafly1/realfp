@@ -56,7 +56,9 @@ def test_lp_bad_input():
     with pytest.raises(ValueError):
         realfp.LP(c=[1], A_ub=[[1]], b_ub=[1, 2], bounds=(0, 1))
     with pytest.raises(ValueError):
-        realfp.LP(c=[1], bounds=(0, float("inf")))
+        realfp.LP(c=[1], bounds=(float("inf"), 1))       # +inf is not a lower bound
+    with pytest.raises(ValueError):
+        realfp.LP(c=[1], bounds=(0, float("nan")))
     with pytest.raises(ValueError):
         realfp.LP(c=[1], A_ub=[[(5, 1)]], b_ub=[1], bounds=(0, 1))
 

@@ -308,7 +308,8 @@ partial def constraintsOf (h ty : Expr) : MetaM (List (Expr × Expr × Kind × E
   | _ => return []
 
 /-- `realfp_lp` switches to float mode automatically when (hypotheses × variables) reaches
-    this and every variable has a finite box (exact mode stays the default below it). -/
+    this (exact mode stays the default below it; when some variable has no finite box and the
+    float certificate fails, it falls back to exact mode). -/
 def floatThreshold : ℕ := 20000
 
 /-- Reification proofs `∀ c ∈ hs, c.holds x` for the kept hypotheses. -/
@@ -453,19 +454,30 @@ def lpCore (cfg : LCfg) (hyps : Option (Array Term)) (part : ℕ := 0) : TacticM
   let wantFloat := match cfg.float with
     | some b => b
     | none => floatCert || (!exactCert && hsL.length * n ≥ floatThreshold)
-  if wantFloat then
-    if F.boxOk n rowsL then
-      if exactCert then
-        throwError "realfp_lp: (float := true) but the certificate is not a float one (`realfp-lpf-cert 1`, or `y` and 16 hex digits per float)"
+  -- backward compatible: `(float := true)` with an exact certificate and no complete box
+  -- used to fall back to exact mode, and still does
+  let exactFallback := wantFloat && exactCert && !F.boxOk n rowsL
+  if exactFallback && !cfg.quiet then
+    logInfo m!"realfp_lp: an exact certificate and some variables have no finite box; using exact mode"
+  if wantFloat && !exactFallback then
+    if exactCert then
+      throwError "realfp_lp: (float := true) but the certificate is not a float one (`realfp-lpf-cert 1`, or `y` and 16 hex digits per float)"
+    -- variables without a finite box need the sign condition on their reduced costs; when the
+    -- float certificate cannot meet it (automatic mode only), fall back to exact mode
+    if F.boxOk n rowsL || floatCert || cfg.float == some true then
       floatCore cfg goal hsN hsL gL gN atoms n certTxt? t0
       return
-    let (lo, hi) := F.boxOf n rowsL
-    let miss := (List.range n).filter fun j => (lo.getD j none).isNone || (hi.getD j none).isNone
-    let nm := (miss.take 5).map fun j => names.getD j s!"x{j}"
-    if floatCert then
-      throwError "realfp_lp: float certificate given, but float mode needs finite bounds `l ≤ x ≤ u` among the hypotheses for every variable; missing for {nm}"
-    unless cfg.quiet do
-      logInfo m!"realfp_lp: float mode needs finite bounds `l ≤ x ≤ u` among the hypotheses for every variable (missing for {nm}{if miss.length > 5 then " …" else ""}); using exact mode"
+    let st ← saveState
+    try
+      floatCore cfg goal hsN hsL gL gN atoms n certTxt? t0
+      return
+    catch e =>
+      st.restore
+      let (lo, hi) := F.boxOf n rowsL
+      let miss := (List.range n).filter fun j => (lo.getD j none).isNone || (hi.getD j none).isNone
+      let nm := (miss.take 5).map fun j => names.getD j s!"x{j}"
+      unless cfg.quiet do
+        logInfo m!"realfp_lp: float mode failed ({e.toMessageData}); some variables have no finite box ({nm}{if miss.length > 5 then " …" else ""}); using exact mode"
   let probTxt := problemText n hsL gL names
   if let some f := cfg.export? then
     IO.FS.writeFile (← relPath f) probTxt
@@ -545,6 +557,92 @@ def lpCore (cfg : LCfg) (hyps : Option (Array Term)) (part : ℕ := 0) : TacticM
   goal.assign pf
   replaceMainGoal []
 
+
+/-! ### `∃` goals: a rational point (lp2) -/
+
+/-- Number of leading `∃ _ : ℝ` binders. -/
+partial def countExists : Expr → ℕ
+  | .app (.app (.const ``Exists _) ty) (.lam _ _ b _) => if ty.isConstOf ``Real then countExists b + 1 else 0
+  | .mdata _ e => countExists e
+  | _ => 0
+
+/-- Open `k` leading `∃` binders as local variables. -/
+partial def withExists {α : Type} (e : Expr) (k : ℕ) (xs : Array Expr)
+    (f : Array Expr → Expr → TacticM α) : TacticM α :=
+  if k == 0 then f xs e else
+  match e with
+  | .app (.app (.const ``Exists _) ty) (.lam n _ b _) =>
+    withLocalDeclD n ty fun x => withExists (b.instantiate1 x) (k - 1) (xs.push x) f
+  | .mdata _ e => withExists e k xs f
+  | _ => f xs e
+
+/-- `∃ x₁ … xₖ : ℝ, P` with `P` a conjunction of linear (in)equalities in the `xᵢ` (rational
+    coefficients): the tool finds a rational point (strict rows strictly, exact simplex), the
+    tactic supplies it and `norm_num` checks `P` there. -/
+def existsCore (cfg : LCfg) : TacticM Unit := do
+  let goal ← getMainGoal
+  goal.withContext do
+  let tgt ← instantiateMVars (← goal.getType)
+  let k := countExists tgt
+  if k == 0 then throwError "realfp_lp: not an `∃ x : ℝ, …` goal"
+  let (rows, names) ← withExists tgt k #[] fun xs body => do
+    let atoms ← IO.mkRef xs
+    let cs ← withLocalDeclD `h body fun h => constraintsOf h body
+    if cs.isEmpty then throwError "realfp_lp: the `∃` body has no linear (in)equalities over ℝ"
+    let mut rows : Array Row := #[]
+    for (a, b, kd, _) in cs do
+      let na ← reify atoms a
+      let nb ← reify atoms b
+      let as ← atoms.get
+      if as.size > k then
+        throwError "realfp_lp: in an `∃` goal only the bound variables may vary; the body \
+          mentions {as[k]!} (move such facts into hypotheses and state the point explicitly)"
+      rows := rows.push (LCons.toRow ⟨na.toL, nb.toL, kd⟩)
+    let names ← xs.toList.mapM fun e => do pure (toString (← ppExpr e))
+    pure (rows, names)
+  let probTxt := s!"realfp-lp-problem 1\nvars {k}\n" ++
+    String.join (names.zipIdx.map fun (s, j) => s!"name {j} {s}\n") ++
+    String.join (rows.toList.map fun r => s!"row {rowStr r}\n")
+  if let some f := cfg.export? then
+    IO.FS.writeFile (← relPath f) probTxt
+    throwError "realfp_lp: problem written to {f} ({k} variables, {rows.size} constraints; \
+      `lp/realfp_lp.py --sense point {f}`)"
+  let isText (c : String) := (c.splitOn "realfp-lp-point").length > 1 || c.trimAscii.toString.startsWith "x "
+  let (txt, fromTool) ← match cfg.cert with
+    | some c =>
+      if isText c then pure (c, false) else do
+        let f ← relPath c
+        if ← f.pathExists then pure (← IO.FS.readFile f, false) else
+          let t ← runTool probTxt #["--sense", "point"]
+          IO.FS.writeFile f t
+          logInfo m!"realfp_lp: point written to {c}"
+          pure (t, false)
+    | none => pure (← runTool probTxt #["--sense", "point"], true)
+  let some ln := (txt.splitOn "\n").find? (fun l => l.trimAscii.toString.startsWith "x ")
+    | throwError "realfp_lp: bad point certificate (no `x …` line)"
+  let ws := ((ln.trimAscii.toString.drop 2).toString.splitOn " ").filter (· ≠ "")
+  let vals ← match ws.mapM parseRat with
+    | .ok v => pure v
+    | .error e => throwError "realfp_lp: bad point: {e} (rationals only; no inf/nan)"
+  if vals.length != k then throwError "realfp_lp: the point has {vals.length} coordinates; the goal binds {k}"
+  -- supply the witnesses
+  let mut g := goal
+  for q in vals do
+    let t ← instantiateMVars (← g.getType)
+    let t := t.consumeMData
+    let .app (.app (.const ``Exists us) ty) p := t | throwError "realfp_lp: internal error (∃)"
+    let w ← mkAppOptM ``Rat.cast #[mkConst ``Real, none, toExpr q]
+    let ng ← mkFreshExprSyntheticOpaqueMVar (p.beta #[w]).headBeta
+    g.assign (mkApp4 (mkConst ``Exists.intro us) ty p w ng)
+    g := ng.mvarId!
+  let gs ← Tactic.run g (evalTactic (← `(tactic| norm_num)))
+  unless gs.isEmpty do
+    throwError "realfp_lp: `norm_num` could not check the point {vals.map ratStr} (goal: {← gs[0]!.getType})"
+  if fromTool && !cfg.quiet then
+    logInfo m!"realfp_lp: point from realfp-lp. To check it without the tool:\n  \
+      realfp_lp (cert := \"x {" ".intercalate (vals.map ratStr)}\")"
+  replaceMainGoal []
+
 /-- Prove a linear inequality over `ℝ` from linear hypotheses with an exact LP certificate
 (see the module docstring and `docs/LP.md`). -/
 syntax (name := realfpLp) "realfp_lp" (ppSpace lpOpt)* (" [" term,* "]")? (ppSpace lpOpt)* :
@@ -555,8 +653,13 @@ syntax (name := realfpLp) "realfp_lp" (ppSpace lpOpt)* (" [" term,* "]")? (ppSpa
   | `(tactic| realfp_lp $opts:lpOpt* $[[$hs,*]]? $opts':lpOpt*) =>
     -- goals about `RealFP.LP.F.RatLP` belong to the float path (`LP/FloatTactic.lean`)
     if ((← instantiateMVars (← getMainTarget)).find? fun e =>
-        e.isConstOf `RealFP.LP.F.RatLP.inBox).isSome then throwUnsupportedSyntax
+        e.isConstOf `RealFP.LP.F.RatLP.inBox || e.isConstOf `RealFP.LP.F.RatLP.optVal).isSome then throwUnsupportedSyntax
     let cfg ← parseOpts (opts ++ opts')
+    if countExists (← instantiateMVars (← getMainTarget)) > 0 then
+      evalTactic (← `(tactic| try simp only [Set.mem_Icc, Set.mem_Ioo, Set.mem_Ico, Set.mem_Ioc,
+        Set.mem_Ici, Set.mem_Iic, Set.mem_Ioi, Set.mem_Iio]))
+      existsCore cfg
+      return
     let hs := hs.map (·.getElems)
     evalTactic (← `(tactic| intros))
     evalTactic (← `(tactic| try simp only [Set.mem_Icc, Set.mem_Ioo, Set.mem_Ico, Set.mem_Ioc,

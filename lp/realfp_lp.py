@@ -63,7 +63,7 @@ def parse_terms(ws):
     return {j: c for j, c in d.items() if c != 0}
 
 
-def parse_problem(txt: str) -> Problem:
+def parse_problem(txt: str, need_goal=True) -> Problem:
     n, rows, goal, names = 0, [], None, {}
     for ln in txt.splitlines():
         if ln.startswith("name "):
@@ -89,7 +89,9 @@ def parse_problem(txt: str) -> Problem:
         else:
             raise ValueError(f"bad problem line: {ln}")
     if goal is None:
-        raise ValueError("no goal line")
+        if need_goal:
+            raise ValueError("no goal line")
+        goal = ("le", {}, F(0))
     for _, a, _ in rows + [goal]:
         if a:
             n = max(n, max(a) + 1)
@@ -390,8 +392,8 @@ class LPData:
         self.n = n
         self.rows = []      # (is_eq, [(j, F)], F)
         self.obj = []       # [(j, F)]
-        self.lo = [F(0)] * n
-        self.hi = [F(0)] * n
+        self.lo = [F(0)] * n    # F, or None: no lower bound
+        self.hi = [F(0)] * n    # F, or None: no upper bound
 
 
 def parse_data(txt: str) -> LPData:
@@ -407,11 +409,18 @@ def parse_data(txt: str) -> LPData:
             elif ws[0] == "vars":
                 d = LPData(int(ws[1]))
             elif ws[0] == "boxall":
-                d.lo = [num(ws[1])] * d.n
-                d.hi = [num(ws[2])] * d.n
+                d.lo = [num_lo(ws[1])] * d.n
+                d.hi = [num_hi(ws[2])] * d.n
             elif ws[0] == "box":
                 j = int(ws[1])
-                d.lo[j], d.hi[j] = num(ws[2]), num(ws[3])
+                if not 0 <= j < d.n:
+                    raise ValueError(f"variable {j}")
+                d.lo[j], d.hi[j] = num_lo(ws[2]), num_hi(ws[3])
+            elif ws[0] == "free":
+                j = int(ws[1])
+                if not 0 <= j < d.n:
+                    raise ValueError(f"variable {j}")
+                d.lo[j], d.hi[j] = None, None
             elif ws[0] == "row":
                 if ws[1] not in ("le", "eq"):
                     raise ValueError(ws[1])
@@ -427,6 +436,24 @@ def parse_data(txt: str) -> LPData:
     return d
 
 
+def num_lo(w):
+    """A lower bound: a number, or `-inf` (None: no bound)."""
+    return None if w in ("-inf", "-Inf") else num(w)
+
+
+def num_hi(w):
+    """An upper bound: a number, or `inf` / `+inf` (None: no bound)."""
+    return None if w in ("inf", "+inf", "Inf") else num(w)
+
+
+def fmt_lo(q):
+    return "-inf" if q is None else fmt(q)
+
+
+def fmt_hi(q):
+    return "inf" if q is None else fmt(q)
+
+
 def parse_entries(ws):
     out = []
     for w in ws:
@@ -438,15 +465,15 @@ def parse_entries(ws):
 def data_text(d: LPData) -> str:
     out = ["realfp-lp-data 1", f"vars {d.n}"]
     for j in range(d.n):
-        out.append(f"box {j} {fmt(d.lo[j])} {fmt(d.hi[j])}")
+        out.append(f"box {j} {fmt_lo(d.lo[j])} {fmt_hi(d.hi[j])}")
     for e, r, b in d.rows:
         out.append(f"row {'eq' if e else 'le'} {fmt(b)} " + " ".join(f"{j}:{fmt(a)}" for j, a in r))
     out.append("obj " + " ".join(f"{j}:{fmt(a)}" for j, a in d.obj))
     return "\n".join(out) + "\n"
 
 
-# --- outward-rounded float intervals (each op rounded to nearest, then widened by one ulp: a
-#     superset of Lean's directed-rounding result, so Lean's bound is <= ours) -----------------
+# --- outward-rounded float intervals (each op rounded to nearest, then widened by one ulp when
+#     inexact: a superset of Lean's directed-rounding result, so Lean's bound is <= ours) -------
 
 def _dn(x):
     return math.nextafter(x, -math.inf)
@@ -469,17 +496,58 @@ def iv_rat(q: F):
     return r
 
 
+def _exact_add(x, y, s):
+    """x + y == s exactly (TwoSum error term is zero)."""
+    if not math.isfinite(s):
+        return False
+    bb = s - x
+    return (x - (s - bb)) + (y - bb) == 0
+
+
+def _exact_mul(x, y, p):
+    if not math.isfinite(p):
+        return False
+    if _HAVE_FMA:
+        return math.fma(x, y, -p) == 0
+    return F(x) * F(y) == F(p)
+
+
+_HAVE_FMA = hasattr(math, "fma")
+
+
+def _add_dn(x, y):
+    s = x + y
+    return s if _exact_add(x, y, s) else _dn(s)
+
+
+def _add_up(x, y):
+    s = x + y
+    return s if _exact_add(x, y, s) else _up(s)
+
+
+def _mul_dn(x, y):
+    p = x * y
+    return p if _exact_mul(x, y, p) else _dn(p)
+
+
+def _mul_up(x, y):
+    p = x * y
+    return p if _exact_mul(x, y, p) else _up(p)
+
+
+# Each operation: round to nearest, widened by one ulp unless the result is exact (so exact
+# results stay exact, as with Lean's directed rounding, and inexact ones contain Lean's).
 def iv_add(a, b):
-    return (_dn(a[0] + b[0]), _up(a[1] + b[1]))
+    return (_add_dn(a[0], b[0]), _add_up(a[1], b[1]))
 
 
 def iv_sub(a, b):
-    return (_dn(a[0] - b[1]), _up(a[1] - b[0]))
+    return (_add_dn(a[0], -b[1]), _add_up(a[1], -b[0]))
 
 
 def iv_mul(a, b):
-    ps = (a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1])
-    return (_dn(min(ps)), _up(max(ps)))
+    ps = [(a[0], b[0]), (a[0], b[1]), (a[1], b[0]), (a[1], b[1])]
+    return (min(_mul_dn(x, y) for x, y in ps), max(_mul_up(x, y) for x, y in ps))
 
 
 def ns_bound(d: LPData, y, obj=None):
@@ -498,7 +566,22 @@ def ns_bound(d: LPData, y, obj=None):
             R[j] = iv_sub(R[j], iv_mul(Y, iv_rat(a)))
         T = iv_add(T, iv_mul(Y, iv_rat(b)))
     for j in range(d.n):
-        T = iv_add(T, iv_mul(R[j], (iv_rat(d.lo[j])[0], iv_rat(d.hi[j])[1])))
+        lo, hi = d.lo[j], d.hi[j]
+        if lo is not None and hi is not None:
+            Z = (iv_rat(lo)[0], iv_rat(hi)[1])
+        elif lo is not None:            # x_j >= lo only: needs R_j <= 0 (Lean: `colOk`)
+            if not R[j][1] <= 0:
+                return math.inf
+            Z = iv_rat(lo)
+        elif hi is not None:            # x_j <= hi only: needs R_j >= 0
+            if not R[j][0] >= 0:
+                return math.inf
+            Z = iv_rat(hi)
+        else:                           # free: needs R_j = 0 exactly
+            if not (R[j][0] >= 0 and R[j][1] <= 0):
+                return math.inf
+            continue
+        T = iv_add(T, iv_mul(R[j], Z))
     return T[1]
 
 
@@ -522,10 +605,33 @@ class SimplexFail(Exception):
     pass
 
 
+BIG_BOX = F(10) ** 7
+
+
+def boxed(d: LPData, big=None) -> LPData:
+    """A copy with every infinite bound replaced by +-big (for the bounded float simplex; the
+    certificate is still checked against the true, infinite bounds)."""
+    big = big or BIG_BOX
+    scale = max([abs(t) for t in d.lo + d.hi if t is not None] + [F(1)])
+    big = big * scale
+    e = LPData(d.n)
+    e.rows, e.obj = d.rows, d.obj
+    e.lo = [(-big if t is None else t) for t in d.lo]
+    e.hi = [(big if t is None else t) for t in d.hi]
+    for j in range(d.n):
+        if d.lo[j] is None and d.hi[j] is not None:
+            e.lo[j] = d.hi[j] - 2 * big
+        if d.hi[j] is None and d.lo[j] is not None:
+            e.hi[j] = d.lo[j] + 2 * big
+    return e
+
+
 def bounded_simplex(d: LPData, obj, tol=1e-9, max_iter=None):
     """Maximize obj·x over the box and rows. Returns ('optimal', y) or ('infeasible', y) with
     y the row duals (for 'infeasible', the duals of the phase-1 problem: a Farkas vector)."""
     n, m = d.n, len(d.rows)
+    if any(t is None for t in d.lo + d.hi):
+        d = boxed(d)
     lo = [float(t) for t in d.lo]
     w = [float(h - l) for l, h in zip(d.lo, d.hi)]
     if any(t < 0 for t in w):
@@ -690,7 +796,8 @@ def highs_solve(d: LPData, obj):
                 rr.append(k); cc.append(n + k); vv.append(-1.0)
         return csr_matrix((vv, (rr, cc)), shape=(len(idx), n + extra * len(idx)))
 
-    bounds = [(float(l), float(h)) for l, h in zip(d.lo, d.hi)]
+    bounds = [(None if l is None else float(l), None if h is None else float(h))
+              for l, h in zip(d.lo, d.hi)]
     c = np.array([-float(t) for t in dense_obj(d, obj)])
     kw = dict(method="highs", bounds=bounds)
     A_ub = mat(ub) if ub else None
@@ -740,33 +847,450 @@ def clean_y(d: LPData, y):
     return out
 
 
+def perturbed(d: LPData, obj, eps):
+    """`obj` with `+eps` on variables with only a lower bound and `-eps` on those with only an
+    upper bound: the duals of the perturbed LP give reduced costs of the right sign with a
+    margin (Neumaier–Shcherbina for infinite bounds)."""
+    if not eps:
+        return obj
+    c = dense_obj(d, obj)
+    for j in range(d.n):
+        if d.lo[j] is not None and d.hi[j] is None:
+            c[j] += eps
+        elif d.lo[j] is None and d.hi[j] is not None:
+            c[j] -= eps
+    return [(j, a) for j, a in enumerate(c) if a]
+
+
 def float_certificate(d: LPData, sense="le", solver="auto"):
     """Returns (status, y, bound): status 'bound' (bound >= max of the objective, or for
-    sense 'ge' the negated bound <= min) or 'infeasible' (bound < 0 for objective 0)."""
+    sense 'ge' the negated bound <= min) or 'infeasible' (bound < 0 for objective 0).
+    With infinite bounds the LP is re-solved with slightly perturbed costs until the reduced
+    costs of the one-sided variables have a rigorous sign."""
     obj = [(j, -a) for j, a in d.obj] if sense == "ge" else ([] if sense == "inf" else d.obj)
-    res = None
-    if solver in ("auto", "highs"):
-        res = highs_solve(d, obj)
+    infb = any(t is None for t in d.lo + d.hi)
+    scale = max([abs(a) for _, a in obj] + [F(1)])
+    tries = [F(0)] + ([scale * F(10) ** -k for k in (12, 9, 7, 5, 3)] if infb and sense != "inf" else [])
+    why = ""
+    for eps in tries:
+        o2 = perturbed(d, obj, eps)
+        res = None
+        if solver in ("auto", "highs"):
+            try:
+                res = highs_solve(d, o2)
+            except SimplexFail as e:
+                if "nbounded" in str(e):
+                    raise NoCertificate("the LP is unbounded (use --sense unb for a ray certificate)")
+                raise
+            if res is None and solver == "highs":
+                raise SystemExit("realfp-lp: --solver highs needs scipy")
+        if res is None:
+            try:
+                res = bounded_simplex(d, o2)
+            except SimplexFail as e:
+                if "nbounded" in str(e):
+                    raise NoCertificate("the LP is unbounded (use --sense unb for a ray certificate)")
+                raise
+        status, y = res
+        if status == "infeasible-box":
+            raise NoCertificate("a box has lo > hi")
+        y = clean_y(d, y)
+        if status == "infeasible" or sense == "inf":
+            if status == "optimal":
+                raise NoCertificate("the LP is feasible (no infeasibility certificate)")
+            b = ns_bound(d, y, obj=[])
+            if not b < 0:
+                why = (f"Farkas bound {b} is not negative" if math.isfinite(b) else
+                       "the Farkas multipliers violate the sign condition of a variable with an "
+                       "infinite bound")
+                continue
+            return "infeasible", y, round_up_dec(b) if b < 0 else F(0)
+        b = ns_bound(d, y, obj=obj)
+        if not math.isfinite(b):
+            why = ("a reduced cost has the wrong sign (or is not exactly 0) for a variable with "
+                   "an infinite bound" if infb else "bound is not finite")
+            continue
+        v = round_up_dec(b)
+        return "bound", y, (-v if sense == "ge" else v)
+    raise NoCertificate(why + ("; free variables need reduced cost exactly 0: give them finite "
+                               "bounds or split x = x+ - x-" if any(
+                                   d.lo[j] is None and d.hi[j] is None for j in range(d.n)) else ""))
+
+
+# --- point and ray certificates (`realfp-lpp-cert 1`, Lean `RealFP.LP.F.checkFeas` / `checkUnb`)
+#
+#     realfp-lpp-cert 1
+#     sense feas|opt|unb|unb-min|encl
+#     value V                # informational: c·x (opt / encl)
+#     x Q0 Q1 ...            # the point: exact rationals (no inf / nan)
+#     d Q0 Q1 ...            # unb: the ray
+#     y HEX ...              # encl: binary64 duals for the upper bound (as realfp-lpf-cert)
+#     bound B                # encl: the certified upper bound
+
+def lin_q(r, x):
+    return sum((a * x[j] for j, a in r), F(0))
+
+
+def box_ok_q(d: LPData, x):
+    return all((d.lo[j] is None or d.lo[j] <= x[j]) and (d.hi[j] is None or x[j] <= d.hi[j])
+               for j in range(d.n))
+
+
+def feas_q(d: LPData, x):
+    """None when x is feasible, else a reason (exact rationals, as Lean's `checkFeas`)."""
+    if len(x) < d.n:
+        x = list(x) + [F(0)] * (d.n - len(x))
+    for j in range(d.n):
+        if d.lo[j] is not None and x[j] < d.lo[j]:
+            return f"x{j} = {fmt(x[j])} is below its lower bound {fmt(d.lo[j])}"
+        if d.hi[j] is not None and x[j] > d.hi[j]:
+            return f"x{j} = {fmt(x[j])} is above its upper bound {fmt(d.hi[j])}"
+    for i, (e, r, b) in enumerate(d.rows):
+        v = lin_q(r, x)
+        if (e and v != b) or (not e and v > b):
+            return f"row {i} is violated ({float(v):.6g} {'=' if e else '<='} {float(b):.6g})"
+    return None
+
+
+def ray_q(d: LPData, dv, obj):
+    """None when dv is a ray of increase for obj (as Lean's `checkUnb`), else a reason."""
+    if len(dv) < d.n:
+        dv = list(dv) + [F(0)] * (d.n - len(dv))
+    for i, (e, r, _) in enumerate(d.rows):
+        v = lin_q(r, dv)
+        if (e and v != 0) or (not e and v > 0):
+            return f"the ray violates row {i} (A d = {float(v):.6g}, needs {'= 0' if e else '<= 0'})"
+    for j in range(d.n):
+        if d.lo[j] is not None and dv[j] < 0:
+            return f"the ray decreases x{j}, which has a lower bound"
+        if d.hi[j] is not None and dv[j] > 0:
+            return f"the ray increases x{j}, which has an upper bound"
+    if not lin_q(obj, dv) > 0:
+        return "the ray does not increase the objective (c·d <= 0)"
+    return None
+
+
+def exact_solve(d: LPData, obj):
+    """Maximize obj·x exactly (rational simplex on the standard form). Returns
+    ("optimal", x) | ("infeasible",) | ("unbounded", x0, ray)."""
+    n = d.n
+    # x_j = lo + p (lo finite), hi - p (only hi), p - q (free); p, q >= 0
+    cols = []        # (j, sign) of each standard column
+    shift = [F(0)] * n
+    for j in range(n):
+        lo, hi = d.lo[j], d.hi[j]
+        if lo is not None:
+            cols.append((j, 1)); shift[j] = lo
+        elif hi is not None:
+            cols.append((j, -1)); shift[j] = hi
+        else:
+            cols.append((j, 1)); cols.append((j, -1))
+    q = len(cols)
+    rows_M, rhs = [], []
+    nslack = sum(1 for e, _, _ in d.rows if not e) + sum(
+        1 for j in range(n) if d.lo[j] is not None and d.hi[j] is not None)
+    k = 0
+    colpos = {}
+    for c, (j, sg) in enumerate(cols):
+        colpos.setdefault(j, []).append((c, sg))
+    for e, r, b in d.rows:
+        row = [F(0)] * (q + nslack)
+        bb = b
+        for j, a in r:
+            bb -= a * shift[j]
+            for c, sg in colpos[j]:
+                row[c] += a * sg
+        if not e:
+            row[q + k] = F(1); k += 1
+        rows_M.append(row); rhs.append(bb)
+    for j in range(n):
+        if d.lo[j] is not None and d.hi[j] is not None:
+            row = [F(0)] * (q + nslack)
+            row[colpos[j][0][0]] = F(1)
+            row[q + k] = F(1); k += 1
+            rows_M.append(row); rhs.append(d.hi[j] - d.lo[j])
+    c = dense_obj(d, obj)
+    cost = [-(c[j] * sg) for j, sg in cols] + [F(0)] * nslack
+    if not rows_M:
+        rows_M, rhs = [[F(0)] * (q + nslack)], [F(0)]
+    res = simplex(rows_M, rhs, cost)
+
+    def to_x(z, lin=False):
+        x = [F(0) if lin else shift[j] for j in range(n)]
+        for cidx, (j, sg) in enumerate(cols):
+            x[j] += sg * z[cidx]
+        return x
+    if res[0] == "infeasible":
+        return ("infeasible",)
+    if res[0] == "unbounded":
+        return ("unbounded", to_x(res[1]), to_x(res[2], lin=True))
+    return ("optimal", to_x(res[1]))
+
+
+EXACT_LIMIT = 60000     # (rows + vars)^2 cells of the exact tableau
+
+
+def rationalize(d: LPData, xf, check):
+    """Exact rational candidates near the float vector xf; the first that `check` accepts."""
+    cands = [[F(t) for t in xf]]
+    for den in (10 ** 6, 10 ** 9, 10 ** 12, 2 ** 20, 2 ** 30):
+        cands.append([F(t).limit_denominator(den) for t in xf])
+    for x in cands:
+        if check(x) is None:
+            return x
+    return None
+
+
+def snap(d: LPData, xf):
+    """Clip into the box, and put values within 1e-9 (relative) of a bound onto it."""
+    out = []
+    for j, t in enumerate(xf):
+        lo, hi = d.lo[j], d.hi[j]
+        for b in (lo, hi):
+            if b is not None and abs(t - float(b)) <= 1e-9 * (1 + abs(float(b))):
+                t = float(b)
+        if lo is not None and t < float(lo):
+            t = float(lo)
+        if hi is not None and t > float(hi):
+            t = float(hi)
+        out.append(t)
+    return out
+
+
+def tightened(d: LPData, tau):
+    """The <= rows with right-hand sides b - tau (1 + |b|) (equality rows unchanged)."""
+    e = LPData(d.n)
+    e.lo, e.hi, e.obj = d.lo, d.hi, d.obj
+    e.rows = [(eq, r, b if eq else b - F(tau) * (1 + abs(b))) for eq, r, b in d.rows]
+    return e
+
+
+def highs_point(d: LPData, obj):
+    """('optimal', x floats) | ('infeasible',) | ('unbounded',) | None (no scipy)."""
+    try:
+        import numpy as np
+        from scipy.optimize import linprog
+        from scipy.sparse import csr_matrix
+    except ImportError:
+        return None
+    n = d.n
+    ub = [i for i, (e, _, _) in enumerate(d.rows) if not e]
+    eq = [i for i, (e, _, _) in enumerate(d.rows) if e]
+
+    def mat(idx):
+        rr, cc, vv = [], [], []
+        for k, i in enumerate(idx):
+            for j, a in d.rows[i][1]:
+                rr.append(k); cc.append(j); vv.append(float(a))
+        return csr_matrix((vv, (rr, cc)), shape=(len(idx), n))
+    bounds = [(None if l is None else float(l), None if h is None else float(h))
+              for l, h in zip(d.lo, d.hi)]
+    c = np.array([-float(t) for t in dense_obj(d, obj)])
+    res = linprog(c, A_ub=mat(ub) if ub else None,
+                  b_ub=np.array([float(d.rows[i][2]) for i in ub]) if ub else None,
+                  A_eq=mat(eq) if eq else None,
+                  b_eq=np.array([float(d.rows[i][2]) for i in eq]) if eq else None,
+                  bounds=bounds, method="highs")
+    if res.status == 0:
+        return "optimal", [float(t) for t in res.x]
+    if res.status == 2:
+        return ("infeasible",)
+    if res.status == 3:
+        return ("unbounded",)
+    raise SimplexFail(f"HiGHS: {res.message}")
+
+
+def ray_lp(d: LPData, obj) -> LPData:
+    """max c·d  s.t.  A d <= 0 (= 0 on equality rows), d in the cone of the box, -1 <= d <= 1."""
+    e = LPData(d.n)
+    e.rows = [(eq, r, F(0)) for eq, r, _ in d.rows]
+    e.obj = obj
+    e.lo = [F(0) if d.lo[j] is not None else F(-1) for j in range(d.n)]
+    e.hi = [F(0) if d.hi[j] is not None else F(1) for j in range(d.n)]
+    return e
+
+
+def point_certificate(d: LPData, sense="feas", solver="auto"):
+    """(x, ray or None, value): exact rational point (and ray) that Lean's checks accept."""
+    obj = d.obj
+    if sense == "unb-min":
+        obj = [(j, -a) for j, a in d.obj]
+    want_ray = sense in ("unb", "unb-min")
+    pobj = [] if sense == "feas" else obj
+    small = (len(d.rows) + d.n) ** 2 <= EXACT_LIMIT
+    x = ray = None
+    if solver in ("auto", "exact", "simplex") and small:     # the built-in solver is exact here
+        res = exact_solve(d, pobj)
+        if res[0] == "infeasible":
+            raise NoCertificate("the LP is infeasible (use --sense inf for a certificate)")
+        if res[0] == "unbounded":
+            if sense in ("opt", "encl"):
+                raise NoCertificate("the LP is unbounded (use --sense unb)")
+            x, ray = res[1], res[2]
+        else:
+            x = res[1]
+            if want_ray:
+                raise NoCertificate("the LP has a finite optimum (no ray of increase)")
+    if x is None:
+        if solver == "exact":
+            raise NoCertificate(f"too large for the exact simplex ({len(d.rows)} rows, {d.n} vars)")
+        fobj = [] if want_ray else pobj
+        res = highs_point(d, fobj) if solver in ("auto", "highs") else None
         if res is None and solver == "highs":
             raise SystemExit("realfp-lp: --solver highs needs scipy")
-    if res is None:
-        res = bounded_simplex(d, obj)
-    status, y = res
-    if status == "infeasible-box":
-        raise NoCertificate("a box has lo > hi")
-    y = clean_y(d, y)
-    if status == "infeasible" or sense == "inf":
-        if status == "optimal":
-            raise NoCertificate("the LP is feasible (no infeasibility certificate)")
-        b = ns_bound(d, y, obj=[])
-        if not b < 0:
-            raise NoCertificate(f"Farkas bound {b} is not negative")
-        return "infeasible", y, round_up_dec(b) if b < 0 else F(0)
-    b = ns_bound(d, y, obj=obj)
-    if not math.isfinite(b):
-        raise NoCertificate("bound is not finite")
-    v = round_up_dec(b)
-    return "bound", y, (-v if sense == "ge" else v)
+        if res is None:
+            raise NoCertificate(f"point certificates above the exact-simplex limit "
+                                f"({len(d.rows)} rows, {d.n} vars) need scipy (HiGHS)")
+        if res[0] == "infeasible":
+            raise NoCertificate("the LP is infeasible (use --sense inf)")
+        if res[0] == "unbounded" and sense in ("opt", "encl"):
+            raise NoCertificate("the LP is unbounded (use --sense unb)")
+        if res[0] == "optimal":
+            x = rationalize(d, snap(d, res[1]), lambda x: feas_q(d, x))
+            # a float vertex usually violates some rows by rounding: re-solve with the <= rows
+            # and the boxes tightened by a small margin, so that the rounded point is inside
+            tau = 1e-6
+            while x is None and tau < 1e-2:
+                r2 = highs_point(tightened(d, tau), fobj)
+                if r2 and r2[0] == "optimal":
+                    x = rationalize(d, snap(d, r2[1]), lambda x: feas_q(d, x))
+                tau *= 100
+            if x is None:
+                raise NoCertificate("no exactly feasible rational point near the float solution "
+                                    "(equality rows need an exact rational solution: try "
+                                    "--solver exact on a smaller problem)")
+        if want_ray:
+            r = highs_point(ray_lp(d, obj), obj)
+            if r[0] != "optimal" or sum(float(a) * r[1][j] for j, a in obj) <= 1e-12:
+                raise NoCertificate("no ray of increase found (the LP looks bounded)")
+            ray = rationalize(d, [t if abs(t) > 1e-12 else 0.0 for t in r[1]],
+                              lambda v: ray_q(d, v, obj))
+            if ray is None:
+                raise NoCertificate("no exact rational ray near the float one")
+    why = feas_q(d, x)
+    if why:
+        raise NoCertificate("internal: point not feasible: " + why)
+    if want_ray:
+        why = ray_q(d, ray, obj)
+        if why:
+            raise NoCertificate("internal: " + why)
+    return x, ray, lin_q(d.obj, x)
+
+
+def find_point(p: Problem):
+    """An exact rational x satisfying every row of a problem (strict rows strictly), or
+    NoCertificate. Maximizes the strict margin t (t <= 1) when there are strict rows."""
+    strict = any(k == "lt" for k, _, _ in p.rows)
+    n = p.n + (1 if strict else 0)
+    d = LPData(n)
+    d.lo = [None] * n
+    d.hi = [None] * n
+    for k, a, b in p.rows:
+        r = sorted(a.items())
+        if k == "lt":
+            r = r + [(p.n, F(1))]
+        d.rows.append((k == "eq", r, b))
+    if strict:
+        d.hi[p.n] = F(1)
+        d.obj = [(p.n, F(1))]
+    res = exact_solve(d, d.obj)
+    if res[0] == "infeasible":
+        raise NoCertificate("the constraints have no common solution")
+    x = res[1]
+    if strict:
+        if res[0] == "unbounded":
+            raise NoCertificate("internal: unbounded margin")
+        if not x[p.n] > 0:
+            raise NoCertificate("the strict constraints have no common solution (the best margin "
+                                f"is {fmt(x[p.n])})")
+    return x[:p.n]
+
+
+def lpp_cert_text(sense, x, ray=None, value=None, y=None, bound=None) -> str:
+    out = ["realfp-lpp-cert 1", f"sense {sense}"]
+    if value is not None:
+        out.append(f"value {fmt(value)}")
+    out.append("x " + " ".join(fmt(t) for t in x))
+    if ray is not None:
+        out.append("d " + " ".join(fmt(t) for t in ray))
+    if y is not None:
+        out.append("y " + " ".join(float_hex(t) for t in y))
+        out.append(f"bound {fmt(bound)}")
+    return "\n".join(out) + "\n"
+
+
+def parse_lpp_cert(txt):
+    """dict with keys sense, x, d, y, bound (missing: None). Rejects inf / nan."""
+    out = {"sense": None, "x": None, "d": None, "y": None, "bound": None, "value": None}
+    for line in txt.splitlines():
+        w = line.split("#")[0].split()
+        if not w:
+            continue
+        if w[0] in ("x", "d"):
+            try:
+                out[w[0]] = [num(t) for t in w[1:]]
+            except (ValueError, ZeroDivisionError):
+                raise SystemExit(f"realfp-lp: bad number in the `{w[0]}` line (rationals only; "
+                                 "no inf/nan)")
+        elif w[0] == "y":
+            out["y"] = [struct.unpack(">d", bytes.fromhex(h))[0] for h in w[1:]]
+        elif w[0] in ("bound", "value"):
+            out[w[0]] = num(w[1])
+        elif w[0] == "sense":
+            out["sense"] = w[1]
+    return out
+
+
+def verify_point(d: LPData, cert_txt, sense=None):
+    """(ok, reason): the exact checks of Lean's checkFeas / checkUnb (+ the dual for encl)."""
+    c = parse_lpp_cert(cert_txt)
+    sense = sense or c["sense"] or "feas"
+    if c["x"] is None:
+        return False, "no `x` line"
+    why = feas_q(d, c["x"])
+    if why:
+        return False, why
+    if sense in ("unb", "unb-min"):
+        if c["d"] is None:
+            return False, "no `d` line"
+        obj = d.obj if sense == "unb" else [(j, -a) for j, a in d.obj]
+        why = ray_q(d, c["d"], obj)
+        if why:
+            return False, why
+    if sense == "encl":
+        if c["y"] is None:
+            return False, "no `y` line"
+        ok, b, why = verify_float(d, lpf_cert_text("le", c["y"], c["bound"] or F(0)), "le", c["bound"])
+        if not ok:
+            return False, why
+    return True, ""
+
+
+def main_point(args, d: LPData) -> int:
+    if args.check:
+        ok, why = verify_point(d, open(args.check).read(), args.sense)
+        print("realfp-lp: ok" if ok else f"realfp-lp: REJECTED: {why}")
+        return 0 if ok else 1
+    try:
+        x, ray, val = point_certificate(d, args.sense, args.solver)
+        y = bound = None
+        if args.sense == "encl" or (args.sense == "opt" and args.with_dual):
+            _, y, bound = float_certificate(d, "le", "highs" if args.solver == "highs" else "auto"
+                                            if args.solver != "simplex" else "simplex")
+    except (NoCertificate, SimplexFail) as e:
+        print(f"realfp-lp: no certificate: {e}", file=sys.stderr)
+        return 1
+    msg = {"feas": "feasible point", "opt": f"optimal point, objective {fmt(val)}",
+           "encl": f"optimum in [{fmt(val)}, {fmt(bound) if bound is not None else '?'}]",
+           "unb": "unbounded above (point and ray)", "unb-min": "unbounded below (point and ray)"}
+    print(f"realfp-lp: {msg[args.sense]}", file=sys.stderr)
+    out = lpp_cert_text(args.sense, x, ray, val if args.sense in ("opt", "encl") else None, y, bound)
+    if args.output:
+        with open(args.output, "w") as f:
+            f.write(out)
+    else:
+        sys.stdout.write(out)
+    return 0
 
 
 def lpf_cert_text(sense, y, bound) -> str:
@@ -820,6 +1344,8 @@ def verify_float(d: LPData, cert_txt, sense=None, bound=None):
 def main_float(args) -> int:
     txt = sys.stdin.read() if args.problem == "-" else open(args.problem).read()
     d = parse_data(txt)
+    if args.sense in POINT_SENSES:
+        return main_point(args, d)
     if args.check:
         ok, b, why = verify_float(d, open(args.check).read(), args.sense if args.sense != "le" else None)
         print(f"realfp-lp: ok: certified bound {b:.12g}" if ok else f"realfp-lp: REJECTED: {why}")
@@ -844,15 +1370,23 @@ def main_float(args) -> int:
     return 0
 
 
+POINT_SENSES = ["feas", "opt", "encl", "unb", "unb-min"]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("problem", help="problem file ('-' for stdin)")
     ap.add_argument("-o", "--output", help="write the certificate here (default stdout)")
-    ap.add_argument("--sense", choices=["le", "ge", "inf"], default="le",
-                    help="float mode: upper bound (le), lower bound (ge), or infeasibility (inf)")
+    ap.add_argument("--sense", choices=["le", "ge", "inf", "point"] + POINT_SENSES, default="le",
+                    help="LP data: upper bound (le), lower bound (ge), infeasibility (inf); "
+                    "point certificates: feasible point (feas), optimal point (opt), point + "
+                    "dual enclosure of the optimum (encl), ray of unboundedness (unb, unb-min); problem "
+                    "files: a point satisfying the rows (point; the goal line is optional)")
+    ap.add_argument("--with-dual", action="store_true",
+                    help="--sense opt: also add the float dual (as encl)")
     ap.add_argument("--check", metavar="CERT", help="do not search: re-check this certificate file "
                     "(float: outward-rounded bound; exact: the Lean check in rationals)")
-    ap.add_argument("--solver", choices=["auto", "highs", "simplex"], default="auto",
+    ap.add_argument("--solver", choices=["auto", "highs", "simplex", "exact"], default="auto",
                     help="float mode: HiGHS via scipy (auto: when installed) or the built-in simplex")
     args = ap.parse_args(argv)
     if args.problem != "-":
@@ -861,7 +1395,20 @@ def main(argv=None):
         if first == "realfp-lp-data 1":
             return main_float(args)
     txt = sys.stdin.read() if args.problem == "-" else open(args.problem).read()
-    p = parse_problem(txt)
+    p = parse_problem(txt, need_goal=args.sense != "point")
+    if args.sense == "point":
+        try:
+            x = find_point(p)
+        except NoCertificate as e:
+            print(f"realfp-lp: no point: {e}", file=sys.stderr)
+            return 1
+        out = "realfp-lp-point 1\nx " + " ".join(fmt(t) for t in x) + "\n"
+        if args.output:
+            with open(args.output, "w") as f:
+                f.write(out)
+        else:
+            sys.stdout.write(out)
+        return 0
     if args.check:
         ys = [num(t) for t in open(args.check).read().split("y", 1)[1].split()]
         ok = len(ys) == len(p.rows) and check(p, ys)

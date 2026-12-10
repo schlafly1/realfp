@@ -6,6 +6,24 @@ between minor versions.
 
 ## Unreleased
 
+- **LP lp2: infinite bounds, feasibility and unboundedness certificates, optimum enclosures**
+  ([docs/LP.md](docs/LP.md#lp2-infinite-bounds-feasibility-unboundedness-enclosures)).
+  - `RatLP` gets optional `noLo` / `noHi` flags (default: bounded; old data and certificates are
+    unchanged); the text format accepts `-inf` / `inf` and `free j`. The float check enforces the
+    Neumaier–Shcherbina sign condition on the reduced costs of one-sided variables (`= 0` for free
+    ones): `colOk`, `colsOk`, `zIv`; `le_of_check` & co. keep their statements. Hypothesis-style
+    float goals no longer need a finite box for every variable.
+  - Exact point certificates (`realfp-lpp-cert 1`): `checkFeas`, `checkFeasGe/Gt`, `checkUnb`,
+    `checkUnbBelow` with `exists_of_checkFeas`, `exists_ge_of_checkFeasGe`,
+    `exists_gt_of_checkFeasGt`, `unbounded_of_checkUnb`, `not_bdd_of_checkUnb`,
+    `unbounded_below_of_checkUnbBelow`, and `RatLP.optVal` with `optVal_mem_of_checks`
+    (`opt ∈ [a, b]`). `realfp_lp` handles these goals (`decide +kernel` for small literal data,
+    else `native_decide`) and closed `∃ x … : ℝ, P` goals (a rational point checked by `norm_num`).
+  - Tool: `--sense feas|opt|encl|unb|unb-min` on LP data, `--sense point` on problem files, infinite
+    bounds in the HiGHS and built-in paths (perturbed costs for a rigorous sign), exact-preserving
+    interval pre-check. Python: `LP(bounds=(0, None))`, `LPPointCertificate`. Tests
+    `Tests/LP2Test.lean`, `lp/tests/test_points.py`, `python/tests/test_lp2.py`.
+
 - **Pilot: four squares as a campaign** (`grid/pilot/foursq/`): a generator for 59 witness-free
   format-4 atoms, numeric sanity and coverage checks, and the gx10 runs' numbers against four
   squares' 78.7M nodes.
