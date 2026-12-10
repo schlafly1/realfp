@@ -17,6 +17,12 @@ Problem file (`realfp-lp-problem 1`):
     name j TEXT                             # optional: how to print x_j in messages
 Numbers are integers or fractions p/q (also decimals). Certificate (`realfp-lp-cert 1`):
     y Y0 Y1 ...                             # one multiplier per row, in order
+
+Float mode (phase 2, docs/LP.md): a file starting with `realfp-lp-data 1` (box-bounded LP data)
+is solved in floating point (HiGHS via scipy when installed, else a built-in bounded simplex),
+and the tool prints binary64 duals and a rigorous Neumaier–Shcherbina bound
+(`realfp-lpf-cert 1`), re-checked by Lean (`RealFP.LP.F.check`, `native_decide`):
+    python3 realfp_lp.py data.lp [--sense le|ge|inf] [--solver auto|highs|simplex] [-o CERT]
 """
 from __future__ import annotations
 
@@ -362,11 +368,449 @@ def cert_text(y) -> str:
     return "realfp-lp-cert 1\ny " + " ".join(fmt(t) for t in y) + "\n"
 
 
+
+# ---------------------------------------------------------------------------------------------
+# Phase 2: floating-point dual certificates (docs/LP.md, `RealFP.LP.F`).
+#
+# Data (`realfp-lp-data 1`): `vars N`, `box j LO HI` (or `boxall LO HI`), `row le|eq RHS j:a ...`,
+# `obj j:a ...`. We maximize c·x over the box and the rows with a float LP solver (HiGHS via
+# scipy when installed, else the pure-Python bounded simplex below), take the duals y, round
+# them to binary64, and evaluate the Neumaier–Shcherbina bound
+#     Σ yᵢ bᵢ + Σⱼ (c - Aᵀy)ⱼ [loⱼ, hiⱼ]
+# in outward-rounded float intervals. Lean re-checks the bound (`RealFP.LP.F.check`).
+# Certificate (`realfp-lpf-cert 1`): `sense le|ge|inf`, `bound V` (informational), `y HEX ...`
+# (IEEE-754 bit patterns, 16 hex digits each).
+# ---------------------------------------------------------------------------------------------
+import math
+import struct
+
+
+class LPData:
+    def __init__(self, n):
+        self.n = n
+        self.rows = []      # (is_eq, [(j, F)], F)
+        self.obj = []       # [(j, F)]
+        self.lo = [F(0)] * n
+        self.hi = [F(0)] * n
+
+
+def parse_data(txt: str) -> LPData:
+    d = None
+    header = False
+    for ln, line in enumerate(txt.splitlines(), 1):
+        ws = line.split()
+        if not ws or ws[0].startswith("#"):
+            continue
+        try:
+            if ws == ["realfp-lp-data", "1"]:
+                header = True
+            elif ws[0] == "vars":
+                d = LPData(int(ws[1]))
+            elif ws[0] == "boxall":
+                d.lo = [num(ws[1])] * d.n
+                d.hi = [num(ws[2])] * d.n
+            elif ws[0] == "box":
+                j = int(ws[1])
+                d.lo[j], d.hi[j] = num(ws[2]), num(ws[3])
+            elif ws[0] == "row":
+                if ws[1] not in ("le", "eq"):
+                    raise ValueError(ws[1])
+                d.rows.append((ws[1] == "eq", parse_entries(ws[3:]), num(ws[2])))
+            elif ws[0] == "obj":
+                d.obj += parse_entries(ws[1:])
+            else:
+                raise ValueError(ws[0])
+        except (ValueError, IndexError, AttributeError) as e:
+            raise SystemExit(f"realfp-lp: line {ln}: cannot parse {line!r} ({e})")
+    if not header or d is None:
+        raise SystemExit("realfp-lp: missing 'realfp-lp-data 1' header or 'vars'")
+    return d
+
+
+def parse_entries(ws):
+    out = []
+    for w in ws:
+        j, a = w.split(":")
+        out.append((int(j), num(a)))
+    return out
+
+
+def data_text(d: LPData) -> str:
+    out = ["realfp-lp-data 1", f"vars {d.n}"]
+    for j in range(d.n):
+        out.append(f"box {j} {fmt(d.lo[j])} {fmt(d.hi[j])}")
+    for e, r, b in d.rows:
+        out.append(f"row {'eq' if e else 'le'} {fmt(b)} " + " ".join(f"{j}:{fmt(a)}" for j, a in r))
+    out.append("obj " + " ".join(f"{j}:{fmt(a)}" for j, a in d.obj))
+    return "\n".join(out) + "\n"
+
+
+# --- outward-rounded float intervals (each op rounded to nearest, then widened by one ulp: a
+#     superset of Lean's directed-rounding result, so Lean's bound is <= ours) -----------------
+
+def _dn(x):
+    return math.nextafter(x, -math.inf)
+
+
+def _up(x):
+    return math.nextafter(x, math.inf)
+
+
+_IV_CACHE = {}
+
+
+def iv_rat(q: F):
+    r = _IV_CACHE.get(q)
+    if r is None:
+        f = float(q)
+        r = (f, f) if F(f) == q else (_dn(f), _up(f))
+        if len(_IV_CACHE) < 100000:
+            _IV_CACHE[q] = r
+    return r
+
+
+def iv_add(a, b):
+    return (_dn(a[0] + b[0]), _up(a[1] + b[1]))
+
+
+def iv_sub(a, b):
+    return (_dn(a[0] - b[1]), _up(a[1] - b[0]))
+
+
+def iv_mul(a, b):
+    ps = (a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1])
+    return (_dn(min(ps)), _up(max(ps)))
+
+
+def ns_bound(d: LPData, y, obj=None):
+    """Upper end of the Neumaier–Shcherbina enclosure (a float, possibly inf/nan)."""
+    obj = d.obj if obj is None else obj
+    R = [(0.0, 0.0)] * d.n
+    for j, a in obj:
+        R[j] = iv_add(R[j], iv_rat(a))
+    T = (0.0, 0.0)
+    for i, (e, r, b) in enumerate(d.rows):
+        yi = y[i]
+        if yi == 0.0:
+            continue
+        Y = (yi, yi)
+        for j, a in r:
+            R[j] = iv_sub(R[j], iv_mul(Y, iv_rat(a)))
+        T = iv_add(T, iv_mul(Y, iv_rat(b)))
+    for j in range(d.n):
+        T = iv_add(T, iv_mul(R[j], (iv_rat(d.lo[j])[0], iv_rat(d.hi[j])[1])))
+    return T[1]
+
+
+def round_up_dec(x: float) -> F:
+    """A short decimal >= x (exactly)."""
+    q = F(x)
+    if x == 0:
+        return F(0)
+    s = max(0, 12 - int(math.floor(math.log10(abs(x)))))
+    k = 10 ** s
+    return F(math.ceil(q * k), k)
+
+
+def float_hex(f: float) -> str:
+    return struct.pack(">d", f).hex()
+
+
+# --- pure-Python bounded-variable primal simplex (dense tableau, floats) ----------------------
+
+class SimplexFail(Exception):
+    pass
+
+
+def bounded_simplex(d: LPData, obj, tol=1e-9, max_iter=None):
+    """Maximize obj·x over the box and rows. Returns ('optimal', y) or ('infeasible', y) with
+    y the row duals (for 'infeasible', the duals of the phase-1 problem: a Farkas vector)."""
+    n, m = d.n, len(d.rows)
+    lo = [float(t) for t in d.lo]
+    w = [float(h - l) for l, h in zip(d.lo, d.hi)]
+    if any(t < 0 for t in w):
+        return "infeasible-box", None
+    # columns: z_0..z_{n-1}, slack s_i (one per row), artificial a_i (one per row)
+    N = n + 2 * m
+    INF = math.inf
+    U = w + [0.0 if e else INF for e, _, _ in d.rows] + [INF] * m
+    T = []
+    beta = []
+    sigma = []
+    for i, (e, r, b) in enumerate(d.rows):
+        row = [0.0] * N
+        bp = float(b) - sum(float(a) * lo[j] for j, a in r)
+        sg = 1.0 if bp >= 0 else -1.0
+        for j, a in r:
+            row[j] += sg * float(a)
+        row[n + i] = sg
+        row[n + m + i] = 1.0
+        T.append(row)
+        beta.append(sg * bp)
+        sigma.append(sg)
+    basis = [n + m + i for i in range(m)]
+    # le rows with b' >= 0: slack basic instead of the artificial
+    for i, (e, _, _) in enumerate(d.rows):
+        if not e and sigma[i] > 0:
+            basis[i] = n + i
+    at_upper = [False] * N
+    isbasic = [False] * N
+    for k in basis:
+        isbasic[k] = True
+    max_iter = max_iter or 50 * (n + m) + 1000
+
+    def reduced(cost):
+        dd = list(cost)
+        for i, k in enumerate(basis):
+            ck = cost[k]
+            if ck:
+                Ti = T[i]
+                dd = [x - ck * t for x, t in zip(dd, Ti)]
+        return dd
+
+    def run(cost, U, allowed):
+        dd = reduced(cost)
+        it = 0
+        degen = 0
+        while True:
+            it += 1
+            if it > max_iter:
+                raise SimplexFail("iteration limit")
+            bland = degen > 50
+            jin, best = -1, 0.0
+            for j in range(N):
+                if isbasic[j] or not allowed[j] or U[j] == 0.0:
+                    continue
+                dj = dd[j]
+                if (not at_upper[j] and dj < -tol) or (at_upper[j] and dj > tol):
+                    if bland:
+                        jin = j
+                        break
+                    if abs(dj) > best:
+                        jin, best = j, abs(dj)
+            if jin < 0:
+                return dd
+            dl = -1.0 if at_upper[jin] else 1.0
+            theta = U[jin]
+            rleave, leave_up = -1, False
+            for i in range(m):
+                a = T[i][jin] * dl
+                if a > tol:
+                    t = beta[i] / a
+                    if t < theta - 1e-12 or (rleave < 0 and t <= theta):
+                        theta, rleave, leave_up = t, i, False
+                elif a < -tol:
+                    ub = U[basis[i]]
+                    if ub < INF:
+                        t = (ub - beta[i]) / (-a)
+                        if t < theta - 1e-12 or (rleave < 0 and t <= theta):
+                            theta, rleave, leave_up = t, i, True
+            if theta == INF:
+                raise SimplexFail("unbounded")
+            theta = max(theta, 0.0)
+            degen = degen + 1 if theta <= 1e-12 else 0
+            for i in range(m):
+                a = T[i][jin]
+                if a:
+                    beta[i] -= dl * theta * a
+            if rleave < 0:
+                at_upper[jin] = not at_upper[jin]
+                continue
+            kout = basis[rleave]
+            newval = U[jin] - theta if at_upper[jin] else theta
+            # pivot
+            pr = T[rleave]
+            pv = pr[jin]
+            pr = [t / pv for t in pr]
+            T[rleave] = pr
+            beta[rleave] = newval
+            for i in range(m):
+                if i != rleave:
+                    f = T[i][jin]
+                    if f:
+                        T[i] = [x - f * t for x, t in zip(T[i], pr)]
+            f = dd[jin]
+            if f:
+                dd = [x - f * t for x, t in zip(dd, pr)]
+            basis[rleave] = jin
+            isbasic[jin] = True
+            isbasic[kout] = False
+            at_upper[kout] = leave_up
+            at_upper[jin] = False
+
+    def duals(dd, cost):
+        y = []
+        for i, (e, _, _) in enumerate(d.rows):
+            if not e:
+                y.append(dd[n + i])                       # d_s = -π_i σ_i
+            else:
+                y.append(-(cost[n + m + i] - dd[n + m + i]) * sigma[i])
+        return y
+
+    allowed = [True] * N
+    cost1 = [0.0] * (n + m) + [1.0] * m
+    if any(k >= n + m for k in basis):
+        dd = run(cost1, U, allowed)
+        infeas = sum(beta[i] for i, k in enumerate(basis) if k >= n + m)
+        if infeas > 1e-7 * (1 + max((abs(b) for b in beta), default=0)):
+            return "infeasible", duals(dd, cost1)
+    U2 = U[: n + m] + [0.0] * m
+    for k in range(n + m, N):
+        allowed[k] = False
+    cost2 = [-float(c) for c in dense_obj(d, obj)] + [0.0] * (2 * m)
+    dd = run(cost2, U2, allowed)
+    return "optimal", duals(dd, cost2)
+
+
+def dense_obj(d: LPData, obj):
+    c = [F(0)] * d.n
+    for j, a in obj:
+        c[j] += a
+    return c
+
+
+def highs_solve(d: LPData, obj):
+    """('optimal'|'infeasible', y) via scipy's HiGHS, or None when scipy is not available."""
+    try:
+        import numpy as np
+        from scipy.optimize import linprog
+        from scipy.sparse import csr_matrix
+    except ImportError:
+        return None
+    n, m = d.n, len(d.rows)
+    ub = [i for i, (e, _, _) in enumerate(d.rows) if not e]
+    eq = [i for i, (e, _, _) in enumerate(d.rows) if e]
+
+    def mat(idx, extra=0, sign=None):
+        rr, cc, vv = [], [], []
+        for k, i in enumerate(idx):
+            for j, a in d.rows[i][1]:
+                rr.append(k); cc.append(j); vv.append(float(a))
+            if extra:
+                rr.append(k); cc.append(n + k); vv.append(-1.0)
+        return csr_matrix((vv, (rr, cc)), shape=(len(idx), n + extra * len(idx)))
+
+    bounds = [(float(l), float(h)) for l, h in zip(d.lo, d.hi)]
+    c = np.array([-float(t) for t in dense_obj(d, obj)])
+    kw = dict(method="highs", bounds=bounds)
+    A_ub = mat(ub) if ub else None
+    A_eq = mat(eq) if eq else None
+    b_ub = np.array([float(d.rows[i][2]) for i in ub]) if ub else None
+    b_eq = np.array([float(d.rows[i][2]) for i in eq]) if eq else None
+    res = linprog(c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, **kw)
+    y = [0.0] * m
+    if res.status == 0:
+        if ub:
+            for k, i in enumerate(ub):
+                y[i] = -float(res.ineqlin.marginals[k])
+        if eq:
+            for k, i in enumerate(eq):
+                y[i] = -float(res.eqlin.marginals[k])
+        return "optimal", y
+    if res.status != 2:
+        raise SimplexFail(f"HiGHS: {res.message}")
+    # infeasible: minimize the total violation  Σ t  with  A x - t <= b  (t >= 0), eq rows split
+    rows = ub + eq + eq
+    sgn = [1.0] * len(ub) + [1.0] * len(eq) + [-1.0] * len(eq)
+    rr, cc, vv = [], [], []
+    for k, (i, sg) in enumerate(zip(rows, sgn)):
+        for j, a in d.rows[i][1]:
+            rr.append(k); cc.append(j); vv.append(sg * float(a))
+        rr.append(k); cc.append(n + k); vv.append(-1.0)
+    A = csr_matrix((vv, (rr, cc)), shape=(len(rows), n + len(rows)))
+    bb = np.array([sg * float(d.rows[i][2]) for i, sg in zip(rows, sgn)])
+    cc2 = np.array([0.0] * n + [1.0] * len(rows))
+    res = linprog(cc2, A_ub=A, b_ub=bb, bounds=bounds + [(0, None)] * len(rows), method="highs")
+    if res.status != 0:
+        raise SimplexFail(f"HiGHS (phase 1): {res.message}")
+    for k, (i, sg) in enumerate(zip(rows, sgn)):
+        y[i] += -sg * float(res.ineqlin.marginals[k])
+    return "infeasible", y
+
+
+def clean_y(d: LPData, y):
+    out = []
+    for (e, _, _), t in zip(d.rows, y):
+        t = float(t)
+        if not math.isfinite(t):
+            t = 0.0
+        if not e and t < 0:
+            t = 0.0
+        out.append(t)
+    return out
+
+
+def float_certificate(d: LPData, sense="le", solver="auto"):
+    """Returns (status, y, bound): status 'bound' (bound >= max of the objective, or for
+    sense 'ge' the negated bound <= min) or 'infeasible' (bound < 0 for objective 0)."""
+    obj = [(j, -a) for j, a in d.obj] if sense == "ge" else ([] if sense == "inf" else d.obj)
+    res = None
+    if solver in ("auto", "highs"):
+        res = highs_solve(d, obj)
+        if res is None and solver == "highs":
+            raise SystemExit("realfp-lp: --solver highs needs scipy")
+    if res is None:
+        res = bounded_simplex(d, obj)
+    status, y = res
+    if status == "infeasible-box":
+        raise NoCertificate("a box has lo > hi")
+    y = clean_y(d, y)
+    if status == "infeasible" or sense == "inf":
+        if status == "optimal":
+            raise NoCertificate("the LP is feasible (no infeasibility certificate)")
+        b = ns_bound(d, y, obj=[])
+        if not b < 0:
+            raise NoCertificate(f"Farkas bound {b} is not negative")
+        return "infeasible", y, round_up_dec(b) if b < 0 else F(0)
+    b = ns_bound(d, y, obj=obj)
+    if not math.isfinite(b):
+        raise NoCertificate("bound is not finite")
+    v = round_up_dec(b)
+    return "bound", y, (-v if sense == "ge" else v)
+
+
+def lpf_cert_text(sense, y, bound) -> str:
+    return (f"realfp-lpf-cert 1\nsense {sense}\nbound {fmt(bound)}\ny "
+            + " ".join(float_hex(t) for t in y) + "\n")
+
+
+def main_float(args) -> int:
+    txt = sys.stdin.read() if args.problem == "-" else open(args.problem).read()
+    d = parse_data(txt)
+    try:
+        status, y, bound = float_certificate(d, args.sense, args.solver)
+    except (NoCertificate, SimplexFail) as e:
+        print(f"realfp-lp: no certificate: {e}", file=sys.stderr)
+        return 1
+    if status == "infeasible" and args.sense != "inf":
+        print("realfp-lp: the LP is infeasible; use --sense inf", file=sys.stderr)
+        return 1
+    rel = "<=" if args.sense == "le" else ">="
+    msg = "infeasible" if status == "infeasible" else f"objective {rel} {fmt(bound)} (~{float(bound):.12g})"
+    print(f"realfp-lp: {msg}", file=sys.stderr)
+    out = lpf_cert_text(args.sense, y, bound)
+    if args.output:
+        with open(args.output, "w") as f:
+            f.write(out)
+    else:
+        sys.stdout.write(out)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("problem", help="problem file ('-' for stdin)")
     ap.add_argument("-o", "--output", help="write the certificate here (default stdout)")
+    ap.add_argument("--sense", choices=["le", "ge", "inf"], default="le",
+                    help="float mode: upper bound (le), lower bound (ge), or infeasibility (inf)")
+    ap.add_argument("--solver", choices=["auto", "highs", "simplex"], default="auto",
+                    help="float mode: HiGHS via scipy (auto: when installed) or the built-in simplex")
     args = ap.parse_args(argv)
+    if args.problem != "-":
+        with open(args.problem) as f:
+            first = f.readline().strip()
+        if first == "realfp-lp-data 1":
+            return main_float(args)
     txt = sys.stdin.read() if args.problem == "-" else open(args.problem).read()
     p = parse_problem(txt)
     try:
