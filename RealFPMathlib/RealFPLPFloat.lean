@@ -34,6 +34,11 @@ structure RatLP where
   obj : List (Nat × Rat)
   lo : Array Rat
   hi : Array Rat
+  /-- `noLo[j] = true`: `x_j` has no lower bound (`lo[j]` is ignored). Missing entries are
+      `false`, so data written before infinite bounds existed keeps its meaning. -/
+  noLo : Array Bool := #[]
+  /-- `noHi[j] = true`: `x_j` has no upper bound. -/
+  noHi : Array Bool := #[]
   deriving Inhabited, Repr
 
 namespace RatLP
@@ -46,6 +51,10 @@ def b (D : RatLP) (i : Nat) : Rat := D.rhs.getD i 0
 def eq (D : RatLP) (i : Nat) : Bool := D.isEq.getD i false
 def l (D : RatLP) (j : Nat) : Rat := D.lo.getD j 0
 def u (D : RatLP) (j : Nat) : Rat := D.hi.getD j 0
+/-- `x_j` has a (finite) lower bound `l j`. -/
+def hasLo (D : RatLP) (j : Nat) : Bool := !(D.noLo.getD j false)
+/-- `x_j` has a (finite) upper bound `u j`. -/
+def hasHi (D : RatLP) (j : Nat) : Bool := !(D.noHi.getD j false)
 
 /-- The same LP with objective `0` (for infeasibility certificates). -/
 def zeroObj (D : RatLP) : RatLP := { D with obj := [] }
@@ -103,9 +112,29 @@ def sumYB (D : RatLP) (y : FloatArray) (T : Interval64) (L : List Nat) : Interva
 /-- Box of variable `j`. -/
 def boxIv (D : RatLP) (j : Nat) : Interval64 := ⟨(D.l j : Interval64).lo, (D.u j : Interval64).hi⟩
 
-/-- `T₀ + Σ_{j ∈ L} Rⱼ Xⱼ`. -/
+/-- The interval multiplying the reduced cost `Rⱼ` in the bound: the box `[lⱼ, uⱼ]`; for a
+    variable with one infinite end, the finite end (the sign check `colOk` makes `Rⱼ xⱼ` largest
+    there); for a free variable, `0` (`colOk` forces `Rⱼ = 0`). -/
+def zIv (D : RatLP) (j : Nat) : Interval64 :=
+  if D.hasLo j then (if D.hasHi j then boxIv D j else (D.l j : Interval64))
+  else (if D.hasHi j then (D.u j : Interval64) else zI)
+
+/-- Sign condition on the reduced cost of a variable with an infinite end (Neumaier–Shcherbina):
+    no upper bound needs `Rⱼ ≤ 0`, no lower bound `Rⱼ ≥ 0`, free both (so `Rⱼ = 0`). -/
+def colOk (D : RatLP) (R : Array Interval64) (j : Nat) : Bool :=
+  if D.hasLo j then (if D.hasHi j then true else (R.getD j zI).hiLe 0)
+  else (if D.hasHi j then (R.getD j zI).loGe 0 else (R.getD j zI).hiLe 0 && (R.getD j zI).loGe 0)
+
+/-- Every variable has both bounds (no `noLo` / `noHi` flag set). -/
+def allBounded (D : RatLP) : Bool := D.noLo.all (! ·) && D.noHi.all (! ·)
+
+/-- The sign conditions of all variables with an infinite end (free when all are bounded). -/
+def colsOk (D : RatLP) (y : FloatArray) : Bool :=
+  allBounded D || (let R := resid D y; (List.range D.n).all (colOk D R))
+
+/-- `T₀ + Σ_{j ∈ L} Rⱼ Zⱼ`. -/
 def sumRX (D : RatLP) (R : Array Interval64) (T : Interval64) (L : List Nat) : Interval64 :=
-  L.foldl (fun T j => T + R.getD j zI * boxIv D j) T
+  L.foldl (fun T j => T + R.getD j zI * zIv D j) T
 
 /-- The enclosure `T` of the Neumaier–Shcherbina bound. -/
 def bound (D : RatLP) (y : FloatArray) : Interval64 :=
@@ -119,11 +148,11 @@ def hiLt (X : Interval64) (q : Rat) : Bool :=
 
 /-- Certificate check for `∀ x ∈ box, feasible x → c·x ≤ v`. -/
 def check (D : RatLP) (y : FloatArray) (v : Rat) : Bool :=
-  idxOk D && yOk D y && (bound D y).hiLe v
+  idxOk D && yOk D y && colsOk D y && (bound D y).hiLe v
 
 /-- Certificate check for `∀ x ∈ box, feasible x → c·x < v`. -/
 def checkLt (D : RatLP) (y : FloatArray) (v : Rat) : Bool :=
-  idxOk D && yOk D y && hiLt (bound D y) v
+  idxOk D && yOk D y && colsOk D y && hiLt (bound D y) v
 
 /-- Certificate check for `∀ x ∈ box, feasible x → v ≤ c·x` (the bound for `-c`). -/
 def checkGe (D : RatLP) (y : FloatArray) (v : Rat) : Bool :=
@@ -139,7 +168,8 @@ LP data (`realfp-lp-data 1`):
 ```
 realfp-lp-data 1
 vars N
-box j LO HI            -- one per variable (or `boxall LO HI` for all)
+box j LO HI            -- one per variable (or `boxall LO HI` for all); LO may be `-inf`,
+                       -- HI may be `inf` (no bound; `free j` = `box j -inf inf`)
 row le|eq RHS j:a j:a ...
 obj j:a j:a ...
 ```
@@ -209,6 +239,14 @@ def parseFloats? (s : String) : Option FloatArray :=
 /-- `parseFloats?`, with the empty array on a parse error. -/
 def parseFloats (s : String) : FloatArray := (parseFloats? s).getD (FloatArray.emptyWithCapacity 0)
 
+/-- A lower bound: a number, or `-inf` (none). `some none` = no bound; `none` = parse error. -/
+def parseLo? (w : String) : Option (Option Rat) :=
+  if w == "-inf" || w == "-Inf" then some none else (parseRat? w).map some
+
+/-- An upper bound: a number, or `inf` / `+inf` (none). -/
+def parseHi? (w : String) : Option (Option Rat) :=
+  if w == "inf" || w == "+inf" || w == "Inf" then some none else (parseRat? w).map some
+
 private def parseEntry? (w : String) : Option (Nat × Rat) :=
   match w.splitOn ":" with
   | [j, a] => do let j ← digitsNat j; let a ← parseRat? a; some (j, a)
@@ -235,17 +273,25 @@ def parse? (s : String) : Except String RatLP := do
       | ["realfp-lp-data", "1"] => seenHeader := true
       | ["vars", k] =>
         let some k := digitsNat k | throw err
-        D := { D with n := k, lo := Array.replicate k 0, hi := Array.replicate k 0 }
+        D := { D with n := k, lo := Array.replicate k 0, hi := Array.replicate k 0,
+                      noLo := Array.replicate k false, noHi := Array.replicate k false }
       | ["boxall", a, c] =>
-        let some a := parseRat? a | throw err
-        let some c := parseRat? c | throw err
-        D := { D with lo := Array.replicate D.n a, hi := Array.replicate D.n c }
+        let some a := parseLo? a | throw err
+        let some c := parseHi? c | throw err
+        D := { D with lo := Array.replicate D.n (a.getD 0), hi := Array.replicate D.n (c.getD 0),
+                      noLo := Array.replicate D.n a.isNone, noHi := Array.replicate D.n c.isNone }
       | ["box", j, a, c] =>
         let some j := digitsNat j | throw err
-        let some a := parseRat? a | throw err
-        let some c := parseRat? c | throw err
+        let some a := parseLo? a | throw err
+        let some c := parseHi? c | throw err
         if j ≥ D.n then throw err
-        D := { D with lo := D.lo.set! j a, hi := D.hi.set! j c }
+        D := { D with lo := D.lo.set! j (a.getD 0), hi := D.hi.set! j (c.getD 0),
+                      noLo := D.noLo.set! j a.isNone, noHi := D.noHi.set! j c.isNone }
+      | ["free", j] =>
+        let some j := digitsNat j | throw err
+        if j ≥ D.n then throw err
+        D := { D with lo := D.lo.set! j 0, hi := D.hi.set! j 0,
+                      noLo := D.noLo.set! j true, noHi := D.noHi.set! j true }
       | "row" :: k :: r :: es =>
         let some r := parseRat? r | throw err
         let some es := parseEntries? es | throw err
@@ -306,7 +352,8 @@ private def entriesText (l : List (Nat × Rat)) : String :=
 def RatLP.toText (D : RatLP) : String := Id.run do
   let mut out : Array String := #["realfp-lp-data 1", s!"vars {D.n}"]
   for j in [0:D.n] do
-    out := out.push s!"box {j} {D.l j} {D.u j}"
+    out := out.push s!"box {j} {if D.hasLo j then toString (D.l j) else "-inf"} {
+      if D.hasHi j then toString (D.u j) else "inf"}"
   for i in [0:D.m] do
     out := out.push s!"row {if D.eq i then "eq" else "le"} {D.b i} {entriesText (D.row i)}"
   out := out.push s!"obj {entriesText D.obj}"
@@ -330,7 +377,8 @@ def boundHi (D : RatLP) (y : FloatArray) : Float := (bound D y).hi
 `realfp_lp` reifies hypotheses into dense `RealFP.LP.Row`s. `ofRows` makes them sparse, takes
 the box from the single-variable rows (`a xⱼ ≤ b`, `a xⱼ < b`, `a xⱼ = b`; the tightest
 bound wins), weakens strict rows to `≤`, and uses the goal row's coefficients as the objective.
-`checkRowsF` / `checkRowsInf` fail when some variable has no finite box. -/
+A variable with no lower (upper) bound among the rows gets `noLo` (`noHi`); the check then
+needs the sign condition `colOk` on its reduced cost. -/
 
 /-- Sparse form of a dense coefficient list (indices from `k`, zeros dropped). -/
 def sparse : List Rat → Nat → List (Nat × Rat)
@@ -375,17 +423,19 @@ def ofRows (n : Nat) (rows : List RealFP.LP.Row) (g : RealFP.LP.Row) : RatLP whe
   obj := sparse g.coef 0
   lo := (boxOf n rows).1.map (·.getD 0)
   hi := (boxOf n rows).2.map (·.getD 0)
+  noLo := (boxOf n rows).1.map Option.isNone
+  noHi := (boxOf n rows).2.map Option.isNone
 
 /-- Float check of the goal row `g` (`≤` or `<`) from `rows`. -/
 def checkRowsF (n : Nat) (rows : List RealFP.LP.Row) (g : RealFP.LP.Row) (y : FloatArray) : Bool :=
-  boxOk n rows && match g.kind with
+  match g.kind with
     | .le => check (ofRows n rows g) y g.rhs
     | .lt => checkLt (ofRows n rows g) y g.rhs
     | .eq => false
 
 /-- Float infeasibility check of `rows`. -/
 def checkRowsInf (n : Nat) (rows : List RealFP.LP.Row) (y : FloatArray) : Bool :=
-  boxOk n rows && checkInf (ofRows n rows ⟨[], 0, .le⟩) y
+  checkInf (ofRows n rows ⟨[], 0, .le⟩) y
 
 /-- On reified constraints (`realfp_lp`'s float mode). -/
 def checkLF (n : Nat) (hs : List RealFP.LP.LCons) (g : RealFP.LP.LCons) (y : FloatArray) : Bool :=
@@ -393,5 +443,67 @@ def checkLF (n : Nat) (hs : List RealFP.LP.LCons) (g : RealFP.LP.LCons) (y : Flo
 
 def checkLFInf (n : Nat) (hs : List RealFP.LP.LCons) (y : FloatArray) : Bool :=
   checkRowsInf n (hs.map RealFP.LP.LCons.toRow) y
+
+/-! ## Exact point certificates: feasibility and unboundedness (`docs/LP.md`, lp2)
+
+A point `x` (rationals, `x.getD j 0` for `x_j`) is checked exactly against the rational data:
+the box (only the finite ends) and every row. An unboundedness certificate adds a ray `d`:
+`A d ≤ 0` (`= 0` on equality rows), `d` in the cone of the box (`dⱼ ≥ 0` when `x_j` has a lower
+bound, `dⱼ ≤ 0` when it has an upper bound), and `c·d > 0`. Exact rational arithmetic only; small
+data is checked by `decide +kernel`, large data by `native_decide`. -/
+
+/-- `Σ a x_j` in rationals. -/
+def linQ (l : List (Nat × Rat)) (x : Array Rat) : Rat := (l.map fun p => p.2 * x.getD p.1 0).sum
+
+/-- The point satisfies the finite ends of the box. -/
+def boxQ (D : RatLP) (x : Array Rat) : Bool :=
+  (List.range D.n).all fun j =>
+    (!D.hasLo j || decide (D.l j ≤ x.getD j 0)) && (!D.hasHi j || decide (x.getD j 0 ≤ D.u j))
+
+/-- The point satisfies every row. -/
+def feasQ (D : RatLP) (x : Array Rat) : Bool :=
+  (List.range D.m).all fun i =>
+    if D.eq i then decide (linQ (D.row i) x = D.b i) else decide (linQ (D.row i) x ≤ D.b i)
+
+/-- Feasibility certificate: `x` is in the box and satisfies the rows. -/
+def checkFeas (D : RatLP) (x : Array Rat) : Bool := boxQ D x && feasQ D x
+
+/-- Feasible point with objective `≥ v`. -/
+def checkFeasGe (D : RatLP) (x : Array Rat) (v : Rat) : Bool :=
+  checkFeas D x && decide (v ≤ linQ D.obj x)
+
+/-- Feasible point with objective `> v`. -/
+def checkFeasGt (D : RatLP) (x : Array Rat) (v : Rat) : Bool :=
+  checkFeas D x && decide (v < linQ D.obj x)
+
+/-- `A d ≤ 0`, `= 0` on the equality rows. -/
+def rayRowsQ (D : RatLP) (d : Array Rat) : Bool :=
+  (List.range D.m).all fun i =>
+    if D.eq i then decide (linQ (D.row i) d = 0) else decide (linQ (D.row i) d ≤ 0)
+
+/-- `d` stays in the box from any point of it: `dⱼ ≥ 0` with a lower bound, `≤ 0` with an upper. -/
+def rayConeQ (D : RatLP) (d : Array Rat) : Bool :=
+  (List.range D.n).all fun j =>
+    (!D.hasLo j || decide (0 ≤ d.getD j 0)) && (!D.hasHi j || decide (d.getD j 0 ≤ 0))
+
+/-- Unboundedness certificate: feasible `x`, ray `d` with `c·d > 0`. -/
+def checkUnb (D : RatLP) (x d : Array Rat) : Bool :=
+  checkFeas D x && rayRowsQ D d && rayConeQ D d && decide (0 < linQ D.obj d)
+
+/-- Unboundedness below (`c·x` takes arbitrarily small values): the ray for `-c`. -/
+def checkUnbBelow (D : RatLP) (x d : Array Rat) : Bool := checkUnb D.negObj x d
+
+/-- Parse whitespace-separated rationals (`p/q`, integers, decimals; no `inf`/`nan`). -/
+def parseRats? (s : String) : Option (Array Rat) :=
+  (words s).foldl (fun acc w => acc.bind fun a => (parseRat? w).map a.push) (some #[])
+
+/-- `parseRats?`, with `#[]` on a parse error. -/
+def parseRats (s : String) : Array Rat := (parseRats? s).getD #[]
+
+/-- The vector on the line `key …` of a `realfp-lpp-cert 1` text (`x …` point, `d …` ray). -/
+def certVec? (key : String) (s : String) : Option (Array Rat) :=
+  match (s.splitOn "\n").find? (fun l => l.startsWith (key ++ " ")) with
+  | some l => parseRats? (l.drop (key.length + 1)).toString
+  | none => none
 
 end RealFP.LP.F

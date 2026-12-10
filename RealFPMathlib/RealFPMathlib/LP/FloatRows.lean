@@ -150,24 +150,25 @@ theorem boxInv_init (n : ℕ) (x : ℕ → ℝ) :
   refine ⟨by simp, by simp, ?_, ?_⟩ <;> intro j l h <;>
     simp [Array.getElem?_replicate] at h
 
-theorem inBox_ofRows {n : ℕ} {rows : List Row} {g : Row} {x : ℕ → ℝ} (hb : boxOk n rows = true)
+theorem inBox_ofRows {n : ℕ} {rows : List Row} {g : Row} {x : ℕ → ℝ}
     (hr : ∀ r ∈ rows, r.holds x) : (ofRows n rows g).inBox x := by
   have hinv : BoxInv n x (boxOf n rows) := boxOf_inv rows _ (boxInv_init n x) hr
   obtain ⟨h1, h2, hl, hu⟩ := hinv
-  simp only [boxOk, Bool.and_eq_true, Array.all_eq_true] at hb
   unfold RatLP.inBox
   intro j hj
   simp only [ofRows] at hj ⊢
   have hj1 : j < (boxOf n rows).1.size := by omega
   have hj2 : j < (boxOf n rows).2.size := by omega
-  obtain ⟨l, hl'⟩ := Option.isSome_iff_exists.1 (hb.1 j hj1)
-  obtain ⟨u, hu'⟩ := Option.isSome_iff_exists.1 (hb.2 j hj2)
-  simp only [RatLP.l, RatLP.u, Array.getD_eq_getD_getElem?, Array.getElem?_map,
-    Array.getElem?_eq_getElem hj1, Array.getElem?_eq_getElem hj2, Option.map_some,
-    Option.getD_some, hl', hu', Option.getD_some]
-  refine ⟨hl j l ?_, hu j u ?_⟩
-  · rw [Array.getElem?_eq_getElem hj1, hl']
-  · rw [Array.getElem?_eq_getElem hj2, hu']
+  simp only [RatLP.l, RatLP.u, RatLP.hasLo, RatLP.hasHi, Array.getD_eq_getD_getElem?,
+    Array.getElem?_map, Array.getElem?_eq_getElem hj1, Array.getElem?_eq_getElem hj2,
+    Option.map_some, Option.getD_some, Bool.not_eq_true', Option.isNone_eq_false_iff]
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · obtain ⟨l, hl'⟩ := Option.isSome_iff_exists.1 h
+    rw [hl', Option.getD_some]
+    exact hl j l (by rw [Array.getElem?_eq_getElem hj1, hl'])
+  · obtain ⟨u, hu'⟩ := Option.isSome_iff_exists.1 h
+    rw [hu', Option.getD_some]
+    exact hu j u (by rw [Array.getElem?_eq_getElem hj2, hu'])
 
 theorem feasible_ofRows {n : ℕ} {rows : List Row} {g : Row} {x : ℕ → ℝ}
     (hr : ∀ r ∈ rows, r.holds x) : (ofRows n rows g).feasible x := by
@@ -189,13 +190,13 @@ theorem feasible_ofRows {n : ℕ} {rows : List Row} {g : Row} {x : ℕ → ℝ}
 
 theorem holds_of_checkRowsF {n : ℕ} {rows : List Row} {g : Row} {y : FloatArray}
     (h : checkRowsF n rows g y = true) {x : ℕ → ℝ} (hr : ∀ r ∈ rows, r.holds x) : g.holds x := by
-  simp only [checkRowsF, Bool.and_eq_true] at h
-  have hb := inBox_ofRows (g := g) h.1 hr
+  unfold checkRowsF at h
+  have hb := inBox_ofRows (n := n) (g := g) hr
   have hf := feasible_ofRows (n := n) (g := g) hr
   unfold Row.holds
   have hobj : (ofRows n rows g).objVal x = veval g.coef x := by
     unfold RatLP.objVal; simp only [ofRows]; exact lin_sparse0 x g.coef
-  have h2 := h.2
+  have h2 := h
   rcases hk : g.kind with _ | _ | _ <;> rw [hk] at h2 <;> simp only at h2
   · rw [← hobj]; exact le_of_check h2 hb hf
   · rw [← hobj]; exact lt_of_checkLt h2 hb hf
@@ -203,8 +204,8 @@ theorem holds_of_checkRowsF {n : ℕ} {rows : List Row} {g : Row} {y : FloatArra
 
 theorem false_of_checkRowsInf {n : ℕ} {rows : List Row} {y : FloatArray}
     (h : checkRowsInf n rows y = true) {x : ℕ → ℝ} (hr : ∀ r ∈ rows, r.holds x) : False := by
-  simp only [checkRowsInf, Bool.and_eq_true] at h
-  exact infeasible_of_checkInf h.2 (inBox_ofRows (g := ⟨[], 0, .le⟩) h.1 hr)
+  unfold checkRowsInf at h
+  exact infeasible_of_checkInf h (inBox_ofRows (g := ⟨[], 0, .le⟩) hr)
     (feasible_ofRows (n := n) (g := ⟨[], 0, .le⟩) hr)
 
 theorem rows_holds {hs : List LCons} {x : ℕ → ℝ} (hx : ∀ c ∈ hs, c.holds x) :

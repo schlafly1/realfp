@@ -83,6 +83,7 @@ import RealFPMathlib.SOS.Tactic
 import RealFPMathlib.LP.Duality
 import RealFPMathlib.LP.Tactic
 import RealFPMathlib.LP.Float
+import RealFPMathlib.LP.Point
 import RealFPMathlib.LP.FloatTactic
 import RealFPMathlib.SDP.Basic
 import RealFPMathlib.SDP.Tactic
