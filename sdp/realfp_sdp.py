@@ -10,6 +10,14 @@ Reads `realfp-sdp-data 1` (written by `realfp_sdp (problem := "file")`, by
     row eq 1 0:0:1           # <A, X> = 1
     row le 2 0:1:1/2 2:2:1   # <A, X> <= 2
 
+Block-diagonal SDPs (several matrix variables X_0, ..., X_{B-1}, each PSD) use a `blocks`
+line and entries k:p:q:v (block k); p:q:v means block 0:
+
+    realfp-sdp-data 1
+    blocks 3 2
+    obj 0:0:1:1 1:0:0:2
+    row eq 1 0:0:0:1 1:1:1:1
+
 and writes a dual certificate for  max <C, X>  s.t. the rows, X PSD (`--sense le`), the minimum
 (`--sense ge`), or infeasibility (`--sense inf`):
 
@@ -47,8 +55,9 @@ def parse_rat(s):
     return F(s)
 
 
-def parse(txt):
-    n, obj, rows, hdr = None, [], [], False
+def parse_blocks(txt):
+    """(sizes, obj, rows) with entries (k, p, q, v); `ge` rows negated to `le`."""
+    sizes, obj, rows, hdr = None, [], [], False
     for raw in txt.splitlines():
         w = raw.split("#")[0].split()
         if not w:
@@ -56,20 +65,48 @@ def parse(txt):
         if w == ["realfp-sdp-data", "1"]:
             hdr = True
         elif w[0] == "size":
-            n = int(w[1])
+            sizes = [int(w[1])]
+        elif w[0] == "blocks":
+            sizes = [int(t) for t in w[1:]]
         elif w[0] == "obj":
-            obj += [ent(e) for e in w[1:]]
+            obj += [bent(e) for e in w[1:]]
         elif w[0] == "row":
-            kind, b, es = w[1], parse_rat(w[2]), [ent(e) for e in w[3:]]
+            kind, b, es = w[1], parse_rat(w[2]), [bent(e) for e in w[3:]]
             if kind == "ge":
-                rows.append(("le", -b, [(p, q, -v) for p, q, v in es]))
-            else:
+                rows.append(("le", -b, [(k, p, q, -v) for k, p, q, v in es]))
+            elif kind in ("eq", "le"):
                 rows.append((kind, b, es))
+            else:
+                raise SystemExit(f"realfp-sdp: bad row kind: {kind}")
         else:
             raise SystemExit(f"realfp-sdp: unknown line: {raw}")
-    if not hdr or n is None:
-        raise SystemExit("realfp-sdp: missing header or size")
-    return n, obj, rows
+    if not hdr or sizes is None:
+        raise SystemExit("realfp-sdp: missing header or size / blocks")
+    for k, p, q, _ in obj + [e for _, _, es in rows for e in es]:
+        if not (0 <= k < len(sizes) and 0 <= p < sizes[k] and 0 <= q < sizes[k]):
+            raise SystemExit(f"realfp-sdp: entry {k}:{p}:{q} out of range (blocks {sizes})")
+    return sizes, obj, rows
+
+
+def parse(txt):
+    """(n, obj, rows) with entries (p, q, v), for a single-block problem."""
+    sizes, obj, rows = parse_blocks(txt)
+    if len(sizes) != 1:
+        raise SystemExit("realfp-sdp: a block SDP (use parse_blocks)")
+    strip = lambda es: [(p, q, v) for _, p, q, v in es]
+    return sizes[0], strip(obj), [(k, b, strip(es)) for k, b, es in rows]
+
+
+def bent(s):
+    t = s.split(":")
+    if len(t) == 4:
+        return int(t[0]), int(t[1]), int(t[2]), parse_rat(t[3])
+    p, q, v = t
+    return 0, int(p), int(q), parse_rat(v)
+
+
+def bproj(k, es):
+    return [(p, q, v) for kk, p, q, v in es if kk == k]
 
 
 def ent(s):
@@ -92,20 +129,34 @@ def hexf(x):
     return struct.pack(">d", float(x)).hex()
 
 
-def solve_dual(n, Cs, rows, inf, shift=0.0):
-    """min b.y s.t. sum y_i A_i - Cs >= shift I, y >= 0 on le rows."""
+def solve_dual(sizes, Cs, rows, inf, shift=0.0):
+    """min b.y s.t. sum y_i A_i - C >= shift I in every block, y >= 0 on le rows.
+    Cs: list of dense float blocks of C."""
     try:
         import cvxpy as cp
     except ImportError:
         raise SystemExit("realfp-sdp: needs cvxpy with Clarabel (No module named 'cvxpy'): "
                          "pip install cvxpy clarabel")
+    import scipy.sparse as sps
     m = len(rows)
     y = cp.Variable(m)
-    As = [dense(n, es) for _, _, es in rows]
     b = np.array([float(bb) for _, bb, _ in rows])
-    Z = sum(y[i] * As[i] for i in range(m)) - Cs - shift * np.eye(n)
-    S = cp.Variable((n, n), PSD=True)
-    cons = [S == Z]
+    # per block: a sparse (n*n) x m matrix with vec(sum y_i (A_i)_k) = M_k y
+    trip = [([], [], []) for _ in sizes]
+    for i, (_, _, es) in enumerate(rows):
+        for k, p, q, v in es:
+            n = sizes[k]
+            fv = float(v)
+            trip[k][0].append(fv); trip[k][1].append(p * n + q); trip[k][2].append(i)
+            if p != q:
+                trip[k][0].append(fv); trip[k][1].append(q * n + p); trip[k][2].append(i)
+    cons = []
+    for k, n in enumerate(sizes):
+        if n == 0:
+            continue
+        Mk = sps.csr_matrix((trip[k][0], (trip[k][1], trip[k][2])), shape=(n * n, m))
+        Zk = cp.reshape(Mk @ y, (n, n), order="C") - Cs[k] - shift * np.eye(n)
+        cons.append((Zk + Zk.T) / 2 >> 0)
     le = [i for i, r in enumerate(rows) if r[0] == "le"]
     if le:
         cons.append(y[le] >= 0)
@@ -125,20 +176,19 @@ def solve_dual(n, Cs, rows, inf, shift=0.0):
     yv = np.array(y.value, dtype=float)
     for i in le:
         yv[i] = max(yv[i], 0.0)
-    return yv, As, b
+    return yv, b
 
 
-def find_mu(n, rows):
-    """Exact rational mu with sum mu_i A_i = I (mu >= 0 on le rows), or None."""
+def find_mu(sizes, rows):
+    """Exact rational mu with sum mu_i A_i = I in every block (mu >= 0 on le rows), or None."""
     m = len(rows)
-    idx = [(p, q) for p in range(n) for q in range(p, n)]
-    pos = {k: t for t, k in enumerate(idx)}
+    idx = [(k, p, q) for k, n in enumerate(sizes) for p in range(n) for q in range(p, n)]
+    pos = {t: i for i, t in enumerate(idx)}
     M = np.zeros((len(idx), m))
     for i, (_, _, es) in enumerate(rows):
-        for p, q, v in es:
-            a, c = min(p, q), max(p, q)
-            M[pos[(a, c)], i] += float(v)
-    rhs = np.array([1.0 if p == q else 0.0 for p, q in idx])
+        for k, p, q, v in es:
+            M[pos[(k, min(p, q), max(p, q))], i] += float(v)
+    rhs = np.array([1.0 if p == q else 0.0 for _, p, q in idx])
     sol, *_ = np.linalg.lstsq(M, rhs, rcond=None)
     for den in (1, 10**3, 10**6):
         mu = [F(float(x)).limit_denominator(den) for x in sol]
@@ -148,10 +198,10 @@ def find_mu(n, rows):
         for i, (_, _, es) in enumerate(rows):
             if mu[i] == 0:
                 continue
-            for p, q, v in es:
-                k = (min(p, q), max(p, q))
-                acc[k] = acc.get(k, F(0)) + mu[i] * v
-        if all(acc.get(k, F(0)) == (1 if k[0] == k[1] else 0) for k in idx):
+            for k, p, q, v in es:
+                t = (k, min(p, q), max(p, q))
+                acc[t] = acc.get(t, F(0)) + mu[i] * v
+        if all(acc.get(t, F(0)) == (1 if t[1] == t[2] else 0) for t in idx):
             return mu
     return None
 
@@ -195,18 +245,43 @@ def fmt(q):
     return f"{'-' if q < 0 else ''}{st[:-k]}.{st[-k:]}"
 
 
+def zblocks_exact(sizes, Cq, rows, y):
+    """The exact slack blocks Z_k = sum y_i (A_i)_k - C_k (lists of Fractions)."""
+    Z = [[[F(0)] * n for _ in range(n)] for n in sizes]
+    for t, (_, _, es) in zip(y, rows):
+        if t:
+            for k, p, q, v in es:
+                Z[k][p][q] += t * v
+                if p != q:
+                    Z[k][q][p] += t * v
+    for k, p, q, v in Cq:
+        Z[k][p][q] -= v
+        if p != q:
+            Z[k][q][p] -= v
+    return Z
+
+
 def certificate(txt, sense="le", exact=False):
-    n, obj, rows = parse(txt)
+    sizes, obj, rows = parse_blocks(txt)
+    if not sizes:
+        raise SystemExit("realfp-sdp: no blocks")
     inf = sense == "inf"
     sign = -1 if sense == "ge" else 1
-    Cq = [] if inf else [(p, q, sign * v) for p, q, v in obj]
-    Cs = dense(n, Cq)
-    mu = find_mu(n, rows)
+    Cq = [] if inf else [(k, p, q, sign * v) for k, p, q, v in obj]
+    Cs = [dense(n, bproj(k, Cq)) for k, n in enumerate(sizes)]
+    mu = find_mu(sizes, rows)
     for shift in (0.0, 1e-6, 1e-4):
-        y, As, b = solve_dual(n, Cs, rows, inf, shift * max(1.0, np.abs(Cs).max()))
-        Z = sum(y[i] * As[i] for i in range(len(rows))) - Cs
-        scale = max(1.0, np.abs(Z).max())
-        lam = float(np.linalg.eigvalsh(Z).min())
+        cmax = max([1.0] + [float(np.abs(C).max()) for C in Cs if C.size])
+        y, b = solve_dual(sizes, Cs, rows, inf, shift * cmax)
+        Zs = [-C for C in Cs]
+        for i, (_, _, es) in enumerate(rows):
+            if y[i]:
+                for k, p, q, v in es:
+                    Zs[k][p, q] += y[i] * float(v)
+                    if p != q:
+                        Zs[k][q, p] += y[i] * float(v)
+        scale = max([1.0] + [float(np.abs(Z).max()) for Z in Zs if Z.size])
+        lam = min([float(np.linalg.eigvalsh(Z).min()) for Z in Zs if Z.size] or [0.0])
         s = lam - 1e-8 * scale
         if s >= 0 or mu is not None:
             break
@@ -230,23 +305,14 @@ def certificate(txt, sense="le", exact=False):
     for i, r in enumerate(rows):
         if r[0] == "le" and yq[i] < 0:
             yq[i] = F(0)
-    Zq = dense(n, [], F)
-    for i, (_, _, es) in enumerate(rows):
-        for p, q, v in es:
-            Zq[p, q] += yq[i] * v
-            if p != q:
-                Zq[q, p] += yq[i] * v
-    for p, q, v in Cq:
-        Zq[p, q] -= v
-        if p != q:
-            Zq[q, p] -= v
+    Zq = zblocks_exact(sizes, Cq, rows, yq)
     d = 1e-8 * scale
     for _ in range(8):
         sq = F(lam - d).limit_denominator(10**8)
         if sq < 0 and mu is None:
             sq = F(0)
-        Zs = [[Zq[i, j] - (sq if i == j else 0) for j in range(n)] for i in range(n)]
-        if ldl_pd(Zs):
+        if all(ldl_pd([[Z[i][j] - (sq if i == j else 0) for j in range(n)] for i in range(n)])
+               for Z, n in zip(Zq, sizes)):
             break
         d *= 10
     else:
@@ -298,17 +364,21 @@ def unhex(h):
 def verify(problem_txt, cert_txt, sense=None, bound=None, max_n=80):
     """Re-check a certificate in exact rational arithmetic (no rounding at all; the Lean float
     checker encloses the same quantities with outward rounding, so this is a pre-check, not a
-    proof). Returns a dict: ok, bound (the certified bound as a Fraction: an upper bound of the
-    objective, a lower bound for `ge`, the Farkas value for `inf`), reason."""
-    n, obj, rows = parse(problem_txt)
+    proof). Block SDPs are checked block by block; `max_n` limits the largest block. Returns a
+    dict: ok, bound (the certified bound as a Fraction: an upper bound of the objective, a lower
+    bound for `ge`, the Farkas value for `inf`), reason."""
+    sizes, obj, rows = parse_blocks(problem_txt)
     kind, csense, lam, y, mu = parse_cert(cert_txt)
     sense = sense or csense or "le"
     res = {"ok": False, "bound": None, "reason": "", "kind": kind, "sense": sense}
+    if not sizes:
+        res["reason"] = "no blocks"
+        return res
     if len(y) != len(rows):
         res["reason"] = f"{len(y)} multipliers for {len(rows)} rows"
         return res
-    if n > max_n:
-        res["reason"] = f"n = {n} > {max_n}: exact re-check skipped"
+    if max(sizes) > max_n:
+        res["reason"] = f"n = {max(sizes)} > {max_n}: exact re-check skipped"
         res["skipped"] = True
         return res
     for (kd, _, _), t in zip(rows, y):
@@ -316,21 +386,12 @@ def verify(problem_txt, cert_txt, sense=None, bound=None, max_n=80):
             res["reason"] = "a multiplier of a <= row is negative"
             return res
     sign = -1 if sense == "ge" else 1
-    Cq = [] if sense == "inf" else [(p, q, sign * v) for p, q, v in obj]
-    Z = [[F(0)] * n for _ in range(n)]
-    for t, (_, _, es) in zip(y, rows):
-        if t:
-            for p, q, v in es:
-                Z[p][q] += t * v
-                if p != q:
-                    Z[q][p] += t * v
-    for p, q, v in Cq:
-        Z[p][q] -= v
-        if p != q:
-            Z[q][p] -= v
-    if not ldl_pd([[Z[i][j] - (lam if i == j else 0) for j in range(n)] for i in range(n)]):
-        res["reason"] = "Z - lambda*I is not positive definite"
-        return res
+    Cq = [] if sense == "inf" else [(k, p, q, sign * v) for k, p, q, v in obj]
+    Z = zblocks_exact(sizes, Cq, rows, y)
+    for k, (Zk, n) in enumerate(zip(Z, sizes)):
+        if not ldl_pd([[Zk[i][j] - (lam if i == j else 0) for j in range(n)] for i in range(n)]):
+            res["reason"] = "Z - lambda*I is not positive definite" + (f" (block {k})" if len(sizes) > 1 else "")
+            return res
     yb = sum((t * bb for t, (_, bb, _) in zip(y, rows)), F(0))
     if lam < 0:
         if len(mu) != len(rows):
@@ -342,14 +403,15 @@ def verify(problem_txt, cert_txt, sense=None, bound=None, max_n=80):
                 res["reason"] = "a mu of a <= row is negative"
                 return res
             if m_:
-                for p, q, v in es:
-                    k = (min(p, q), max(p, q))
-                    acc[k] = acc.get(k, F(0)) + m_ * v
-        for p in range(n):
-            for q in range(p, n):
-                if acc.get((p, q), F(0)) != (1 if p == q else 0):
-                    res["reason"] = "sum mu_i A_i != I"
-                    return res
+                for k, p, q, v in es:
+                    t = (k, min(p, q), max(p, q))
+                    acc[t] = acc.get(t, F(0)) + m_ * v
+        for k, n in enumerate(sizes):
+            for p in range(n):
+                for q in range(p, n):
+                    if acc.get((k, p, q), F(0)) != (1 if p == q else 0):
+                        res["reason"] = "sum mu_i A_i != I"
+                        return res
         yb += -lam * sum((m_ * bb for m_, (_, bb, _) in zip(mu, rows)), F(0))
     certified = -yb if sense == "ge" else yb
     res["bound"] = certified

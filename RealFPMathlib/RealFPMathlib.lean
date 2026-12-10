@@ -86,6 +86,7 @@ import RealFPMathlib.LP.Float
 import RealFPMathlib.LP.Point
 import RealFPMathlib.LP.FloatTactic
 import RealFPMathlib.SDP.Basic
+import RealFPMathlib.SDP.Block
 import RealFPMathlib.SDP.Tactic
 
 /-!

@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- **Multi-block SDPs** ([docs/SDP.md](docs/SDP.md#multi-block-sdps)). `RatBSDP` (block sizes,
+  entries `(k, p, q, v)`), `parseB` (`blocks` line, `k:p:q:v`; single-block files read as one
+  block), `ofSDP`, `maxcutBlocks`; semantics `RatBSDP.Mat` / `feasible` / `objVal`
+  (`Σₖ ⟨Mₖ, Xₖ⟩`). The single-block certificate is checked block by block (`Zₖ − λI ≻ 0`):
+  `checkBF` (float, `native_decide`) and `checkBQ` (exact, `decide +kernel`) with
+  `le_of_checkBF`, `lt_of_checkBFLt`, `ge_of_checkBFGe`, `not_exists_of_checkBFInf` and the `BQ`
+  analogues (`SDP/Block.lean`, standard axioms). `realfp_sdp` proves block goals. Tool:
+  `blocks` files, sparse slack assembly (`n = 240`: 3 s, was out of memory). Python
+  `realfp.BlockSDP`; `realfp sdp` reads block files. Examples `Examples/SDPBlock.lean`
+  (20 blocks of 12: 0.53 s vs 13.8 s as one 240 × 240 block), tests `Tests/SDPBlockTest.lean`,
+  `python/tests/test_block_sdp.py`.
 - **N=6 preparation** (`docs/N6Prep.md`; no certificate-format change). Variable limit 16 → 32
   (`RFG_MAXD`, `gridMaxD`) and disjunct limit 64 → 256 (`RFG_MAXATOMS`, `gridMaxAtoms`) in the C
   checker, the tool and the Lean gates (the GPU check keeps 16 / 64 and falls back to the CPU);

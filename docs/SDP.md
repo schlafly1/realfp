@@ -24,7 +24,7 @@ multipliers, Lean checks them. A wrong certificate is rejected, never a wrong th
 
 Contents: [Quick start](#usage) · [Exact or float?](#exact-or-float) · [Certificate workflow](#certificate-workflow) ·
 [Data format](#data-format) · [Certificates](#certificates) · [Theorems](#theorems) ·
-[The tool](#the-tool) · [Python](#python) · [Polynomial bounds (SOS)](#polynomial-and-quadratic-form-bounds) ·
+[The tool](#the-tool) · [Python](#python) · [Multi-block](#multi-block-sdps) · [Polynomial bounds (SOS)](#polynomial-and-quadratic-form-bounds) ·
 [Examples and timings](#examples-and-timings) · [Trust](#trust) · [Limitations](#limitations)
 
 ## Usage
@@ -183,6 +183,64 @@ sdp.prove(cert).proved             # Lean decides
 matrices; `realfp sdp data.sdp --prove` is the command line. Details in
 [PYTHON.md](PYTHON.md#linear-and-semidefinite-programs-lp-sdp).
 
+## Multi-block SDPs
+
+Many SDPs have several matrix variables: `X₀ ⪰ 0, …, X_{B-1} ⪰ 0` of sizes `n₀, …, n_{B-1}`
+(a `1 × 1` block is a nonnegative scalar, i.e. an LP variable). `RatBSDP` holds such a problem;
+`⟨M, X⟩ = Σₖ ⟨Mₖ, Xₖ⟩`. The certificate is the single-block one (`y`, one `λ` for all blocks,
+`μ`), with the same text formats. The slack `Z = Σ yᵢAᵢ − C` is block diagonal, and the check
+runs **block by block**: `Zₖ − λI ≻ 0` for every `k` (interval Cholesky or exact `LDLᵀ` per
+block), so the cost is `Σ nₖ³`, not `(Σ nₖ)³`. With `λ < 0`, `Σ μᵢAᵢ = I` in every block bounds
+`Σₖ tr Xₖ`.
+
+```lean
+import RealFPMathlib.SDP.Tactic
+open RealFP.SDP
+
+def b2 : RatBSDP := parseB "realfp-sdp-data 1
+blocks 2 1
+obj 0:0:1:1 1:0:0:1/2
+row eq 1 0:0:0:1 0:1:1:1 1:0:0:1
+"
+-- max 2 X₀[0,1] + X₁/2  s.t.  tr X₀ + X₁ = 1   (optimum 1)
+theorem b2_le : ∀ X : b2.Mat, (∀ k, (X k).PosSemidef) → b2.feasible X → b2.objVal X ≤ 1.0001 := by
+  realfp_sdp
+```
+
+* **Data.** Text: a `blocks n₀ n₁ …` line instead of `size n`, entries `k:p:q:v` (block `k`;
+  `p:q:v` means block 0, so a single-block file is also a valid block file). Lean:
+  `RatBSDP.parseB`, or a structure literal `{ sizes := #[2, 1], obj := [(k, p, q, v), …],
+  rows := #[…], rhs := #[…], isEq := #[…] }` (kernel-reducible, for `decide +kernel`),
+  `RatBSDP.ofSDP`, `maxcutBlocks B n edges`.
+* **Goals.** `D.Mat` is `(k : Fin D.nb) → Matrix (Fin (D.sz k)) (Fin (D.sz k)) ℝ`:
+  * `∀ X : D.Mat, (∀ k, (X k).PosSemidef) → D.feasible X → D.objVal X ≤ v` (also `<`, `≥`)
+  * `¬ ∃ X : D.Mat, (∀ k, (X k).PosSemidef) ∧ D.feasible X`
+* **Theorems** (`RealFPMathlib/SDP/Block.lean`, standard axioms): float `le_of_checkBF`,
+  `lt_of_checkBFLt`, `ge_of_checkBFGe`, `not_exists_of_checkBFInf` (`checkBF`, `native_decide`);
+  exact `le_of_checkBQ`, `lt_of_checkBQLt`, `ge_of_checkBQGe`, `not_exists_of_checkBQInf`
+  (`checkBQ`, `decide +kernel`; the tactic supplies `Lₖ = Zₖ` and the `LDLᵀ` congruence of
+  every block). They are proved from the single-block facts (`zpsd_of_coreF`, `zpsd_of_coreQ`)
+  and the block identity `bobjVal_le`.
+* **Tactic.** `realfp_sdp` recognises block goals; options as above. Default checker: exact when
+  every block has `nₖ ≤ 6`, else float.
+* **Tool / Python / CLI.** `sdp/realfp_sdp.py` reads `blocks` files (one PSD cone per block;
+  `λ` = the smallest block eigenvalue); `realfp.BlockSDP` (`from_blocks`, `from_sdp`,
+  `certificate`, `verify`, `lean`, `prove`); `realfp sdp FILE` picks `BlockSDP` for a `blocks`
+  file.
+
+Timings (`Examples/SDPBlock.lean`, check only):
+
+| example | blocks | rows | bound | checker | check |
+|---|---|---|---|---|---|
+| `b2` | 2 + 1 | 2 | ≤ 1.0001 (opt. 1) | exact / float | 11 ms / 4 ms |
+| `c5x3` 3 × max-cut `C₅` | 5, 5, 5 | 15 | ≤ 13.568 (opt. 13.5676) | exact (`decide +kernel`) | 2.6 s |
+| `binf` (infeasible) | 1 + 1 | 1 | — | exact / float | 6 ms / 2 ms |
+| `rg20` 20 random max-cuts | 20 × 12 | 240 | ≤ 422.4 | float | 0.53 s |
+| `rg20one` the same as one block | 240 | 240 | ≤ 422.4 | float | 13.8 s |
+
+The tool solves `rg20` in about 1.3 s and `rg20one` in about 3 s (it now builds each block's slack
+from a sparse matrix and states the PSD constraint directly; before, `n = 240` ran out of memory).
+
 ## Polynomial and quadratic-form bounds
 
 Polynomial lower bounds `p ≥ γ` are Gram-matrix SDPs (`p − γ = mᵀQm`, `Q ⪰ 0`); realfp
@@ -231,8 +289,9 @@ See [SOUNDNESS.md](SOUNDNESS.md).
 
 ## Limitations
 
-* Real symmetric `X` only (no complex Hermitian, no multiple blocks — encode blocks as one
-  block-diagonal `X` with zero rows for the off-diagonal entries, or as larger `n`).
+* Real symmetric `X` only (no complex Hermitian). Several blocks: `RatBSDP` (one `λ` for all
+  blocks; no free / unconstrained scalar variables — split them as a difference of two `1 × 1`
+  blocks).
 * `λ < 0` needs an exact `Σ μᵢAᵢ = I` (trace-bounded feasible sets). Otherwise the tool
   re-solves with a strictly feasible dual (`λ > 0`), which fails when the dual has no interior.
 * Bounds, not optimality: no primal certificate (the primal `X` is not checked).

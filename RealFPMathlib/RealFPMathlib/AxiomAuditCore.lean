@@ -28,6 +28,7 @@ import RealFPMathlib.Examples.LP50
 import RealFPMathlib.Examples.LPFloat
 import RealFPMathlib.Examples.LPFloatHyps
 import RealFPMathlib.Examples.SDP
+import RealFPMathlib.Examples.SDPBlock
 import RealFPMathlib.Examples.SOS
 import RealFPMathlib.Examples.TouchingPoints
 import RealFPMathlib.Ext
@@ -93,6 +94,7 @@ import RealFPMathlib.Tests.LPTest
 import RealFPMathlib.Tests.LPFloatTest
 import RealFPMathlib.Tests.LPFloatHypsTest
 import RealFPMathlib.Tests.SDPTest
+import RealFPMathlib.Tests.SDPBlockTest
 import RealFPMathlib.Tests.LPSDPDocsTest
 import RealFPMathlib.Tests.LP2Test
 import RealFPMathlib.Tests.SOSTest
