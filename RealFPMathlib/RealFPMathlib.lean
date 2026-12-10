@@ -82,6 +82,8 @@ import RealFPMathlib.Kernel
 import RealFPMathlib.SOS.Tactic
 import RealFPMathlib.LP.Duality
 import RealFPMathlib.LP.Tactic
+import RealFPMathlib.LP.Float
+import RealFPMathlib.LP.FloatTactic
 
 /-!
 Optional Mathlib layer for Interval64: the core theorems restated over `ℝ`.

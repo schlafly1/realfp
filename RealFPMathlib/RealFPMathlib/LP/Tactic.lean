@@ -409,6 +409,9 @@ syntax (name := realfpLp) "realfp_lp" (ppSpace lpOpt)* (" [" term,* "]")? (ppSpa
 @[tactic realfpLp] def evalRealfpLp : Tactic := fun stx => do
   match stx with
   | `(tactic| realfp_lp $opts:lpOpt* $[[$hs,*]]? $opts':lpOpt*) =>
+    -- goals about `RealFP.LP.F.RatLP` belong to the float path (`LP/FloatTactic.lean`)
+    if ((← instantiateMVars (← getMainTarget)).find? fun e =>
+        e.isConstOf `RealFP.LP.F.RatLP.inBox).isSome then throwUnsupportedSyntax
     let cfg ← parseOpts (opts ++ opts')
     let hs := hs.map (·.getElems)
     evalTactic (← `(tactic| intros))

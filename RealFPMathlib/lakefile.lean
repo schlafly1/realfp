@@ -152,9 +152,10 @@ lean_lib RealFPSOSNative where
   roots := #[`RealFPSOSNative]
   precompileModules := true
 
-/-- Mathlib-free part of the exact LP certificates (`docs/LP.md`): rows, multipliers and the
-    exact check over `Rat`, compiled to native code (for the `realfp_lp` tactic's pre-check and,
-    later, `native_decide`). Imported by `RealFPMathlib.LP.Basic` (built with the default target). -/
+/-- Mathlib-free part of the LP certificates (`docs/LP.md`), compiled to native code:
+    `RealFPLPNative` (rows, multipliers, the exact check over `Rat`; the `realfp_lp` pre-check)
+    and `RealFPLPFloat` (phase 2: float duals, the Neumaier–Shcherbina check for
+    `native_decide`). Imported by `RealFPMathlib.LP.Basic` / `LP.Float` (default target). -/
 lean_lib RealFPLPNative where
-  roots := #[`RealFPLPNative]
+  roots := #[`RealFPLPNative, `RealFPLPFloat]
   precompileModules := true
