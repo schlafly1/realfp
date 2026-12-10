@@ -9,7 +9,7 @@ import Std.Data.HashMap
 compiled once to a flat tape and the whole tree walk (decode + interval evaluation of every leaf
 + goal test) runs in C (`c/grid_tape.c`, extern `rfg_check`, multithreaded with pthreads),
 calling realfp's own directed-rounding kernels `iv64_dir_*`. The elementary functions of
-`IExpr` (exp, log, sin, cos, atan, sinh, cosh, tanh, log2, log10, tan, asin, acos, abs, inv, π,
+`IExpr` (exp, log, sin, cos, atan, sinh, cosh, tanh, log2, log10, tan, asin, acos, matan, abs, inv, π,
 atan2) are on the tape too: exp, log and atan are evaluated directly in C with the CORE-MATH
 kernels `iv64_dir_*` (as `Interval64.exp` / `KF.logI` / `Interval64.atan`), sin and cos with a
 fast C test for the critical points (falling back to the Lean `Interval64.sin` / `cos` when it is
@@ -35,7 +35,7 @@ def maxTapeLen : Nat := 65536
 
 /-- Tape opcodes: 0 var, 1 const, 2 add, 3 sub, 4 mul, 5 neg, 6 pow, 7 div, 8 sqrt,
 9 elementary function `b` of `Interval64.KF.Tape.unaryFns` (0 exp, 1 log, 2 sin, 3 cos, 4 atan,
-5 sinh, 6 cosh, 7 tanh, 8 log2, 9 log10, 10 tan, 11 asin, 12 acos), 10 abs, 11 inv, 12 atan2.
+5 sinh, 6 cosh, 7 tanh, 8 log2, 9 log10, 10 tan, 11 asin, 12 acos, 13 matan), 10 abs, 11 inv, 12 atan2.
 Ops 9–12 come from `.other e` nodes (`compile` leaves them to `evalI`): the argument is compiled
 and its register is `evalFE env (compile a) = evalI env a` (`evalFE_compile`), so the op computes
 exactly `evalI env e`.
@@ -80,7 +80,7 @@ partial def tapeAux : FExpr → StateT TapeSt Option (Nat × String)
     | .exp a => fn 0 a | .log a => fn 1 a | .sin a => fn 2 a | .cos a => fn 3 a
     | .atan a => fn 4 a | .sinh a => fn 5 a | .cosh a => fn 6 a | .tanh a => fn 7 a
     | .log2 a => fn 8 a | .log10 a => fn 9 a | .tan a => fn 10 a | .asin a => fn 11 a
-    | .acos a => fn 12 a
+    | .acos a => fn 12 a | .matan a => fn 13 a
     | .abs a => un "a" 10 a
     | .inv a => un "i" 11 a
     | .pi => tapeAux (.const Interval64.pi)

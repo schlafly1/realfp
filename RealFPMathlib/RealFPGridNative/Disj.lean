@@ -126,15 +126,41 @@ def splitVar (d l : Nat) (env : Array Interval64) : Nat :=
   | some t => (i0 + t) % d
   | none => i0
 
-/-- Format-4 preorder decoding; `ups` are the atoms' directions (`upper`). -/
-partial def decV (ups : Array Bool) (d : Nat) (s : ByteArray) (act : Option Nat) (l : Nat)
+/-- **Format 4c** split variable (`splitrule widest` in the problem, `interval_grid
+(split := widest)`): among the variables `i < d` with `lo < hi`, the one with the largest
+binary64 width `hi - lo` (round to nearest); ties (and NaN widths, which never compare greater)
+go to the first in the cyclic order from `l % d`; `l % d` if every variable is degenerate. A
+function of the box only, so the certificate stores no variable: the bits are those of format 4.
+Soundness does not depend on it (`checkV` takes the variable from the decoded tree). -/
+def splitVarW (d l : Nat) (env : Array Interval64) : Nat :=
+  let i0 := l % d
+  let r := (List.range d).foldl (init := (none : Option (Nat × Float))) fun acc t =>
+    let i := (i0 + t) % d
+    let X := env.getD i zeroI
+    if X.lo < X.hi then
+      let w := X.hi - X.lo
+      match acc with
+      | none => some (i, w)
+      | some (j, bw) => if bw < w then some (i, w) else some (j, bw)
+    else acc
+  match r with
+  | some (i, _) => i
+  | none => i0
+
+/-- The split rule `sr`: `1` = `splitVarW` (format 4c), anything else = `splitVar` (format 4). -/
+def splitVarR (sr d l : Nat) (env : Array Interval64) : Nat :=
+  if sr == 1 then splitVarW d l env else splitVar d l env
+
+/-- Format-4 preorder decoding; `ups` are the atoms' directions (`upper`); `sr` the split rule
+(`splitVarR`; `0` = format 4 as before). -/
+partial def decV (sr : Nat) (ups : Array Bool) (d : Nat) (s : ByteArray) (act : Option Nat) (l : Nat)
     (env : Array Interval64) (pos : Nat) : VCert × Nat :=
   if bitAtC s pos then
-    let i := splitVar d l env
+    let i := splitVarR sr d l env
     let X := env.getD i zeroI
     let m := midF X.lo X.hi
-    let (L, p1) := decV ups d s act (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1)
-    let (R, p2) := decV ups d s act (l + 1) (env.set! i ⟨m, X.hi⟩) p1
+    let (L, p1) := decV sr ups d s act (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1)
+    let (R, p2) := decV sr ups d s act (l + 1) (env.set! i ⟨m, X.hi⟩) p1
     (.split i m.toBits.toNat L R, p2)
   else
     let b1 := bitAtC s (pos + 1)
@@ -151,17 +177,17 @@ partial def decV (ups : Array Bool) (d : Nat) (s : ByteArray) (act : Option Nat)
       if h : j < ups.size ∧ i < d then
         let X := env.getD i zeroI
         let pt := if inc == ups[j] then X.hi else X.lo
-        let (c, p') := decV ups d s (some j) l (env.set! i ⟨pt, pt⟩) p
+        let (c, p') := decV sr ups d s (some j) l (env.set! i ⟨pt, pt⟩) p
         (.mono j i inc c, p')
       else (.bad, p)
 
 def decodeGridV (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
-    (env : List Interval64) : VCert :=
-  (decV (as.map (·.upper)).toArray d hex.toUTF8 act l0 env.toArray 0).1
+    (env : List Interval64) (sr : Nat := 0) : VCert :=
+  (decV sr (as.map (·.upper)).toArray d hex.toUTF8 act l0 env.toArray 0).1
 
 def checkGridVSpec [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
-    (env : List Interval64) : Bool :=
-  checkV as act (decodeGridV as d l0 hex act env) env
+    (env : List Interval64) (sr : Nat := 0) : Bool :=
+  checkV as act (decodeGridV as d l0 hex act env sr) env
 
 /-! ### Native checker -/
 
@@ -193,37 +219,46 @@ opaque checkTapeVExt (codes : @& Array ByteArray) (kss : @& Array FloatArray)
   (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
   (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
 
+/-- The C checker gets the split rule in bits 8.. of its `d` argument (`d ≤ 16` uses bits 0..4):
+`d + 256 * sr`, `sr ≤ 1`; the C code takes `d & 255` and `d >> 8` (`rfg_check_v`). -/
 def checkGridVImpl [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
-    (env : List Interval64) : Bool :=
+    (env : List Interval64) (sr : Nat := 0) : Bool :=
   let a := match act with | none => 0 | some j => j + 1
-  match tapesV as d with
+  match tapesV as env.length with
   | some (cs, ks, os, ds, mt) =>
-      if env.length == d && 0 < d && d ≤ 16 && 0 < as.length && as.length ≤ 64 && l0 < 2 ^ 20 &&
-          a < 2 ^ 32 then
-        checkTapeVExt cs ks os ds mt q2Consts d.toUInt32 l0.toUInt32 a.toUInt32 hex
+      if d ≤ env.length && 0 < d && env.length ≤ 16 && 0 < as.length && as.length ≤ 64 &&
+          l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 then
+        checkTapeVExt cs ks os ds mt q2Consts (d + 256 * sr).toUInt32 l0.toUInt32 a.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn
-      else checkGridVSpec as d l0 hex act env
-  | none => checkGridVSpec as d l0 hex act env
+      else checkGridVSpec as d l0 hex act env sr
+  | none => checkGridVSpec as d l0 hex act env sr
 
-/-- Format-4 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`. -/
+/-- Format-4 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`;
+`sr = 1`: format 4c (`splitVarW`). -/
 @[implemented_by checkGridVImpl]
 def checkGridV [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
-    (env : List Interval64) : Bool :=
-  checkGridVSpec as d l0 hex act env
+    (env : List Interval64) (sr : Nat := 0) : Bool :=
+  checkGridVSpec as d l0 hex act env sr
 
 theorem checkGridV_eq [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String)
-    (act : Option Nat) (env : List Interval64) :
-    checkGridV as d l0 hex act env =
-      checkV as act (decodeGridV as d l0 hex act env) env := rfl
+    (act : Option Nat) (env : List Interval64) (sr : Nat := 0) :
+    checkGridV as d l0 hex act env sr =
+      checkV as act (decodeGridV as d l0 hex act env sr) env := rfl
 
 /-! ### Problem file (version 4) for `realfp-grid` -/
 
 /-- `realfp-grid-problem 4`: the box, then per atom its goal, `ord`, constants, tape, outputs
-(`f`, gradient, and with `ord ≥ 2` the Hessian), `econds` and side conditions. -/
-def problemTextV (as : List GAtom) (env : List Interval64) : Option String := do
+(`f`, gradient, and with `ord ≥ 2` the Hessian), `econds` and side conditions. `ds < env.length`
+(parameters, `interval_grid (param := x)`): the line `split ds` after `d`: only the first `ds`
+variables are split (`splitVar ds`), the others are parameters (their interval stays whole). -/
+def problemTextV (as : List GAtom) (env : List Interval64) (ds : Nat := env.length) (sr : Nat := 0) :
+    Option String := do
   let d := env.length
   let mut s := "realfp-grid-problem 4\n"
   s := s ++ s!"d {d}\n"
+  if ds < d then s := s ++ s!"split {ds}\n"
+  -- format 4c (`interval_grid (split := widest)`): only then the line; format-4 problems unchanged
+  if sr == 1 then s := s ++ "splitrule widest\n"
   for X in env do
     s := s ++ s!"box {hex16 X.lo.toBits.toNat} {hex16 X.hi.toBits.toNat}\n"
   s := s ++ s!"atoms {as.length}\n"

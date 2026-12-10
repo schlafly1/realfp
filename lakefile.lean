@@ -7,7 +7,10 @@ def ccWorksIO (cc : String) : IO Bool := do
   let (h, f) ← IO.FS.createTempFile
   h.putStr "#include <math.h>\n#include <fenv.h>\n#include <stdint.h>\n#include <stdlib.h>\nint f(void){return 0;}\n"
   h.flush
-  let src := f.withExtension "c"
+  -- a unique name: `f.withExtension "c"` would replace the random suffix of `/tmp/tmp.XXXXXX`
+  -- (Lean reads it as the extension), so every probe in every process would use `/tmp/tmp.c`
+  -- and parallel `lake` runs would delete each other's probe file
+  let src : System.FilePath := ⟨f.toString ++ ".c"⟩
   IO.FS.rename f src
   let out ← IO.Process.output { cmd := cc, args := #["-fsyntax-only", src.toString] }
   try IO.FS.removeFile src catch _ => pure ()

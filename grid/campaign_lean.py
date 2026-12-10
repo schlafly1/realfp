@@ -13,6 +13,9 @@ usage: campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE [--group-jobs N] [--inline-he
   --inline-hex N  job certificates up to N hex digits are string literals in the group file,
                   longer ones go to OUTDIR/hex/ and are read by `grid_hex%` (default 4096)
 
+A format-4c problem (`splitrule widest`, `interval_grid (split := widest)`) gives the same files
+with the widest split rule for the trees, `leafOKR as d 1` and `proveCampaignR as bs d 1`.
+
 Manifest-driven: every chunk file listed in manifest.tsv is checked against its SHA-256 (and
 manifest.tsv against MANIFEST.sha256) before it is read. Generated (nothing here is trusted; Lean
 checks everything):
@@ -37,13 +40,35 @@ def die(m):
     sys.exit("campaign_lean.py: " + m)
 
 
-def split_var(d, l, env):
+def split_var(d, l, env, sr=0):
+    """the checker's split variable (`splitVar`; sr = 1, format 4c: `splitVarW`, the largest
+    binary64 width hi - lo among lo < hi, ties to the first in the rotation from l mod d)"""
     i0 = l % d
+    if sr == 1:
+        best, bw = None, 0.0
+        for t in range(d):
+            q = (i0 + t) % d
+            lo, hi = b2f(env[q][0]), b2f(env[q][1])
+            if lo < hi:
+                w = hi - lo
+                if best is None: best, bw = q, w
+                elif bw < w: best, bw = q, w
+        return i0 if best is None else best
     for t in range(d):
         q = (i0 + t) % d
         if b2f(env[q][0]) < b2f(env[q][1]):
             return q
     return i0
+
+
+def problem_head(toks):
+    """d, split rule (0 rotate, 1 widest: format 4c, a `splitrule widest` line) and the index of
+    the first `box` token of a version-4 problem (no `split` line: campaigns split every variable)"""
+    d = int(toks[3]); i = 4; sr = 0
+    if toks[i] == 'splitrule':
+        if toks[i + 1] not in ('rotate', 'widest'): raise ValueError('bad splitrule')
+        sr = 1 if toks[i + 1] == 'widest' else 0; i += 2
+    return d, sr, i
 
 
 def child(env, i, m, upper):
@@ -81,10 +106,10 @@ def main():
     if toks[:2] != ['realfp-grid-problem', '4']: die("not a version-4 problem")
     if hashlib.sha256(open(os.path.join(cdir, 'problem.problem'), 'rb').read()).hexdigest() != cfg['problem_sha256']:
         die("problem.problem does not match campaign.cfg")
-    d = int(toks[3]); box = []
+    d, sr, b0 = problem_head(toks); box = []
     for j in range(d):
-        assert toks[4 + 3 * j] == 'box'
-        box.append((int(toks[5 + 3 * j], 16), int(toks[6 + 3 * j], 16)))
+        assert toks[b0 + 3 * j] == 'box'
+        box.append((int(toks[b0 + 1 + 3 * j], 16), int(toks[b0 + 2 + 3 * j], 16)))
     srcp = os.path.join(cdir, 'problem.problem.lean.txt')
     if not os.path.exists(srcp): die(f"{srcp} missing (export the goal with interval_grid (export := ...))")
     src = {}
@@ -127,7 +152,7 @@ def main():
     def path_env(path):
         env = list(box); l = 0
         for ch in path:
-            i = split_var(d, l, env); m = f2b(midF(b2f(env[i][0]), b2f(env[i][1])))
+            i = split_var(d, l, env, sr); m = f2b(midF(b2f(env[i][0]), b2f(env[i][1])))
             env = child(env, i, m, ch == '1'); l += 1
         return env, l
 
@@ -137,7 +162,7 @@ def main():
         def go(l, env):
             b = bits[pos[0]] if pos[0] < len(bits) else '0'; pos[0] += 1
             if b == '1':
-                i = split_var(d, l, env); m = f2b(midF(b2f(env[i][0]), b2f(env[i][1])))
+                i = split_var(d, l, env, sr); m = f2b(midF(b2f(env[i][0]), b2f(env[i][1])))
                 return ('S', i, m, go(l + 1, child(env, i, m, False)), go(l + 1, child(env, i, m, True)))
             r = recs[ri[0]]; ri[0] += 1
             if r[1] != l: die("record depth mismatch")
@@ -148,7 +173,7 @@ def main():
 
     def resplit(l, env, k):
         if k == 0: return ('O', l, env)
-        i = split_var(d, l, env); m = f2b(midF(b2f(env[i][0]), b2f(env[i][1])))
+        i = split_var(d, l, env, sr); m = f2b(midF(b2f(env[i][0]), b2f(env[i][1])))
         return ('S', i, m, resplit(l + 1, child(env, i, m, False), k - 1), resplit(l + 1, child(env, i, m, True), k - 1))
 
     def attach(t, last):
@@ -188,6 +213,9 @@ def main():
         expect = nxt
     if expect: die("open leaves after the last pass")
 
+    # format 4c (sr = 1): the job sub-certificates are read with the widest rule (leafOKR, proveCampaignR)
+    leafok = 'leafOK as d' if sr == 0 else f'leafOKR as d {sr}'
+    prove = 'proveCampaign as bs d' if sr == 0 else f'proveCampaignR as bs d {sr}'
     os.makedirs(os.path.join(outdir, 'hex'), exist_ok=True)
     ns = module
     kenv = lambda env: '[' + ', '.join(f'⟨{lo}, {hi}⟩' for lo, hi in env) + ']'
@@ -229,7 +257,7 @@ def main():
             f.write("\ndef trees : List PTree := [\n  " + ',\n  '.join(tt) + "]\n\n")
             items = ',\n  '.join(f'({kenv(j[3])}, .job {j[1]} h{k})' for k, j in enumerate(js))
             f.write(f"def ls : List (List KI × CLeaf) := [\n  {items}]\n\n")
-            f.write("theorem ok : ls.all (leafOK as d) = true := by\n  native_decide\n\n")
+            f.write(f"theorem ok : ls.all ({leafok}) = true := by\n  native_decide\n\n")
             f.write(f"end {ns}.{G}\n")
     def t0term(t):
         if t[0] == 'S': return f'(.split {t[1]} {t[2]} {t0term(t[3])} {t0term(t[4])})'
@@ -254,10 +282,10 @@ def main():
         ok = f'{gname[-1]}.ok'
         for G in reversed(gname[:-1]):
             ok = f'(all_append_of _ _ _ {G}.ok {ok})'
-        f.write(f"theorem ok : ls.all (leafOK as d) = true :=\n  {ok}\n\n")
+        f.write(f"theorem ok : ls.all ({leafok}) = true :=\n  {ok}\n\n")
         f.write(f"/-- The goal on the whole box, from a {npass}-pass campaign ({njobs} sub-certificates). -/\n")
         f.write("theorem holds (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs :=\n")
-        f.write("  proveCampaign as bs d passes ls (by rw [env0_eq]; exact chain) ok xs hxs\n\n")
+        f.write(f"  {prove} passes ls (by rw [env0_eq]; exact chain) ok xs hxs\n\n")
         f.write(f"end {ns}\n")
     print(f"{npass} passes, {sum(map(len, passes))} chunks, {njobs} jobs in {len(groups)} group files; wrote {outdir}")
 

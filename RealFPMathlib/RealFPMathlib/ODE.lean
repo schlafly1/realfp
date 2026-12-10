@@ -177,6 +177,7 @@ theorem hasDerivAt_tdiff {u : ℝ → List ℝ} {vel : List IExpr} {t0 : ℝ}
     have h4 := h3.congr_deriv (g' :=
       -((a.tdiff vel).denote (u t0) / √(((1 : ℚ) : ℝ) - a.denote (u t0) ^ 2))) (by push_cast; ring)
     exact h4
+  | matan _ _ => intro h; exact h.elim
   | ext k d a _ iha =>
     intro h
     obtain ⟨ha, hD, hd⟩ := h

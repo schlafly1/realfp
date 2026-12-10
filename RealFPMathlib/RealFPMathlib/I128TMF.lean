@@ -995,7 +995,7 @@ theorem ok_tmF : ∀ (e : IExpr) {ws R ws'}, tmF mo C e ws = some (R, ws') →
   | .sqrt _, _, _, _, h | .abs _, _, _, _, h | .atan _, _, _, _, h | .atan2 _ _, _, _, _, h
   | .sinh _, _, _, _, h | .cosh _, _, _, _, h | .tanh _, _, _, _, h | .log2 _, _, _, _, h
   | .log10 _, _, _, _, h | .tan _, _, _, _, h | .asin _, _, _, _, h | .acos _, _, _, _, h
-  | .ext _ _ _, _, _, _, h => by unfold tmF at h; simp at h
+  | .matan _, _, _, _, h | .ext _ _ _, _, _, _, h => by unfold tmF at h; simp at h
 
 end RealFP.TMF
 

@@ -97,7 +97,7 @@ bool read_problem(const char *path, Problem &P, std::string &err) {
   for (int k = 0; k < n; k++) {
     uint32_t op = P.code[3 * k], a = P.code[3 * k + 1], b = P.code[3 * k + 2];
     if (op > 12 || (op == 1 && a >= (uint32_t)m) || (op >= 2 && op <= 12 && a >= (uint32_t)k) ||
-        (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= (uint32_t)k) || (op == 9 && b > 12)) {
+        (((op >= 2 && op <= 4) || op == 7 || op == 12) && b >= (uint32_t)k) || (op == 9 && b > 13)) {
       err = "bad tape instruction"; return false;
     }
   }
@@ -142,6 +142,20 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
   if (next() != "d") { err = "expected d"; return false; }
   P.d = (uint32_t)atoi(next().c_str());
   if (P.d == 0 || P.d > RFG_MAXD) { err = "d must be 1..16"; return false; }
+  P.ds = P.d;
+  if (i < t.size() && t[i] == "split") {   /* optional: parameters x_ds .. x_{d-1} */
+    next();
+    int s = atoi(next().c_str());
+    if (s <= 0 || (uint32_t)s > P.d) { err = "split must be 1..d"; return false; }
+    P.ds = (uint32_t)s;
+  }
+  P.sr = 0;
+  if (i < t.size() && t[i] == "splitrule") {   /* optional: format 4c (problemTextV sr = 1) */
+    next();
+    std::string r = next();
+    if (r == "widest") P.sr = 1;
+    else if (r != "rotate") { err = "splitrule must be rotate or widest"; return false; }
+  }
   for (uint32_t j = 0; j < P.d; j++) {
     if (next() != "box") { err = "expected box"; return false; }
     P.lo[j] = from_hex(next(), ok); P.hi[j] = from_hex(next(), ok);
@@ -186,7 +200,7 @@ bool read_problem4(const char *path, Problem4 &P, std::string &err) {
     for (int k = 0; k < n; k++) {
       uint32_t op = A.code[3 * k], x = A.code[3 * k + 1], y = A.code[3 * k + 2];
       if (op > 12 || (op == 1 && x >= (uint32_t)m) || (op >= 2 && op <= 12 && x >= (uint32_t)k) ||
-          (((op >= 2 && op <= 4) || op == 7 || op == 12) && y >= (uint32_t)k) || (op == 9 && y > 12)) {
+          (((op >= 2 && op <= 4) || op == 7 || op == 12) && y >= (uint32_t)k) || (op == 9 && y > 13)) {
         err = "bad tape instruction"; return false;
       }
     }

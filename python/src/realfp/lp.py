@@ -1,0 +1,357 @@
+"""Linear programs: build the data in Python, find a dual certificate, re-check it, and get Lean
+to prove the bound (``realfp_lp``, ``docs/LP.md``).
+
+Two flows, both Python-untrusted (Lean's checkers decide):
+
+* **LP data** (:class:`LP`, box-bounded, sparse, thousands of rows): a binary64 dual vector from
+  HiGHS (scipy, when installed) or the stdlib simplex of ``lp/realfp_lp.py``, a rigorous
+  Neumaier–Shcherbina bound, re-checked here in outward-rounded float arithmetic
+  (:meth:`LP.verify`) and by Lean (:meth:`LP.prove`, ``native_decide``).
+* **Linear goals with hypotheses** (:func:`prove_linear`): exact rational multipliers from the
+  exact simplex, checked by ``decide +kernel``.
+
+Example::
+
+    import numpy as np, realfp
+    lp = realfp.LP(c=[3, 5], A_ub=[[1, 0], [0, 2], [3, 2]], b_ub=[4, 12, 18], bounds=(0, 10))
+    cert = lp.certificate()                # upper bound of c·x: cert.bound == 36 (a decimal >= 36)
+    lp.verify(cert).ok                     # Python re-check (outward rounding)
+    print(lp.lean(cert))                   # ready-to-paste Lean theorem
+    lp.prove(cert).proved                  # Lean (needs a Lean project, see docs/PYTHON.md)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
+
+from ._search import load_tool, run_tool, tool_error
+from .emit import LeanFile, default_project, need_mathlib
+from .lean import ident, lean_string, rat, to_fraction
+from .project import Project, RealfpError
+from .result import Result
+
+Entries = List[Tuple[int, Fraction]]
+
+
+def _fmt(q: Fraction) -> str:
+    return str(q.numerator) if q.denominator == 1 else f"{q.numerator}/{q.denominator}"
+
+
+def _num(x, limit_denominator: Optional[int] = None) -> Fraction:
+    q = to_fraction(x)
+    if limit_denominator and q.denominator > limit_denominator:
+        q = q.limit_denominator(limit_denominator)
+    return q
+
+
+def _rows(A, ncols: Optional[int], limit_denominator: Optional[int] = None) -> List[Entries]:
+    """Sparse rows from a dense array / list of lists, a scipy sparse matrix, a list of
+    ``{j: a}`` dicts or a list of ``[(j, a), ...]`` lists.  Exact: floats keep their binary value."""
+    if A is None:
+        return []
+    if hasattr(A, "tocoo"):                                       # scipy sparse
+        coo = A.tocsr().tocoo()
+        rows: List[Dict[int, Fraction]] = [dict() for _ in range(coo.shape[0])]
+        for i, j, v in zip(coo.row, coo.col, coo.data):
+            q = _num(v, limit_denominator)
+            if q:
+                rows[int(i)][int(j)] = rows[int(i)].get(int(j), Fraction(0)) + q
+        return [sorted(r.items()) for r in rows]
+    out: List[Entries] = []
+    for r in A:
+        if isinstance(r, dict):
+            out.append(sorted((int(j), _num(a, limit_denominator)) for j, a in r.items() if _num(a)))
+        elif len(r) and isinstance(r[0], (tuple, list)):
+            acc: Dict[int, Fraction] = {}
+            for j, a in r:
+                acc[int(j)] = acc.get(int(j), Fraction(0)) + _num(a, limit_denominator)
+            out.append(sorted((j, a) for j, a in acc.items() if a))
+        else:
+            out.append([(j, _num(a, limit_denominator)) for j, a in enumerate(r) if _num(a, limit_denominator)])
+    return out
+
+
+@dataclass
+class LPCertificate:
+    """A float certificate (``realfp-lpf-cert 1``): binary64 duals ``y`` and a rigorous decimal
+    ``bound`` (an upper bound of ``c·x`` for ``sense="le"``, a lower bound for ``"ge"``, the
+    negative Farkas value for ``"inf"``)."""
+    sense: str
+    text: str
+    y: List[float]
+    bound: Fraction
+    seconds: float = 0.0
+    stderr: str = ""
+
+
+@dataclass
+class Check:
+    """Outcome of a Python-side re-check (a pre-check, never a proof)."""
+    ok: bool
+    bound: Optional[float]
+    reason: str = ""
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+class LP:
+    """``max c·x`` (or bound ``c·x`` below) over a box ``lo ≤ x ≤ hi`` and the rows
+    ``A_ub x ≤ b_ub``, ``A_eq x = b_eq`` (the data format ``realfp-lp-data 1``).
+
+    Args:
+        c: objective (length ``n``; dense, or ``{j: a}``, or ``[(j, a), ...]``).
+        A_ub, b_ub, A_eq, b_eq: constraints as in ``scipy.optimize.linprog`` (dense arrays, lists,
+            scipy sparse matrices, or rows given as dicts / lists of ``(j, a)``).
+        bounds: ``(lo, hi)`` for every variable, or a list of such pairs.  **Both ends must be
+            finite**: the certificate bounds the objective over the box.
+        n: number of variables (default: ``len(c)``).
+        limit_denominator: round float data to rationals with this denominator limit
+            (default: use each float's exact binary value).
+    Rows are stored as given: all ``A_ub`` rows first, then the ``A_eq`` rows (the order of the
+    certificate's ``y``).  Use :meth:`sense` names ``"le"`` (upper bound of ``c·x``), ``"ge"``
+    (lower bound) and ``"inf"`` (the LP is infeasible).
+    """
+
+    def __init__(self, c, A_ub=None, b_ub=None, A_eq=None, b_eq=None, bounds=(0, 1),
+                 n: Optional[int] = None, limit_denominator: Optional[int] = None):
+        ld = limit_denominator
+        if isinstance(c, dict) or (len(c) and isinstance(c[0], (tuple, list))):
+            n = n if n is not None else (max((j for j, _ in (c.items() if isinstance(c, dict) else c)),
+                                             default=-1) + 1)
+            self.obj = _rows([c], n, ld)[0]
+        else:
+            n = len(c) if n is None else n
+            self.obj = _rows([list(c)], n, ld)[0]
+        self.n = n
+        ub = _rows(A_ub, n, ld)
+        eq = _rows(A_eq, n, ld)
+        bu = [_num(v, ld) for v in (b_ub if b_ub is not None else [])]
+        be = [_num(v, ld) for v in (b_eq if b_eq is not None else [])]
+        if len(ub) != len(bu) or len(eq) != len(be):
+            raise ValueError("A_ub / b_ub (or A_eq / b_eq) have different numbers of rows")
+        self.rows: List[Tuple[bool, Entries, Fraction]] = (
+            [(False, r, b) for r, b in zip(ub, bu)] + [(True, r, b) for r, b in zip(eq, be)])
+        if hasattr(bounds, "tolist"):
+            bounds = bounds.tolist()
+        if len(bounds) == 2 and not isinstance(bounds[0], (tuple, list)):
+            bounds = [tuple(bounds)] * n
+        if len(bounds) != n:
+            raise ValueError(f"bounds: need a (lo, hi) pair or {n} pairs")
+        self.lo, self.hi = [], []
+        for lo, hi in bounds:
+            if lo is None or hi is None or lo in (float("inf"), float("-inf")) or hi in (
+                    float("inf"), float("-inf")):
+                raise ValueError("every variable needs a finite box (lo, hi)")
+            self.lo.append(_num(lo, ld))
+            self.hi.append(_num(hi, ld))
+        for _, r, _ in self.rows:
+            for j, _ in r:
+                if not 0 <= j < n:
+                    raise ValueError(f"column index {j} out of range 0..{n - 1}")
+
+    @classmethod
+    def from_text(cls, text: str) -> "LP":
+        """From ``realfp-lp-data 1`` text (the format of :meth:`to_text`)."""
+        d = load_tool("lp").parse_data(text)
+        lp = cls.__new__(cls)
+        lp.n = d.n
+        lp.obj = sorted(d.obj)
+        lp.rows = [(bool(e), sorted(r), b) for e, r, b in d.rows]
+        lp.lo, lp.hi = list(d.lo), list(d.hi)
+        return lp
+
+    @classmethod
+    def from_file(cls, path) -> "LP":
+        from pathlib import Path
+        return cls.from_text(Path(path).read_text(encoding="utf-8"))
+
+    # ---- data ---------------------------------------------------------------------------
+    @property
+    def m(self) -> int:
+        return len(self.rows)
+
+    @property
+    def nnz(self) -> int:
+        return len(self.obj) + sum(len(r) for _, r, _ in self.rows)
+
+    def to_text(self) -> str:
+        """The problem in ``realfp-lp-data 1`` format (what ``RealFP.LP.F.parse`` reads)."""
+        out = ["realfp-lp-data 1", f"vars {self.n}"]
+        for j in range(self.n):
+            out.append(f"box {j} {_fmt(self.lo[j])} {_fmt(self.hi[j])}")
+        for e, r, b in self.rows:
+            out.append(f"row {'eq' if e else 'le'} {_fmt(b)} " + " ".join(f"{j}:{_fmt(a)}" for j, a in r))
+        out.append("obj " + " ".join(f"{j}:{_fmt(a)}" for j, a in self.obj))
+        return "\n".join(out) + "\n"
+
+    def write(self, path) -> str:
+        """Write the data file (for ``include_str`` / the tool); returns the path."""
+        from pathlib import Path
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(self.to_text(), encoding="utf-8", newline="\n")
+        return str(p)
+
+    # ---- search and re-check ---------------------------------------------------------
+    def certificate(self, sense: str = "le", solver: str = "auto",
+                    project: Optional[Project] = None, timeout: Optional[float] = 600) -> LPCertificate:
+        """Find a binary64 dual certificate (untrusted).  ``solver``: ``"auto"`` (HiGHS when scipy
+        is installed, else the built-in simplex), ``"highs"`` or ``"simplex"``.  Raises
+        :class:`~realfp.RealfpError` when there is none (the message says why)."""
+        _check_sense(sense)
+        import time
+        t0 = time.time()
+        rc, out, err = run_tool("lp", ["--sense", sense, "--solver", solver], self.to_text(), project, timeout)
+        if rc != 0:
+            raise RealfpError("no LP certificate: " + tool_error("lp", err))
+        tool = load_tool("lp", project)
+        s, bound, y = tool.parse_lpf_cert(out)
+        return LPCertificate(sense, out, y, Fraction(bound), time.time() - t0, err)
+
+    def verify(self, cert: Union[LPCertificate, str], bound=None, sense: Optional[str] = None,
+               project: Optional[Project] = None) -> Check:
+        """Re-check ``cert`` here with outward-rounded float arithmetic (the tool's
+        ``ns_bound``: each operation widened by one ulp, so Lean's directed-rounding bound is at
+        least as good).  A pre-check; Lean is the judge.  ``bound``: the claim to test (default:
+        the certificate's)."""
+        tool = load_tool("lp", project)
+        d = tool.parse_data(self.to_text())
+        text = cert.text if isinstance(cert, LPCertificate) else cert
+        sense = sense or (cert.sense if isinstance(cert, LPCertificate) else None)
+        want = None if bound is None else _num(bound)
+        ok, b, why = tool.verify_float(d, text, sense, want)
+        return Check(bool(ok), b, why)
+
+    # ---- Lean ---------------------------------------------------------------------------
+    def statement(self, sense: str, bound=None, name: str = "D") -> str:
+        """The Lean proposition (``D`` the name of the ``RatLP``)."""
+        _check_sense(sense)
+        if sense == "inf":
+            return f"¬ ∃ x, {name}.inBox x ∧ {name}.feasible x"
+        v = f"({rat(bound)} : ℝ)"
+        rel = f"{name}.objVal x ≤ {v}" if sense == "le" else f"{v} ≤ {name}.objVal x"
+        return f"∀ x, {name}.inBox x → {name}.feasible x → {rel}"
+
+    def lean(self, cert: Union[LPCertificate, str, None] = None, name: str = "lp1", sense: Optional[str] = None,
+             bound=None, data: str = "inline", data_file: Optional[str] = None,
+             project: Optional[Project] = None) -> str:
+        """A complete Lean file: the data, the theorem and ``realfp_lp (cert := …)``.
+
+        ``cert``: an :class:`LPCertificate` (found by :meth:`certificate` when ``None``) or its
+        text.  ``bound``: the claimed bound (default: the certificate's decimal).  ``data``:
+        ``"inline"`` (the data text inside the file) or ``"file"`` (``include_str data_file``;
+        write the file with :meth:`write`)."""
+        if cert is None:
+            cert = self.certificate(sense or "le", project=project)
+        text = cert.text if isinstance(cert, LPCertificate) else cert
+        sense = sense or (cert.sense if isinstance(cert, LPCertificate) else _sense_of(text))
+        if bound is None and sense != "inf":
+            bound = cert.bound if isinstance(cert, LPCertificate) else _bound_of(text)
+        ns = ident(name)
+        src = (f"import RealFPMathlib\n\nopen RealFP.LP.F\n\nnamespace RealfpGen.{ns}\n\n"
+               f"def D : RatLP := parse {_data_expr(self.to_text(), data, data_file)}\n\n"
+               f"theorem claim : {self.statement(sense, bound)} := by\n"
+               f"  realfp_lp (cert := {lean_string(text)})\n\nend RealfpGen.{ns}\n")
+        return src
+
+    def prove(self, cert: Union[LPCertificate, str, None] = None, name: str = "lp1",
+              sense: Optional[str] = None, bound=None, project: Optional[Project] = None,
+              timeout: Optional[float] = None, precheck: bool = True) -> Result:
+        """Ask Lean to prove the bound (``native_decide``: ``Result.trust == "native"``).
+        ``precheck``: refuse early when :meth:`verify` rejects the certificate."""
+        proj = project or default_project()
+        need_mathlib(proj)
+        if cert is None:
+            cert = self.certificate(sense or "le", project=proj)
+        c = cert if isinstance(cert, LPCertificate) else None
+        sense = sense or (c.sense if c else _sense_of(cert))
+        if precheck:
+            chk = self.verify(cert, bound=bound if bound is not None else None, sense=sense, project=proj)
+            if not chk.ok:
+                r = Result(proved=False, reason="Python re-check of the certificate failed: " + chk.reason)
+                r.extra["certificate"] = c.text if c else cert
+                return r
+        src = self.lean(cert, name, sense, bound, project=proj)
+        ns = ident(name)
+        f = LeanFile(name=f"Lp_{ns}", source=src, declarations=[f"RealfpGen.{ns}.claim"], native=True,
+                     statement=f"LP ({self.n} variables, {self.m} rows) bound, sense {sense}")
+        r = f.prove(proj, timeout)
+        r.statement = f.statement
+        r.extra["certificate"] = c.text if c else cert
+        r.extra["lean"] = src
+        return r
+
+
+# ---------------------------------------------------------------------------------------------
+
+def _check_sense(sense: str) -> None:
+    if sense not in ("le", "ge", "inf"):
+        raise ValueError("sense must be 'le', 'ge' or 'inf'")
+
+
+def _sense_of(text: str) -> str:
+    for l in text.splitlines():
+        w = l.split()
+        if len(w) == 2 and w[0] == "sense":
+            return w[1]
+    return "le"
+
+
+def _bound_of(text: str) -> Fraction:
+    for l in text.splitlines():
+        w = l.split()
+        if len(w) == 2 and w[0] == "bound":
+            return Fraction(w[1])
+    raise ValueError("the certificate has no `bound` line: pass bound=")
+
+
+def _data_expr(text: str, mode: str, path: Optional[str]) -> str:
+    if mode == "file":
+        return f"(include_str {lean_string(path or 'problem.lp')})"
+    if mode != "inline":
+        raise ValueError("data must be 'inline' or 'file'")
+    return lean_string(text)
+
+
+# ---------------------------------------------------------------------------------------------
+# exact, hypothesis-style linear goals (realfp_lp with rational multipliers)
+
+def prove_linear(goal: str, hyps: Sequence[str] = (), project: Optional[Project] = None,
+                 name: str = "lp", timeout: Optional[float] = None,
+                 tool_timeout: Optional[float] = 600) -> Result:
+    """Prove a linear inequality from linear hypotheses over ``ℝ`` by exact LP duality
+    (``decide +kernel``, standard axioms), e.g. ``prove_linear("3*x + 5*y <= 36",
+    ["x <= 4", "2*y <= 12", "3*x + 2*y <= 18"])``.  The multipliers come from the exact simplex
+    of ``lp/realfp_lp.py`` (stdlib only); products such as ``x*y`` are atoms."""
+    from .sos import _theorem, _variables
+    from pathlib import Path
+    import tempfile
+    proj = project or default_project()
+    need_mathlib(proj)
+    variables = _variables(goal, hyps)
+    ns = ident(name)
+    with tempfile.TemporaryDirectory(prefix="realfp_lp_") as td:
+        prob = Path(td, "problem.txt")
+        pstr = str(prob).replace("\\", "/")
+        src1 = "import RealFPMathlib\n\n" + _theorem(goal, hyps, variables,
+                                                      f"realfp_lp (problem := {lean_string(pstr)})")
+        proj.check(src1, [], name=f"Lp_{ns}_problem", timeout=timeout)
+        if not prob.is_file():
+            raise RealfpError("Lean did not write the LP problem file (is the goal linear?)")
+        rc, out, err = run_tool("lp", [], prob.read_text(encoding="utf-8"), proj, tool_timeout)
+    if rc != 0:
+        r = Result(proved=False, reason="the LP search tool found no certificate: " + tool_error("lp", err))
+        r.extra["tool_stderr"] = err
+        r.statement = goal
+        return r
+    cert_opt = f"(cert := {lean_string(out.strip() + chr(10))})"
+    src2 = ("import RealFPMathlib\n\n" + f"namespace RealfpGen.{ns}\n\n" + _theorem(
+        goal, hyps, variables, f"realfp_lp {cert_opt}") + f"\nend RealfpGen.{ns}\n")
+    f = LeanFile(name=f"Lp_{ns}", source=src2, declarations=[f"RealfpGen.{ns}.claim"], native=False,
+                 statement=goal + (f"  given {', '.join(hyps)}" if hyps else ""))
+    r = f.prove(proj, timeout)
+    r.statement = f.statement
+    r.extra["certificate"] = out
+    return r

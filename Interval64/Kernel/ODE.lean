@@ -52,6 +52,7 @@ def IExpr.tdiff (vel : List IExpr) : IExpr → IExpr
   | .tan a => .div (a.tdiff vel) (.pow (.cos a) 2)
   | .asin a => .div (a.tdiff vel) (.sqrt (.sub (.rat 1) (.pow a 2)))
   | .acos a => .neg (.div (a.tdiff vel) (.sqrt (.sub (.rat 1) (.pow a 2))))
+  | .matan _ => .rat 0
   | .ext _ d a => .mul (d.subst a.subst0) (a.tdiff vel)
 
 /-- Derivative of `e(t, x(t))` along solutions of `x' = fs(t, x)` (`t` = `var 0`). -/

@@ -54,6 +54,11 @@ the code (`RealFPMathlib/Trust.lean`, each tactic's closing step) and from
 | `sum_bound`, `eventually_bound` | **yes, default** | opt in | compiler + the compiled check (¹) |
 | `pos_def` (exact rational `LDLᵀ` congruence) and the `Interval64.Mat` checks such as `lamMinGt`, `pdCheck` | **yes, default** (`KM` kernel mirror; e.g. `lamMinGt_hilbI3 : … := by decide +kernel`) | opt in | compiler + the compiled check (¹) |
 | `realfp_sos` (exact check over `ℚ`) | **yes, default** | opt in: `(native := true)` | compiler (`RealFPSOSNative`, precompiled Lean; no C kernel) |
+| `realfp_lp`, `le_of_checkM` (exact LP check over `ℚ`, [LP.md](LP.md)) | **yes, only mode** | not offered in phase 1 | — |
+| `realfp_lp` / `realfp_lpf` on `RatLP` goals, `RealFP.LP.F.check` (float duals, Neumaier–Shcherbina bound in `Interval64`, [LP.md](LP.md#phase-2-large-lps-with-floating-point-duals)) | **no**: the check computes on `Float`/`FloatArray` | **required** (`native_decide`); the soundness theorems `le_of_check`, `lt_of_checkLt`, `ge_of_checkGe`, `infeasible_of_checkInf` use standard axioms only | compiler (`RealFPLPFloat`, precompiled Lean) + the interval C kernels |
+| `realfp_sdp` exact checker (`checkQ`, rational `y` + `LDLᵀ` congruence, [SDP.md](SDP.md)) | **yes, default** (falls back to `native_decide` when the kernel cannot unfold the data, e.g. `parse` of a string) | fallback only | — |
+| `realfp_sdp` float checker (`checkF`: interval `Z`, `lamMinGt`, [SDP.md](SDP.md)) | **no** (`Float`/`FloatArray`) | **required** (`native_decide`); `le_of_checkF`, `lt_of_checkFLt`, `ge_of_checkFGe`, `not_exists_of_checkFInf` use standard axioms only | compiler (`RealFPSDPFloat`) + the interval C kernels |
+| `realfp_lp` float mode on hypothesis goals (`checkLF`, [LP.md](LP.md#phase-2b-float-mode-for-hypothesis-style-goals)) | **no** (as above) | **required** (`native_decide`); `le_of_checkLF`, `lt_of_checkLF`, `false_of_checkLFInf` use standard axioms only | compiler (`RealFPLPFloat`) + the interval C kernels |
 | `Interval64.Lin`: `linCheck`/`solveCheck`, inverse, `detRho`, `eigCheck`/`eigIsPD`, counting, eigenvectors, singular values, `cond2`, least squares / minimum norm / rank, nonsymmetric (`nsCheck`, Hurwitz, Schur), double-double (`…128`) variants | **no**: the checks compute on `Float`/`FloatArray`, which the kernel cannot reduce (tried: `decide +kernel` on `eigIsPD (ratMat 2 a2)` gets stuck at `Float.toModel`) | **required** (`by native_decide`) | compiler + matrix C kernels (`c/iv64_matrix.{h,c}`) + the pthread drivers (`c/iv64_matrix_mt.h`, `c/iv64_threads.h`) when `n` is large; pure build: the Lean code compiled by the Lean compiler |
 | matrix exponential (`expmCheck`, `expmWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_mul_ii`, row-multithreaded) |
 | sparse CSR (`spLinCheck`, `spSolveCheck`, `spSolveWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_spmv`, `iv64_sp_lower/upper`, `iv64_sp_lin`) |
@@ -74,7 +79,7 @@ established.
 ## Kernel mode (the default for the tactics)
 
 `realfp`, `interval`, `root_exists`, `root_unique`, `integral_bound`,
-`sum_bound`, `eventually_bound`, `pos_def`, `realfp_sos` and the optimisation
+`sum_bound`, `eventually_bound`, `pos_def`, `realfp_sos`, `realfp_lp` and the optimisation
 tactics default to kernel checking. The resulting theorem depends only on
 Lean's three standard axioms:
 

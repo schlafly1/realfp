@@ -135,6 +135,26 @@ if command -v python3 > /dev/null; then
   rmdir "$G/hex" 2> /dev/null
   diff -r "$G" ../../RealFPMathlib/RealFPGridExamples/Campaign > "$W/diff" && ok "generated Lean = RealFPGridExamples/Campaign" || { bad "generated Lean = RealFPGridExamples/Campaign"; head "$W/diff"; }
 fi
+# format 4c (`splitrule widest`): the same campaign with the widest split rule; chunk roots,
+# replay, chain check and the Lean generator (RealFPGridExamples/CampaignW/, leafOKR / proveCampaignR)
+PW=$W/rosen_widest.problem
+awk '{print} /^d [0-9]+$/ && !x {print "splitrule widest"; x=1}' $P > $PW
+cp $P.lean.txt $PW.lean.txt
+CW=$W/rosen-widest-campaign
+expect 0 "4c: init" "$T" campaign init "$CW" $PW $OPTS
+expect 0 "4c: run" "$T" campaign run "$CW" --jobs 2
+grep -q "campaign complete" "$W/out" && ok "4c: complete" || bad "4c: complete"
+expect 0 "4c: check --replay" "$T" campaign check "$CW" --replay
+grep -q "CHAIN OK" "$W/out" && ok "4c: CHAIN OK" || bad "4c: CHAIN OK"
+expect 0 "4c: manifest" "$T" campaign manifest "$CW"
+expect 3 "4c: a 4c chunk against the rotate problem is rejected" "$T" verify "$CW/pass0/00000000.chunk" --problem $P --replay
+if command -v python3 > /dev/null; then
+  expect 0 "4c: chain check" python3 ../campaign_chain_check.py "$CW"
+  G=$W/genw
+  expect 0 "4c: campaign_lean.py" python3 ../campaign_lean.py "$CW" "$G" RealFPGridExamples.CampaignW --group-jobs 5
+  rmdir "$G/hex" 2> /dev/null
+  diff -r "$G" ../../RealFPMathlib/RealFPGridExamples/CampaignW > "$W/diff" && ok "4c: generated Lean = RealFPGridExamples/CampaignW" || { bad "4c: generated Lean = RealFPGridExamples/CampaignW"; head "$W/diff"; }
+fi
 echo "$pass passed, $failn failed"
 rm -rf "$W"
 [ $failn = 0 ]

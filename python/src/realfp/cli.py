@@ -51,6 +51,37 @@ def _report(r, args) -> int:
     return 0 if r.proved else 1
 
 
+def _lp_sdp(args) -> int:
+    """``realfp lp|sdp DATA``: search (untrusted), Python re-check, optional Lean proof."""
+    from pathlib import Path
+    from .lp import LP
+    from .sdp import SDP
+    prob = (LP if args.cmd == "lp" else SDP).from_file(args.data)
+    if args.check:
+        cert = Path(args.check).read_text(encoding="utf-8")
+    else:
+        kw = {"solver": args.solver} if args.cmd == "lp" else {"exact": args.exact}
+        cert = prob.certificate(args.sense, **kw)
+    chk = prob.verify(cert, sense=args.sense)
+    text = cert if isinstance(cert, str) else cert.text
+    print(f"{args.cmd}: {'re-check ok' if chk.ok else 'RE-CHECK FAILED'}"
+          + (f", certified bound {chk.bound:.12g}" if chk.bound is not None else "")
+          + ("" if chk.ok else f" ({chk.reason})"), file=sys.stderr)
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+    elif not (args.lean or args.prove):
+        sys.stdout.write(text)
+    if not chk.ok:
+        return 1
+    if args.lean:
+        print(prob.lean(cert, name=args.name, sense=args.sense))
+    if args.prove:
+        proj = _proj(args)
+        r = prob.prove(cert, name=args.name, sense=args.sense, project=proj, timeout=args.timeout)
+        return _report(r, args)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="realfp", description=(
         "Python front end for realfp. Python searches; Lean checks. Exit 0 = proved by Lean "
@@ -164,6 +195,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     so.add_argument("--native", action="store_true")
     so.add_argument("--args", default="", help="options for the search tool, e.g. '--mult 1'")
 
+    for kind, what in (("lp", "an LP (realfp-lp-data 1 file): binary64 dual certificate"),
+                       ("sdp", "an SDP (realfp-sdp-data 1 file): weak-duality certificate")):
+        q = sub.add_parser(kind, help=f"bound {what}, re-check it in Python, optionally have Lean prove it")
+        q.add_argument("data", help=f"data file (docs/{kind.upper()}.md)")
+        q.add_argument("--sense", choices=["le", "ge", "inf"], default="le",
+                       help="upper bound of the objective (le), lower bound (ge) or infeasibility (inf)")
+        q.add_argument("-o", "--output", help="write the certificate here (default: print it)")
+        q.add_argument("--check", metavar="CERT", help="do not search: re-check this certificate file")
+        q.add_argument("--lean", action="store_true", help="print the Lean file (theorem + realfp_%s call)" % kind)
+        q.add_argument("--prove", action="store_true", help="have Lean prove it (needs a Lean project)")
+        q.add_argument("--name", default=f"{kind}1", help="Lean namespace suffix")
+        if kind == "lp":
+            q.add_argument("--solver", choices=["auto", "highs", "simplex"], default="auto")
+        else:
+            q.add_argument("--exact", action="store_true", help="rational certificate (kernel-checked; small n)")
+
     d = sub.add_parser("doctor", help="show what was found (lake, project, toolchain)")
     n = sub.add_parser("init", help="scaffold a Lean project that depends on realfp")
     n.add_argument("directory")
@@ -179,6 +226,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                              overwrite=args.overwrite, fetch=args.fetch)
             print(f"created project in {p.path}; next: cd there, `lake update && lake exe cache get`")
             return 0
+        if args.cmd in ("lp", "sdp"):
+            return _lp_sdp(args)
         proj = _proj(args)
         if args.cmd == "doctor":
             for k, v in proj.info().items():
@@ -268,7 +317,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:  # pragma: no cover
             return 2
         return _report(r, args)
-    except (RealfpError, ValueError) as e:
+    except (RealfpError, ValueError, OSError) as e:
         print(f"realfp: {e}", file=sys.stderr)
         return 2
 

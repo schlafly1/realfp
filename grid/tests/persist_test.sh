@@ -76,6 +76,18 @@ grep -q "not usable" "$W/out" && ok "corrupt certificate re-proved" || bad "corr
 # manifest
 expect 0 "manifest" "$T" manifest -o "$W/MANIFEST" "$W/b1.cert" "$W/b2.cert"
 sha256sum -c --quiet "$W/MANIFEST" && ok "sha256sum -c manifest" || bad "sha256sum -c manifest"
+# parameters (`split ds` line: interval_grid (param := x)): never split, certificates verify
+for e in cpu cpu-bfs; do
+  expect 0 "prove param_thin --engine $e" "$T" prove data/param_thin.problem -o "$W/param.$e.cert" --engine $e
+  expect 0 "verify --replay param_thin ($e)" "$T" verify "$W/param.$e.cert" --problem data/param_thin.problem --replay
+done
+grep -v '^split' data/param_thin.problem > "$W/noparam.problem"
+expect 0 "prove param_thin without the split line" "$T" prove "$W/noparam.problem" -o "$W/noparam.cert" --engine cpu
+cmp -s <(grep -v '^#' "$W/param.cpu.cert") <(grep -v '^#' "$W/noparam.cert") && bad "parameter changes the tree" || ok "parameter changes the tree"
+expect 3 "param certificate against the problem without split" "$T" verify "$W/param.cpu.cert" --problem "$W/noparam.problem"
+sed 's/^split 2/split 4/' data/param_thin.problem > "$W/badsplit.problem"
+expect 2 "split > d rejected" "$T" prove "$W/badsplit.problem" -o "$W/bad.cert"
+expect 2 "campaign init rejects parameters" "$T" campaign init "$W/pcamp" data/param_thin.problem --caps 1000
 echo "persist_test: $pass passed, $failn failed ($W)"
 [ "$failn" = 0 ] && rm -rf "$W"
 [ "$failn" = 0 ]

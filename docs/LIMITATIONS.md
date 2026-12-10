@@ -89,6 +89,26 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 - **`pos_def`.** It is exact (`ℚ`), so its cost is the size of the rationals. Matching the
   matrix entries (`ext; fin_cases; simp`) dominates beyond about 10×10.
 
+## Linear programming certificates (`realfp_lp`)
+
+Phase 1 is exact and kernel-checked: linear arithmetic over `ℝ` only, dense rational data, and a
+plain exact simplex in the search tool, so it suits LPs up to a few hundred rows and variables
+(a 200 × 100 LP takes about 30 s to search and check).
+
+Phase 2 (large LPs, binary64 duals, Neumaier–Shcherbina bounds, [LP.md](LP.md#phase-2-large-lps-with-floating-point-duals))
+scales to thousands of rows and variables (5000 × 5000 with 5·10⁵ nonzeros checks in about 1 s)
+but needs `native_decide` (compiler trust) and a finite box on every variable. On
+hypothesis-style goals (phase 2b) the box must come from single-variable hypotheses (missing
+bounds are not derived; the tactic falls back to exact mode), strict hypotheses count as `≤`,
+`=` goals are exact only, and the statement itself (hundreds of named variables) dominates the
+elaboration time (≈ 26 s at 1200 hypotheses × 400 variables). Its built-in float
+simplex is dense (fine to a few hundred rows; use HiGHS via scipy beyond). It gives bounds, not
+optimality proofs.
+
+Phase 3 (SDP bounds, `realfp_sdp`, [SDP.md](SDP.md#limitations)): real symmetric single-block
+`X`; a slightly indefinite slack needs an exact trace bound `Σ μᵢAᵢ = I`; bounds only (no primal
+certificate); exact certificates for `n ≲ 10`, float (`native_decide`) beyond, dense in `n`.
+
 ## Sum-of-squares certificates (`realfp_sos`)
 - **Polynomials only**, and finding a certificate needs the Python tool `sos/` (checking does
   not). The tool's default search is small (degree + 2, multipliers up to `(1 + |x|²)²`);

@@ -105,6 +105,7 @@ def domOKF (env : List Interval64) : IExpr → Bool
   | .tan a => domOKF env a && nzF (evalI env (.cos a))
   | .asin a => domOKF env a && posF (evalI env (.sub (.rat 1) (.pow a 2)))
   | .acos a => domOKF env a && posF (evalI env (.sub (.rat 1) (.pow a 2)))
+  | .matan _ => false
   | .ext k d a => domOKF env a && extDomK k (ofI (evalI env a)) && decide (d = (ExtTbl.get k).deriv)
 where
   posF (X : Interval64) : Bool := !X.lo.isNaN && !X.hi.isNaN && 0 < X.lo

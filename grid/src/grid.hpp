@@ -72,6 +72,8 @@ struct Engine {
 Engine *make_cpu(const Problem &P, const Opts &o);
 Engine *make_gpu(const Problem &P, const Opts &o, bool fp32);   /* nullptr if no GPU */
 bool gpu_available(std::string &desc);
+/* the first CUDA error of the format-4 leaf batches (gpu.cu), "" if none */
+std::string gpu_leaf_error();
 
 /* ---- format 4 (disjunctions, monotonicity nodes; docs/GPU.md) ----
    One Problem per atom (disjunct), fmt2 always set (fmt3 when its ord >= 2), sharing d and the
@@ -79,12 +81,39 @@ bool gpu_available(std::string &desc);
    interleaved lo, hi pairs (box[2j], box[2j + 1]). */
 struct Problem4 {
   uint32_t d = 0;
+  /* split variables: only x_0 .. x_{ds-1} are split (splitVar ds); x_ds .. x_{d-1} are parameters
+     whose interval is never split (`split ds` in the problem file; interval_grid (param := x)) */
+  uint32_t ds = 0;
+  /* split rule (`splitrule widest` in the problem file; interval_grid (split := widest)):
+     0 splitVar (format 4), 1 splitVarW (format 4c) */
+  uint32_t sr = 0;
   double lo[RFG_MAXD], hi[RFG_MAXD];
   std::vector<Problem> atoms;
   std::vector<uint32_t> ord;
   uint64_t fnv = 0;
 };
 bool read_problem4(const char *path, Problem4 &P, std::string &err);
+/* The checker's split variable at depth l (env: interleaved lo, hi; ds split variables):
+   sr = 0 `splitVar` (first lo < hi in the cyclic order from l % ds, else l % ds); sr = 1
+   `splitVarW` (format 4c: the largest binary64 width hi - lo among lo < hi, ties and NaN widths to
+   the first in that order). Mirrors RealFPGridNative/Disj.lean and split_var in c/grid_tape.c. */
+static inline uint32_t rfg_split_var(uint32_t sr, uint32_t ds, uint32_t l, const double *env) {
+  uint32_t i0 = l % ds;
+  if (sr == 1) {
+    int have = 0; uint32_t best = i0; double bw = 0;
+    for (uint32_t t = 0; t < ds; t++) {
+      uint32_t i = (i0 + t) % ds;
+      if (env[2 * i] < env[2 * i + 1]) {
+        double w = env[2 * i + 1] - env[2 * i];
+        if (!have) { have = 1; best = i; bw = w; }
+        else if (bw < w) { best = i; bw = w; }
+      }
+    }
+    return best;
+  }
+  for (uint32_t t = 0; t < ds; t++) { uint32_t i = (i0 + t) % ds; if (env[2 * i] < env[2 * i + 1]) return i; }
+  return i0;
+}
 bool is_problem4(const char *path);
 
 struct AtomEval {

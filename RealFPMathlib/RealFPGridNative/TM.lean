@@ -58,6 +58,7 @@ def domConds : IExpr → List DCond
   | .tan a => domConds a ++ [.nz (.cos a)]
   | .asin a => domConds a ++ [.pos (.sub (.rat 1) (.pow a 2))]
   | .acos a => domConds a ++ [.pos (.sub (.rat 1) (.pow a 2))]
+  | .matan _ => [.never]
   | .ext _ _ _ => [.never]
 
 def condF [ExtTbl] (env : List Interval64) : DCond → Bool

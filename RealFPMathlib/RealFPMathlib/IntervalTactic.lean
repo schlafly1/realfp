@@ -574,6 +574,7 @@ partial def iexprToExpr : IExpr → Expr
   | .tan a => mkApp (mkConst ``IExpr.tan) (iexprToExpr a)
   | .asin a => mkApp (mkConst ``IExpr.asin) (iexprToExpr a)
   | .acos a => mkApp (mkConst ``IExpr.acos) (iexprToExpr a)
+  | .matan a => mkApp (mkConst ``IExpr.matan) (iexprToExpr a)
   | .ext k d a => mkApp3 (mkConst ``IExpr.ext) (toExpr k) (iexprToExpr d) (iexprToExpr a)
 
 partial def dcertToExpr : DCert → Expr
@@ -645,6 +646,7 @@ partial def reify (vars : Array Expr) (e : Expr) : MetaM IExpr := do
   | (``Real.tan, #[a]) => return .tan (← r a)
   | (``Real.arcsin, #[a]) => return .asin (← r a)
   | (``Real.arccos, #[a]) => return .acos (← r a)
+  | (``RealFP.matan, #[a]) => return .matan (← r a)
   | (``Real.logb, #[b, a]) =>
     match ← r b with
     | .rat q =>

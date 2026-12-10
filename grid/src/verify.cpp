@@ -94,7 +94,7 @@ struct Walk {
   /* formats 1-3 */
   const Problem *P = nullptr; int lw = 1;
   /* format 4 */
-  const Problem4 *P4 = nullptr; uint32_t d = 0, k = 0, wk = 0, wd = 0;
+  const Problem4 *P4 = nullptr; uint32_t d = 0, ds = 0, k = 0, wk = 0, wd = 0;   /* ds: split variables */
   std::vector<std::unique_ptr<AtomEval>> A; std::vector<IVT<double>> R;
   std::string why;
   Walk(const VOpts &oo, VStats &s) : o(oo), st(s) {}
@@ -122,11 +122,7 @@ struct Walk {
     }
     return true;
   }
-  uint32_t split_var(uint32_t l, const double *env) const {
-    uint32_t i0 = l % d;
-    for (uint32_t t = 0; t < d; t++) { uint32_t i = (i0 + t) % d; if (env[2 * i] < env[2 * i + 1]) return i; }
-    return i0;
-  }
+  uint32_t split_var(uint32_t l, const double *env) const { return rfg_split_var(P4 ? P4->sr : 0, ds, l, env); }
   /* format 4 (decV / checkV) */
   bool tree4(HexIn &h, int act, uint32_t l, double *env) {
     depth(l);
@@ -155,7 +151,7 @@ struct Walk {
       return true;
     }
     uint32_t i = h.num(wd); int inc = h.bit();
-    if (j >= k || i >= d) return fail("monotonicity node out of range", l);
+    if (j >= k || i >= ds) return fail("monotonicity node out of range", l);
     st.mono++;
     const Problem &Q = P4->atoms[j];
     double pt = ((bool)inc == Q.upper) ? env[2 * i + 1] : env[2 * i];
@@ -210,13 +206,12 @@ static bool parse_bits(const std::string &s, double &x) {
 }
 
 bool path_box(const Problem4 &P, const std::string &path, double *env, uint32_t &l, std::string &err) {
-  uint32_t d = P.d;
+  uint32_t d = P.d, ds = P.ds ? P.ds : P.d;
   for (uint32_t j = 0; j < d; j++) { env[2 * j] = P.lo[j]; env[2 * j + 1] = P.hi[j]; }
   l = 0;
   for (char c : path) {
     if (c != '0' && c != '1') { err = "bad path"; return false; }
-    uint32_t i0 = l % d, i = i0;
-    for (uint32_t t = 0; t < d; t++) { uint32_t q = (i0 + t) % d; if (env[2 * q] < env[2 * q + 1]) { i = q; break; } }
+    uint32_t i = rfg_split_var(P.sr, ds, l, env);   /* the checker's rule (format 4c: widest) */
     double m = midF_(env[2 * i], env[2 * i + 1]);
     if (m != m) { err = "NaN split point on the path"; return false; }
     if (c == '0') env[2 * i + 1] = m; else env[2 * i] = m;
@@ -266,7 +261,8 @@ int verify_file(const std::string &path, const VOpts &o, VStats &st, std::string
   Walk W(o, st);
   double env[2 * RFG_MAXD];
   if (o.P4) {
-    W.P4 = o.P4; W.d = o.P4->d; W.k = (uint32_t)o.P4->atoms.size(); W.wk = wOf_(W.k); W.wd = wOf_(W.d);
+    W.P4 = o.P4; W.d = o.P4->d; W.ds = o.P4->ds ? o.P4->ds : o.P4->d;
+    W.k = (uint32_t)o.P4->atoms.size(); W.wk = wOf_(W.k); W.wd = wOf_(W.ds);
     st.perAtom.assign(W.k, 0);
     uint32_t nr = 1;
     if (o.replay) for (auto &a : o.P4->atoms) { W.A.emplace_back(make_atom_cpu(a)); nr = std::max(nr, W.A.back()->nregs()); }

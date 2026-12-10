@@ -110,4 +110,13 @@ def leafOK [ExtTbl] (as : List GAtom) (d : Nat) (p : List KI × CLeaf) : Bool :=
   | .job l0 hex => checkGridV as d l0 hex none (p.1.map toIC)
   | .opn => false
 
+/-- The check of one closed leaf of a campaign whose sub-certificates use the split rule `sr`
+(`0`: format 4, as `leafOK`; `1`: format 4c, `splitrule widest`, `interval_grid (split := widest)`).
+The chunk trees themselves have explicit split variables and points, so only the jobs depend on
+`sr`. -/
+def leafOKR [ExtTbl] (as : List GAtom) (d sr : Nat) (p : List KI × CLeaf) : Bool :=
+  match p.2 with
+  | .job l0 hex => checkGridV as d l0 hex none (p.1.map toIC) sr
+  | .opn => false
+
 end RealFP.Grid

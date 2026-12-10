@@ -9,7 +9,8 @@ builds with or without CUDA; without CUDA it runs on all CPU cores.
 level. This page is the reference.
 
 Contents: [What it is](#what-it-is) · [When to use it](#when-to-use-it) ·
-[Trust](#trust-what-a-proof-depends-on) · [Install](#install) ·
+[Trust](#trust-what-a-proof-depends-on) · [Install](#install) (including
+[CUDA on Windows 11 + WSL](#installing-and-testing-cuda-on-windows-11-wsl)) ·
 [Workflow](#workflow) · [Showcases and timings](#showcases-and-timings) ·
 [Limitations](#limitations)
 
@@ -36,7 +37,8 @@ The same few operations run on every box, which is the kind of work a GPU is goo
 
    A soundness theorem (`RealFP.Grid.prove_le`/`prove_ge`, in `RealFPGrid/Sound.lean`) turns
    a `true` result into `∀ x ∈ box, f x ≤ c` over `ℝ`. A wrong or forged certificate can only
-   make the check return `false`.
+   make the check return `false`. The exact certificate formats (bit layout, problem file,
+   header, cache key) are specified in [CertificateFormats.md](CertificateFormats.md).
 
 Three Lean libraries, all outside the default build:
 
@@ -117,20 +119,36 @@ to the C kernels, and are attached to the Lean specifications with `@[implemente
 path trusts the C kernel). Set `REALFP_NO_GPU=1`, or use the CPU names, to keep the GPU out of a
 proof; the CPU check then gives the same answer.
 
-### Opt-in GPU certificate check: `(check := gpu)` (format 4)
+### Opt-in GPU certificate check: `(check := gpu)` (format 4 and 4c)
 
 For very large format-4 certificates the CPU check dominates (Flyspeck 8293089898: 89.5M leaves,
 6 minutes on 8 x86 cores, 2 minutes on 20 Arm cores). `interval_grid … (check := gpu)` checks the certificate on the GPU instead:
 the C checker walks the certificate as usual, but sends the natural and centred leaves of every
 disjunct whose expression uses only `+ − × ÷ neg pow sqrt abs inv atan acos` to a CUDA kernel in
-batches (other disjuncts, second-order leaves and monotonicity nodes stay on the CPU). A single
+batches (other disjuncts, e.g. those with `matan`, second-order leaves and monotonicity nodes stay on the CPU). A single
 inequality with `(check := gpu)` is proved as a one-disjunct format-4 goal.
+
+**Format 4c** (`(split := widest)`, `docs/CertificateFormats.md` §2.6a) is checked on the GPU
+too: with `(check := gpu)`, and with `(check := auto)` / fast mode when the certificate is big.
+The split variable of each node is chosen on the host by the same `split_var` (`sr = 1`, the
+widest variable) as in the CPU checker; the kernel only evaluates leaves, so it is unchanged. The
+proof is `RealFP.Grid.proveVGpuR as bs d sr hex` (format 4: `proveVGpu`, unchanged).
+Measured 2026-12-09 on cyber1 (Windows 11 + WSL, RTX 5090, 32 threads; Lean 4.36.0, `lake lean`)
+on `OXLZLEZ_6346351218_4_45` with the widest rule (827,774 hex digits, 827,720 centred leaves,
+1.7M boxes): the tactic's check took 3.2 s on the CPU and 0.8 s on the GPU (1.6 s on the first
+run, including the NVRTC compile; all 827,720 leaves on the GPU in 32–33 batches, 0 redone on the
+CPU). The 8-core box without a GPU: 8.9 s. Four corrupted copies (one hex digit changed at 25%,
+50%, 75% and 99.9% of the certificate, sha256 trailer recomputed) were rejected by both checkers
+with the same `native_decide` error. `RFG_GPU_VERIFY=1` on `GpuCheckerTests.lean` (format 4 and
+4c, with mutants): 0 mismatches.
 
 **Trust model.** This mode *does* trust the GPU, and says so:
 
-* **Which axiom shows it.** The proof is `RealFP.Grid.proveVGpu`, which uses the axiom
-  **`RealFP.Grid.gpu_check_trusted`** (`RealFPMathlib/RealFPGridNative/Gpu.lean`):
-  `gpuCheckV as d l0 hex act env = true → checkGridVSpec as d l0 hex act env = true`. Every theorem
+* **Which axiom shows it.** The proof is `RealFP.Grid.proveVGpu` (format 4c: `proveVGpuR`),
+  which uses the axiom **`RealFP.Grid.gpu_check_trusted`**
+  (`RealFPMathlib/RealFPGridNative/Gpu.lean`): for the split rule `sr` (0 the rotation, 1 the
+  widest variable; `gpuCheckV` returns `false` for `sr > 1`),
+  `gpuCheckV as d l0 hex act env sr = true → checkGridVSpec as d l0 hex act env sr = true`. Every theorem
   proved with `(check := gpu)` lists it in `#print axioms` (next to the `native_decide` axiom that
   records running `gpuCheckV`). Theorems proved without the option never use it: the axiom audit
   shows it only on the opt-in examples.
@@ -203,7 +221,8 @@ the same `native_decide evaluated that the proposition … is false` error on th
 
 `interval_grid` and `#grid_export` accept `Real.exp`, `Real.log`, `Real.sin`, `Real.cos`,
 `Real.arctan`, and also `Real.sinh`, `Real.cosh`, `Real.tanh`, `Real.tan`, `Real.arcsin`,
-`Real.arccos`, `Real.logb 2`, `Real.logb 10`, `|·|`, `x⁻¹`, `Real.pi` and `atan2` (`Complex.arg`):
+`Real.arccos`, `Real.logb 2`, `Real.logb 10`, `|·|`, `x⁻¹`, `Real.pi`, `atan2` (`Complex.arg`) and
+Flyspeck's `matan` (`RealFP.matan`, tape `fn 13`, see docs/Flyspeck.md):
 the expressions realfp's `interval` reifies, except registered extension functions. Examples:
 `RealFPGridExamples/Elementary.lean`.
 
@@ -225,7 +244,7 @@ them to the certificate unchanged. Only the C implementation of the checker is n
 | `exp`, `atan` | `[down lo, up hi]` with realfp's `iv64_dir_*` kernels, as `Interval64.exp` / `atan` |
 | `log` | as `KF.logI` (the whole line unless `lo > 0`) and `Interval64.log`, same kernels |
 | `sin`, `cos` | a fast double-precision test that no critical point lies in the box, decided only with a margin (2⁻²⁰ of a period, `|x| ≤ 2²⁰`) larger than its rounding error; otherwise it calls the compiled Lean `Interval64.sin` / `cos` |
-| the others, `atan2` | calls realfp's compiled interval functions (`Tape.unaryFns`) from C |
+| the others, `atan2`, `matan` | calls realfp's compiled interval functions (`Tape.unaryFns`) from C |
 
 The C-versus-spec tests (`RealFPGridExamples/CheckerTests.lean`) compare the two bit for bit on
 3000 random expressions with every function, 20000 intervals near multiples of π/2 (up to
@@ -281,6 +300,135 @@ grid/build/realfp-grid info    # engines and GPU
   checker requires a little-endian host. macOS and native Windows were not tested; WSL is
   supported for the CPU build, and for the CUDA build when the Windows NVIDIA driver exposes
   `/usr/lib/wsl/lib/libcuda.so*`.
+
+### Installing and testing CUDA on Windows 11 (WSL)
+
+The steps above assume that `nvcc` is already installed. This section installs the CUDA toolkit
+inside WSL and checks that `realfp-grid` really uses the GPU. You need it only for the GPU
+engines; realfp and the CPU engines of `realfp-grid` work without CUDA.
+
+**1. Windows: the driver.** The Windows NVIDIA driver already gives WSL access to the GPU.
+**Never install a Linux NVIDIA driver inside WSL**; it can break GPU access there. In
+PowerShell, update WSL and check that it sees the GPU:
+
+```powershell
+wsl --update
+wsl -- nvidia-smi
+```
+
+The second command should list your NVIDIA GPU. If it does not, update the Windows NVIDIA
+driver first.
+
+**2. WSL Ubuntu: compilers and tools.** In the Ubuntu terminal:
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake git curl wget pkg-config
+```
+
+`grid/build.sh` itself needs only a C++17 compiler (`build-essential`); the other packages are
+for downloading and for other builds.
+
+**3. The CUDA toolkit**, from NVIDIA's WSL-Ubuntu repository. This repository installs the
+toolkit only, not a driver:
+
+```bash
+wget https://developer.download.nvidia.com/compute/cuda/repos/wsl-ubuntu/x86_64/cuda-keyring_1.1-1_all.deb
+sudo dpkg -i cuda-keyring_1.1-1_all.deb
+sudo apt update
+sudo apt install -y cuda-toolkit-12-9
+```
+
+The number is the CUDA version (12.9 on our WSL machine with an RTX 5090; the DGX Spark tests
+used CUDA 13.0). Another recent version works too; change `12-9` in the package name. *Alternative, without `sudo`:* put a CUDA
+toolkit in a folder of your own (for example under your home directory) and point the build at
+it with `CUDA=/path/to/cuda` (step 5). `grid/build.sh` looks for
+`nvcc` on `PATH` first, then in `$CUDA/bin`, where `CUDA` defaults to `$CUDA_HOME`, then
+`/usr/local/cuda`.
+
+**4. Paths.** Add to `~/.bashrc`, then open a new terminal (or run `source ~/.bashrc`):
+
+```bash
+export PATH=/usr/local/cuda/bin:$PATH
+```
+
+The `libcuda` gotcha: on WSL the CUDA driver library is in `/usr/lib/wsl/lib`, which linkers do
+not search by default, and it may be only `libcuda.so.1`, which `-lcuda` does not find.
+**`grid/build.sh` handles both by itself**: it searches `/usr/lib/wsl/lib` (then the toolkit
+`lib64`/`lib` and their `stubs`, then the system library directories), links `-l:libcuda.so.1`
+when there is no `libcuda.so`, and records the directory in the executable's rpath, so no
+`LIBRARY_PATH` / `LD_LIBRARY_PATH` setting is needed for `realfp-grid`. (`RFG_CUDA_LIBDIR`
+overrides the search.) The Lean side's opt-in GPU check loads `libcuda.so.1` and `libnvrtc` at
+run time with `dlopen`; for a toolkit outside `/usr/local/cuda`, `REALFP_NVRTC` can name the
+`libnvrtc` library.
+
+**5. Test.**
+
+```bash
+nvcc --version        # the toolkit, e.g. "release 12.9"
+nvidia-smi            # the GPU and the driver
+cd grid
+CUDA=/usr/local/cuda ./build.sh
+```
+
+The build's last line must be `built grid/build/realfp-grid (CPU + CUDA)`. If it says
+`(CPU only)`, `nvcc` was not found (see Troubleshooting below). Then:
+
+```bash
+build/realfp-grid info
+```
+
+With a usable GPU the output lists the GPU engines and the card, for example
+
+```
+realfp-grid 1
+engines: cpu-fp64, gpu-fp32, gpu-fp64
+gpu: NVIDIA GeForce RTX 5090 (… SMs, cc 12.0)
+```
+
+A CPU-only build prints `gpu: not built with CUDA (build.sh without nvcc)` instead.
+
+For a real GPU search, use a problem file of version 1–3 (first line `realfp-grid-problem 1`,
+`2` or `3`), such as the committed Nesbitt example:
+
+```bash
+build/realfp-grid prove tests/data/nesbitt.problem -o /tmp/nesbitt.cert --engine gpu
+```
+
+The `OK:` line names the engine: `engine gpu-fp32` (or `gpu-fp64` with `--engine gpu64`) means
+the GPU ran the search. If there is no usable GPU, this command stops with
+`realfp-grid: no usable GPU (engine gpu)` and exit code 4. **Format-4 problem files are not a
+good test**: for them `--engine gpu` silently uses the breadth-first search on CPU threads when
+there is no GPU (`engine cpu-fp64 (format 4, breadth-first, N threads)`). The tool's
+certificate is untrusted; Lean re-checks it.
+
+*Optional, the toolkit alone:* a minimal CUDA program,
+
+```bash
+printf '#include <cstdio>\n__global__ void hi() { printf("hello from the GPU\\n"); }\nint main() { hi<<<1, 1>>>(); return cudaDeviceSynchronize(); }\n' > /tmp/hi.cu
+nvcc -o /tmp/hi /tmp/hi.cu && /tmp/hi      # hello from the GPU
+```
+
+**GPU architecture.** You do not need to choose one. `grid/build.sh` compiles with
+`-arch="$ARCH"`, and `ARCH` defaults to `native` (the GPU in the machine); the tapes that the
+tool and the Lean GPU check compile at run time with NVRTC target the device's own compute
+capability. Set `ARCH` only to override, e.g. `ARCH=sm_89` (RTX 4080 SUPER) or `ARCH=sm_120`
+(RTX 5090).
+
+**Troubleshooting**
+
+* **A link error about `-lcuda`** (`cannot find -lcuda`, or `grid/build.sh: found nvcc but not
+  libcuda.so or libcuda.so.1`). The build did not see `/usr/lib/wsl/lib`. Update realfp, or
+  rebuild with `RFG_CUDA_LIBDIR=/usr/lib/wsl/lib`.
+* **The build says `(CPU only)`**, or `realfp-grid info` says `not built with CUDA`. `nvcc` was
+  not on `PATH` and not in `$CUDA/bin` when `build.sh` ran. Check `nvcc --version`, fix `PATH`
+  (step 4) or pass `CUDA=/path/to/cuda`, and rebuild. `NOGPU=1 ./build.sh` leaves the GPU out on
+  purpose.
+* **Forgotten WSL password** (`passwd: Authentication token manipulation error` when you try to
+  change it as your own user). Reset it from a root shell, which does not ask for the old
+  password. In PowerShell: `wsl -d Ubuntu -u root` (use your distribution's name from
+  `wsl -l -v`), then in that shell `passwd <user>` (`ls /home` lists the user names) and
+  `exit`. If it still fails, `mount -o remount,rw /` fixes a read-only root file system.
 
 ## Workflow
 
@@ -635,7 +783,7 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
 * **Operations:** `+ − * /`, negation, `√`, natural powers and realfp's built-in elementary
   functions. Registered extension functions (`ext`) are not supported; use `interval`.
 * **Elementary functions in the checker:** `sin` / `cos` outside `|x| ≤ 2²⁰`, or near a critical
-  point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2` go through
+  point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2`, `matan` go through
   compiled Lean code (correct but slower than the C paths for `exp`, `log`, `atan`).
 * **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, conjunctions
   of these, and disjunctions of inequalities (format 4). Strict `<` / `>` goals and disjuncts are
@@ -643,7 +791,7 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
   then closed by `linarith` (`RealFPGridExamples/Strict.lean`).
 * **Format 4:** `realfp-grid` searches it on the CPU (depth first) or on the GPU (breadth
   first: leaf tests on the GPU, monotonicity nodes and their face searches on CPU threads; the
-  same certificate as the depth-first search, `--no-mono` to skip them). `atan2` has no derivative rule, so its disjuncts get natural leaves
+  same certificate as the depth-first search, `--no-mono` to skip them). `atan2` and `matan` have no derivative rule, so their disjuncts get natural leaves
   and no monotonicity nodes (write `π/2 + arctan(·)` where valid).
 * **Method:** bisection (round-robin over variables; format 4 skips degenerate variables),
   plus monotonicity nodes in format 4. Leaves use the natural interval

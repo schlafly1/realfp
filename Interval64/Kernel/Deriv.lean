@@ -51,6 +51,8 @@ def IExpr.diff (i : Nat) : IExpr → IExpr
   | .tan a => .div (a.diff i) (.pow (.cos a) 2)
   | .asin a => .div (a.diff i) (.sqrt (.sub (.rat 1) (.pow a 2)))
   | .acos a => .neg (.div (a.diff i) (.sqrt (.sub (.rat 1) (.pow a 2))))
+  -- no derivative rule (`domOK` is `false`): zeroth-order modes only
+  | .matan _ => .rat 0
   | .ext _ d a => .mul (d.subst a.subst0) (a.diff i)
 
 /-! ### Light algebraic simplification (exact rational constant folding)
@@ -117,6 +119,7 @@ def IExpr.dsimp : IExpr → IExpr
   | .tan a => .tan a.dsimp
   | .asin a => .asin a.dsimp
   | .acos a => .acos a.dsimp
+  | .matan a => .matan a.dsimp
   | .ext k d a => .ext k d a.dsimp
   | e => e
 
@@ -157,6 +160,7 @@ def domOK (env : List KI) : IExpr → Bool
   | .tan a => domOK env a && nzK (evalK env (.cos a))
   | .asin a => domOK env a && posK (evalK env (.sub (.rat 1) (.pow a 2)))
   | .acos a => domOK env a && posK (evalK env (.sub (.rat 1) (.pow a 2)))
+  | .matan _ => false
   | .ext k d a => domOK env a && extDomK k (evalK env a) && decide (d = (ExtTbl.get k).deriv)
 
 /-- Finite float bit pattern. -/

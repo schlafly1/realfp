@@ -81,4 +81,55 @@ def longSum : IExpr :=
 #eval discard <| runG "long second-order tape" [⟨longSum, true, 2435/100, 2⟩] false
   [(0, 1), (0, 1), (0, 1)] 8
 
+/-! ### Format 4c (`sr = 1`, the widest split rule)
+
+`runGR`: a certificate searched with `sr = 1`, then the GPU check, the CPU check (`checkGridV`,
+the C checker) and the Lean specification must agree on it, on its hex-digit mutants and with a
+tightened bound; the same certificate read with the rotation (`sr = 0`) must get the same answer
+from all three as well (a widest certificate is in general not a rotation one). -/
+
+def runGR (name : String) (as : List GAtom) (mono : Bool) (bs : List (Rat × Rat))
+    (nm : Nat := 100) : IO Nat := do
+  let env := envOf bs
+  let d := bs.length
+  match searchGridV as mono d env 60 2000000 (sr := 1) with
+  | .error n => throw <| .userError s!"{name}: no certificate ({n} boxes)"
+  | .ok (hex, st) =>
+    unless checkGridVSpec as d 0 hex none env 1 && gpuCheckV as d 0 hex none env 1 &&
+        checkGridV as d 0 hex none env 1 do
+      throw <| .userError s!"{name}: widest certificate rejected"
+    let r0 := checkGridVSpec as d 0 hex none env 0
+    unless r0 == gpuCheckV as d 0 hex none env 0 && r0 == checkGridV as d 0 hex none env 0 do
+      throw <| .userError s!"{name}: sr = 0 reading disagrees"
+    unless !gpuCheckV as d 0 hex none env 2 do throw <| .userError s!"{name}: sr = 2 accepted"
+    let cs := hex.toList.toArray
+    let mut bad := 0
+    let mut rej := 0
+    let step := max 1 (cs.size / nm)
+    let mut k := 0
+    while k < cs.size do
+      for v in ['0', '3', '8', 'f'] do
+        let h := String.ofList (cs.set! k v).toList
+        let a := checkGridVSpec as d 0 h none env 1
+        if a != gpuCheckV as d 0 h none env 1 || a != checkGridV as d 0 h none env 1 then
+          bad := bad + 1
+        if !a then rej := rej + 1
+      k := k + step
+    let tight := as.map fun a => { a with c := if a.upper then a.c - 1 else a.c + 1 }
+    if gpuCheckV tight d 0 hex none env 1 || checkGridV tight d 0 hex none env 1 then
+      throw <| .userError s!"{name}: wrong bound accepted"
+    if bad > 0 then throw <| .userError s!"{name}: {bad} disagreements"
+    IO.println s!"{name} (widest): {hex.length} hex, {st.leaves} leaves ({st.cen} centred, {st.mono} mono), sr = 0 reading {r0}, mutants rejected {rej}"
+    return hex.length
+
+-- a skewed box (x ∈ [0, 4], y ∈ [0, 1]: the widest rule and the rotation differ)
+#eval discard <| runGR "atan(xy/4-x²/16)" [⟨.atan (.sub (.mul (.mul (.rat (1/4)) x) y)
+    (.mul (.rat (1/16)) (.mul x x))), true, 2456/10000, 1⟩] false [(0, 4), (0, 1)]
+#eval discard <| runGR "exp r² ≥ 1.28 ∨ atan r² ≤ 0.47" [⟨.exp r2, false, 128/100, 1⟩, ⟨.atan r2, true, 47/100, 1⟩]
+  true [(-1, 1), (-1, 1)]
+#eval do
+  let n ← runGR "atan 3D tight, skewed" [⟨.atan (.add (.sub (.mul (.rat (1/4)) (.mul x y)) (.mul (.rat (1/16)) (.mul x x)))
+      (.sub (.mul y z) (.mul z z))), true, 46465/100000, 0⟩] false [(0, 4), (0, 1), (0, 1)] 40
+  unless n ≥ 4096 do throw <| IO.userError s!"atan 3D tight, skewed: {n} hex digits, threaded path not reached"
+
 end RealFP.Grid.GpuTests

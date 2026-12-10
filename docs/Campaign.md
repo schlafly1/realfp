@@ -135,7 +135,7 @@ Directory layout:
 | `problem.problem` | the problem (and `problem.problem.lean.txt`, its Lean source, if the export wrote one) |
 | `LOCK` | `flock` of the single writer (`run`, `init`, `manifest`); released when the process dies |
 | `journal.jsonl` | one CRC'd JSON line per finished chunk (pass, index, path, SHA-256, counts, time, host): informational |
-| `pass<p>/<index>.chunk` | the chunk files, sealed, with `.sha256` sidecars |
+| `pass<p>/<index>.chunk` (index zero-padded to 8 digits) | the chunk files, sealed, with `.sha256` sidecars |
 | `bad/` | chunk files that failed validation, **moved** there (never deleted) and run again |
 | `manifest.tsv`, `MANIFEST.sha256` | written by `campaign manifest` when complete |
 
@@ -144,6 +144,9 @@ chunk file of the pass (seal, sidecar, fingerprint, root path and box, structure
 and runs only the missing or invalid ones. A `kill -9` at any point (also between a chunk file
 and its sidecar) loses at most the chunks in progress. The totals that `status` and `check`
 print are recomputed from the files by decoding, never read from the journal.
+
+The format-4 trees inside a chunk are specified in [CertificateFormats.md](CertificateFormats.md#2-grid-formats-1–4),
+the whole campaign layout in [its §3](CertificateFormats.md#3-campaign-files).
 
 **Chunk file** (format 4 container, sealed):
 
@@ -200,6 +203,16 @@ The Lean side (`RealFPGridNative/Campaign.lean`, `RealFPGrid/Pass.lean`,
 
 `RealFPGridExamples/CampaignDemo.lean` is a small example end to end (3 passes, 16 chunks, 14
 sub-certificates in 4 group files, `RealFPGridExamples/Campaign/`).
+
+**Format 4c campaigns** (`docs/CertificateFormats.md` §2.6a). A problem
+with the line `splitrule widest` (`interval_grid (split := widest) (export := …)`) gives a
+campaign whose chunk paths, chunk trees and job sub-certificates all use the widest split rule
+(`rfg_split_var`; `path_box`, the search and `verify` agree). `campaign_lean.py` then reads the
+trees with the same rule and writes `ls.all (leafOKR as d 1)` and `proveCampaignR as bs d 1`
+(`RealFPGrid/Campaign.lean`: `leafOKR_sound`, `campaign_soundR`; the chunk trees carry explicit
+splits, so only the job checks depend on the rule). `campaign_chain_check.py` follows the rule
+too. Without the line every file is as before. Example: `rosen_widest` in
+`RealFPGridExamples/CampaignDemo.lean` (`RealFPGridExamples/CampaignW/`, 2 passes).
 
 Cost: the kernel's `rfl` for `chain` replays every split of every chunk tree; on the box this
 took about 23 s for 3920 chunks (4237 sub-certificates, `lse6` with tiny caps). Group files

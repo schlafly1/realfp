@@ -314,7 +314,12 @@ typedef struct {
   const uint32_t *code; uint32_t n;         /* tape */
   const double *k; size_t nk;               /* constants (lo, hi pairs) */
   int upper; uint64_t c;                    /* goal: gLe c (upper) or gGe c */
-  uint32_t d;
+  uint32_t d;                               /* variables of the box (env.length) */
+  uint32_t ds;                              /* split variables (the `d` of splitVar / decV):
+                                               format 4 may have d > ds, the variables ds..d-1
+                                               being parameters that are never split; else = d */
+  uint32_t sr;                              /* format 4 split rule (`splitVarR`): 0 splitVar,
+                                               1 splitVarW (format 4c, the widest variable) */
   const uint8_t *s; size_t slen;            /* hex string */
   size_t pos;                               /* next bit */
   lean_object *fns, *atan2fn;               /* Tape.unaryFns, Tape.atan2Fn (borrowed) */
@@ -747,7 +752,7 @@ static uint8_t check_common(b_lean_obj_arg code, b_lean_obj_arg consts, uint8_t 
     }
   }
   S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
-  S.upper = upper != 0; S.c = c; S.d = d;
+  S.upper = upper != 0; S.c = c; S.d = d; S.ds = d; S.sr = 0;
   S.s = (const uint8_t *)lean_string_cstr(hex);
   S.slen = lean_string_size(hex) - 1;                      /* UTF-8 bytes without the NUL */
   const double *bx = lean_float_array_cptr(box);
@@ -1067,11 +1072,26 @@ static inline uint32_t read_bits(st_t *S, uint32_t w) {
   return v;
 }
 
-/* splitVar d l env: first i in the cyclic order from l % d with lo < hi, else l % d */
+/* splitVar d l env (d = S->ds, the split variables): first i in the cyclic order from l % d with
+   lo < hi, else l % d */
 static inline uint32_t split_var(const st_t *S, uint32_t l) {
-  uint32_t i0 = l % S->d;
-  for (uint32_t t = 0; t < S->d; t++) {
-    uint32_t i = (i0 + t) % S->d;
+  uint32_t i0 = l % S->ds;
+  if (S->sr == 1) {
+    /* splitVarW (format 4c): the largest binary64 width hi - lo among lo < hi, ties (and NaN
+       widths, never greater) to the first in the cyclic order from l % ds */
+    int have = 0; uint32_t best = i0; double bw = 0;
+    for (uint32_t t = 0; t < S->ds; t++) {
+      uint32_t i = (i0 + t) % S->ds;
+      if (S->env[i].lo < S->env[i].hi) {
+        double w = S->env[i].hi - S->env[i].lo;
+        if (!have) { have = 1; best = i; bw = w; }
+        else if (bw < w) { best = i; bw = w; }
+      }
+    }
+    return best;
+  }
+  for (uint32_t t = 0; t < S->ds; t++) {
+    uint32_t i = (i0 + t) % S->ds;
     if (S->env[i].lo < S->env[i].hi) return i;
   }
   return i0;
@@ -1128,7 +1148,7 @@ static int walkV(st_t *S, uint32_t l, int act) {
   }
   uint32_t i = read_bits(S, S->wd);                           /* mono */
   int inc = bit_at(S, S->pos); S->pos++;
-  if (j >= S->natoms || i >= S->d) return 0;                 /* decodes to `bad` */
+  if (j >= S->natoms || i >= S->ds) return 0;                /* decodes to `bad` (i < d of decV) */
   sel_atom(S, j);
   iv save = S->env[i];
   double pt = (inc == S->upper) ? save.hi : save.lo;          /* monoPt */
@@ -1172,7 +1192,7 @@ static int topV(st_t *S, uint32_t l, uint32_t cut, int act, tasks_t *T) {
     uint32_t i = read_bits(S, S->wd);
     int inc = bit_at(S, S->pos); S->pos++;
     (void)p0;
-    if (j >= S->natoms || i >= S->d) return 0;
+    if (j >= S->natoms || i >= S->ds) return 0;
     sel_atom(S, j);
     iv save = S->env[i];
     double pt = (inc == S->upper) ? save.hi : save.lo;
@@ -1239,7 +1259,18 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
   size_t na = lean_array_size(codes);
   if (na == 0 || na > 64 || lean_array_size(kss) != na || lean_array_size(outss) != na ||
       lean_array_size(condss) != na || lean_sarray_size(meta) != 20 * na) return 0;
-  if (d == 0 || d > RFG_MAXD || lean_sarray_size(box) != 2 * (size_t)d) return 0;
+  /* d: the split variables (checkGridV's d); nv = env.length >= d: the box's variables, the last
+     nv - d of them parameters (never split: decV only splits among the first d) */
+  /* bits 8..: the split rule (`checkGridVImpl` / `gpuCheckV` pass d + 256 * sr, sr <= 1: 0 the
+     rotation, 1 format 4c, the widest variable). The certificate walk (split_var, per box) is the
+     same on the CPU and GPU paths; the GPU only evaluates leaves */
+  const uint32_t sr = d >> 8;
+  d &= 255u;
+  if (sr > 1) return 0;
+  size_t bsz = lean_sarray_size(box);
+  if (bsz % 2 != 0) return 0;
+  const uint32_t nv = (uint32_t)(bsz / 2);
+  if (d == 0 || nv > RFG_MAXD || nv < d) return 0;
   if (l0 >= (1u << 20) || act > na) return 0;
   const uint32_t *M = (const uint32_t *)lean_sarray_cptr(meta);
   int anyq2 = 0;
@@ -1264,7 +1295,7 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
       if (op == 9 && b >= lean_array_size(fns)) return 0;
     }
     b_lean_obj_arg outs = lean_array_get_core(outss, a);
-    size_t no = q2 ? 1 + (size_t)d + (size_t)d * d : (size_t)d + 1;
+    size_t no = q2 ? 1 + (size_t)nv + (size_t)nv * nv : (size_t)nv + 1;
     if (lean_sarray_size(outs) != 4 * no) return 0;
     X->outs = (const uint32_t *)lean_sarray_cptr(outs);
     for (size_t j = 0; j < no; j++) if (X->outs[j] >= X->n) return 0;
@@ -1295,24 +1326,24 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
   if (!(S.reg = reg_buf(S.nreg))) return 0;
   S.wk = wOf((uint32_t)na); S.wd = wOf(d);
   S.fns = (lean_object *)fns; S.atan2fn = (lean_object *)atan2fn;
-  S.d = d;
+  S.d = nv; S.ds = d; S.sr = sr;
   S.s = (const uint8_t *)lean_string_cstr(hex);
   S.slen = lean_string_size(hex) - 1;
   const double *bx = lean_float_array_cptr(box);
-  for (uint32_t j = 0; j < d; j++) { S.env[j].lo = bx[2 * j]; S.env[j].hi = bx[2 * j + 1]; }
+  for (uint32_t j = 0; j < nv; j++) { S.env[j].lo = bx[2 * j]; S.env[j].hi = bx[2 * j + 1]; }
   S.pos = 0;
   for (size_t a = 0; a < na; a++) for (uint32_t i = 0; i < RFG_MAXD; i++) A[a].cenReg[i] = NULL;
   int nopr = !gpu && getenv("RFG_NOPRUNE") != NULL;        /* tuning / A-B testing only */
   if (!nopr)
     for (size_t a = 0; a < na; a++)
-      if (!cen_lists(&A[a], d)) { cen_free(A, na, d); return 0; }
+      if (!cen_lists(&A[a], nv)) { cen_free(A, na, nv); return 0; }
   sel_atom(&S, 0);
   int a0 = act == 0 ? -1 : (int)(act - 1);
   int nt = n_threads();
   int prof = getenv("RFG_PROFILE") != NULL;
   gctx_t GC;
   if (gpu) {
-    S.gc = gpu_setup(&GC, A, na, d, prof) ? &GC : NULL;
+    S.gc = gpu_setup(&GC, A, na, nv, prof) ? &GC : NULL;
     if (S.gc && !(S.gb = gb_new(&GC))) { gpu_teardown(&GC); S.gc = NULL; }
   }
   double t0 = 0;
@@ -1382,7 +1413,7 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
     gpu_teardown(&GC); S.gc = NULL;
   }
   free(T.t);
-  cen_free(A, na, d);
+  cen_free(A, na, nv);
   return (uint8_t)ok;
 }
 

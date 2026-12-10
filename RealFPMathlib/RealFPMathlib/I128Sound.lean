@@ -208,6 +208,7 @@ theorem evalD_sound {xs : List ℝ} {env : List I}
   | tan a iha => exact lift1_mem (.tan (.var 0)) iha
   | asin a iha => exact lift1_mem (.asin (.var 0)) iha
   | acos a iha => exact lift1_mem (.acos (.var 0)) iha
+  | matan a iha => exact lift1_mem (.matan (.var 0)) iha
   | ext k d a _ iha => exact lift1_mem (.ext k d (.var 0)) iha
 
 /-! ### Bisection -/

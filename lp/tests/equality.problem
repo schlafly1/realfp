@@ -1,0 +1,6 @@
+realfp-lp-problem 1
+# x + y = 3, x - y = 1  |-  x <= 2  (free multipliers)
+vars 2
+row eq 3 0:1 1:1
+row eq 1 0:1 1:-1
+goal le 2 0:1
