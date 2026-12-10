@@ -149,9 +149,10 @@ def atanN (n : Nat) : IExpr :=
 
 def boxN (n : Nat) : List (Rat × Rat) := [(-1, 1), (-1, 1)] ++ List.replicate (n - 2) (0, 1/100)
 
--- 18 and 32 variables (GPU limit 16): atan(r²) + small ≥ 0.3 ∨ ≤ 0.8
-#eval discard <| runG "18 vars (CPU fallback)" [⟨atanN 18, false, 3/10, 1⟩, ⟨atanN 18, true, 79/100, 1⟩] true (boxN 18) 60
-#eval discard <| runG "32 vars (CPU fallback)" [⟨atanN 32, false, 3/10, 0⟩, ⟨atanN 32, true, 79/100, 1⟩] false (boxN 32) 60
+-- 18 and 32 variables (GPU limit 16), widest split rule (the rotation would split all variables):
+-- atan(r²) + small ≥ 0.3 ∨ ≤ 0.79
+#eval discard <| runGR "18 vars (CPU fallback)" [⟨atanN 18, false, 3/10, 1⟩, ⟨atanN 18, true, 79/100, 1⟩] true (boxN 18) 60
+#eval discard <| runGR "32 vars (CPU fallback)" [⟨atanN 32, false, 3/10, 0⟩, ⟨atanN 32, true, 79/100, 1⟩] false (boxN 32) 60
 
 /-- `k` cells covering `[0,1]`: atom `j` is `(x − (2j+1)/2k)² ≤ w` -/
 def cellAtoms (k : Nat) (w : Rat) : List GAtom :=
