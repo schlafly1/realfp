@@ -6,6 +6,20 @@ between minor versions.
 
 ## Unreleased
 
+- **Gram-matrix SOS certificates and lower bounds** ([docs/SOS.md](docs/SOS.md#gram-certificates)).
+  `realfp-sos-gram 1`: per block a basis (polynomials) and a rational symmetric Gram matrix,
+  mixed freely with the explicit squares of `realfp-sos-cert 1`. `RealFPSOSGram` (precompiled:
+  `GramBlock`, `GCert`, `parseGCert?`, `GCert.checkText` / `checkPosText`): exact identity over
+  `ℚ`, `Q ≻ 0` by interval Cholesky (`Interval64.Mat.isPD`). Soundness `GramBlock.eval_nonneg`,
+  `GCert.nonneg_text`, `GCert.pos_text` (`SOS/Gram.lean`, standard axioms).
+  `realfp_sos (float := true)` (tool `--gram`, `native_decide`); a `realfp-sos-gram` certificate
+  given by `(cert := …)` is recognised. Tool: `--gram` (Peyrl–Parrilo projection, no `LDLᵀ`),
+  `--lower [--digits]` (best `γ` with `p - γ` SOS, rounded down). Python `realfp.SOS` (with
+  `.prove()`, `SOS.lower_bound`), `realfp.sos_lower_bound`, `prove_sos(..., gram=True)`; CLI
+  `realfp sos --gram`, `--lower`. Examples `Examples/SOSGram.lean` (lower bounds globally and
+  on a box, Motzkin, AM–GM, Schur, Cauchy–Schwarz, Hurwitz; a dense `35 × 35` block: 40 ms,
+  5.5 kB vs 44 kB / 0.5 s native for the exact certificate), tests `Tests/SOSGramTest.lean`,
+  `python/tests/test_sos_gram.py`; `sos/test_tool.sh` runs every problem in both modes.
 - **Multi-block SDPs** ([docs/SDP.md](docs/SDP.md#multi-block-sdps)). `RatBSDP` (block sizes,
   entries `(k, p, q, v)`), `parseB` (`blocks` line, `k:p:q:v`; single-block files read as one
   block), `ofSDP`, `maxcutBlocks`; semantics `RatBSDP.Mat` / `feasible` / `objVal`

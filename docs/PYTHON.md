@@ -303,6 +303,18 @@ The tool is found via `$REALFP_SOS`, `realfp-sos` on `PATH`, or `sos/realfp_sos.
 `native=True` checks with `native_decide`; `args="--mult 1 --products 3"` passes options to the tool.
 Only polynomials are accepted (the translator refuses `sin`, `sqrt`, … here).
 
+```python
+r = realfp.SOS("2*x*y < x**2 + y**2 + 1", gram=True).prove()    # Gram certificate, native_decide
+r = realfp.SOS.lower_bound("x**4 - 3*x**2 + 1")                 # proves -125001/100000 <= p
+r.extra["lower"]                                                # Fraction(-125001, 100000)
+r = realfp.SOS.lower_bound("x**3 - 3*x", ["x >= 0", "x <= 2"], digits=4)   # on a box
+```
+
+`gram=True` asks the tool for a Gram-matrix certificate (`realfp-sos-gram 1`: Lean checks the
+identity exactly and `Q ≻ 0` by interval Cholesky, by `native_decide`, `trust == "native"`).
+`lower_bound` maximises `γ` with `p − γ` SOS, rounds it down to `digits` significant digits and
+proves `γ ≤ p`. CLI: `realfp sos GOAL --gram`, `realfp sos EXPR --lower [--digits 6]`.
+
 ### Linear and semidefinite programs ([LP](LP.md), [SDP](SDP.md))
 
 ```python

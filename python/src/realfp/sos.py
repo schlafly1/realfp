@@ -8,6 +8,11 @@ Flow (two Lean runs, so the variable/constraint numbering is always the tactic's
 2. the search tool turns it into a text certificate (exact rationals);
 3. a Lean file with the certificate inline is checked; ``Result.proved`` is that run.
 
+With ``gram=True`` the tool writes a Gram-matrix certificate (``realfp-sos-gram 1``: basis and
+rational Gram matrix per block); Lean still checks the coefficient identity exactly, and checks
+``Q > 0`` by interval Cholesky, all under ``native_decide`` (``trust == "native"``).
+``SOS.lower_bound`` finds (and proves) the best rational lower bound of a polynomial.
+
 The certificate is also returned in ``Result.extra["certificate"]``; the search tool is
 untrusted and its output only ever reaches Lean as text to be checked.
 """
@@ -18,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 from typing import List, Optional, Sequence
 
@@ -76,7 +82,7 @@ def _variables(goal: str, hyps: Sequence[str]) -> List[str]:
 
 def sos(goal: str, hyps: Sequence[str] = (), native: bool = False, args: str = "",
         project: Optional[Project] = None, name: str = "sos", timeout: Optional[float] = None,
-        tool_timeout: Optional[float] = 600) -> Result:
+        tool_timeout: Optional[float] = 600, gram: bool = False, _lower: bool = False) -> Result:
     """Prove a polynomial inequality over the reals with an SOS certificate.
 
     Args:
@@ -85,6 +91,7 @@ def sos(goal: str, hyps: Sequence[str] = (), native: bool = False, args: str = "
         native: check with ``native_decide`` instead of ``decide +kernel`` (faster for big
             certificates; the result is then reported as ``trust == "native"``).
         args: extra options for the search tool (``"--mult 1 --products 3"``, see docs/SOS.md).
+        gram: Gram-matrix certificate (float PSD check, ``native_decide``; see the module doc).
 
     If no certificate is found (or it does not check) ``Result.proved`` is False and the reason
     says which.
@@ -104,7 +111,9 @@ def sos(goal: str, hyps: Sequence[str] = (), native: bool = False, args: str = "
         if not prob.is_file():
             raise RealfpError("Lean did not write the SOS problem file (is the goal polynomial and "
                               "well-formed?)")
-        cmd = tool + [str(prob), "-o", str(cert)] + (args.split() if args else [])
+        extra = (args.split() if args else []) + (["--gram"] if gram else []) + \
+            (["--lower"] if _lower else [])
+        cmd = tool + [str(prob), "-o", str(cert)] + extra
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=tool_timeout)
         if p.returncode != 0 or not cert.is_file():
             r = Result(proved=False, reason="the SOS search tool found no certificate: "
@@ -113,6 +122,16 @@ def sos(goal: str, hyps: Sequence[str] = (), native: bool = False, args: str = "
             r.statement = goal
             return r
         text = cert.read_text(encoding="utf-8")
+    lower = None
+    for ln in text.splitlines():
+        if ln.startswith("# lower "):
+            lower = Fraction(ln.split()[2])
+    if _lower:
+        if lower is None:
+            raise RealfpError("the SOS tool did not report a lower bound")
+        goal = f"{_frac_str(lower)} <= {goal.split('<=', 1)[1].strip()}"
+    if text.startswith("realfp-sos-gram"):
+        native = True
     nat = " (native := true)" if native else ""
     cert_opt = f"(cert := {lean_string(text.strip() + chr(10))})"
     src2 = "import RealFPMathlib\n\n" + f"namespace RealfpGen.{ns}\n\n" + _theorem(
@@ -122,4 +141,49 @@ def sos(goal: str, hyps: Sequence[str] = (), native: bool = False, args: str = "
     r = f.prove(proj, timeout)
     r.statement = f.statement
     r.extra["certificate"] = text
+    if lower is not None:
+        r.extra["lower"] = lower
     return r
+
+
+def _frac_str(q: Fraction) -> str:
+    return str(q.numerator) if q.denominator == 1 else f"({q.numerator})/{q.denominator}"
+
+
+def lower_bound(expr: str, hyps: Sequence[str] = (), gram: bool = False, digits: int = 6,
+                args: str = "", project: Optional[Project] = None, name: str = "sos_lower",
+                timeout: Optional[float] = None, tool_timeout: Optional[float] = 600) -> Result:
+    """Best rational lower bound ``g`` (``digits`` significant digits, rounded down) with
+    ``g <= expr`` provable by an SOS certificate under the hypotheses (multiplier 1).
+    ``Result.extra["lower"]`` is ``g`` (a ``Fraction``); ``Result.statement`` the proved claim."""
+    a = (args + f" --digits {digits}").strip()
+    return sos(f"0 <= {expr}", hyps, args=a, project=project, name=name, timeout=timeout,
+               tool_timeout=tool_timeout, gram=gram, _lower=True)
+
+
+class SOS:
+    """A polynomial inequality to prove by a sum-of-squares certificate.
+
+    >>> SOS("2*x*y <= x**2 + y**2").prove().proved            # doctest: +SKIP
+    >>> SOS.lower_bound("x**4 - 3*x**2 + 1").extra["lower"]   # doctest: +SKIP
+    Fraction(-125001, 100000)
+
+    ``hyps`` are polynomial constraints (``"x >= 0"``, ``"1 - x**2 >= 0"``; boxes ``"x >= -1"``,
+    ``"x <= 1"``); ``gram=True`` asks for a Gram-matrix certificate (float PSD check,
+    ``native_decide``), else the exact ``L D L^T`` certificate (``decide +kernel`` unless
+    ``native``).
+    """
+
+    def __init__(self, goal: str, hyps: Sequence[str] = (), gram: bool = False,
+                 native: bool = False, args: str = "", name: str = "sos"):
+        self.goal, self.hyps, self.gram, self.native = goal, list(hyps), gram, native
+        self.args, self.name = args, name
+
+    def prove(self, project: Optional[Project] = None, timeout: Optional[float] = None,
+              tool_timeout: Optional[float] = 600) -> Result:
+        return sos(self.goal, self.hyps, native=self.native, args=self.args, project=project,
+                   name=self.name, timeout=timeout, tool_timeout=tool_timeout, gram=self.gram)
+
+    @staticmethod
+    def lower_bound(expr: str, hyps: Sequence[str] = (), **kw) -> Result:
+        return lower_bound(expr, hyps, **kw)

@@ -21,8 +21,15 @@ The certificate (untrusted) comes from
 
 The certificate is checked by `decide +kernel` (default: only Lean's kernel is trusted) or, with
 `(native := true)`, by `native_decide` (faster for big certificates; trusts the compiler).
+
+`(float := true)`: ask the tool for a **Gram-matrix** certificate (`realfp-sos-gram 1`: basis
+and rational Gram matrix per block, no exact `LDLᵀ`); the identity is still exact over `ℚ`, and
+`Q ≻ 0` is checked by interval Cholesky, all by `native_decide`. A `realfp-sos-gram 1`
+certificate given with `(cert := …)` is always checked this way. Scales to bigger Gram
+matrices; needs `Q` positive definite (not just semidefinite).
 -/
 import RealFPMathlib.SOS.Basic
+import RealFPMathlib.SOS.Gram
 import Mathlib.Tactic.NormNum.Core
 import Mathlib.Order.Interval.Set.Defs
 
@@ -43,6 +50,18 @@ theorem lt_of_cert (c : Cert) (p : PExpr) (gs : List PExpr) (env : ℕ → ℝ)
     (hc : c.check p gs = true) (heps : decide (0 < c.eps) = true)
     (hg : ∀ g ∈ gs, 0 ≤ g.eval env) {a b : ℝ} (he : p.eval env = b - a) : a < b := by
   have := c.pos p gs hc (of_decide_eq_true heps) env hg
+  rw [he] at this; linarith
+
+theorem le_of_gcert (s : String) (p : PExpr) (gs : List PExpr) (env : ℕ → ℝ)
+    (hc : GCert.checkText s p gs = true) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) {a b : ℝ}
+    (he : p.eval env = b - a) : a ≤ b := by
+  have := GCert.nonneg_text s p gs hc env hg
+  rw [he] at this; linarith
+
+theorem lt_of_gcert (s : String) (p : PExpr) (gs : List PExpr) (env : ℕ → ℝ)
+    (hc : GCert.checkPosText s p gs = true) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) {a b : ℝ}
+    (he : p.eval env = b - a) : a < b := by
+  have := GCert.pos_text s p gs hc env hg
   rw [he] at this; linarith
 
 theorem all_nil (env : ℕ → ℝ) : ∀ g ∈ ([] : List PExpr), 0 ≤ g.eval env := by simp
@@ -230,6 +249,7 @@ structure SCfg where
   native : Bool := false
   export? : Option String := none
   timing : Bool := false
+  float : Bool := false
 
 def parseOpts (opts : Array (TSyntax `sosOpt)) : TacticM SCfg := do
   let mut c : SCfg := {}
@@ -242,6 +262,8 @@ def parseOpts (opts : Array (TSyntax `sosOpt)) : TacticM SCfg := do
     | `(sosOpt| (native := true)) => c := { c with native := true }
     | `(sosOpt| (native := false)) => c := { c with native := false }
     | `(sosOpt| (timing := true)) => c := { c with timing := true }
+    | `(sosOpt| (float := true)) => c := { c with float := true }
+    | `(sosOpt| (float := false)) => c := { c with float := false }
     | _ => throwErrorAt o "realfp_sos: unknown option"
   return c
 
@@ -276,6 +298,62 @@ partial def constraintsOf (h ty : Expr) : MetaM (List (Expr × Expr)) := do
 def proveBy (goal : MVarId) (tac : Syntax) : TacticM Unit := do
   let gs ← Tactic.run goal (evalTactic tac)
   unless gs.isEmpty do throwError "realfp_sos: could not prove {goal}"
+
+def evalTacE : TacticM Syntax :=
+  `(tactic| (simp only [PExpr.eval, envOf, List.getD_cons_zero,
+      List.getD_cons_succ]; try push_cast; try ring))
+
+/-- The constraint hypotheses `∀ g ∈ gs, 0 ≤ g.eval env`. -/
+def hypsProof (env : Expr) (gs : Array (PExpr × Expr × Expr)) : TacticM Expr := do
+  let evalTac ← evalTacE
+  let mut hg := mkApp (mkConst ``all_nil) env
+  for (g, t, pf) in gs.reverse do
+    let heTy ← mkEq (mkApp2 (mkConst ``PExpr.eval) env g.toE) t
+    let he ← mkFreshExprMVar heTy
+    proveBy he.mvarId! evalTac
+    hg ← mkAppM ``all_cons #[he, pf, hg]
+  return hg
+
+/-- Gram-matrix certificates (`realfp-sos-gram 1`), checked by `native_decide`. -/
+def gramCore (cfg : SCfg) (goal : MVarId) (a b : Expr) (strict : Bool)
+    (atoms : IO.Ref (Array Expr)) (p : PExpr) (gs : Array (PExpr × Expr × Expr))
+    (certTxt : String) (fromTool : Bool) : TacticM Unit := do
+  let gsP := gs.toList.map (·.1)
+  let some c := parseGCert? certTxt | throwError "realfp_sos: bad realfp-sos-gram certificate"
+  if strict && !(decide (0 < c.base.eps)) then
+    throwError "realfp_sos: the goal is strict but the certificate has eps = {c.base.eps} (need > 0)"
+  unless c.base.signsOk do throwError "realfp_sos: a sign in the certificate is wrong"
+  for (blk, k) in c.grams.zipIdx do
+    unless blk.psdF do
+      throwError "realfp_sos: Gram block {k} ({blk.r}×{blk.r}) is not proved positive definite \
+        (interval Cholesky failed; the matrix may be singular — use the exact certificate)"
+  unless (c.residual p.toPoly (gsP.map PExpr.toPoly)).all (fun t => t.2 == 0) do
+    throwError "realfp_sos: the certificate does not check (q·p ≠ eps + Σ g σ)"
+  if fromTool then
+    let txt := (certTxt.splitOn "\n").filter (· ≠ "")
+    logInfo m!"realfp_sos: Gram certificate from realfp-sos ({c.grams.map (·.r)} Gram blocks). \
+      To check it without the tool:\n  realfp_sos (cert := \"{"\n".intercalate txt}\")"
+  let env := mkApp (mkConst ``envOf) (listE (mkConst ``Real) (← atoms.get).toList)
+  let pE := p.toE
+  let gsE := listE (mkConst ``PExpr) (gs.toList.map (·.1.toE))
+  let sE := toExpr certTxt
+  let chk := if strict then ``GCert.checkPosText else ``GCert.checkText
+  let hc ← mkFreshExprMVar (← mkEq (mkApp3 (mkConst chk) sE pE gsE) (mkConst ``Bool.true))
+  let t0 ← IO.monoMsNow
+  proveBy hc.mvarId! (← `(tactic| native_decide))
+  let t1 ← IO.monoMsNow
+  let hg ← hypsProof env gs
+  let ba ← mkAppM ``HSub.hSub #[b, a]
+  let he ← mkFreshExprMVar (← mkEq (mkApp2 (mkConst ``PExpr.eval) env pE) ba)
+  proveBy he.mvarId! (← evalTacE)
+  let t2 ← IO.monoMsNow
+  if cfg.timing then
+    logInfo m!"realfp_sos: {(← Term.getDeclName?).getD .anonymous}: Gram check {t1 - t0} ms, \
+      polynomial identities {t2 - t1} ms"
+  let pf ← mkAppOptM (if strict then ``lt_of_gcert else ``le_of_gcert)
+    #[sE, pE, gsE, env, hc, hg, a, b, he]
+  goal.assign pf
+  replaceMainGoal []
 
 def sosCore (cfg : SCfg) (hyps : Option (Array Term)) : TacticM Unit := do
   evalTactic (← `(tactic| intros))
@@ -323,18 +401,24 @@ def sosCore (cfg : SCfg) (hyps : Option (Array Term)) : TacticM Unit := do
     IO.FS.writeFile (← relPath f) probTxt
     throwError "realfp_sos: problem written to {f} ({n} variables, {gs.size} constraints)"
   -- certificate
+  let toolArgs := if cfg.float && !cfg.args.contains "--gram" then cfg.args.push "--gram"
+    else cfg.args
   let (certTxt, fromTool) ← match cfg.cert with
     | some s =>
-      if (s.splitOn "realfp-sos-cert").length > 1 then pure (s, false)
+      if (s.splitOn "realfp-sos-cert").length > 1 || (s.splitOn "realfp-sos-gram").length > 1 then
+        pure (s, false)
       else do
         let f ← relPath s
         if ← f.pathExists then pure (← IO.FS.readFile f, false)
         else
-          let t ← runTool probTxt cfg.args
+          let t ← runTool probTxt toolArgs
           IO.FS.writeFile f t
           logInfo m!"realfp_sos: certificate written to {s}"
           pure (t, false)
-    | none => pure (← runTool probTxt cfg.args, true)
+    | none => pure (← runTool probTxt toolArgs, true)
+  if (certTxt.splitOn "realfp-sos-gram").length > 1 then
+    gramCore cfg goal a b strict atoms p gs certTxt fromTool
+    return
   let cert ← match parseCert certTxt with
     | .ok c => pure c
     | .error e => throwError "realfp_sos: bad certificate: {e}"

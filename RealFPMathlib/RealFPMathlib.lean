@@ -79,6 +79,7 @@ import RealFPMathlib.Extensions.Arsinh
 import RealFPMathlib.Extensions.Artanh
 import RealFPMathlib.Extensions.Sinc
 import RealFPMathlib.Kernel
+import RealFPMathlib.SOS.Gram
 import RealFPMathlib.SOS.Tactic
 import RealFPMathlib.LP.Duality
 import RealFPMathlib.LP.Tactic

@@ -199,6 +199,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     so.add_argument("--hyp", action="append", default=[])
     so.add_argument("--native", action="store_true")
     so.add_argument("--args", default="", help="options for the search tool, e.g. '--mult 1'")
+    so.add_argument("--gram", action="store_true",
+                    help="Gram-matrix certificate (float PSD check by native_decide)")
+    so.add_argument("--lower", action="store_true",
+                    help="GOAL is a polynomial: find and prove its best rational lower bound")
+    so.add_argument("--digits", type=int, default=6, help="--lower: significant digits")
 
     for kind, what in (("lp", "an LP (realfp-lp-data 1 file): binary64 dual certificate"),
                        ("sdp", "an SDP (realfp-sdp-data 1 file, one block or `blocks`): weak-duality certificate")):
@@ -318,7 +323,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             from . import roots as R
             r = R.no_root(args.expr, _domain(args.var), args.value, trust=trust, **popt, **kw)
         elif args.cmd == "sos":
-            r = S.sos(args.goal, args.hyp, native=args.native, args=args.args, **kw)
+            if args.lower:
+                r = S.lower_bound(args.goal, args.hyp, gram=args.gram, digits=args.digits,
+                                  args=args.args, **kw)
+                if "lower" in r.extra and not getattr(args, "json", False):
+                    print("lower bound:", r.extra["lower"])
+            else:
+                r = S.sos(args.goal, args.hyp, native=args.native, args=args.args, gram=args.gram,
+                          **kw)
         else:  # pragma: no cover
             return 2
         return _report(r, args)

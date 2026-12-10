@@ -37,6 +37,7 @@ from .project import Job, Project, RealfpError, Session, find_lake, find_theorem
 from .result import Message, Result
 from .roots import find_root, find_root_system, no_root, root, root_system
 from .sos import sos as prove_sos
+from .sos import SOS, lower_bound as sos_lower_bound
 
 __all__ = [
     "Project", "Session", "Result", "Message", "Job", "RealfpError", "LeanFile", "init",
@@ -46,7 +47,7 @@ __all__ = [
     "root", "root_system", "no_root", "find_root", "find_root_system",
     "solve", "eigenvalues", "pos_def", "singular_values", "least_squares", "stability", "expm",
     "sparse_solve",
-    "prove_sos", "LP", "LPCertificate", "LPPointCertificate", "prove_linear", "SDP", "SDPCertificate", "BlockSDP",
+    "prove_sos", "SOS", "sos_lower_bound", "LP", "LPCertificate", "LPPointCertificate", "prove_linear", "SDP", "SDPCertificate", "BlockSDP",
     "translate", "TranslationError",
     "Precheck", "precheck_bound", "precheck_sum", "precheck_integral", "precheck_linear",
     "precheck_posdef",
