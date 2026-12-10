@@ -11,3 +11,4 @@ __pycache__/
 .*.recheck.lean
 .*.recheck.lean.log
 RealFPMathlib/RealFPGridShowcase/Pilot4c*/
+grid/pilot/sphtri/SphTriPair.lean
