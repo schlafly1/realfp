@@ -31,3 +31,11 @@ example : ∀ x ∈ Set.Icc (0 : ℝ) 4, ∀ y ∈ Set.Icc (0 : ℝ) 1,
   interval_grid (tool := cpu) (param := hm) (split := widest)
 #print axioms annulus_tool
 #print axioms annulus_tool_widest
+-- more than 16 variables (`gridMaxD = 32`): 18 here, the tool and the C checker
+theorem annulus18_tool : ∀ x0 ∈ Set.Icc (-1 : ℝ) 1, ∀ x1 ∈ Set.Icc (-1 : ℝ) 1, ∀ x2 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x3 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x4 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x5 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x6 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x7 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x8 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x9 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x10 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x11 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x12 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x13 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x14 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x15 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x16 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x17 ∈ Set.Icc (0 : ℝ) (1 / 100),
+    1 / 4 ≤ x0 ^ 2 + x1 ^ 2 + (x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17) / 1000 ∨ x0 ^ 2 + x1 ^ 2 + (x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17) / 1000 ≤ 1 / 2 := by
+  interval_grid (tool := cpu) (split := widest)
+-- the same certificate checked by the kernel (`(kernel := true)`, standard axioms only)
+theorem annulus18_kernel : ∀ x0 ∈ Set.Icc (-1 : ℝ) 1, ∀ x1 ∈ Set.Icc (-1 : ℝ) 1, ∀ x2 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x3 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x4 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x5 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x6 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x7 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x8 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x9 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x10 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x11 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x12 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x13 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x14 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x15 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x16 ∈ Set.Icc (0 : ℝ) (1 / 100), ∀ x17 ∈ Set.Icc (0 : ℝ) (1 / 100),
+    1 / 4 ≤ x0 ^ 2 + x1 ^ 2 + (x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17) / 1000 ∨ x0 ^ 2 + x1 ^ 2 + (x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + x11 + x12 + x13 + x14 + x15 + x16 + x17) / 1000 ≤ 1 / 2 := by
+  interval_grid (tool := cpu) (split := widest) (kernel := true)

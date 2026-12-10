@@ -34,7 +34,9 @@ opaque gpuCheckTapeV (codes : @& Array ByteArray) (kss : @& Array FloatArray)
   (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
 
 /-- The GPU check of a format-4 certificate: `checkGridVImpl` with the GPU runtime; `false`
-whenever the C runtime does not apply (no fallback to the Lean specification). `sr`: the split
+whenever the C runtime does not apply (no fallback to the Lean specification). Boxes of more than
+16 variables or problems with more than 64 atoms (up to `gridMaxD` / `gridMaxAtoms`) are accepted
+and checked by the C runtime on the CPU threads: the GPU kernels do not support them. `sr`: the split
 rule, as for `checkGridV` (`0` format 4, `1` format 4c, `splitVarW`; the C code gets
 `d + 256 * sr`). -/
 def gpuCheckV [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
@@ -42,7 +44,7 @@ def gpuCheckV [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Opti
   let a := match act with | none => 0 | some j => j + 1
   match tapesV as env.length with
   | some (cs, ks, os, ds, mt) =>
-      if d ≤ env.length && 0 < d && env.length ≤ 16 && 0 < as.length && as.length ≤ 64 &&
+      if d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length && as.length ≤ gridMaxAtoms &&
           l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 then
         gpuCheckTapeV cs ks os ds mt q2Consts (d + 256 * sr).toUInt32 l0.toUInt32 a.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn

@@ -203,7 +203,7 @@ def checkGridQImpl [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : Str
     (env : List Interval64) : Bool :=
   match tapeQOf e d with
   | some (code, ks, outs, cs, ne) =>
-      if env.length == d && 0 < d && d ≤ 16 && c < 2 ^ 64 && l0 < 2 ^ 20 && ne < 2 ^ 32 then
+      if env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 && ne < 2 ^ 32 then
         checkTapeQExt (u32Bytes code) ⟨ks⟩ (u32Bytes outs) (u32Bytes cs) ne.toUInt32 q2Consts
           (if upper then 1 else 0) c.toUInt64 d.toUInt32 l0.toUInt32 hex (boxFA env)
           Tape.unaryFns Tape.atan2Fn

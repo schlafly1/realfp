@@ -2,6 +2,7 @@ import RealFPGrid.Sound
 import RealFPGrid.TMSound
 import RealFPGrid.TM2Sound
 import RealFPGrid.DisjSound
+import RealFPGrid.Kernel
 import RealFPGrid.Options
 
 /-! # `interval_grid`: many-box proofs with an optional GPU search
@@ -121,6 +122,11 @@ structure GCfg where
   default); no bits are added to the certificate. Format 4 only. Proof `RealFP.Grid.proveVR`, or
   `RealFP.Grid.proveVGpuR` with the GPU check (`check`). -/
   split : Nat := 0
+  /-- `(kernel := true)`: format 4 (or 4c) checked by the **kernel** (`decide +kernel` on
+  `RealFP.Grid.checkVK`, `RealFPGrid/Kernel.lean`) instead of `native_decide`: standard axioms
+  only. The certificate is the same; the tactic decodes it and puts the tree into the proof term,
+  so this is for small trees. No second-order leaves (orders `≤ 1`), no GPU check. -/
+  kernel : Bool := false
 
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
@@ -517,6 +523,9 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       unless ns.length == k && ws.length == k do
         throwError "interval_grid: (orders := \"{s}\") needs {k} numbers (one per disjunct)"
       pure ns.toArray
+  if cfg.kernel && ords.any (· ≥ 2) then
+    throwError "interval_grid (kernel := true): second-order leaves are not available in the \
+      kernel checker; use (orders := …) with every order ≤ 1 (and not (taylor := 2))"
   let mut atoms : Array GAtom := #[]
   for i in [0:k] do
     let (f, c, upper, _) := infos[i]!
@@ -639,6 +648,29 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   if let some cp := certPath? then
     if !how.startsWith "cache" then
       writeSealed cp s!"# realfp-grid certificate v4\n# problem fnv {key}\n# {how}\n{hex}\n"
+  if cfg.kernel then
+    -- (kernel := true): decode natively (untrusted), check the tree in the kernel (`proveVK`)
+    let t := decodeGridV as ds 0 hex none env cfg.split
+    let (nodes, hasQ2) := t.stats
+    if hasQ2 then
+      throwError "interval_grid (kernel := true): the certificate has second-order leaves \
+        (orders ≤ 1 needed; a cached certificate may come from another setting)"
+    let lem := mkAppN (mkConst ``RealFP.Grid.proveVK) #[asLE, bsE, vcertToExpr t]
+    let .forallE _ hT _ _ ← whnfR (← inferType lem) | throwError "interval_grid: internal (lemma)"
+    let hM ← mkFreshExprMVar hT
+    let saved ← getGoals
+    setGoals [hM.mvarId!]
+    try withCurrHeartbeats (evalTactic (← `(tactic| decide +kernel)))
+    catch err => throwError "interval_grid (kernel := true): the kernel check of the decoded tree \
+      ({nodes} nodes) failed: {err.toMessageData}"
+    let t2 ← IO.monoMsNow
+    let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
+    setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
+    trace[interval] "interval_grid (kernel): {d} variable(s), {k} disjunct(s), tree of {nodes} nodes \
+      ({hex.length * 4} bits, {how}, {t1 - t0} ms), kernel check {t2 - t1} ms"
+    let pf := mkAppN lem #[← instantiateMVars hM, xsE, ← instantiateMVars hxsM]
+    closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
+    return
   -- (check := auto): the GPU check for big certificates when a GPU is usable (docs/Flyspeck.md)
   let check ← if cfg.check == `auto then
       (do pure (if hex.length ≥ cfg.gpuMinHex && !cfg.noGpu && (← gpuUsable) then `gpu else `cpu))
@@ -759,6 +791,7 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
     | none => realfp.grid.fast.get opts)
   let check0 := if cfg.check == `default then (if fast then `auto else `cpu) else cfg.check
   let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || cfg.mono == some true || !cfg.params.isEmpty || cfg.split != 0 ||
+    cfg.kernel ||
     (cfg.check != `default && cfg.check != `cpu)
   let ov := match ← IO.getEnv "REALFP_GRID_CHECK" with
     | some v => v
@@ -810,7 +843,7 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
 `(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu | auto)`,
-`(fast := true)`, `(param := x)`, `(split := rotate | widest)`.
+`(fast := true)`, `(param := x)`, `(split := rotate | widest)`, `(kernel := true)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
 
@@ -852,12 +885,13 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
     else if k == `param then
       unless v.isIdent do throwErrorAt o "interval_grid: (param := x) with a variable or constant x"
       cfg := { cfg with params := cfg.params.push v.getId }
+    else if k == `kernel then cfg := { cfg with kernel := v.getId != `false }
     else if k == `split then
       let t := v.getId
       unless [`rotate, `widest].contains t do throwErrorAt o "interval_grid: (split := rotate | widest)"
       cfg := { cfg with split := if t == `widest then 1 else 0 }
     else throwErrorAt o "interval_grid: unknown option {k} (expected cert, tool, depth, maxBoxes, \
-      explore, export, use, taylor, mono, orders, faceCap, par, check, fast, param, split)"
+      explore, export, use, taylor, mono, orders, faceCap, par, check, fast, param, split, kernel)"
   return cfg
 
 @[tactic intervalGridTac] def evalIntervalGrid : Tactic := fun stx => do

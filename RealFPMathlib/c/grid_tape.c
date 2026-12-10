@@ -59,7 +59,15 @@ double iv64_dir_atan_down(double a);
 double iv64_dir_atan_up(double a);
 
 #define RFG_MAXREG 65536   /* = RealFP.Grid.maxTapeLen; the register file is heap-allocated */
-#define RFG_MAXD 16
+/* variables of a box (`RealFP.Grid.gridMaxD` on the Lean side must equal this; a larger box makes
+   every C checker return 0 and the Lean gates use the compiled spec instead). The GPU check has its
+   own limit RFG_GPU_MAXD (grid_gpu.h); gpu_setup falls back to the CPU above it. */
+#ifndef RFG_MAXD
+#define RFG_MAXD 32
+#endif
+/* atoms (disjuncts) of a format-4 problem (`RealFP.Grid.gridMaxAtoms`; was 64). The GPU check keeps
+   64 (its leaf batch stores the atom in 7 bits; gpu_setup falls back to the CPU above it). */
+#define RFG_MAXATOMS 256
 
 typedef struct { double lo, hi; } iv;
 
@@ -1012,6 +1020,11 @@ static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, i
   static int noted = 0;
   memset(G, 0, sizeof *G);
   G->d = d; G->prof = prof;
+  if (d > RFG_GPU_MAXD || na > 64) {                       /* the kernel's arrays, cap[64], 7-bit atom in meta */
+    if (!__atomic_exchange_n(&noted, 1, __ATOMIC_ACQ_REL))
+      fprintf(stderr, "rfg_gpu_check_v: more than %d variables or 64 atoms; checking on the CPU\n", RFG_GPU_MAXD);
+    return 0;
+  }
   const char *v = getenv("RFG_GPU_VERIFY");
   G->verify = v && v[0] && strcmp(v, "0") != 0;
   const char *bc = getenv("RFG_GPU_BATCH");
@@ -1253,11 +1266,11 @@ static uint8_t check_v_common(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_o
                               b_lean_obj_arg hex, b_lean_obj_arg box, b_lean_obj_arg fns,
                               b_lean_obj_arg atan2fn, int gpu) {
   static __thread st_t S;
-  static __thread struct atom_s A[64];
+  static __thread struct atom_s A[RFG_MAXATOMS];
   const uint32_t one = 1;
   if (*(const uint8_t *)&one != 1) return 0;
   size_t na = lean_array_size(codes);
-  if (na == 0 || na > 64 || lean_array_size(kss) != na || lean_array_size(outss) != na ||
+  if (na == 0 || na > RFG_MAXATOMS || lean_array_size(kss) != na || lean_array_size(outss) != na ||
       lean_array_size(condss) != na || lean_sarray_size(meta) != 20 * na) return 0;
   /* d: the split variables (checkGridV's d); nv = env.length >= d: the box's variables, the last
      nv - d of them parameters (never split: decV only splits among the first d) */

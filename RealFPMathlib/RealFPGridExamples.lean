@@ -6,3 +6,4 @@ import RealFPGridExamples.Strict
 import RealFPGridExamples.Abs
 import RealFPGridExamples.Params
 import RealFPGridExamples.SplitWidest
+import RealFPGridExamples.KernelGrid

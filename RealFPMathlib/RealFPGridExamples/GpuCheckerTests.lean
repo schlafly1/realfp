@@ -133,3 +133,33 @@ def runGR (name : String) (as : List GAtom) (mono : Bool) (bs : List (Rat × Rat
   unless n ≥ 4096 do throw <| IO.userError s!"atan 3D tight, skewed: {n} hex digits, threaded path not reached"
 
 end RealFP.Grid.GpuTests
+
+/-! ### Above the GPU limits (N=6 preparation)
+
+The GPU kernels support at most 16 variables and 64 atoms (`RFG_GPU_MAXD`, `cap[64]`); the C
+checker itself accepts 32 / 256 (`gridMaxD`, `gridMaxAtoms`). Above the GPU limits `gpuCheckV` must
+run the check on the CPU threads (one note on stderr) and agree with the specification, on the
+certificate, its mutants and a tightened bound. -/
+
+namespace RealFP.Grid.GpuTests
+
+/-- `atan(x₀² + x₁²) + Σ_{i≥2} xᵢ/1000` on `[-1,1]² × [0,1/100]^(n-2)` -/
+def atanN (n : Nat) : IExpr :=
+  (List.range (n - 2)).foldl (fun acc (i : Nat) => .add acc (.mul (.rat (1/1000)) (.var (i + 2)))) (.atan r2)
+
+def boxN (n : Nat) : List (Rat × Rat) := [(-1, 1), (-1, 1)] ++ List.replicate (n - 2) (0, 1/100)
+
+-- 18 and 32 variables (GPU limit 16), widest split rule (the rotation would split all variables):
+-- atan(r²) + small ≥ 0.3 ∨ ≤ 0.79
+#eval discard <| runGR "18 vars (CPU fallback)" [⟨atanN 18, false, 3/10, 1⟩, ⟨atanN 18, true, 79/100, 1⟩] true (boxN 18) 60
+#eval discard <| runGR "32 vars (CPU fallback)" [⟨atanN 32, false, 3/10, 0⟩, ⟨atanN 32, true, 79/100, 1⟩] false (boxN 32) 60
+
+/-- `k` cells covering `[0,1]`: atom `j` is `(x − (2j+1)/2k)² ≤ w` -/
+def cellAtoms (k : Nat) (w : Rat) : List GAtom :=
+  (List.range k).map fun (j : Nat) =>
+    ⟨.pow (.sub x (.rat ((2 * (j : Rat) + 1) / (2 * (k : Rat))))) 2, true, w, 0⟩
+
+-- 100 and 200 atoms (GPU limit 64)
+#eval discard <| runG "100 atoms (CPU fallback)" (cellAtoms 100 ((6/1000)^2)) false [(0, 1)] 40
+#eval discard <| runG "200 atoms (CPU fallback)" (cellAtoms 200 ((3/1000)^2)) false [(0, 1)] 30
+end RealFP.Grid.GpuTests

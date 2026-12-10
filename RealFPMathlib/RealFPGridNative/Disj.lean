@@ -219,14 +219,14 @@ opaque checkTapeVExt (codes : @& Array ByteArray) (kss : @& Array FloatArray)
   (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
   (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
 
-/-- The C checker gets the split rule in bits 8.. of its `d` argument (`d ≤ 16` uses bits 0..4):
+/-- The C checker gets the split rule in bits 8.. of its `d` argument (`d ≤ gridMaxD = 32` uses bits 0..5):
 `d + 256 * sr`, `sr ≤ 1`; the C code takes `d & 255` and `d >> 8` (`rfg_check_v`). -/
 def checkGridVImpl [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
     (env : List Interval64) (sr : Nat := 0) : Bool :=
   let a := match act with | none => 0 | some j => j + 1
   match tapesV as env.length with
   | some (cs, ks, os, ds, mt) =>
-      if d ≤ env.length && 0 < d && env.length ≤ 16 && 0 < as.length && as.length ≤ 64 &&
+      if d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length && as.length ≤ gridMaxAtoms &&
           l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 then
         checkTapeVExt cs ks os ds mt q2Consts (d + 256 * sr).toUInt32 l0.toUInt32 a.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn
