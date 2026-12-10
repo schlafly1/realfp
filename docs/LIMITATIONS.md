@@ -93,8 +93,14 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 
 Phase 1 is exact and kernel-checked: linear arithmetic over `ℝ` only, dense rational data, and a
 plain exact simplex in the search tool, so it suits LPs up to a few hundred rows and variables
-(a 200 × 100 LP takes about 30 s to search and check). Large LPs with floating-point duals and
-SDP bounds are planned (phases 2 and 3, [LP.md](LP.md#planned-phases-2-and-3)).
+(a 200 × 100 LP takes about 30 s to search and check).
+
+Phase 2 (large LPs, binary64 duals, Neumaier–Shcherbina bounds, [LP.md](LP.md#phase-2-large-lps-with-floating-point-duals))
+scales to thousands of rows and variables (5000 × 5000 with 5·10⁵ nonzeros checks in about 1 s)
+but needs `native_decide` (compiler trust), a finite box on every variable, and statements about
+`RealFP.LP.F.RatLP` data; hypothesis-style goals are not converted to it. Its built-in float
+simplex is dense (fine to a few hundred rows; use HiGHS via scipy beyond). It gives bounds, not
+optimality proofs. SDP bounds (phase 3) are planned.
 
 ## Sum-of-squares certificates (`realfp_sos`)
 - **Polynomials only**, and finding a certificate needs the Python tool `sos/` (checking does

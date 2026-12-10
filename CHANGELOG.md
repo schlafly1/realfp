@@ -16,6 +16,18 @@ between minor versions.
   (Python standard library only), Farkas rays, strict rows, counterexample points. Examples
   `Examples/LP.lean`, `Examples/LP50.lean` (50 × 50 at its optimum), tests `Tests/LPTest.lean`,
   `lp/test_tool.sh`.
+- **Floating-point LP certificates** ([docs/LP.md](docs/LP.md#phase-2-large-lps-with-floating-point-duals), phase 2):
+  rigorous Neumaier–Shcherbina bounds `Σ yᵢ bᵢ + Σ (c − Aᵀy)ⱼ [lⱼ, uⱼ]` from binary64 dual vectors,
+  evaluated in outward-rounded `Interval64` arithmetic and checked by `native_decide`, for
+  box-bounded LPs with sparse rational data (`RealFP.LP.F.RatLP`, text format
+  `realfp-lp-data 1`, `include_str`-friendly). Upper, strict, lower bounds and infeasibility:
+  `le_of_check`, `lt_of_checkLt`, `ge_of_checkGe`, `infeasible_of_checkInf`,
+  `not_exists_of_checkInf` (standard axioms). `realfp_lp` (and `realfp_lpf`) prove such goals
+  from a certificate file or the tool. `RealFPLPFloat` (Mathlib-free, precompiled),
+  `RealFPMathlib/LP/{Float,FloatTactic}.lean`. Tool: float mode of `lp/realfp_lp.py` (HiGHS via
+  scipy when installed, else a built-in bounded-variable float simplex; standard library only),
+  `lp/gen_float_bench.py`. Examples `Examples/LPFloat.lean` (500 × 500 to 5000 × 5000, equality
+  rows, infeasibility), tests `Tests/LPFloatTest.lean`, `lp/tests/test_float.py`.
 - **Reproducible campaign and certificate files**: chunk files and `realfp-grid prove` certificates
   no longer record wall time in their `#` comments, so re-runs give byte-identical files and SHA-256
   digests (times stay in the journal and on stdout). Older files still validate.
