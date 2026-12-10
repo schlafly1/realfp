@@ -1020,8 +1020,11 @@ static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, i
   static int noted = 0;
   memset(G, 0, sizeof *G);
   G->d = d; G->prof = prof;
-  if (d > RFG_GPU_MAXD) return 0;                          /* the kernel's arrays: CPU check */
-  if (na > 64) return 0;                                   /* cap[64], 7-bit atom in meta */
+  if (d > RFG_GPU_MAXD || na > 64) {                       /* the kernel's arrays, cap[64], 7-bit atom in meta */
+    if (!__atomic_exchange_n(&noted, 1, __ATOMIC_ACQ_REL))
+      fprintf(stderr, "rfg_gpu_check_v: more than %d variables or 64 atoms; checking on the CPU\n", RFG_GPU_MAXD);
+    return 0;
+  }
   const char *v = getenv("RFG_GPU_VERIFY");
   G->verify = v && v[0] && strcmp(v, "0") != 0;
   const char *bc = getenv("RFG_GPU_BATCH");
