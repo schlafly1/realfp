@@ -28,6 +28,18 @@ between minor versions.
   scipy when installed, else a built-in bounded-variable float simplex; standard library only),
   `lp/gen_float_bench.py`. Examples `Examples/LPFloat.lean` (500 × 500 to 5000 × 5000, equality
   rows, infeasibility), tests `Tests/LPFloatTest.lean`, `lp/tests/test_float.py`.
+- **SDP bounds** ([docs/SDP.md](docs/SDP.md), phase 3): `realfp_sdp` proves
+  `∀ X : D.Mat, X.PosSemidef → D.feasible X → D.objVal X ≤ v` (also `<`, `≥`) and
+  `¬ ∃ X, X.PosSemidef ∧ D.feasible X` for SDPs with rational data (`RealFP.SDP.RatSDP`, text
+  format `realfp-sdp-data 1`, generators `maxcut`, `theta`) by weak duality with a Jansson-style
+  term `max(0, −λ) · tr-bound` for a slightly indefinite slack. Two checkers: binary64 `y` with
+  interval `Z` and `Interval64.Mat.lamMinGt` (`native_decide`; `le_of_checkF`, `lt_of_checkFLt`,
+  `ge_of_checkFGe`, `not_exists_of_checkFInf`) and exact rational `y` with an `LDLᵀ` congruence
+  (`decide +kernel`; `le_of_checkQ`, `lt_of_checkQLt`, `ge_of_checkQGe`,
+  `not_exists_of_checkQInf`); all standard axioms. `RealFPSDPFloat` (Mathlib-free, precompiled),
+  `RealFPMathlib/SDP/{Basic,Tactic}.lean`. Tool `sdp/realfp_sdp.py` (cvxpy + Clarabel). Examples
+  `Examples/SDP.lean` (max-cut and Lovász theta of `C₅`, random max-cut `n = 60, 100`, theta
+  `n = 40`, an SOS polynomial lower bound), tests `Tests/SDPTest.lean`, `sdp/test_tool.sh`.
 - **Float mode for hypothesis-style LP goals** ([docs/LP.md](docs/LP.md#phase-2b-float-mode-for-hypothesis-style-goals), phase 2b):
   `realfp_lp` checks binary64 dual certificates on ordinary goals (real variables, linear
   hypotheses, goal `≤ < ≥ >` or `False`) with `(float := true)`, with a float certificate, or

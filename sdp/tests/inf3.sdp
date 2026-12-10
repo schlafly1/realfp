@@ -1,0 +1,5 @@
+realfp-sdp-data 1
+size 3
+obj 0:1:1
+row le -1 0:0:1 1:1:1
+row eq 1 2:2:1

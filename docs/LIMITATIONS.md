@@ -103,7 +103,11 @@ bounds are not derived; the tactic falls back to exact mode), strict hypotheses 
 `=` goals are exact only, and the statement itself (hundreds of named variables) dominates the
 elaboration time (≈ 26 s at 1200 hypotheses × 400 variables). Its built-in float
 simplex is dense (fine to a few hundred rows; use HiGHS via scipy beyond). It gives bounds, not
-optimality proofs. SDP bounds (phase 3) are planned.
+optimality proofs.
+
+Phase 3 (SDP bounds, `realfp_sdp`, [SDP.md](SDP.md#limitations)): real symmetric single-block
+`X`; a slightly indefinite slack needs an exact trace bound `Σ μᵢAᵢ = I`; bounds only (no primal
+certificate); exact certificates for `n ≲ 10`, float (`native_decide`) beyond, dense in `n`.
 
 ## Sum-of-squares certificates (`realfp_sos`)
 - **Polynomials only**, and finding a certificate needs the Python tool `sos/` (checking does

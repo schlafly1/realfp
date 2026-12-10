@@ -18,15 +18,15 @@ example (x y : ℝ) (h₁ : x < 1) (h₂ : y ≤ 2) : x + y < 3 := by realfp_lp
 This is **phase 1** of LP/SDP support (exact certificates, small and medium problems).
 **Phase 2** ([below](#phase-2-large-lps-with-floating-point-duals)) handles large LPs
 (thousands of rows and variables) with binary64 dual vectors and rigorous
-Neumaier–Shcherbina bounds, checked by `native_decide`. Phase 3 (SDP bounds) is
-[planned](#planned-phase-3).
+Neumaier–Shcherbina bounds, checked by `native_decide`. Phase 3 (SDP bounds) is in
+[SDP.md](SDP.md).
 
 Contents: [Certificates](#what-a-certificate-is) · [Usage](#usage) ·
 [Matrix statements](#matrix-statements) · [Trust](#trust) · [The tool](#the-tool) ·
 [Examples and timings](#examples-and-timings) · [Compared with `linarith`](#compared-with-linarith) ·
 [Phase 2: float duals](#phase-2-large-lps-with-floating-point-duals) ·
 [Phase 2b: hypotheses](#phase-2b-float-mode-for-hypothesis-style-goals) ·
-[Limitations](#limitations) · [Planned: phase 3](#planned-phase-3)
+[Limitations](#limitations) · [Phase 3: SDP](SDP.md)
 
 ## What a certificate is
 
@@ -386,11 +386,7 @@ the long statement and the kernel's check of the final proof term. The committed
 * No CI step runs the tool yet (the examples and tests carry inline certificates and do not
   need it).
 
-## Planned: phase 3
+## Phase 3: SDP
 
-**Phase 3 — SDP weak-duality bounds.** For `max ⟨C, X⟩` s.t. `⟨Aᵢ, X⟩ = bᵢ`, `X ⪰ 0`, a
-certificate is `y` with `Σ yᵢ Aᵢ − C ⪰ 0` and `Σ yᵢ bᵢ ≤ v`; the semidefiniteness is proved with
-the existing exact `pos_def` (rational LDLᵀ) or, for approximate `y`, Jansson's bound from the
-smallest-eigenvalue enclosure (`LinEig`) and a bound on `trace X`. Certificates would come from
-Clarabel (as for `realfp_sos`), with an optional built-in solver later; Mathlib's
-`Matrix.PosSemidef` gives the statement.
+Implemented: see [SDP.md](SDP.md) (`realfp_sdp`, weak-duality bounds with float and exact
+checkers).
