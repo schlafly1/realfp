@@ -28,6 +28,17 @@ between minor versions.
   scipy when installed, else a built-in bounded-variable float simplex; standard library only),
   `lp/gen_float_bench.py`. Examples `Examples/LPFloat.lean` (500 × 500 to 5000 × 5000, equality
   rows, infeasibility), tests `Tests/LPFloatTest.lean`, `lp/tests/test_float.py`.
+- **Float mode for hypothesis-style LP goals** ([docs/LP.md](docs/LP.md#phase-2b-float-mode-for-hypothesis-style-goals), phase 2b):
+  `realfp_lp` checks binary64 dual certificates on ordinary goals (real variables, linear
+  hypotheses, goal `≤ < ≥ >` or `False`) with `(float := true)`, with a float certificate, or
+  automatically when hypotheses × variables ≥ 20000; exact mode stays the default below that
+  and for `=` goals. The box comes from single-variable hypotheses inside the checked function;
+  if a bound is missing the tactic falls back to exact mode with a message. Theorems
+  `RealFP.LP.F.le_of_checkLF`, `lt_of_checkLF`, `false_of_checkLFInf`
+  (`RealFPMathlib/LP/FloatRows.lean`, standard axioms); `ofRows`, `boxOf`, `checkLF`,
+  `checkLFInf` in `RealFPLPFloat`. `(problem := "file")` writes the float LP. Example
+  `Examples/LPFloatHyps.lean` (600 hypotheses × 200 variables in ≈ 12 s), tests
+  `Tests/LPFloatHypsTest.lean`, generator `lp/gen_float_hyps.py`.
 - **Reproducible campaign and certificate files**: chunk files and `realfp-grid prove` certificates
   no longer record wall time in their `#` comments, so re-runs give byte-identical files and SHA-256
   digests (times stay in the journal and on stdout). Older files still validate.

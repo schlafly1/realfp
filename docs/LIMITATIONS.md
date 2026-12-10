@@ -97,8 +97,11 @@ plain exact simplex in the search tool, so it suits LPs up to a few hundred rows
 
 Phase 2 (large LPs, binary64 duals, Neumaier–Shcherbina bounds, [LP.md](LP.md#phase-2-large-lps-with-floating-point-duals))
 scales to thousands of rows and variables (5000 × 5000 with 5·10⁵ nonzeros checks in about 1 s)
-but needs `native_decide` (compiler trust), a finite box on every variable, and statements about
-`RealFP.LP.F.RatLP` data; hypothesis-style goals are not converted to it. Its built-in float
+but needs `native_decide` (compiler trust) and a finite box on every variable. On
+hypothesis-style goals (phase 2b) the box must come from single-variable hypotheses (missing
+bounds are not derived; the tactic falls back to exact mode), strict hypotheses count as `≤`,
+`=` goals are exact only, and the statement itself (hundreds of named variables) dominates the
+elaboration time (≈ 26 s at 1200 hypotheses × 400 variables). Its built-in float
 simplex is dense (fine to a few hundred rows; use HiGHS via scipy beyond). It gives bounds, not
 optimality proofs. SDP bounds (phase 3) are planned.
 

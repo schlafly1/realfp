@@ -18,6 +18,7 @@ Everything is a plain fold over arrays (`Array.modify` updates in place), linear
 of nonzeros; it is meant for `native_decide`.
 -/
 import Interval64
+import RealFPLPNative
 
 namespace RealFP.LP.F
 
@@ -322,5 +323,75 @@ def certFloats (s : String) : FloatArray := (certY? s).getD (FloatArray.emptyWit
 
 /-- Approximate (round-to-nearest) value of the bound, for display. -/
 def boundHi (D : RatLP) (y : FloatArray) : Float := (bound D y).hi
+
+
+/-! ## Phase-1 rows (hypothesis-style goals) as `RatLP`
+
+`realfp_lp` reifies hypotheses into dense `RealFP.LP.Row`s. `ofRows` makes them sparse, takes
+the box from the single-variable rows (`a xⱼ ≤ b`, `a xⱼ < b`, `a xⱼ = b`; the tightest
+bound wins), weakens strict rows to `≤`, and uses the goal row's coefficients as the objective.
+`checkRowsF` / `checkRowsInf` fail when some variable has no finite box. -/
+
+/-- Sparse form of a dense coefficient list (indices from `k`, zeros dropped). -/
+def sparse : List Rat → Nat → List (Nat × Rat)
+  | [], _ => []
+  | a :: l, k => if a = 0 then sparse l (k + 1) else (k, a) :: sparse l (k + 1)
+
+/-- Raise a lower bound to `c`. -/
+def lift (c : Rat) : Option Rat → Option Rat
+  | some l => some (max l c)
+  | none => some c
+
+/-- Lower an upper bound to `c`. -/
+def drop (c : Rat) : Option Rat → Option Rat
+  | some u => some (min u c)
+  | none => some c
+
+/-- Box bounds from one row. -/
+def boxStep (p : Array (Option Rat) × Array (Option Rat)) (r : RealFP.LP.Row) :
+    Array (Option Rat) × Array (Option Rat) :=
+  match sparse r.coef 0 with
+  | [(j, a)] =>
+    match r.kind with
+    | .eq => (p.1.modify j (lift (r.rhs / a)), p.2.modify j (drop (r.rhs / a)))
+    | _ => if 0 < a then (p.1, p.2.modify j (drop (r.rhs / a)))
+           else (p.1.modify j (lift (r.rhs / a)), p.2)
+  | _ => p
+
+/-- Lower and upper bounds of `x₀ … x_{n-1}` implied by the single-variable rows. -/
+def boxOf (n : Nat) (rows : List RealFP.LP.Row) : Array (Option Rat) × Array (Option Rat) :=
+  rows.foldl boxStep (Array.replicate n none, Array.replicate n none)
+
+/-- Every variable has both bounds. -/
+def boxOk (n : Nat) (rows : List RealFP.LP.Row) : Bool :=
+  (boxOf n rows).1.all Option.isSome && (boxOf n rows).2.all Option.isSome
+
+/-- The rows as a box-bounded LP with objective `g.coef`. -/
+def ofRows (n : Nat) (rows : List RealFP.LP.Row) (g : RealFP.LP.Row) : RatLP where
+  n := n
+  rows := (rows.map fun r => sparse r.coef 0).toArray
+  rhs := (rows.map (·.rhs)).toArray
+  isEq := (rows.map fun r => r.kind == .eq).toArray
+  obj := sparse g.coef 0
+  lo := (boxOf n rows).1.map (·.getD 0)
+  hi := (boxOf n rows).2.map (·.getD 0)
+
+/-- Float check of the goal row `g` (`≤` or `<`) from `rows`. -/
+def checkRowsF (n : Nat) (rows : List RealFP.LP.Row) (g : RealFP.LP.Row) (y : FloatArray) : Bool :=
+  boxOk n rows && match g.kind with
+    | .le => check (ofRows n rows g) y g.rhs
+    | .lt => checkLt (ofRows n rows g) y g.rhs
+    | .eq => false
+
+/-- Float infeasibility check of `rows`. -/
+def checkRowsInf (n : Nat) (rows : List RealFP.LP.Row) (y : FloatArray) : Bool :=
+  boxOk n rows && checkInf (ofRows n rows ⟨[], 0, .le⟩) y
+
+/-- On reified constraints (`realfp_lp`'s float mode). -/
+def checkLF (n : Nat) (hs : List RealFP.LP.LCons) (g : RealFP.LP.LCons) (y : FloatArray) : Bool :=
+  checkRowsF n (hs.map RealFP.LP.LCons.toRow) g.toRow y
+
+def checkLFInf (n : Nat) (hs : List RealFP.LP.LCons) (y : FloatArray) : Bool :=
+  checkRowsInf n (hs.map RealFP.LP.LCons.toRow) y
 
 end RealFP.LP.F

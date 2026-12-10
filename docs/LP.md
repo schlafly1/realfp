@@ -25,6 +25,7 @@ Contents: [Certificates](#what-a-certificate-is) · [Usage](#usage) ·
 [Matrix statements](#matrix-statements) · [Trust](#trust) · [The tool](#the-tool) ·
 [Examples and timings](#examples-and-timings) · [Compared with `linarith`](#compared-with-linarith) ·
 [Phase 2: float duals](#phase-2-large-lps-with-floating-point-duals) ·
+[Phase 2b: hypotheses](#phase-2b-float-mode-for-hypothesis-style-goals) ·
 [Limitations](#limitations) · [Planned: phase 3](#planned-phase-3)
 
 ## What a certificate is
@@ -299,6 +300,73 @@ evaluation and `native_decide` overhead (≈ 0.13 s in all for 500 × 500).
 (The phase-1 rows include the 2n box rows; its certificates are exact rationals with 25–47
 digit denominators. The float bounds are within 10⁻¹⁰ of the exact optima.)
 
+### Phase 2b: float mode for hypothesis-style goals
+
+`realfp_lp` uses the float certificates on ordinary goals too: real variables, linear
+hypotheses in the context, goal `≤`, `<`, `≥`, `>` or `False`.
+
+```lean
+example (x y : ℝ) (h₁ : x ≤ 4) (h₂ : 2 * y ≤ 12) (h₃ : 3 * x + 2 * y ≤ 18)
+    (hx : 0 ≤ x) (hy : 0 ≤ y) : 3 * x + 5 * y ≤ 36 := by
+  realfp_lp (float := true)           -- runs the tool, prints the inline float certificate
+theorem big (x0 … x199 : ℝ) (h0 : …) … : … ≤ 473.81781463 := by
+  realfp_lp (cert := "big.cert")      -- 600 hypotheses × 200 variables: float mode automatically
+```
+
+* **When.** `(float := true)` forces float mode, `(float := false)` exact mode. Without the
+  option, float mode is used when the certificate is a float one (`realfp-lpf-cert 1`, or a
+  `y` line of 16-hex-digit floats), or when there is no exact certificate and
+  (hypotheses × variables) ≥ 20000 (`RealFP.LP.Tac.floatThreshold`). Smaller problems stay
+  exact by default. `=` goals are exact only (`(float := true)` on one is an error).
+* **Box.** Float mode needs `l ≤ xⱼ ≤ u` for every variable. The box is read from the
+  hypotheses with a single variable (`a·xⱼ ≤ b`, `≥`, `=`, after moving constants; the
+  tightest bound wins), inside the checked function `RealFP.LP.F.boxOf`, so the proof covers
+  it. If a bound is missing, the tactic logs `float mode needs finite bounds … (missing for
+  [y]); using exact mode` and continues in exact mode (with an exact certificate, or the tool);
+  with a float certificate it stops with that error. Bounds are not derived from the other rows
+  (an LP per variable would do it; not implemented).
+* **Rows.** All linear hypotheses (or `realfp_lp [h₁, …]`), in context order, conjunctions split;
+  the single-variable rows stay rows as well (their multipliers may be nonzero). Strict
+  hypotheses are read as `≤` in float mode, so a strict goal needs a bound strictly below the
+  goal's right side (exact mode can use the strictness).
+* **Certificates.** As for `RatLP` goals: `(cert := "file")` reads the file, or runs the tool
+  (`lp/realfp_lp.py --sense le|inf` on the generated `realfp-lp-data` text) and writes it;
+  without `cert` the tool runs on every elaboration and, for up to 12 rows, prints an inline
+  `(cert := "y …")`. `(problem := "file")` writes the float LP and stops. A certificate that
+  does not check reports the bound it gives. The tactic finds the tool as in phase 1; set
+  `$REALFP_LP_PYTHON` to a Python with scipy for HiGHS (the stdlib simplex took 103 s on the
+  400-variable instance below).
+* **Proof.** The tactic reifies the rows, drops those with a zero multiplier (keeping the box
+  rows), closes `checkLF n hs g y = true` (or `checkLFInf`) by `native_decide` and applies
+  `RealFP.LP.F.le_of_checkLF`, `lt_of_checkLF` or `false_of_checkLFInf`
+  (`RealFPMathlib/LP/FloatRows.lean`; standard axioms only): if `checkLF` accepts `y`, every `x`
+  satisfying the hypotheses satisfies the goal. `checkLF` builds the `RatLP` (`ofRows`: sparse
+  rows, objective, `boxOf`), requires every box entry to be finite (`boxOk`) and runs `check` /
+  `checkLt`.
+
+`RealFPMathlib/Examples/LPFloatHyps.lean`: `hyp200` (200 variables, the 200 rows of
+`randomLP 200 200 10 5` plus 400 box hypotheses, goal `c·x ≤ v`), and the 20-variable instance
+in both modes (`hyp20`, `hyp20_exact`). `lp/gen_float_hyps.py M N DENS SEED NAME [CERT]` writes
+such theorems. `Tests/LPFloatHypsTest.lean`: `≤`, `<`, `≥`, `>`, `False`, equality and
+conjunction hypotheses, inexact multipliers, signed boxes, both certificate formats, the
+missing-box fallback, `=` goals, and rejected certificates (bound, strict at the bound, sign,
+non-Farkas, no box, exact certificate with `(float := true)`, `=` with `(float := true)`).
+
+Timings (`randomLP k k 10 5` as 3k hypotheses over k variables, box; whole file with
+`lake lean`, minus the 4.6 s import; tool HiGHS unless noted):
+
+| k | hypotheses × vars | float: tactic (tool + `native_decide` + reification) | float: file | exact: tool / kernel | exact: file | `linarith`: file |
+|---|---|---|---|---|---|---|
+| 20 | 60 × 20 | 0.53 + 0.03 + 0.05 s | 0.9 s | 0.13 / 0.16 s | 0.3 s | 0.2 s |
+| 50 | 150 × 50 | 0.60 + 0.06 + 0.09 s | 0.6 s | 0.4 / 1.0 s | 1.4 s | 5.1 s |
+| 100 | 300 × 100 | 0.67 + 0.17 + 0.18 s | 1.9 s | 9.9 / 4.1 s | 14.7 s | > 15 min (stopped) |
+| 200 | 600 × 200 | 1.26 + 0.35 + 0.47 s | 6.3 s | 435 / 55 s (phase 2 table) | 111 s | — |
+| 400 | 1200 × 400 | 3.1 + 1.1 + 1.8 s | 26 s | — | — | — |
+
+The "tool" column includes reifying the hypotheses; the rest of the file time is elaborating
+the long statement and the kernel's check of the final proof term. The committed `hyp200`
+(certificate file given) builds in about 12 s.
+
 ## Limitations
 
 * Linear arithmetic over `ℝ` only (`ℚ`, `ℤ`, `ℕ` goals are not handled; cast them first).
@@ -306,8 +374,9 @@ digit denominators. The float bounds are within 10⁻¹⁰ of the exact optima.)
   few hundred rows and variables, not for 10⁴–10⁵ constraints (use phase 2).
 * Phase 2 needs a finite box for every variable (unbounded variables would need `rⱼ = 0`
   exactly, which a float `y` does not give; the standard fix of an exact correction is not
-  implemented). It proves bounds, not optimality, and only for `RatLP`-shaped statements: the
-  hypothesis-style goals of phase 1 are not converted to `RatLP` (open item). It trusts the
+  implemented). It proves bounds, not optimality. On hypothesis-style goals the box must come from
+  single-variable hypotheses (no derived bounds), strict hypotheses count as `≤`, and `=`
+  goals are exact only. It trusts the
   compiler (`native_decide`). The built-in float simplex is dense and slow beyond a few hundred
   rows (42 s at 500 × 500, 13.5 min at 1000 × 1000); use HiGHS for large problems. Strict rows (`<`) are not in the
   data format (a `≤` row gives the same bound).

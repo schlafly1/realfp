@@ -28,6 +28,7 @@ The certificate is checked by `decide +kernel` (`RealFP.LP.checkL`, sound by
 `RealFP.LP.checkL_sound`): only Lean's kernel is trusted; no `native_decide`.
 -/
 import RealFPMathlib.LP.Basic
+import RealFPMathlib.LP.FloatRows
 import RealFPMathlib.SOS.Tactic
 
 open Lean Meta Elab Tactic
@@ -230,13 +231,13 @@ def findTool : IO (Option (String × Array String)) := do
       if ← p.pathExists then return some (py, #[p.toString])
   return none
 
-def runTool (problem : String) : MetaM String := do
+def runTool (problem : String) (args : Array String := #[]) : MetaM String := do
   let some (cmd, pre) ← findTool | throwError
     "realfp_lp: no certificate given and the realfp-lp tool was not found (set REALFP_LP, \
      or give (cert := …)); see docs/LP.md"
   let (h, path) ← IO.FS.createTempFile
   h.putStr problem; h.flush
-  let out ← IO.Process.output { cmd := cmd, args := pre ++ #[path.toString] }
+  let out ← IO.Process.output { cmd := cmd, args := pre ++ #[path.toString] ++ args }
   IO.FS.removeFile path
   if out.exitCode != 0 then
     let msg := out.stderr.trimAscii.toString
@@ -254,6 +255,8 @@ structure LCfg where
   export? : Option String := none
   timing : Bool := false
   quiet : Bool := false
+  /-- `some true`: float mode; `some false`: exact only; `none`: automatic. -/
+  float : Option Bool := none
 
 def parseOpts (opts : Array (TSyntax `lpOpt)) : TacticM LCfg := do
   let mut c : LCfg := {}
@@ -263,6 +266,8 @@ def parseOpts (opts : Array (TSyntax `lpOpt)) : TacticM LCfg := do
     | `(lpOpt| (problem := $s:str)) => c := { c with export? := some s.getString }
     | `(lpOpt| (timing := true)) => c := { c with timing := true }
     | `(lpOpt| (quiet := true)) => c := { c with quiet := true }
+    | `(lpOpt| (float := true)) => c := { c with float := some true }
+    | `(lpOpt| (float := false)) => c := { c with float := some false }
     | _ => throwErrorAt o "realfp_lp: unknown option"
   return c
 
@@ -280,6 +285,93 @@ partial def constraintsOf (h ty : Expr) : MetaM (List (Expr × Expr × Kind × E
   | (``Eq, #[t, a, b]) =>
     if (← instantiateMVars t).isConstOf ``Real then return [(a, b, .eq, h)] else return []
   | _ => return []
+
+/-- `realfp_lp` switches to float mode automatically when (hypotheses × variables) reaches
+    this and every variable has a finite box (exact mode stays the default below it). -/
+def floatThreshold : ℕ := 20000
+
+/-- Reification proofs `∀ c ∈ hs, c.holds x` for the kept hypotheses. -/
+def holdsPf (x : Expr) (hsN : Array (Node × Node × Kind × Expr)) : TacticM Expr := do
+  let cache ← IO.mkRef ({} : Std.HashMap (ℚ × Expr) Expr)
+  let mut hx := mkApp (mkConst ``all_nil) x
+  for (a, b, k, pf) in hsN.reverse do
+    let ea ← evalPf x cache a
+    let eb ← evalPf x cache b
+    let hk ← match k with
+      | .le => mkAppM ``holds_le #[ea, eb, pf]
+      | .lt => mkAppM ``holds_lt #[ea, eb, pf]
+      | .eq => mkAppM ``holds_eq #[ea, eb, pf]
+    hx ← mkAppM ``all_cons #[hk, hx]
+  return hx
+
+def hex16 (f : Float) : String :=
+  let s := String.ofList (Nat.toDigits 16 f.toBits.toNat)
+  "".pushn '0' (16 - s.length) ++ s
+
+/-- Float mode: Neumaier–Shcherbina bound from a binary64 dual, checked by `native_decide`
+    (`RealFP.LP.F.le_of_checkLF`, `lt_of_checkLF`, `false_of_checkLFInf`). -/
+def floatCore (cfg : LCfg) (goal : MVarId) (hsN : Array (Node × Node × Kind × Expr))
+    (hsL : List LCons) (gL : LCons) (gN : Option (Node × Node × Kind)) (atoms : IO.Ref (Array Expr))
+    (n : ℕ) (certTxt? : Option String) (t0 : ℕ) : TacticM Unit := goal.withContext do
+  let rowsL := hsL.map LCons.toRow
+  let inf := gN.isNone
+  let D := if inf then F.ofRows n rowsL ⟨[], 0, .le⟩ else F.ofRows n rowsL gL.toRow
+  let sense := if inf then "inf" else "le"
+  if let some f := cfg.export? then
+    IO.FS.writeFile (← relPath f) D.toText
+    throwError "realfp_lp: float problem written to {f} ({n} variables, {hsL.length} constraints; `lp/realfp_lp.py --sense {sense} {f}`)"
+  let (certTxt, fromTool) ← match certTxt? with
+    | some c => pure (c, false)
+    | none => do
+      let t ← runTool D.toText #["--sense", sense]
+      if let some f := cfg.cert then
+        IO.FS.writeFile (← relPath f) t
+        logInfo m!"realfp_lp: float certificate written to {f}"
+        pure (t, false)
+      else pure (t, true)
+  let some Y := F.certY? certTxt | throwError "realfp_lp: bad float certificate (no `y` line)"
+  let ok := if inf then F.checkLFInf n hsL Y else F.checkLF n hsL gL Y
+  unless ok do
+    let hi := if inf then F.boundHi D.zeroObj Y else F.boundHi D Y
+    throwError "realfp_lp: the float certificate does not check (sign, size or bound: it gives about {if inf then "infeasibility margin " else "≤ "}{hi}; the goal needs {if inf then "< 0" else toString gL.toRow.rhs})"
+  if fromTool && !cfg.quiet then
+    let msg := if Y.size ≤ 12 then
+      m!"  realfp_lp (float := true) (cert := \"y {" ".intercalate ((List.range Y.size).map (hex16 <| Y.get! ·))}\")"
+      else m!"  use (cert := \"file.cert\") to store it"
+    logInfo m!"realfp_lp: float certificate from realfp-lp ({hsL.length} constraints, {n} variable(s)).\n{msg}"
+  let t1 ← IO.monoMsNow
+  -- keep the rows with a nonzero multiplier and the single-variable rows (the box)
+  let keep := (List.range hsL.length).filter fun i =>
+    Y.get! i != 0 || (F.sparse (rowsL.getD i default).coef 0).length == 1
+  let hsN := keep.toArray.map (hsN[·]!)
+  let hsL := keep.map (hsL[·]!)
+  let Y := FloatArray.mk (keep.toArray.map (Y.get! ·))
+  let ok := if inf then F.checkLFInf n hsL Y else F.checkLF n hsL gL Y
+  unless ok do throwError "realfp_lp: internal error (pruned float certificate)"
+  let hsE := listE (mkConst ``LCons) (hsL.map LCons.toE)
+  let YE := mkApp (mkConst ``F.parseFloats)
+    (mkStrLit (" ".intercalate ((List.range Y.size).map (hex16 <| Y.get! ·))))
+  let chk := if inf then mkApp3 (mkConst ``F.checkLFInf) (toExpr n) hsE YE
+    else mkApp4 (mkConst ``F.checkLF) (toExpr n) hsE (LCons.toE gL) YE
+  let hc ← mkFreshExprMVar (← mkEq chk (mkConst ``Bool.true))
+  let gs ← Tactic.run hc.mvarId! (evalTactic (← `(tactic| native_decide)))
+  unless gs.isEmpty do throwError "realfp_lp: native_decide check failed"
+  let t2 ← IO.monoMsNow
+  let x := mkApp (mkConst ``envOf) (listE (mkConst ``Real) (← atoms.get).toList)
+  let hx ← holdsPf x hsN
+  let pf ← match gN with
+    | some (a, b, k) =>
+      let cache ← IO.mkRef ({} : Std.HashMap (ℚ × Expr) Expr)
+      let ea ← evalPf x cache a
+      let eb ← evalPf x cache b
+      if k == .lt then mkAppM ``F.lt_of_checkLF #[hc, hx, ea, eb]
+      else mkAppM ``F.le_of_checkLF #[hc, hx, ea, eb]
+    | none => mkAppM ``F.false_of_checkLFInf #[hc, hx]
+  let t3 ← IO.monoMsNow
+  if cfg.timing then
+    logInfo m!"realfp_lp (float): {hsL.length} constraints kept, {n} variables: certificate {t1 - t0} ms, native_decide check {t2 - t1} ms, reification proofs {t3 - t2} ms"
+  goal.assign pf
+  replaceMainGoal []
 
 /-- Prove the main goal `a k b` (`k` = `.le` / `.lt`; `none` for `False`). -/
 def lpCore (cfg : LCfg) (hyps : Option (Array Term)) (part : ℕ := 0) : TacticM Unit := do
@@ -322,6 +414,37 @@ def lpCore (cfg : LCfg) (hyps : Option (Array Term)) (part : ℕ := 0) : TacticM
   let names ← (← atoms.get).toList.mapM fun e => do
     let s := toString (← ppExpr e)
     pure (" ".intercalate ((s.splitOn "\n").map (·.trimAscii.toString)))
+  -- float mode (phase 2): explicit, a float certificate, or a large problem with a box
+  let rowsL := hsL.map LCons.toRow
+  let certTxt? : Option String ← match cfg.cert with
+    | some c =>
+      if (c.splitOn "realfp-lp").length > 1 || c.trimAscii.toString.startsWith "y " then
+        pure (some c)
+      else do
+        let f ← relPath c
+        if ← f.pathExists then pure (some (← IO.FS.readFile f)) else pure none
+    | none => pure none
+  let floatCert := match certTxt? with
+    | some c => (c.splitOn "realfp-lpf-cert").length > 1 ||
+        (c.trimAscii.toString.startsWith "y " && (F.certY? c).isSome)
+    | none => false
+  let exactCert := certTxt?.isSome && !floatCert
+  let wantFloat := match cfg.float with
+    | some b => b
+    | none => floatCert || (!exactCert && hsL.length * n ≥ floatThreshold)
+  if wantFloat then
+    if F.boxOk n rowsL then
+      if exactCert then
+        throwError "realfp_lp: (float := true) but the certificate is not a float one (`realfp-lpf-cert 1`, or `y` and 16 hex digits per float)"
+      floatCore cfg goal hsN hsL gL gN atoms n certTxt? t0
+      return
+    let (lo, hi) := F.boxOf n rowsL
+    let miss := (List.range n).filter fun j => (lo.getD j none).isNone || (hi.getD j none).isNone
+    let nm := (miss.take 5).map fun j => names.getD j s!"x{j}"
+    if floatCert then
+      throwError "realfp_lp: float certificate given, but float mode needs finite bounds `l ≤ x ≤ u` among the hypotheses for every variable; missing for {nm}"
+    unless cfg.quiet do
+      logInfo m!"realfp_lp: float mode needs finite bounds `l ≤ x ≤ u` among the hypotheses for every variable (missing for {nm}{if miss.length > 5 then " …" else ""}); using exact mode"
   let probTxt := problemText n hsL gL names
   if let some f := cfg.export? then
     IO.FS.writeFile (← relPath f) probTxt
@@ -423,6 +546,9 @@ syntax (name := realfpLp) "realfp_lp" (ppSpace lpOpt)* (" [" term,* "]")? (ppSpa
       evalTactic (← `(tactic| intro))
     let tgt ← whnfR (← instantiateMVars (← getMainTarget))
     if tgt.isAppOfArity ``Eq 3 then
+      if cfg.float == some true then
+        throwError "realfp_lp: float mode does not handle `=` goals (prove `≤` and `≥` separately)"
+      let cfg := { cfg with float := some false }
       evalTactic (← `(tactic| apply le_antisymm))
       let gs ← getGoals
       for g in gs, i in [0:gs.length] do
