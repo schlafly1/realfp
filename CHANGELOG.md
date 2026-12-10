@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **Pilot: four squares as a campaign** (`grid/pilot/foursq/`): a generator for 59 witness-free
+  format-4 atoms, numeric sanity and coverage checks, and the gx10 runs' numbers against four
+  squares' 78.7M nodes.
+  With the widest split rule (format 4c) the campaign closes in one pass (4,096 chunks, 46.8M
+  nodes, 23.2M leaves, 1 h 49 min on 32 threads; the cyclic rule left 740 open leaves after 362M
+  nodes) and its generated Lean theorem builds in under 2 minutes. Scripts `run_widest.sh` and
+  `campaign_to_lean.sh`, `gen_foursq.py --widest`; the generated Lean files are not committed
+  (`.gitignore`: `RealFPMathlib/RealFPGridShowcase/Pilot4c*/`).
 - **Linear and semidefinite programming certificates** (`realfp_lp`, `realfp_sdp`;
   [docs/LP.md](docs/LP.md), [docs/SDP.md](docs/SDP.md)). Weak-duality bounds whose multipliers come
   from an untrusted solver and are checked by Lean: a wrong certificate is rejected, never a wrong

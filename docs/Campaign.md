@@ -274,3 +274,23 @@ Two independent checks of a finished campaign, useful before a long Lean build:
 Tests: `grid/tests/campaign_test.sh` (tool, chain checks, generator) and
 `grid/tests/campaign_unit.py` (seed unit tests: the midpoint rule, chunk round trip: embedded SHA-256, sidecar, root bits = box of the path, end
 counts, replay of every chunk).
+
+## Pilot: four squares without witnesses
+
+[`grid/pilot/foursq/`](../grid/pilot/foursq/README.md) redoes four squares (`R_opt(4) < RT`)
+as a campaign with 59 witness-free format-4 atoms: pair distances, centre midpoints, and vertices
+inside squares. Passes 0–1 took 45.7M nodes and about 41 minutes on gx10 (20 cores), leaving 17,490
+open boxes. Four squares closed with 78.7M nodes in total, but it splits adaptively and uses
+per-box overlap witnesses and pair refinement. The atoms cover the domain with a positive margin,
+so subdivision alone can close the open boxes. At these caps, though, the open count still grows
+each pass: the cyclic split rule spends most splits on the rotation angles too slowly. The README
+has the numbers and the reasons.
+
+With the **widest split rule** (format 4c, a problem with the line `splitrule widest`, see
+"Format 4c campaigns" above) the same campaign closes in one pass: 4,096 chunks, 0
+open leaves, 46.8M tree nodes and 23.2M leaves in 1 h 49 min on 32 threads (the cyclic rule, same
+settings: 740 open leaves after 362M nodes and 5 h 22 min on gx10). `campaign check --replay` and the
+chain check pass, and the generated Lean theorem builds in 1 min 46 s (standard axioms and
+`native_decide` only). `run_widest.sh` and `campaign_to_lean.sh` in the pilot directory reproduce
+the run; the generated Lean files (59 MB) are not committed. The Lean statement is that the 59
+atoms cover the gauge box; linking them to the sphere-packing development is open.
