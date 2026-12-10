@@ -6,6 +6,12 @@ between minor versions.
 
 ## Unreleased
 
+- **Spherical-triangle crossing atom: soundness fix** (`grid/pilot/sphtri`, `docs/N6Prep.md`
+  item 6). The "same hemisphere" term of the edge-crossing atom was sound only for edges ≤ 90°
+  and gave false overlap claims for longer edges (N=6: 95.4°). It is replaced by the arc test
+  `(X·(p_i + p_i+1))·(X·(q_j + q_j+1))`, `X = (p_i × p_i+1) × (q_j × q_j+1)` (sound for edges
+  < 180°); same atom count (17 per pair); `--old-hemi` keeps the old term for comparison. The
+  numpy check now covers edge lengths 60°, 90°, 95.4° and 110°. No certificate-format change.
 - **N=6 preparation** (`docs/N6Prep.md`; no certificate-format change). Variable limit 16 → 32
   (`RFG_MAXD`, `gridMaxD`) and disjunct limit 64 → 256 (`RFG_MAXATOMS`, `gridMaxAtoms`) in the C
   checker, the tool and the Lean gates (the GPU check keeps 16 / 64 and falls back to the CPU);
