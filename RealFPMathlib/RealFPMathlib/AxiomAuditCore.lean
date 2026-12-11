@@ -33,6 +33,7 @@ import RealFPMathlib.Examples.SOS
 import RealFPMathlib.Examples.SOSGram
 import RealFPMathlib.Examples.MILP
 import RealFPMathlib.Examples.QP
+import RealFPMathlib.Examples.NLOpt
 import RealFPMathlib.Examples.TouchingPoints
 import RealFPMathlib.Ext
 import RealFPMathlib.Extensions.Arsinh

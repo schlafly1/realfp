@@ -191,6 +191,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     mn.add_argument("--digits", type=int, default=6)
     mn.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints")
 
+    en = sub.add_parser("enclose", help="prove sInf/sSup (f '' box) ∈ [lo, hi] as one theorem")
+    en.add_argument("expr")
+    en.add_argument("--var", action="append")
+    en.add_argument("--max", action="store_true", help="enclose the maximum (sSup)")
+    en.add_argument("--lo")
+    en.add_argument("--hi")
+    en.add_argument("--method", choices=["interval", "sos"], default="interval",
+                    help="inner side: realfp branch and bound, or an SOS certificate (polynomials)")
+    en.add_argument("--digits", type=int, default=6)
+    en.add_argument("--native", action="store_true")
+    en.add_argument("--depth", type=int)
+    en.add_argument("--precision", type=int, choices=[64, 128])
+    en.add_argument("--emit", help="also write the Lean file here")
+
     s = sub.add_parser("sum", help="prove a bound on a finite sum with sum_bound")
     s.add_argument("expr")
     s.add_argument("--index", default="i")
@@ -353,6 +367,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             e = (B.maximize if args.max else B.minimize)(args.expr, _domain(args.var),
                                                          digits=args.digits, **popt, **kw)
             print(e)
+            return 0 if e.proved else 1
+        elif args.cmd == "enclose":
+            from . import nlopt as NL
+            eo = dict(popt)
+            if args.depth is not None:
+                eo["depth"] = args.depth
+            e = (NL.enclose_max if args.max else NL.enclose_min)(
+                args.expr, _domain(args.var), lo=args.lo, hi=args.hi, method=args.method,
+                digits=args.digits, trust="native" if args.native else "kernel", **eo, **kw)
+            print(e)
+            if e.statement:
+                print("  " + e.statement)
+            if args.emit and e.lean_source:
+                open(args.emit, "w", encoding="utf-8").write(e.lean_source)
+            if not e.proved and e.result is not None:
+                print("  reason:", e.result.reason)
             return 0 if e.proved else 1
         elif args.cmd == "sum":
             skw = dict(kw)
