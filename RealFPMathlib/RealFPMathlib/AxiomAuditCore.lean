@@ -29,6 +29,7 @@ import RealFPMathlib.Examples.LPFloat
 import RealFPMathlib.Examples.LPFloatHyps
 import RealFPMathlib.Examples.LPInterval
 import RealFPMathlib.Examples.LPBatch
+import RealFPMathlib.Examples.LPTree
 import RealFPMathlib.Examples.SDP
 import RealFPMathlib.Examples.SDPBlock
 import RealFPMathlib.Examples.SOS

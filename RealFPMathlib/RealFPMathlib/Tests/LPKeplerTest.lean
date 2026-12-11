@@ -108,3 +108,39 @@ theorem two_inf : ∀ D ∈ parseMany two, ¬ ∃ x, D.inBox x ∧ D.feasible x 
   realfp_lp (cert := "y 3ff0000000000000\ny 3ff0000000000000 0000000000000000")
 
 end RealFP.Examples.LPKeplerTests
+
+namespace RealFP.Examples.LPKeplerTests
+
+/-! ### Linear split trees -/
+
+def tri : RatLP := parse "realfp-lp-data 1
+vars 2
+boxall 0 1
+row le 1 0:1 1:2
+row le 1 0:2 1:1
+row le -0.9 0:-1 1:-1
+"
+
+def lY : String := "y 3fe5555555555555 0000000000000000 3ff0000000000000 3fd5555555555555"
+def rY : String := "y 0000000000000000 3fe5555555555555 3ff0000000000000 3fd5555555555555"
+
+example : (parseTree? ("realfp-lpt-cert 1\nsplit 0 0:1 1:-1\n" ++ lY ++ "\n" ++ rY)).isSome = true := by
+  native_decide
+example : (parseTree ("split 0 0:1 1:-1\n" ++ lY ++ "\n" ++ rY)).leaves = 2 := by native_decide
+/-- Truncated or trailing input is rejected. -/
+example : (parseTree? ("split 0 0:1 1:-1\n" ++ lY)).isNone = true := by native_decide
+example : (parseTree? (lY ++ "\n" ++ rY)).isNone = true := by native_decide
+/-- Round trip. -/
+example : (parseTree? (parseTree ("split 0 0:1 1:-1\n" ++ lY ++ "\n" ++ rY)).toText).isSome = true := by
+  native_decide
+/-- Swapped leaves fail; `treeFail` names the first failing leaf. -/
+example : checkTree tri (parseTree ("split 0 0:1 1:-1\n" ++ rY ++ "\n" ++ lY)) = false := by native_decide
+example : (treeFail tri (parseTree ("split 0 0:1 1:-1\n" ++ rY ++ "\n" ++ lY))).map (·.1) = some 0 := by
+  native_decide
+/-- With `t = 4/5` the left leaf no longer closes (bound `2/3 - 0.9 + 4/15 > 0`). -/
+example : checkTree tri (parseTree ("split 4/5 0:1 1:-1\n" ++ lY ++ "\n" ++ rY)) = false := by native_decide
+/-- A depth-2 tree (a variable split under the linear one); leaves have 4 and 5 multipliers. -/
+example : checkTree tri (parseTree ("split 0 0:1 1:-1\nsplit 1/2 0:1\n" ++ lY ++ " 0000000000000000\n" ++
+    lY ++ " 0000000000000000\n" ++ rY)) = true := by native_decide
+
+end RealFP.Examples.LPKeplerTests

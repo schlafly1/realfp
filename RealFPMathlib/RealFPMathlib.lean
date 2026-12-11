@@ -88,6 +88,7 @@ import RealFPMathlib.LP.Point
 import RealFPMathlib.LP.FloatTactic
 import RealFPMathlib.LP.Interval
 import RealFPMathlib.LP.Batch
+import RealFPMathlib.LP.Tree
 import RealFPMathlib.LP.BatchTactic
 import RealFPMathlib.SDP.Basic
 import RealFPMathlib.SDP.Block

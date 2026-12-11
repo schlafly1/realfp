@@ -16,11 +16,17 @@ and, for a closed `Ds : Array RatLP` (for example `parseMany (include_str "ID.lp
 from the concatenated certificates (`(cert := "ID.certs")`: the `y` lines in order; the tool
 writes the file when it is missing). A failing batch names the first failing index.
 
+and, for a closed `D : RatLP` and a linear split tree (`realfp-lpt-cert 1`, made by
+`lp/realfp_lptree.py`; `(cert := "file")` or inline),
+
+* `¬ ∃ x, D.inBox x ∧ D.feasible x`                                     (`not_exists_of_checkTree`)
+
 Single LPs: from a `realfp-lpf-cert 1` certificate (`(cert := "file")`, inline `(cert := "y HEX …")`, or the
 `realfp-lp` tool, which solves the midpoint LP). The check runs by `native_decide`.
 -/
 import RealFPMathlib.LP.Interval
 import RealFPMathlib.LP.Batch
+import RealFPMathlib.LP.Tree
 import RealFPMathlib.LP.FloatTactic
 
 open Lean Meta Elab Tactic
@@ -215,7 +221,48 @@ def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
   goal.assign pf
   replaceMainGoal []
 
-/-- `realfp_lp` on interval-LP goals and batches. -/
+/-! ### Linear split trees -/
+
+/-- The tree certificate text, if `cfg.cert` is one (inline, or an existing file). -/
+def treeCertText? (cfg : RealFP.LP.Tac.LCfg) : MetaM (Option String) := do
+  let some s := cfg.cert | return none
+  if (s.splitOn "realfp-lpt-cert").length > 1 || s.trimAscii.toString.startsWith "split " then
+    return some s
+  if lpfInline s then return none
+  let f ← relPath s
+  unless ← f.pathExists do return none
+  let t ← IO.FS.readFile f
+  if (t.splitOn "realfp-lpt-cert").length > 1 then return some t else return none
+
+def treeCore (cfg : RealFP.LP.Tac.LCfg) (txt : String) : TacticM Unit := do
+  let goal ← getMainGoal
+  goal.withContext do
+  let tgt ← instantiateMVars (← goal.getType)
+  let some (D, .inf, _) ← goalShape? tgt | throwError "realfp_lp: a split tree proves `¬ ∃ x, D.inBox x ∧ D.feasible x`"
+  if D.hasFVar || D.hasMVar then throwError "realfp_lp: the LP data must be a closed term"
+  let t0 ← IO.monoMsNow
+  let some T := parseTree? txt | throwError "realfp_lp: bad split-tree certificate (realfp-lpt-cert 1)"
+  let TE := mkApp (mkConst ``parseTree) (mkStrLit T.toText)
+  let hc ← try nativeTrue (mkApp2 (mkConst ``checkTree) D TE) catch _ => do
+    let Dv ← evalRatLP D
+    match treeFail Dv T with
+    | some (k, b) => throwError "realfp_lp: leaf {k} (0-based, preorder) of the split tree does not \
+        check (index, sign or bound: its bound is about {b})"
+    | none => throwError "realfp_lp: the split tree does not check"
+  let t1 ← IO.monoMsNow
+  if cfg.showBound then
+    let Dv ← evalRatLP D
+    logInfo m!"realfp_lp: split tree with {T.leaves} leaves (depth {T.depth}); checked leaf bounds: \
+      {treeBounds Dv T}"
+  let pf := mkApp3 (mkConst ``not_exists_of_checkTree) D TE hc
+  unless ← isDefEq (← inferType pf) tgt do
+    throwError "realfp_lp: internal error (proof type mismatch)"
+  if cfg.timing then
+    logInfo m!"realfp_lp (split tree): {T.leaves} leaves, depth {T.depth}: native_decide check {t1 - t0} ms"
+  goal.assign pf
+  replaceMainGoal []
+
+/-- `realfp_lp` on interval-LP goals, batches and split trees. -/
 @[tactic RealFP.LP.Tac.realfpLp] def evalRealfpLpBatch : Tactic := fun stx => do
   match stx with
   | `(tactic| realfp_lp $opts:lpOpt*) =>
@@ -224,6 +271,11 @@ def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
       intCore (← RealFP.LP.Tac.parseOpts opts)
     else if (← batchShape? tgt).isSome then
       batchCore (← RealFP.LP.Tac.parseOpts opts)
+    else if let some (_, .inf, _) ← goalShape? tgt then
+      let cfg ← RealFP.LP.Tac.parseOpts opts
+      match ← treeCertText? cfg with
+      | some txt => treeCore cfg txt
+      | none => throwUnsupportedSyntax
     else throwUnsupportedSyntax
   | _ => throwUnsupportedSyntax
 
