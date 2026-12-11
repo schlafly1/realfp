@@ -661,6 +661,7 @@ batch and tree goals), e.g. `realfp_lp: checked upper bound of the objective 36.
 import realfp_lp as rl                    # or: from realfp import lp (same names, RealfpError)
 d  = rl.read_data("leaf0.lp")             # path, file or text; intervals allowed
 ds = rl.read_data_many("leaves.lps")      # concatenated blocks (Lean parseMany)
+rl.split_blocks(txt)                      # the block texts of a concatenation
 y  = rl.farkas(d)                         # binary64 Farkas vector (HiGHS or simplex)
 rl.check_inf(d, y)                        # checked bound (< 0: Lean's checkInf passes)
 yc = rl.clean_dual(d, my_y)               # caller's dual: pad/trim, non-finite → 0, ≤-row signs
@@ -668,6 +669,7 @@ y, b = rl.certify_inf(d, my_y)            # caller's dual if it works, else fark
 rl.write_cert("leaf0.cert", y, b)         # one realfp-lpf-cert 1 file
 ys, bs = rl.batch_inf(ds, duals=my_ys)    # all LPs; NoCertificate names the first failure
 rl.write_certs("leaves.certs", ys, bs)    # concatenated, for a batch theorem
+rl.cert_text_inf(y, b)                    # the certificate as text (a `bound` line rounded up)
 rl.read_certs("leaves.certs"); rl.read_cert("leaf0.cert")
 ```
 
