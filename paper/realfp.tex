@@ -1,0 +1,1765 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\RD}{\mathrm{RD}}
+\newcommand{\RU}{\mathrm{RU}}
+\newcommand{\lean}[1]{\texttt{#1}}
+\newcommand{\realfp}{\textsf{realfp}}
+
+\definecolor{kw}{RGB}{0,0,160}
+\definecolor{cm}{RGB}{100,100,100}
+\lstdefinelanguage{lean}{
+  morekeywords={theorem,example,by,import,namespace,end,fun,def,open},
+  sensitive=true,
+  morecomment=[l]{--},
+  morecomment=[s]{/-}{-/},
+  morestring=[b]",
+}
+\lstset{
+  language=lean,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cm}\itshape,
+  columns=fullflexible,
+  keepspaces=true,
+  breaklines=true,
+  xleftmargin=1em,
+  aboveskip=0.6em, belowskip=0.6em,
+  extendedchars=true,
+  literate=
+    {∀}{{$\forall$}}1 {∃}{{$\exists$}}1 {∈}{{$\in$}}1 {ℝ}{{$\mathbb{R}$}}1
+    {ℚ}{{$\mathbb{Q}$}}1 {ℕ}{{$\mathbb{N}$}}1 {≤}{{$\le$}}1 {≥}{{$\ge$}}1
+    {∫}{{$\textstyle\int$}}1 {∧}{{$\wedge$}}1 {×}{{$\times$}}1 {→}{{$\to$}}1
+    {≠}{{$\ne$}}1 {ˢ}{{$^{s}$}}1 {π}{{$\pi$}}1 {√}{{$\surd$}}1 {∑}{{$\textstyle\sum$}}1 {ᶠ}{{$^{\mathrm f}$}}1
+    {²}{{$^2$}}1 {⁻}{{$^{-}$}}1 {¹}{{$^1$}}1,
+}
+
+\title{\realfp: Fast, Kernel-Checked Interval Arithmetic\\ for Lean~4 and Mathlib}
+\author{Roger Schlafly\thanks{E-mail: \href{mailto:roger@darkbuzz.com}{\texttt{roger@darkbuzz.com}}.
+ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}}.}}
+\date{December 2026}
+
+\emergencystretch=2em
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\realfp{} is an open-source Lean~4 library for proving inequalities, root
+existence and uniqueness, integral bounds, positive definiteness and extremal
+values of real-valued expressions by interval arithmetic. Interval endpoints
+are IEEE~754 binary64 numbers; every directed-rounding operation is a
+computable Lean definition proved correct against Mathlib's real numbers, and
+compiled code runs the same operations through a small C runtime that uses
+hardware directed rounding (AVX-512 embedded rounding on x86-64, or a portable
+round-to-nearest plus exact-error-term method elsewhere, or, with no C
+compiler, a pure-Lean emulation that also runs on native Windows). A proof tactic
+splits each goal into an untrusted native search for a certificate and a
+verified Boolean checker. By default the checker is evaluated by Lean's
+kernel, so the resulting theorems depend only on Lean's three standard axioms
+and do not trust the C code, the compiler or the processor. Kernel checking
+uses natural-number mirrors of the floating-point operations that are proved
+equal to the specification. An opt-in native mode trades a larger trusted
+base for speed on very large certificates, and a 128-bit dyadic mode gives
+about 38 significant digits. Beyond plain bisection, \realfp{} uses derivative
+and monotonicity certificates, Krawczyk's operator, Taylor-model quadrature,
+exact rational $LDL^{\mathsf T}$ factorizations, and a second-order
+certificate for bounds that are attained at interior points. An opt-in
+module adds plain-bisection proofs with $10^8$--$10^{10}$ boxes: an untrusted
+CUDA or multithreaded CPU search writes a certificate that a compiled C
+checker re-verifies in Lean, turning such bounds into theorems in minutes;
+the same module accepts elementary functions and first- and second-order
+Taylor-model leaves. Exact rational sum-of-squares certificates prove
+polynomial inequalities, including bounds that are attained and goals on
+unbounded sets. A verified linear-algebra layer certifies linear systems,
+eigenvalues, singular values and least squares, with an optional GPU path
+and multithreaded CPU kernels for the trusted checks, a matrix exponential,
+and sparse CSR systems. Further tactics prove bounds on finite
+sums with up to $10^6$ terms by a pairwise-tree evaluation, and
+inequalities that hold for all sufficiently large $x$ or $n$ by
+half-line certificates; a Python package lets numerical search happen in
+Python while Lean alone decides. We describe the
+design, state the soundness theorems, give examples, compare with Arb/FLINT,
+CoqInterval, FloatLib and LeanCert, and report benchmarks.
+\end{abstract}
+
+\section{Introduction}
+
+Computer-assisted proofs in analysis often come down to a large number of
+explicit numerical facts: a function is positive on a box, a system has
+exactly one zero in a region, an integral lies in a given interval.
+Interval arithmetic~\cite{moore2009} turns such facts into theorems: if every
+operation returns an interval guaranteed to contain the exact result, an
+enclosure that excludes zero proves that the quantity is not zero. Rigorous
+numerics of this kind was essential to Tucker's proof that the Lorenz
+attractor exists~\cite{tucker2002} and to the Kepler conjecture, whose
+formal proof (Flyspeck) verified hundreds of nonlinear inequalities in HOL
+Light~\cite{flyspeck,solovyevhales2013}.
+
+Lean~4~\cite{lean4} with Mathlib~\cite{mathlib} has become a common system
+for formalizing mathematics, but its native \lean{Float} type is opaque to
+the kernel, so nothing can be proved about a hardware floating-point
+computation. \realfp{}~\cite{realfp} closes that gap. It is meant for the
+mathematician who has a numerical lemma inside a larger formal proof and
+wants it proved quickly, with a small and clearly stated trusted base, by a
+library that can simply be added as a Lake dependency. Two lines suffice for
+typical goals:
+\begin{lstlisting}
+example : ∀ x ∈ Set.Icc (0 : ℝ) 1, Real.sin x ≤ x + 1/1000 := by realfp
+example : ∃! x ∈ Set.Icc (1 : ℝ) 2, x ^ 2 = 2 := by realfp
+\end{lstlisting}
+Both theorems are checked by the Lean kernel and depend only on
+\lean{propext}, \lean{Classical.choice} and \lean{Quot.sound}.
+
+\paragraph{Contributions.}
+\begin{itemize}[nosep]
+\item A binary64 interval library whose directed roundings are Lean
+  definitions with machine-checked enclosure theorems, and whose compiled
+  implementation uses hardware directed rounding (\cref{sec:design}).
+\item A kernel fast path: natural-number mirrors of all operations, proved
+  equal to the specification, so that certificates are checked by
+  \lean{decide +kernel} without trusting compiled code (\cref{sec:kernel}).
+\item One front-door tactic, \lean{realfp}, over a family of verified
+  certificate checkers: bisection, derivative and monotonicity certificates,
+  multivariate centred forms, Krawczyk systems, Taylor-model integration,
+  exact positive-definiteness, optimization, and touching-point
+  certificates; and a 128-bit dyadic mode for all of them (\cref{sec:tactics}).
+\item A pure-Lean backend with emulated directed rounding (TwoSum and
+  Dekker TwoProduct), selected automatically when no C compiler is available
+  and on native Windows, bit-identical to the C kernels and to the
+  specification on $5\cdot10^6$ random cases per operation (\cref{sec:pure}).
+\item An assurance story aimed at users: no \lean{sorry}, a build-time axiom
+  audit of every theorem, bit-for-bit differential tests of the C runtime,
+  and continuous integration (\cref{sec:assurance}).
+\item An opt-in GPU module, \lean{interval\_grid}: untrusted CUDA or
+  multicore search for very large bisection certificates, re-checked in Lean
+  by a compiled checker with a soundness proof over $\R$; it accepts
+  elementary functions and first- and second-order Taylor-model leaves, and
+  it proves 8-variable polynomial bounds needing $10^{10}$ nodes in about
+  ten minutes (\cref{sec:grid,sec:taylor}).
+\item Exact rational sum-of-squares certificates for polynomial inequalities,
+  found by an untrusted SDP tool and checked by \lean{decide +kernel}
+  (\cref{sec:sos}).
+\item Verified linear algebra: a Rump/Krawczyk solver, determinants,
+  symmetric and complex eigenvalues, singular values and least squares,
+  with a double-double residual path, an optional GPU implementation of
+  the trusted matrix products, and multithreaded CPU kernels for the same
+  products; unreleased work on \lean{main} adds GPU paths for counting,
+  singular values, nonsymmetric checks and least squares, a matrix
+  exponential, and sparse CSR systems (\cref{sec:lin}).
+\item Finite sums with up to $10^6$ terms by a pairwise-tree evaluation
+  with a proved soundness theorem, in the kernel or natively
+  (\cref{sec:sums}).
+\item Eventual bounds, for all $x\ge X$ or $n\ge N$, by interval
+  certificates on a half-line, monotone tails, substitutions and induction
+  steps, with false claims refused and the least cut-off reported
+  (\cref{sec:eventual}); the goals it cannot prove are listed.
+\item A Python package in which numerical search is untrusted and Lean
+  alone decides: a result counts as proved only if Lean exits cleanly, with
+  no \lean{sorry}, and with only standard axioms (plus
+  \lean{native\_decide} where declared) read from a
+  \lean{\#print axioms} line the runner appended itself (\cref{sec:python}).
+\item Benchmarks against other Lean tools and a downstream re-verification
+  of a published formal proof (\cref{sec:bench}).
+\end{itemize}
+This paper describes version~0.2.0, which adds to the earlier
+releases (0.1.0, and 0.1.1 with the touching-point features and build
+portability) elementary functions in the
+grid module, Taylor-model leaves, sum-of-squares certificates, verified
+linear algebra (including multithreaded CPU kernels for the trusted
+matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package.
+Subsequent unreleased work on the \lean{main} branch adds GPU paths for
+eigenvalue counting, singular values, nonsymmetric checks and least squares,
+a matrix exponential, and sparse CSR linear systems. The library is licensed under
+Apache-2.0; full documentation, benchmark scripts and logs are in the
+repository~\cite{realfp}.
+
+\section{Background}
+
+\paragraph{Directed rounding.}
+Let $\F$ be the set of binary64 numbers, extended by $\pm\infty$. IEEE~754
+\cite{ieee754} specifies, for each basic operation $\circ\in\{+,-,\times,\div\}$
+and for $\sqrt{\cdot}$, that the result is the exact real result rounded by a
+stated rule. The rules $\RD$ (toward $-\infty$) and $\RU$ (toward
+$+\infty$) give $\RD(a\circ b)\le a\circ b\le\RU(a\circ b)$. An interval
+$[\ell,u]$ with $\ell,u\in\F$ denotes $\{x\in\R:\ell\le x\le u\}$, and
+outward rounding yields the inclusion property $x\in X,\ y\in Y\Rightarrow
+x\circ y\in X\circledcirc Y$. Composing such operations along an expression
+gives an enclosure of its range over a box; subdividing the box tightens it.
+On x86-64 the AVX-512 instruction set allows the rounding direction to be
+encoded in each instruction (``embedded rounding''), so no global rounding
+mode has to be switched.
+
+\paragraph{Kernel and native evaluation in Lean.}
+A Lean proof of a decidable proposition $P$ can be produced by evaluation.
+\lean{decide +kernel} asks the kernel to reduce the decision procedure to
+\lean{true}; the result depends on nothing but the kernel and the standard
+axioms. Lean's kernel has GMP-accelerated natural-number arithmetic, which
+makes evaluation on \lean{Nat} encodings fast. \lean{native\_decide} instead
+compiles the decision procedure, runs it, and admits the result through an
+auxiliary axiom (generated from \lean{Lean.ofReduceBool}); this trusts the
+Lean compiler, the C compiler, and any code attached with
+\lean{@[implemented\_by]} or \lean{@[extern]}. \realfp{} supports both,
+with kernel evaluation as the default.
+
+\section{Design}\label{sec:design}
+
+\subsection{Specification in Lean, speed in C}
+
+Every directed operation (\lean{addDown}, \lean{mulUp}, \lean{sqrtDown},
+\dots) is a plain, computable Lean definition: a software implementation of
+IEEE binary64 rounding toward $\pm\infty$ on the bit patterns, built on
+Lean's \lean{Float} model. A C kernel is attached to each definition with
+\lean{@[implemented\_by]}. Compiled code (\lean{\#eval}, the certificate
+search inside the tactics, and \lean{native\_decide}) runs the C version,
+while the kernel sees only the Lean definition. There are two C backends:
+\begin{itemize}[nosep]
+\item \emph{AVX-512.} Each operation is a single instruction with embedded
+  $\RD$ or $\RU$ rounding (e.g.\ \lean{\_mm\_add\_round\_sd}).
+\item \emph{Portable RN+error.} The result $s=\mathrm{RN}(a\circ b)$ is
+  computed in the default round-to-nearest mode together with its exact
+  error term: TwoSum for addition, $\mathrm{fma}(a,b,-s)$ for
+  multiplication, the residual $\mathrm{fma}(-q,b,a)$ for division and
+  $\mathrm{fma}(-s,s,x)$ for square root. The sign of the error decides
+  whether to step to the adjacent float. Rare cases where the error term
+  itself could underflow (tiny operands) take a scaled or exact slow path.
+  This backend is the default on arm64 and is used in CI.
+\end{itemize}
+Both backends are required to agree bit for bit with the Lean
+specification, and they are tested to do so (\cref{sec:assurance}). The
+theorems never depend on which backend is used. A third, pure-Lean backend
+that needs no C compiler at all is described in \cref{sec:pure}.
+
+Elementary functions ($\exp,\log,\log_2,\log_{10},\sin,\cos,\tan,\arctan,
+\arcsin,\arccos,\sinh,\cosh,\tanh$, $\pi$, real powers) have a Lean
+specification given by rational enclosures with explicit error terms,
+refined by a Ziv loop until the directed rounding of both ends agrees. At
+run time they use the correctly rounded CORE-MATH functions~\cite{coremath}
+executed under $\RD$ or $\RU$ hardware rounding.
+
+\subsection{A pure-Lean backend}\label{sec:pure}
+
+On native Windows, where Smart App Control may refuse to load a freshly
+built native library, and on machines with no C compiler, \realfp{} can
+run without any C code. Each kernel is attached with an attribute
+\lean{@[iv64\_by cImpl pureImpl]}, which expands to
+\lean{implemented\_by} with \lean{cImpl} in a C build and \lean{pureImpl}
+(or the specification body itself, if none is given) in a pure build. The
+logical definitions are untouched, so every theorem is identical in both
+modes. The Lake file selects the backend when it is evaluated: C
+(AVX-512 or portable) on Linux, macOS and WSL when a working compiler is
+found; pure Lean on native Windows, or when no compiler works; and
+\lean{IV64\_BACKEND=pure} or \lean{-Kbackend=pure} force it.
+\lean{backendId} reports the choice at run time (0 for AVX-512, 1 for
+RN+error, 2 for pure Lean).
+
+The scalar operations $+,-,\times,\div,\sqrt{\cdot}$ use ordinary
+round-to-nearest \lean{Float} arithmetic with error-free transformations:
+Knuth's TwoSum for addition, Dekker--Veltkamp TwoProduct (no \lean{fma}
+is assumed) for multiplication, and the exact residual for division and
+square root. The sign of the error decides whether the result is moved
+one ulp, on the bit pattern. Outside the exponent range where the
+transformations are exact, and on overflow, the code falls back to the
+bit-level specification. Vector and matrix kernels simply run the
+specification; the untrusted helpers that only produce certificates
+(approximate inverses, eigensolvers, double-double refinement) are Lean
+ports. The GPU entry points report that no GPU is available, and
+\lean{interval\_grid}, whose checker is C, is unavailable without a
+compiler.
+
+\paragraph{Correctness and trust.} The pure kernels are tested, not
+proved: a proof would need the TwoSum and Dekker correctness theorems over
+the \lean{Float} model, which we have not formalized. A test
+executable compares them with the specification and, in C builds, with the
+C kernels on $5\cdot10^{6}$ random operand pairs per operation and direction
+(over all exponents), on 900 special pairs (signed zeros, infinities, NaN,
+subnormals, near-maximal values) and on six exponent ranges; the latest run
+had no mismatch. The large run found one bug during development, in TwoSum
+for $|s|\ge2^{1020}$, which now takes the specification path. The
+axiom audit prints the same output in both modes, so
+\cref{cor:trust} is unchanged for kernel mode; in native mode a pure build
+trusts the compiled pure kernels, on the strength of these tests, in the
+place of the C kernels.
+
+\paragraph{Speed.} On an AVX-512 machine, scalar directed operations run at
+about 70\,M/s in C and 30--40\,M/s in the compiled pure backend (the
+specification alone: 0.1--0.5\,M/s). The pure
+backend is much slower on vectorized work: a \lean{linCheck} on a
+random $n\times n$ integer matrix takes 0.4, 3.1 and 23\,ms in C and 34,
+271 and 2140\,ms in pure Lean for $n=50,100,200$, about $90\times$,
+mostly structural (the C kernel does eight interval lanes per instruction
+with hardware rounding; the pure kernel needs about ten flops per rounded
+operation). The repository's complete test suite takes 7\,min\,12\,s in C
+and 80\,min\,35\,s pure. Under \lean{native\_decide} in a pure build
+(interpreted, no library loaded) scalar operations run at 0.4--1\,M/s and a
+50$\times$50 \lean{solveCheck} takes about 5\,s, a $100\times100$ one
+about 40\,s. Heavy searches are best done under WSL or Linux.
+
+\paragraph{Windows.} On one Windows~11 machine with Smart App Control
+enforced we built and ran the test executable with Lean v4.35.0 (no
+mismatch) and elaborated a file with \lean{native\_decide}
+linear-algebra checks in 13\,s with no library loaded. We have \emph{not}
+tested the pinned v4.36.0 toolchain on native Windows (its \lean{lake.exe}
+was blocked by Smart App Control on that machine), nor the complete Mathlib
+layer there; the latter was built in the pure, no-compiler mode on Linux,
+and the continuous-integration workflow below builds and tests the core on
+\lean{windows-latest}.
+
+\subsection{Interval semantics}
+
+An \lean{Interval64} is a pair of binary64 bit patterns. Its meaning is a set
+of reals,
+\[
+  \lean{X.toSet}=\{x\in\R:\ \lean{lo}\le x\le\lean{hi}\},
+\]
+where an endpoint is read as an extended real ($-\infty$ and $+\infty$
+are allowed, so overflow is harmless) and a NaN endpoint makes the set
+empty. Expressions are reified into an inductive type \lean{IExpr} with
+variables, rational constants, $+,-,\times,\div$, negation, inverse,
+$\sqrt{\cdot}$, $|\cdot|$, natural powers, the elementary functions above,
+$\pi$, $\operatorname{atan2}$, and user-registered unary functions. Its
+denotation \lean{e.denote xs} uses Mathlib's (total) real functions, so for
+example $\log 0=0$ and $1/0=0$ are covered by the enclosures as Mathlib
+defines them.
+
+\subsection{The kernel fast path}\label{sec:kernel}
+
+Reducing the bit-level specification in the kernel is correct but slow
+(about 3\,ms per operation, \cref{tab:ops}). \realfp{} therefore defines
+\lean{KF} and \lean{KI}: mirrors of the scalar and interval operations
+written directly on \lean{Nat}, which the kernel evaluates with GMP. They
+are proved equal to the specification
+(\lean{Interval64Proofs/KernelEq.lean} and neighbours); for expressions,
+\[
+  \lean{toI}\,(\lean{evalK}\ \mathit{env}\ e) \;=\; \lean{evalI}\,(\mathit{env}.\lean{map toI})\ e ,
+\]
+where \lean{evalI} is the specification-level evaluator
+(\lean{evalK\_toI}). Speed in the kernel therefore costs nothing in trust.
+
+\subsection{Search and check}
+
+Every tactic splits its work in two.
+\emph{Search} (untrusted) runs compiled code with the fast C kernels and
+produces a certificate: a bisection tree, derivative signs, a Krawczyk box
+and preconditioner, a quadrature partition, an $LDL^{\mathsf T}$ factor.
+A bug in the search can only make the tactic fail.
+\emph{Check} (trusted) is a Boolean function of the goal data and the
+certificate, proved sound in Lean/Mathlib, and closed by
+\lean{decide +kernel} (default) or \lean{native\_decide} (opt-in).
+
+\subsection{128-bit mode}
+
+When 16 digits are not enough, \lean{(precision := 128)} switches every
+tactic to 128-bit dyadic intervals (\lean{Interval128.Dy}): endpoints
+$m\cdot 2^{e}$ with 128-bit mantissas, implemented directly on \lean{Nat}
+and \lean{Int} for the kernel, so there is no separate C runtime to trust.
+Transcendental functions $\exp,\log,\log_2,\log_{10},\sin,\cos,\sinh,\cosh,
+\tanh$ are evaluated at this precision by proved series with explicit
+remainders; against 50-digit \texttt{mpmath} values the observed relative
+widths are about $8\cdot10^{-34}$ for $\exp$, $5\cdot10^{-36}$ for $\log$
+and at worst $3\cdot10^{-31}$ for $\sin$ and $\cos$ (at $|x|\approx1764$).
+$\pi$ comes from 40-digit rational bounds proved from Mathlib's. Two implementation details matter for kernel
+speed: split points are emitted as sums of 62-bit limbs (the kernel is slow
+on literals $\ge 2^{63}$), and 128-bit integration uses fixed-point Taylor
+models whose products are each certified by a witness, so the kernel never
+re-evaluates shared intermediate terms.
+
+\section{Soundness theorems}\label{sec:theorems}
+
+We state the main theorems in mathematical notation and give their Lean
+names. All of them are proved in Lean without \lean{sorry} and depend only
+on the three standard axioms.
+
+\begin{theorem}[Directed rounding; \lean{add\_encloses}, \lean{div\_encloses}, \dots]
+\label{thm:round}
+Let $a,b$ be finite binary64 numbers with rational values $q_a,q_b$, and
+let $\circ\in\{+,-,\times,\div\}$ (with $q_b\ne0$ for $\div$). Then
+\[
+  \lean{opDown}(a,b)\ \le\ q_a\circ q_b\ \le\ \lean{opUp}(a,b)
+\]
+as extended reals, and both sides equal $q_a\circ q_b$ when it is
+representable. The analogous statements hold for $\sqrt{\cdot}$.
+\end{theorem}
+These are proved in the core package \lean{Interval64Proofs}, which does not
+depend on Mathlib, by reasoning about the bit-level specification.
+
+\begin{theorem}[Inclusion; \lean{add\_mem\_toSet}, \dots, \lean{eval\_sound}]
+\label{thm:eval}
+For every expression $e$ and lists $x=(x_1,\dots,x_n)$ of reals and
+$X=(X_1,\dots,X_n)$ of intervals with $x_i\in X_i$,
+\[
+  e.\lean{denote}(x)\ \in\ \lean{evalI}(X,e).\lean{toSet}.
+\]
+\end{theorem}
+The proof is by induction on $e$; each case is an inclusion lemma for one
+operation over $\R$, such as $x\in X,\ y\in Y\Rightarrow x+y\in X+Y$, with
+infinite endpoints allowed.
+
+\begin{theorem}[Certificate soundness; \lean{prove\_le}, \lean{checkK\_sound}]
+\label{thm:cert}
+Let $e$ be an expression, $B=\prod_i[a_i,b_i]$ a box with rational
+endpoints, $c\in\Q$ and $\mathcal C$ a bisection certificate. If
+$\lean{checkK}(e,\ \lean{gLe}\ c,\ \mathcal C,\ B)=\lean{true}$, then
+$e.\lean{denote}(x)\le c$ for every $x\in B$. The same holds for $<$, $\ge$,
+$>$ and $\ne$ (\lean{prove\_lt}, \lean{prove\_ge}, \lean{prove\_gt},
+\lean{prove\_ne}).
+\end{theorem}
+
+In kernel mode the hypothesis $\lean{checkK}(\dots)=\lean{true}$ is
+discharged by \lean{decide +kernel}. Combining
+\cref{thm:round,thm:eval,thm:cert} with the kernel mirror gives:
+
+\begin{corollary}[Trusted base]\label{cor:trust}
+A theorem proved by a \realfp{} tactic in the default mode
+\lean{trust := kernel} depends only on \lean{propext},
+\lean{Classical.choice} and \lean{Quot.sound}. It trusts the Lean kernel
+(including its GMP arithmetic) and the meaning of the Mathlib definitions in
+its statement; it does not trust the C runtime, any compiler, the
+floating-point hardware, or the search code. In \lean{trust := native}
+mode the theorem additionally depends on generated
+\lean{native\_decide} axioms (one per checked chunk), and the proof additionally trusts the
+Lean and C compilers, the agreement of each C kernel with its Lean
+specification, CORE-MATH's correct rounding under directed modes, and the
+default floating-point environment (no flush-to-zero).
+\end{corollary}
+In a pure-Lean build (\cref{sec:pure}) the compiled pure kernels take the
+place of the C kernels in this list.
+The corollary is not a Lean theorem but a statement about what
+\lean{\#print axioms} reports; it is enforced mechanically by the axiom audit
+described in \cref{sec:assurance}. The opt-in grid module of
+\cref{sec:grid,sec:taylor} and the linear-algebra checks of \cref{sec:lin}
+always use native checking. Sum-of-squares certificates
+(\cref{sec:sos}) are kernel-checked by default.
+
+The other certificate families have soundness theorems of the same shape.
+We list the mathematical content.
+
+\begin{theorem}[Derivative certificates; \lean{checkD\_sound}, \lean{checkM\_sound}]
+If, on a sub-box, the interval enclosure of $\partial f/\partial x_k$ has
+constant sign, the bound may be checked on the corresponding face; if
+$f(m)+\nabla f(X)\cdot(X-m)$ (a centred form) satisfies the bound, so does
+$f$ on $X$. Differentiability on the box is checked by a verified domain
+predicate (\lean{domOK\_sound}), and derivatives are computed symbolically
+by \lean{IExpr.deriv}, proved correct against Mathlib's \lean{HasDerivAt}.
+\end{theorem}
+
+\begin{theorem}[Krawczyk; \lean{kraw\_exists}, \lean{kraw\_unique}]
+Let $F:\R^n\to\R^n$ be given by expressions, $X$ a rational box, $m\in X$,
+$Y,Z$ rational matrices and $q<1$. If the checker verifies
+$m-YF(m)+(I-YJ)(X-m)\subseteq X$, the row sums of $|I-YJ|$ are at most $q$,
+and $\|I-ZY\|_\infty\le q$, where $J$ is an interval enclosure of the
+Jacobian on $X$, then $F$ has exactly one zero in $X$.
+\end{theorem}
+The proof applies Banach's fixed-point theorem to $G(x)=x-YF(x)$ on $X$;
+injectivity of $Y$ turns the fixed point into a zero of $F$~\cite{krawczyk1969}.
+
+\begin{theorem}[Integration; \lean{integral\_bounds\_of\_quadBound}, \lean{integral\_bounds\_of\_quadBoundF}]
+If a partition $a=t_0<\dots<t_N=b$ and, on each cell, a Taylor
+expansion of order $K$ about the midpoint with an interval remainder from
+$f^{(K)}$ on the cell pass the checker, then
+$\ell\le\int_a^b f(x)\,dx\le h$. In 128-bit mode the Taylor models are
+fixed-point polynomials with a rigorous radius, and each product carries
+a witness that the kernel verifies~\cite{makinoberz2003}.
+\end{theorem}
+
+\paragraph{Touching points.}
+Interval bisection cannot prove $f\ge c$ if $f(p)=c$ at an interior point
+$p$: every box containing $p$ has an enclosure whose lower end is slightly
+below $c$. \realfp{} handles such goals with a second-order certificate.
+
+\begin{theorem}[Tangent-plane leaf; \lean{touch\_expand\_gen}, \lean{quad\_nonneg\_of\_cert}, \lean{tanOK\_sound}]
+\label{thm:touch}
+Let $B$ be a box containing $p$, and let $H$ be the interval enclosure of
+the Hessian of $f$ on $B$. Suppose there are a rational symmetric matrix $C$
+and rationals $\rho_k$ such that $\sum_j|S_{kj}-C_{kj}|\le\rho_k$ for every
+real symmetric $S$ with entries in $H$, and $C-\operatorname{diag}(\rho)$
+is positive definite (checked exactly over $\Q$ by an $LDL^{\mathsf T}$
+congruence). Then for all $x\in B$,
+\[
+  f(x)\ \ge\ f(p)+\nabla f(p)\cdot(x-p).
+\]
+Hence $f\ge c$ on $B$ follows from $f(p)+\nabla f(p)\cdot(x-p)\ge c$ on $B$,
+which is checked by interval arithmetic.
+\end{theorem}
+The proof expands $f$ coordinate by coordinate with the one-variable mean
+value theorem, producing $2(f(x)-f(p))=2\nabla f(p)\cdot u+u^{\mathsf T}Su$
+with $u=x-p$ and $S$ symmetric with entries in $H$; the certificate makes
+$u^{\mathsf T}Su\ge0$. When $p$ is rational and $f$ uses only
+$+,-,\times,\div,|\cdot|$ and powers, $f(p)$ and $\nabla f(p)$ are
+evaluated exactly in $\Q$ (\lean{evalQ\_sound}), so the tangent plane at
+an exact touching point such as $(1/3,1/5)$ is exact. With
+\lean{touch := auto} the points are found by an untrusted multistart Newton
+search on $\nabla f=0$.
+
+\section{Tactics}\label{sec:tactics}
+
+\lean{realfp} inspects the goal and dispatches:
+\begin{itemize}[nosep]
+\item $\forall x\in B,\ f\bowtie g$ with ${\bowtie}\in\{\le,<,\ge,>,\ne\}$, and
+  closed inequalities between constants: \lean{interval} (bisection, then
+  derivative, monotonicity and centred-form certificates, Horner forms for
+  polynomials);
+\item $\exists x\in[a,b],\ f(x)=0$ and $\exists!$: \lean{root\_exists},
+  \lean{root\_unique} (sign change plus monotonicity in one variable,
+  Newton search plus Krawczyk for square systems);
+\item $\int_a^b f\in[\ell,h]$: \lean{integral\_bound} (adaptive Taylor
+  quadrature);
+\item \lean{Matrix.PosDef}: \lean{pos\_def} (interval or exact rational
+  $LDL^{\mathsf T}$ congruence certificates);
+\item $\operatorname{sInf}/\operatorname{sSup}$ of $f(B)$, existence of
+  $\exists m\,\forall x$ bounds, witnesses and one-variable argmin:
+  branch-and-bound search, then the same certificates.
+\end{itemize}
+Polynomial inequalities over $\R$, globally or under polynomial hypotheses,
+are handled by \lean{realfp\_sos} (\cref{sec:sos}). Very large box
+inequalities, including those with elementary functions, go through
+\lean{interval\_grid} (\cref{sec:grid,sec:taylor}).
+Options include \lean{trust := kernel | native}, \lean{precision := 64 | 128},
+\lean{depth}, and \lean{touch := [p$_1$, \dots] | auto}. Failure messages name
+the failing box in the user's variables and report whether the bound appears
+false (with an estimate of the true minimum) or merely too tight.
+\lean{\#realfp\_min} and \lean{\#realfp\_max} report numeric extrema
+interactively. New unary functions can be registered with an attribute by
+supplying an interval extension, its derivative and a soundness proof; the
+library itself registers $\operatorname{erf}$, $\operatorname{arsinh}$,
+$\operatorname{artanh}$ and $\operatorname{sinc}$ this way.
+
+\section{Examples}\label{sec:examples}
+
+All snippets in this section are compiled in CI and, unless noted, are
+checked by the kernel with the three standard axioms; the times are file
+elaboration times measured for \cref{tab:kn}.
+
+\paragraph{Constants.} Thirty digits of $\pi$ need the 128-bit mode;
+Archimedes' bound and $e^\pi>\pi^e$ do not.
+\begin{lstlisting}
+theorem pi_bounds :
+    (3.14159265358979323846264338327950 : ℝ) < Real.pi ∧
+      Real.pi < 3.14159265358979323846264338327951 := by
+  realfp (precision := 128)
+
+theorem pi_lt_22_div_7 : Real.pi < 22 / 7 := by realfp
+
+theorem exp_pi_gt_pi_exp :
+    Real.exp (Real.exp 1 * Real.log Real.pi) < Real.exp Real.pi := by realfp
+\end{lstlisting}
+
+\paragraph{The Gaussian integral.} $\int_0^1 e^{-x^2}dx=0.746824132812427025\ldots$
+has no elementary antiderivative.
+\begin{lstlisting}
+theorem gauss_four_digits :
+    (∫ x in (0 : ℝ)..1, Real.exp (-x ^ 2)) ∈ Set.Icc (0.7468 : ℝ) 0.7469 := by
+  integral_bound
+
+theorem gauss_18_digits :
+    (0.746824132812427025 : ℝ) ≤ ∫ x in (0 : ℝ)..1, Real.exp (-x ^ 2) ∧
+      (∫ x in (0 : ℝ)..1, Real.exp (-x ^ 2)) ≤ 0.746824132812427026 := by
+  integral_bound (precision := 128)
+\end{lstlisting}
+
+\paragraph{Jordan's inequality.} The tactic needs numeral endpoints, so the
+interval is $[0,1.57]\subset[0,\pi/2]$.
+\begin{lstlisting}
+theorem jordan :
+    ∀ x ∈ Set.Icc (0 : ℝ) (157 / 100), 2 * x / Real.pi ≤ Real.sin x := by
+  realfp
+\end{lstlisting}
+
+\paragraph{Touching points.} AM--GM, $1+x\le e^x$ and the Motzkin
+polynomial~\cite{motzkin1967} $M(x,y)=x^4y^2+x^2y^4-3x^2y^2+1$, which is
+nonnegative but not a sum of squares, all attain their bound at interior
+points. On $[-2,2]^2$, $M\ge0$ follows from the quadrant by symmetry; with
+\lean{touch := auto} the four zeros $(\pm1,\pm1)$ are also found
+automatically.
+\begin{lstlisting}
+theorem sqrt_le_avg :
+    ∀ x ∈ Set.Icc (0 : ℝ) 10, Real.sqrt x ≤ (1 + x) / 2 := by
+  realfp (touch := [1])
+
+theorem one_add_le_exp : ∀ x ∈ Set.Icc (-2 : ℝ) 5, 1 + x ≤ Real.exp x := by
+  realfp (touch := auto)
+
+theorem motzkin_quadrant :
+    ∀ x ∈ Set.Icc (0 : ℝ) 2, ∀ y ∈ Set.Icc (0 : ℝ) 2,
+      0 ≤ x ^ 4 * y ^ 2 + x ^ 2 * y ^ 4 - 3 * x ^ 2 * y ^ 2 + 1 := by
+  realfp (touch := [(1, 1)])
+\end{lstlisting}
+The certificate also covers \emph{near} touching at irrational points. The
+polynomial below is $(x^2-2)^2+(3y^2-1)^2+10^{-13}$, whose minimum is at
+$(\sqrt2,1/\sqrt3)$; plain bisection fails, and \lean{touch := auto} proves
+it with about 40 boxes.
+\begin{lstlisting}
+theorem near_touch :
+    ∀ x ∈ Set.Icc (0 : ℝ) 2, ∀ y ∈ Set.Icc (0 : ℝ) 2,
+      0 < x ^ 4 - 4 * x ^ 2 + 4 + 9 * y ^ 4 - 6 * y ^ 2 + 1 + 1 / 10 ^ 13 := by
+  realfp (touch := auto)
+\end{lstlisting}
+
+\paragraph{Roots, systems, extrema, matrices.}
+\begin{lstlisting}
+theorem dottie_unique : ∃! x ∈ Set.Icc (0 : ℝ) 1, Real.cos x = x := by realfp
+
+theorem sys2_unique : ∃! p : ℝ × ℝ, p.1 ∈ Set.Icc (0.9 : ℝ) 1.1 ∧
+    p.2 ∈ Set.Icc (0.9 : ℝ) 1.1 ∧ p.1 ^ 2 + p.2 = 2 ∧ p.1 + p.2 ^ 2 = 2 := by
+  realfp
+
+theorem exp_sInf :
+    sInf ((fun x : ℝ => Real.exp x - 2 * x) '' Set.Icc 0 2) ∈
+      Set.Icc 0.613705 0.613706 := by
+  realfp
+
+example : (!![4, 1, 0; 1, 3, 1; 0, 1, 2] : Matrix (Fin 3) (Fin 3) ℝ).PosDef := by
+  pos_def
+\end{lstlisting}
+
+\paragraph{Native mode.} With \lean{(trust := native)}, \lean{\#print axioms}
+lists the three standard axioms and one generated axiom,
+\lean{exp\_pi\_native.\_native.\allowbreak native\_decide.ax\_1\_7}:
+\begin{lstlisting}
+theorem exp_pi_native :
+    Real.exp 1 * Real.log Real.pi < Real.pi := by realfp (trust := native)
+\end{lstlisting}
+
+\section{Benchmarks}\label{sec:bench}
+
+Unless stated otherwise, measurements were taken on 25~November~2026 on a
+shared Linux virtual machine with 8 vCPUs (Intel Xeon with AVX-512F) and
+15\,GiB of memory, with Lean and Mathlib \lean{v4.36.0}, gcc~14.2 and the
+AVX-512 backend, at \realfp{} commit \lean{61f8eef}. The scripts, raw logs
+and further comparisons are in the repository; numbers taken from earlier
+logged runs are marked as such.
+
+\paragraph{Kernel versus native checking.}
+\Cref{tab:kn} gives the elaboration time of single theorems, measured as
+the wall time of \lean{lake lean} on a file containing only that theorem
+(median of three runs) minus the time to load the imports (3.7\,s). The
+times include the untrusted search, which is the same in both modes. Every
+kernel-mode theorem depends only on the three standard axioms; every
+native-mode theorem depends in addition on one or more generated
+\lean{native\_decide} axioms (one per checked chunk, e.g.\ 26 for the camel
+function).
+
+\begin{table}[ht]
+\centering\small
+\caption{Elaboration time of single theorems, in seconds, above the 3.7\,s
+import baseline (``$<0.5$'': indistinguishable from the baseline).}
+\label{tab:kn}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Goal & Kind & kernel & native\\
+\midrule
+$\pi<22/7$ & constant & $<0.5$ & $<0.5$\\
+$\pi$ to 30 digits & constant, 128-bit & $<0.5$ & $<0.5$\\
+$e^\pi>\pi^e$ & constant & 2.1 & $<0.5$\\
+$\exists!$ zero of a $2\times2$ system & root of a system & $<0.5$ & $<0.5$\\
+$e^{xy}-x-y\ge-0.01$ on $[0,1]^2$ & 2-variable bound & 4.0 & 2.2\\
+six-hump camel $\ge-1.032$ on $[-2,2]\times[-1,1]$ & 2-variable polynomial & 22.2 & 3.6\\
+Jordan, $[0,1.57]$ & 1-variable bound & 17.4 & $<0.5$\\
+$\int_0^1e^{-x^2}$, 4 digits & integral & 3.6 & 1.2\\
+$\int_0^1e^{-x^2}$, 18 digits & integral, 128-bit & 4.7 & $<0.5$\\
+Motzkin $\ge0$ on $[0,2]^2$ & touching point & 15.9 & 2.5\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For small and medium certificates kernel checking costs a few seconds,
+which is why it is the default. The gap grows with the number of
+transcendental evaluations: Jordan's inequality needs many enclosures of
+$\sin$ on small boxes, each of which the kernel evaluates through rational
+series.
+
+\paragraph{Cost of one operation.}
+\Cref{tab:ops} shows the cost of a single directed operation in compiled
+code and in the kernel. Compiled times are from the repository's
+micro-benchmark (a dependent chain of $2\cdot10^7$ upward additions, one
+core); the elementary functions are CORE-MATH under directed rounding,
+called from Lean. Kernel times use FloatLib's kernel-reduction harness
+(\lean{benchmarks/kernel}, \lean{Lean.Kernel.whnf} on a table of eight
+binary64 operand triples with normal operands, fastest of three, a no-op
+over the same table subtracted), run on the same machine for both
+libraries: \realfp's \lean{KF} mirror rounding downward, and FloatLib's
+kernel path in its \lean{down} direction (revision \lean{d24844f}).
+
+\begin{table}[ht]
+\centering\small
+\caption{Cost of one binary64 directed operation.}
+\label{tab:ops}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & add & sub & mul & div & sqrt\\
+\midrule
+\multicolumn{6}{@{}l}{\emph{Compiled code (ns)}}\\
+\quad \realfp{} AVX-512 embedded rounding & 1.2 & & & & \\
+\quad \realfp{} portable RN+error & 5.3 & & & & \\
+\quad \lean{fesetround} around each operation (reference) & 14.3 & & & & \\
+\midrule
+\multicolumn{6}{@{}l}{\emph{Lean kernel ($\mu$s)}}\\
+\quad \realfp{} \lean{KF} (\lean{Nat} mirror) & 189 & 191 & 182 & 227 & 240\\
+\quad FloatLib kernel path & 87 & 73 & 51 & 61 & 52\\
+\quad \realfp{} bit-level specification$^{*}$ & 4900 & 4400 & 4800 & 3700 & 3800\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\parbox{0.92\linewidth}{\footnotesize $^{*}$Single \lean{Kernel.isDefEq}
+check of one result, median of ten operand pairs (a different harness);
+shown only to explain why the mirror exists. CORE-MATH $\exp$, $\log$,
+$\sin$ under directed rounding cost 17--21\,ns per call in compiled code.}
+\end{table}
+
+Two points stand out. Hardware directed rounding is about $10^5$ times
+faster than kernel evaluation, which is what makes the untrusted search
+cheap: a search can afford to explore many more boxes than the kernel will
+ever see. And in the kernel FloatLib's scalar operations are currently two
+to four times faster than \realfp's; \realfp{} is fast in kernel mode
+because its certificates need few operations (derivative and Taylor
+certificates instead of deep bisection), not because each operation is
+cheaper. Adopting FloatLib-style kernel arithmetic is an obvious
+improvement.
+
+\paragraph{Shared goals with LeanCert and FloatLib.}
+\Cref{tab:shared} lists 21 goals from a comparison with LeanCert
+(bounds with and without touching, multivariate polynomials and
+transcendental functions, integrals). All three tools were run in kernel
+mode, one goal per file, with wall times including imports. \realfp{} and
+LeanCert were measured on 23~November~2026 on the same machine (LeanCert
+revision \lean{44b323a} on Lean~4.35; median of three; imports 3.4\,s and
+3.5\,s respectively); FloatLib's \lean{interval} tactic was measured for this
+paper (revision \lean{d24844f}, Lean~4.36, imports 2.7\,s, timeout
+300\,s; median of three for successes; part of this run shared the machine
+with an unrelated job). A rerun of the \realfp{} column on the day of the
+FloatLib run, under the same load, again proved 20 of 21, with times
+0.1--4\,s higher; the table keeps the earlier, uncontended run. ``---'' means the tactic did not prove the goal; this is a
+statement about the automation on this exact statement, not about what can be
+proved with more manual guidance.
+
+\begin{table}[ht]
+\centering\small
+\caption{Shared goals, kernel mode: wall time in seconds including imports (top row). ``---'': not proved; n/s: integrals are not supported by FloatLib's \lean{interval} tactic.}
+\label{tab:shared}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+ & Goal & LeanCert & FloatLib & \realfp\\
+\midrule
+ & imports only & 3.48 & 2.7 & 3.43\\
+\midrule
+p01 & $\log 2<7/10$ & 3.44 & 2.66 & 3.34\\
+p02 & $0.6931471<\log 2<0.6931472$ & 4.48 & --- & 3.51\\
+p03 & $3.14159<\pi<3.1416$ & 3.62 & 2.58$^\dagger$ & 3.56\\
+p04 & $2.7182\le e\le2.7183$ & 3.86 & 2.70$^\dagger$ & 3.44\\
+p05 & $e^x\cos x\le3$ on $[0,1]$ & 3.97 & 2.60 & 4.22\\
+p06 & $x(1-x)\le1/4+10^{-3}$ on $[0,1]$ & 3.75 & 2.77$^\dagger$ & 3.36\\
+p07 & $\sin x\le x+10^{-3}$ on $[0,1]$ & ---$^\ddagger$ & 4.74$^\dagger$ & 4.23\\
+p08 & $1+x+x^2/2\le e^x$ on $[0,1]$ (equality at 0) & --- & --- & 3.52\\
+p09 & $\sin x\le x$ on $[0,2]$ (equality at 0) & --- & --- & 4.37\\
+p10 & $\sin x\cos y\le1.01$ on $[0,1]^2$ & 24.78 & 2.52 & 4.82\\
+p11 & $xy-x-y\ge-1.01$ on $[0,1]^2$ & --- & 8.29$^\dagger$ & 3.57\\
+p12 & $xy+yz+zx\le3$ on $[0,1]^3$ & 4.49 & 2.41 & 3.35\\
+p13 & $e^{xy}-x-y\ge-0.01$ on $[0,1]^2$ & --- & 5.01$^\dagger$ & 11.34\\
+p14 & $0.74\le\int_0^1e^{-x^2}$ & 89.54 & n/s & 4.67\\
+p15 & $0.7468\le\int_0^1e^{-x^2}$ & --- & n/s & 5.72\\
+p16 & $\int_1^2 dx/x\le0.6932$ & --- & n/s & 4.77\\
+p17 & $\int_0^1\arctan\le0.43882$ & --- & n/s & ---\\
+p18 & $\int_0^1\arctan\le0.439$ & --- & n/s & 9.35\\
+p19 & $\int_1^2 dx/x\le0.7$ & --- & n/s & 7.50\\
+p20 & $x^2+y^2-xy\ge-0.01$ on $[-1,1]^2$ & --- & 3.06$^\dagger$ & 5.57\\
+p21 & Rosenbrock $\ge-0.01$ on $[-2,2]\times[-1,3]$ & --- & 2.75 & 4.59\\
+\midrule
+ & proved & 9/21 & 12/21 & 20/21\\
+\bottomrule
+\end{tabular}
+\smallskip
+\parbox{0.95\linewidth}{\footnotesize $^\dagger$FloatLib with \lean{depth := 24} (default depth 8 failed), and for conjunctions after splitting with \lean{refine $\langle$?\_,~?\_$\rangle$}; all other FloatLib entries use the defaults. $^\ddagger$LeanCert's front door fails; its subdivision tactic on the rewritten goal $\sin x-x\le10^{-3}$ takes 63\,s.}
+\end{table}
+
+\paragraph{A downstream re-verification.}
+To test \realfp{} on a real research proof, we re-verified the Coulomb
+($s=1$) theorem of the Lean formalization accompanying Kryvonos, Liehr and
+Taylor's work on energy minimization for eight points on the
+sphere~\cite{em8} (release of 20~September~2026, Lean~4.33), replacing its
+numerical part by \realfp{} certificates. This re-verification (like the four-body one below, a
+private showcase project that is not publicly released) exists in a
+\lean{native\_decide} version and in a kernel-only version whose main
+theorems use only the three standard axioms, as do the original's. Clean
+builds on an NVIDIA DGX Spark (20 cores; logged 23~November~2026, Mathlib
+prebuilt) took 37\,min~35\,s wall time and 11.7~CPU-hours for the original,
+6\,min~50\,s and 1.1~CPU-hours for the kernel-only \realfp{} version, and
+55\,s and 254~CPU-seconds for the native version; the native \realfp{} version has 101
+modules (7{,}560 lines) against the original's 1{,}195 modules. In the other direction, a
+\realfp{} re-verification of the branch-and-bound in Tomar's four-body
+proof~\cite{fourbody} builds in under two minutes on the same machine but
+only in native mode: replaying its roughly $6\cdot10^{10}$ interval
+operations in the kernel is estimated at hundreds of CPU-hours, whereas the
+original formalization's purpose-built kernel certificates take 7.6
+CPU-hours. Kernel mode is the default, but it is not free, and the
+appropriate trust level depends on the size of the computation.
+
+
+\section{GPU search and compiled certificate checking}\label{sec:grid}
+
+Some true inequalities are tight on large parts of the box: the minimum is
+attained, or nearly attained, on curves or surfaces, there are several
+variables, and the margin is small. Derivative tests then remove few boxes,
+and a proof needs $10^5$ to $10^{10}$ boxes of plain bisection, each running
+the same few operations. This is work a GPU does well. The opt-in module
+\lean{RealFP.Grid} (opt-in, not part of the default build; documented in
+\texttt{docs/GPU.md}) provides it without adding the GPU to the trusted base.
+Nothing in it is part of the default build, and a file that does not import
+\lean{RealFPGrid} cannot depend on it.
+
+\paragraph{Design.} The work is split, as elsewhere in \realfp{}, into an
+untrusted search and a trusted check. The bisection tree is fixed in
+advance: a box is split at the binary64 midpoint
+$\mathrm{lo}\cdot0.5+\mathrm{hi}\cdot0.5$ in variable $\ell\bmod d$ at level
+$\ell$. A \emph{certificate} is one bit per node of this tree, $1$ for a
+split and $0$ for a leaf on which the interval enclosure of the expression
+proves the bound. The goal's expression is compiled to a straight-line
+tape, with common subexpressions shared.
+\begin{itemize}[nosep]
+\item \emph{Search.} A standalone C++ program, \lean{realfp-grid}, finds
+  the certificate. Its engines are \lean{cpu} (binary64 on all cores, with
+  the checker's arithmetic), \lean{gpu64} (CUDA~\cite{cuda} binary64 with
+  the directed-rounding intrinsics such as \lean{\_\_dadd\_rd}) and
+  \lean{gpu32} (CUDA binary32, rounded outward; faster but wider). On the
+  GPU the tape is compiled at run time with NVRTC~\cite{nvrtc} into
+  straight-line code. All engines walk the checker's tree; \lean{cpu} and
+  \lean{gpu64} produce bit-identical certificates. Without the tool,
+  \lean{interval\_grid} uses a built-in single-threaded search, about
+  $1.6\cdot10^5$ boxes per second (Nesbitt's inequality below, about
+  $2.8\cdot10^5$ nodes, in 1.75\,s on the x86 machine of \cref{sec:bench}).
+\item \emph{Check.} A multithreaded C checker of about 390 lines
+  (\lean{c/grid\_tape.c}), linked by \lean{@[implemented\_by]} to its Lean
+  specification \lean{checkGridSpec}, walks the same tree, recomputes every
+  box and its binary64 outward-rounded enclosure with \realfp{}'s interval
+  kernels, and confirms every leaf. It runs under one \lean{native\_decide}.
+\end{itemize}
+
+\begin{theorem}[Grid soundness; \lean{Grid.prove\_le}, \lean{prove\_ge}]
+\label{thm:grid}
+Let $e$ be an expression in $d$ variables, $B$ a box with rational
+endpoints, $c\in\Q$ and $h$ a certificate. If
+$\lean{checkGrid}(\lean{compile}\ e,\ c,\ d,\ h,\ B)=\lean{true}$, then
+$e.\lean{denote}(x)\le c$ for every $x\in B$ (and similarly for $\ge$).
+\end{theorem}
+The proof goes through a Lean checker over the kernel mirrors of
+\cref{sec:kernel} and the certificate theorem \cref{thm:cert}, so a wrong
+or forged certificate can only make the check return \lean{false}.
+
+\paragraph{Trust.} \lean{\#print axioms} on an \lean{interval\_grid} theorem
+lists the three standard axioms and one generated \lean{native\_decide}
+axiom per check. In the terms of \cref{cor:trust}, such a theorem trusts the
+Lean compiler, the agreement of the C checker with \lean{checkGridSpec}, and
+\realfp{}'s binary64 C kernels, which the checker calls. The GPU, the CPU
+search, the certificate file and any generated Lean files are not trusted.
+The checker is tested against its specification by mutation tests and
+3000 random expressions, on x86-64 (AVX-512 backend) and aarch64 (RN plus
+error term). Continuous integration builds the grid libraries and a CPU-only
+\lean{realfp-grid} on both architectures and checks that the tool
+reproduces a committed certificate; the CUDA engine is not built in CI.
+
+\paragraph{Workflow.} A first call with \lean{(explore := true)} proves
+nothing and always fails; its message gives a rigorous enclosure of the
+extremum, a point where it is (nearly) attained, and the time taken. This
+alone is useful as rigorous exploration, with trust in the search code
+only. A proof then caches its certificate next to the Lean file, keyed by a
+hash of the problem, so later builds and other users need neither the
+search nor a GPU:
+\begin{lstlisting}
+example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+    x * y - x ^ 2 ≤ 1 / 4 + 1 / 1000 := by
+  interval_grid (explore := true)   -- fails, reporting the maximum
+theorem nesbitt (a b c : ℝ) (ha : 1 ≤ a) (ha' : a ≤ 3) (hb : 1 ≤ b)
+    (hb' : b ≤ 3) (hc : 1 ≤ c) (hc' : c ≤ 3) :
+    3 / 2 - 1 / 64 ≤ a / (b + c) + b / (c + a) + c / (a + b) := by
+  interval_grid (cert := "certs/nesbitt.cert")
+\end{lstlisting}
+Other options choose the engine (\lean{tool := auto}, \lean{none},
+\lean{cpu}, \lean{gpu32}, \lean{gpu64}), the depth and a box budget;
+\lean{(export := "P.problem")} and \lean{\#grid\_export} write a problem file
+for the command-line tool, whose \lean{minmax} mode explores with a time
+limit. A failing proof reports the box where it got stuck and, if the bound
+is false at its midpoint, a rigorously checked counterexample.
+
+\paragraph{Very large certificates.} A certificate with $10^{10}$ bits is too
+big for one Lean term and too slow for one process. A driver script splits it
+at depth $K$ into a top tree and up to $2^K$ sub-certificates, writes one
+Lean module per group of sub-certificates, each closed by its own
+\lean{native\_decide}, and lets Lake check the groups in parallel. A glue
+module proves, partly by kernel evaluation, that the leaves of the top tree
+are exactly the groups' boxes, and the final theorem, stated in ordinary
+notation, is closed by \lean{interval\_grid (use := bound)}, which checks
+that the stored bound is about the same expression, box and constant.
+
+\paragraph{When to use it.} \lean{interval\_grid} supports $+$, $-$, $\times$,
+$/$, negation, $\sqrt{\ }$, natural powers and \realfp{}'s built-in
+elementary functions, goals $\le$ and $\ge$ (and conjunctions) on boxes in
+up to 16 variables, and, by default, plain bisection. The front-door tactic
+remains the first choice: it is kernel-checked by default, and its
+derivative and touching certificates often cut the box count by orders of
+magnitude; it ran at about 20--60 boxes per second on the 6--8-variable
+polynomial problems below. The grid module pays off when \lean{interval}
+fails, the margin is small and the dimension is roughly 4 to 8, where the
+box count grows like $\delta^{-k}$ in the margin $\delta$. First- and
+second-order Taylor-model leaves (\cref{sec:taylor}) often reduce that
+count dramatically.
+
+\begin{table}[t]
+\centering\small
+\caption{\lean{realfp-grid} search times (seconds, as reported by the tool)
+on a DGX Spark (GB10 GPU, 48 SMs, CUDA~13.0; 10 Cortex-X925 + 10
+Cortex-A725 cores; measured 2026-11-27 while another user's job was
+running). Nodes are certificate bits.}
+\label{tab:grid}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Goal on $[-1,1]^d$ & nodes & GPU fp32 & GPU fp64 & CPU 20 thr. & CPU 1 thr.\\
+\midrule
+R8 $\ge -12$  & $3.9\cdot10^8$  & 3.3  & 5.5  & 40.6 & 290 \\
+R8 $\ge -10$  & $2.0\cdot10^9$  & 21.9 & 33.9 & 173  & --- \\
+R8 $\ge -9$   & $1.07\cdot10^{10}$ & 112 & 176 & 914 & --- \\
+M6 $\ge -1/2$ & $3.2\cdot10^8$  & 2.5  & 3.4  & 16.7 & 115 \\
+M6 $\ge -3/8$ & $1.5\cdot10^9$  & 6.8  & 11.2 & 83.2 & --- \\
+M6 $\ge -1/4$ & $1.3\cdot10^{10}$ & 90.0 & 129 & 817 & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Measurements.} \Cref{tab:grid} uses two polynomial goals:
+R8, $\sum_{i=1}^8 T_4(x_i)T_4(x_{i+1})\ge c$ on $[-1,1]^8$ (indices mod 8,
+$T_4$ the Chebyshev polynomial; true minimum $-8$, attained at irrational
+points), and M6, $x_6^{12}+P\sum_{i\le5}x_i^2-6x_6^2P\ge c$ on $[-1,1]^6$
+with $P=x_1^2\cdots x_5^2$, a form built from the arithmetic--geometric
+inequality in the manner of Motzkin and Reznick~\cite{motzkin1967,reznick1989}
+(minimum $0$, attained). Against all 20 CPU threads the GPU is 7--12$\times$
+faster in binary32 and 5--7$\times$ in binary64, and 46--87$\times$ faster
+than one thread. The $10^{10}$-node searches need about 42\,GB of host memory.
+End to end, with the binary64 GPU search, the split into 256 groups, their
+parallel check (379\,s and 257\,s), glue and final theorem, R8~$\ge-9$
+(5.3$\cdot10^9$ leaves) becomes a Lean theorem in 611\,s and M6~$\ge-1/4$
+(6.5$\cdot10^9$ leaves) in 464\,s; each depends on the standard axioms and
+256 \lean{native\_decide} axioms. With the CPU search instead, the sum of the
+measured steps is about 22 and 18 minutes. By contrast,
+\lean{interval (trust := native)} with a 3000-box budget gave up on the
+easiest rows after 145\,s and 48\,s; at its measured rate, the
+$1.9\cdot10^8$ and $1.6\cdot10^8$ leaves of the plain-bisection
+certificates for those rows would take months (an extrapolation). Most of
+the gain comes from plain bisection with a compiled multithreaded checker;
+the GPU makes the search another 5--12$\times$ faster.
+
+\paragraph{Elementary functions.} The checker evaluates every node with
+\realfp{}'s existing interval functions, whose enclosure theorems are
+unchanged; there are no new axioms. In C, $\exp$, $\log$ and $\arctan$ use
+the CORE-MATH kernels, $\sin$ and $\cos$ use a fast critical-point test
+with a fallback to compiled Lean, and the remaining functions call
+\realfp{}'s compiled interval code. The search engines call libm or CUDA
+and widen by 4\,ulp (binary64) or 6\,ulp (binary32), more than the
+documented maximum errors; a too-wide search enclosure can only produce a
+rejected certificate. Certificates from \lean{cpu} and \lean{gpu64} are no
+longer guaranteed to be bit-identical on these problems (they still are for
+polynomials); on the measured rows below they were identical.
+Two showcases on the same Spark (2026-11-29), proved end to end with
+\texttt{showcase.sh} and GPU fp64, are the log-sum-exp bound LSE6,
+$\log(\sum_i e^{x_i})-(\sum_i x_i)/6\ge1.79-1/32$ on $[-2,2]^6$
+($5.8\cdot10^8$ leaves, 125\,s) and Jensen's inequality SIN5,
+$\sum_i\sin x_i-5\sin((\sum_i x_i)/5)\le1/16$ on $[0,3]^5$
+($3.6\cdot10^8$ leaves, 184\,s). Search alone at a tighter margin
+(LSE6 at $1/64$, $1.13\cdot10^{10}$ nodes) takes 113\,s on GPU fp32,
+143\,s on GPU fp64 and 599\,s on 20 CPU threads; SIN5 at $1/32$
+($8.7\cdot10^9$ nodes) takes 90\,s, 136\,s and 709\,s.
+
+\paragraph{Limitations of the module.} No strict inequalities (prove a
+slightly tighter $\le$), no kernel-only mode (the kernel checks about
+15 boxes per second), at most 16 variables and 4096 tape instructions
+(1024 in the tool), and little-endian hosts only. Registered extension
+functions are not supported. It was tested on Linux x86-64 (CPU) and
+aarch64 (CPU and CUDA, on the GB10 only); macOS, Windows and other GPUs
+are untested.
+
+\section{Taylor-model leaves}\label{sec:taylor}
+
+Plain bisection leaves use the natural interval extension. With
+\lean{interval\_grid (taylor := true)} a leaf may instead enclose $f$ by the
+nested mean-value form
+\[
+f(X)\;\subseteq\;
+f(m)+\sum_i\partial_if\bigl(X[0..i-1{:=}m]\bigr)\cdot(X_i-m_i),
+\]
+with $m_i$ the binary64 midpoint of $X_i$: a first-order Taylor model whose
+remainder is absorbed into the interval gradient, so the overestimation
+shrinks like $\mathrm{width}^2$. With \lean{(taylor := 2)} a leaf may also
+use $f(p)+\nabla f(p)\cdot u+\tfrac12 u^{\mathsf T}Su$, where $S$ lies in
+the interval Hessian on the box, bounded by Gershgorin's theorem and
+completed squares, giving an $O(\mathrm{width}^3)$ error when the Hessian is
+diagonally dominant. The certificate formats extend those of \cref{sec:grid}
+(a format-2 leaf is natural or centred; format~3 adds a second-order tag).
+The same untrusted tool writes the certificate; the C checker, under
+\lean{native\_decide}, recomputes every enclosure with \realfp{}'s kernels.
+Soundness (\lean{encF\_mem}, \lean{proveT\_le}, \lean{q2F\_sound},
+\lean{proveQ\_le}) reuses the existing centred-form and touching-point
+theorems and Mathlib's mean value theorem; there are no new axioms.
+
+\begin{table}[ht]
+\centering\small
+\caption{Leaves of \lean{realfp-grid} certificates, and GPU-fp64 search times,
+on the DGX Spark of \cref{tab:grid} (measured 2026-11-30). ``---'': not
+finished within 56\,GB or 600\,s. Times are tool-reported.}
+\label{tab:taylor}
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+Goal & plain leaves (s) & order 1 (s) & order 2 (s)\\
+\midrule
+Nesbitt $[1,3]^3$, margin $1/64$
+  & $1.4\cdot10^5$ (0.92) & 739 (0.92) & 236 (0.84)\\
+Nesbitt, $2^{-16}$
+  & --- ($>600$\,s) & $5.0\cdot10^4$ (0.84) & 6969 (0.94)\\
+SIN5 $[0,3]^5$, $\le 1/16$
+  & $3.6\cdot10^8$ (7.6) & $3.3\cdot10^4$ (1.37) & 9925 (1.49)\\
+SIN5, $\le 1/128$
+  & --- ($>56$\,GB) & $1.8\cdot10^5$ (1.39) & $7.4\cdot10^4$ (1.51)\\
+LSE6 $[-2,2]^6$, margin $1/32$
+  & $5.8\cdot10^8$ (9.5) & $2.9\cdot10^5$ (1.65) & $1.4\cdot10^5$ (1.79)\\
+LSE6, margin $0.0018$
+  & --- ($>56$\,GB) & $2.26\cdot10^6$ (1.82) & $4.11\cdot10^5$ (1.68)\\
+M6 $[-1,1]^6$, $\ge -1/4$
+  & $6.5\cdot10^9$ (132) & $2.88\cdot10^6$ (2.14) & $1.64\cdot10^6$ (2.30)\\
+R8 $[-1,1]^8$, $\ge -9$
+  & $5.3\cdot10^9$ (161) & $9.4\cdot10^8$ (308) & $6.40\cdot10^8$ (293)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+First-order leaves cut the count by $10^2$--$10^5$ on the small-margin
+problems of \cref{tab:taylor}, so LSE6 at $1/32$ and SIN5 at $1/16$ become
+single certificates checked in seconds rather than a 256-module split.
+Second-order leaves cut the first-order count by a further $2$--$7\times$ on
+most of these problems. The Hessian bound is Gershgorin-limited: when the
+Hessian is not diagonally dominant (expanded Rosenbrock at margin $10^{-6}$:
+$13943\to10167$ boxes only) or is singular at the minimum, the gain is
+$2$--$5\times$, and on R8 at $-9$ only $1.5\times$, because the interval
+Hessian of the degree-16 products is wide. On R8, first-order leaves are
+themselves $5.7\times$ fewer than plain bisection but $1.9\times$ slower
+(each box costs $d+1$ tape evaluations); plain bisection is then the better
+default. Split format-3 certificates (kept under \texttt{experimental/grid-split-q2}) exist for memory, not speed: at the
+tested sizes a single threaded check was faster than the split flow
+(M6~$\ge-1/32$, $8.0\cdot10^7$ leaves: $32.6$\,s for one certificate
+against $114$\,s for a split into 256 groups). The split is the route when
+a certificate is too large for one process (that run peaked at $3.9$\,GB).
+
+\section{Sum-of-squares certificates}\label{sec:sos}
+
+For polynomial inequalities, interval bisection is the wrong tool when
+equality is attained, the domain is unbounded, or a short algebraic
+identity exists. The tactic \lean{realfp\_sos} proves such goals with an
+exact rational certificate and no floating point in the proof. Writing
+$p=b-a$ for a goal $a\le b$, and $g_i\ge0$ for the polynomial hypotheses
+(boxes, orthants, equations), a certificate is a multiplier
+$q=q_c+\sum d_i\ell_i^2$ with $q_c>0$, weighted sums of squares
+$\sigma_K=\sum d_i\ell_i^2$, and a constant $\varepsilon\ge0$
+($\varepsilon>0$ for a strict goal) such that
+\[
+q\cdot p\;=\;\varepsilon+\sum_K g_K\cdot\sigma_K
+\]
+holds identically over $\Q$, where $g_K=\prod_{k\in K}g_k$. Then $p\ge0$
+(and $p>0$ if $\varepsilon>0$) wherever every $g_i\ge0$. This is Putinar's
+form with one multiplier per constraint, Schm\"udgen's with products, and
+Artin's when $q\ne1$, which is how the Motzkin polynomial is done.
+
+An untrusted Python tool (\texttt{sos/realfp\_sos.py}; cvxpy with Clarabel)
+finds the certificate: Newton polytopes, facial reduction at rational zeros
+and rationalised Gram kernels, exact projection onto the coefficient
+equations, and an exact $LDL^{\mathsf T}$ factorisation over $\Q$. Lean
+reifies the goal, proves that the reification equals $b-a$, and checks the
+identity by \lean{decide +kernel}. The theorems \lean{Cert.nonneg} and
+\lean{Cert.pos} turn a passing check into the inequality over $\R$, with
+only the three standard axioms. The tool is not trusted; a wrong
+certificate is rejected. With \lean{(native := true)} the same check runs
+under \lean{native\_decide}.
+
+\begin{lstlisting}
+example (x y : ℝ) : 2 * x * y ≤ x ^ 2 + y ^ 2 := by realfp_sos
+example (x y : ℝ) :
+    0 ≤ x ^ 4 * y ^ 2 + x ^ 2 * y ^ 4 - 3 * x ^ 2 * y ^ 2 + 1 := by
+  realfp_sos   -- Motzkin; the tool finds the multiplier 1 + x^{2} + y^{2}
+\end{lstlisting}
+
+On the development box, the tool finds a certificate in $0.7$--$3.3$\,s for
+the twelve shipped examples (Motzkin on all of $\R^2$, AM--GM, Schur,
+Nesbitt with no margin, Cauchy--Schwarz in $\R^4$, Chebyshev $T_4\le1$ on
+$[-1,1]$, a strict univariate bound, and a box constraint). Kernel checking
+takes less than $0.2$\,s except for Hurwitz's six-variable AM--GM
+($2.3$\,s kernel, $<0.1$\,s native). On 80 random sums of squares the tool
+found a certificate for every problem, each in $0.6$--$3$\,s. Without hints,
+Mathlib's \lean{nlinarith} proves none of the twelve theorems. Limits:
+polynomials only; not every nonnegative polynomial has a certificate at the
+tool's default degree; kernel checking grows quickly beyond about 20 basis
+monomials per block (a dense 6-variable degree-4 identity takes about
+$16$\,s in the kernel and $0.2$\,s native).
+
+\section{Verified linear algebra}\label{sec:lin}
+
+\realfp{} also certifies facts about linear systems, inverses, determinants,
+eigenvalues, singular values, least squares, the matrix exponential and
+sparse systems, for a point matrix or every
+real matrix in an interval box~\cite{rump2010}. Fast untrusted code produces
+an approximate inverse or eigendecomposition; a trusted interval check,
+proved sound over $\R$ (or $\C$), is then evaluated under
+\lean{native\_decide}. There is no kernel-only path.
+
+\paragraph{Linear systems and determinants.} The certificate is an
+approximate inverse $R$ and solution $\widetilde X$. The check computes
+$C=I-RA$ and $Z=R(B-A\widetilde X)$ and accepts when a contraction holds
+(Rump/Krawczyk style; \lean{linCheck\_sound}): every real $A'\in A$ is
+invertible and every solution of $A'x=b'$ lies in a computed enclosure.
+Determinants use an LU certificate and a Hadamard-type bound on
+$\det(I-C)$. Naive interval Gaussian elimination already loses all accuracy
+on random $50\times50$ matrices and on Hilbert $H_8$; the verified solver
+stays near $\mathrm{cond}(A)\,u$ (or $\mathrm{cond}(A)$ times the box
+radius). A random $800\times800$ integer system is verified in $3.4$\,s
+(relative width $1.2\cdot10^{-8}$) on one core of the Xeon of
+\cref{sec:bench}. Hilbert invertibility is certified through $H_{11}$ in
+binary64 and fails at $H_{12}$.
+
+\paragraph{Symmetric eigenvalues.} An untrusted Jacobi pass produces
+approximate eigenvectors $X$. The check encloses $C=X^{-1}AX$
+(\lean{linCheck} on the almost-orthogonal $X$) and reports Gershgorin disks
+of $C$ (\lean{eigCheck\_sound}). Because the check inverts $X$ rather than
+$A$, ill-conditioned symmetric matrices still pass: a random
+$200\times200$ matrix is verified in about $1$\,s with interval widths about
+$4\cdot10^{-8}$, against naive Gershgorin widths of order $10^5$, and
+$H_{11}$ is certified positive definite. Tight bounds
+(\lean{eigBnds}) place thresholds at a Rayleigh quotient and use a
+scaled diagonal-dominance test on $X^{\mathsf T}(A-qI)X$; they are
+$2.5$--$47\times$ narrower than the Gershgorin enclosures on random
+matrices and boxes, and come with a one-eigenvalue-per-interval count
+(\lean{eigCountIn}, \lean{eigSeparated}). Eigenvectors of simple
+eigenvalues are enclosed by a Davis--Kahan bound. Singular values,
+$\|A\|_2$ and $\mathrm{cond}_2$ go through the Jordan--Wielandt matrix
+(\lean{svMinGt} fails for Hilbert $n\ge11$, once $\sigma_{\min}$ is below
+about $n\,u\,\sigma_{\max}$).
+
+\paragraph{Double-double residual.} \lean{linCheck128} and
+\lean{eigCheck128} compute the trusted residual in \lean{Interval128}, with
+a double-double approximate inverse and Jacobi sweep. Hilbert invertibility
+and positive definiteness are then certified through $H_{21}$
+($\lambda_{\min}(H_{20})\approx7.7\cdot10^{-29}$); invertibility fails at
+$n=23$ and positive definiteness at $n=22$.
+
+\paragraph{Nonsymmetric matrices.} An untrusted complex Hessenberg-QR solver
+produces $X$; the check certifies the real $2n\times2n$ embedding of $X$
+invertible, encloses $X^{-1}AX$, and takes complex Gershgorin disks
+(\lean{nsCheck\_sound}, over $\C$). Applications are a spectral-radius bound
+(\lean{rhoLe}), Hurwitz stability $\operatorname{Re}\lambda<0$ and Schur
+stability $\|\lambda\|<1$, each with a soundness theorem. The disks are a
+union enclosure only, with no per-disk count. On well-conditioned random
+matrices they are $10^9$--$10^{13}$ times narrower than naive Gershgorin of
+$A$; on a Wilkinson-like companion they can be huge and still valid. The
+128-bit residual is $20$--$30\times$ tighter on Frank-type matrices.
+
+\paragraph{Least squares.} For $m\ge n$ (resp.\ $m<n$), Rump's augmented
+system $\bigl(\begin{smallmatrix}\alpha I&A\\A^{\mathsf T}&0\end{smallmatrix}\bigr)$
+is fed to the existing \lean{linCheck}, so there is no new trusted kernel
+(\lean{lsqCheck\_sound}, \lean{mnCheck\_sound}). Full column (row) rank is
+proved, not assumed, and a lower bound on $\sigma_{\min}$ gives
+$\|A^+\|_2\le1/\sigma_{\min}$. Naive interval normal equations fail from
+$\mathrm{cond}(A)^2\approx10^{16}$; the verified solver works to
+$\mathrm{cond}(A)\approx10^{15}$ in binary64, and the 128-bit path reaches
+a $30\times14$ Hilbert-like fit.
+
+\paragraph{GPU path.} An opt-in CUDA path (\lean{linCheckGpu},
+\lean{eigIsPDGpu}, \ldots) runs the \emph{trusted} interval matrix products
+on the GPU, bit-identical to the C kernels (same operations, same order, no
+contracted fused multiply-adds; 0 mismatches in the shipped tests, including
+$n=500$ to $2000$). Unlike the grid search of \cref{sec:grid}, a
+\lean{native\_decide} proof that uses these names trusts the GPU kernel,
+NVRTC and the driver---the same kind of trust as any other
+\lean{@[implemented\_by]} kernel. Setting \lean{REALFP\_NO\_GPU=1}, or using
+the CPU names, keeps the GPU out of the proof; because the bits agree, the
+CPU check succeeds exactly when the GPU check did.
+Against one core, \cref{tab:gpulin} shows GPU speedups of $28$--$42\times$
+in binary64 and $61$--$160\times$ in double-double (the aarch64 core uses
+the portable backend). The CPU columns of that table are one thread. The
+trusted C kernels themselves are now multithreaded, as described next, and
+against all 20 Spark cores the binary64 lead shrinks to about
+$2$--$5\times$. End to end, the untrusted Gauss--Jordan inverse and the
+Jacobi eigensolver stay on one CPU core, so \lean{eigIsPDGpu} gains only
+$8$--$10\times$. The GB10 is weak at binary64 throughput; a data-centre GPU
+with full-rate fp64 has not been measured.
+
+\clearpage
+\begin{table}[ht]
+\centering\small
+\caption{Trusted residual check (\lean{linCheck}, $m=n$ right-hand sides),
+seconds. The CPU columns are one thread; see the text for multithreaded CPU
+timings of comparable checks. GPU times, on the GB10 of \cref{tab:grid},
+include transfers and exclude a one-time $0.21$\,s NVRTC setup. Measured
+with \texttt{tests/gpulin}.}
+\label{tab:gpulin}
+\begin{tabular}{@{}l r r r r@{}}
+\toprule
+Format & $n$ & CPU aarch64 & CPU x86 AVX-512 & GPU GB10\\
+\midrule
+binary64 & 500  & 2.89 & 2.04 & 0.072 \\
+binary64 & 1000 & 23.1 & 15.7 & 0.554 \\
+binary64 & 2000 & 185  & ---  & 4.37 \\
+double-double & 500  & 39.4 & 15.4 & 0.254 \\
+double-double & 1000 & 314  & ---  & 1.96 \\
+double-double & 2000 & ---  & ---  & 15.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Multithreaded CPU kernels.} The same $O(n^3)$ trusted kernels
+(\lean{linCheck}, \lean{linCheck128}, \lean{mulXP}, \lean{mulXP128},
+\lean{pdMargins}, \lean{detRho}) also run on several CPU threads when the
+matrix is large enough. This path uses only the CPU and does not invoke the GPU: each
+kernel is split into row-range helpers; the single-thread driver runs a
+helper over all rows, and the multithreaded driver runs the same helper
+over disjoint blocks of rows, one phase after another, with a join between
+phases. An output entry is computed by the same directed-rounding
+operations in the same order; no sum is reordered. When a GPU entry point
+falls back to the CPU, it uses these same drivers.
+
+The trusted C kernels are unchanged; only the scheduling code
+(\texttt{c/iv64\_threads.h}) is new and unproved. A bug there could omit
+or mis-assign a row, which the tests would detect, but cannot produce a
+result the single-thread kernel would not. The environment variable
+\lean{IV64\_THREADS} caps the thread count ($1$ turns threading off);
+kernels below a size threshold (default $2^{19}$ interval multiply-adds)
+stay on one thread. Native Windows and the pure-Lean backend remain
+single-threaded.
+
+A differential test compared one thread against $2,3,5,8,13$ and the
+default, on $4536$ cases and $60.4$ million output entries, with $0$
+mismatches. On an 8-core Xeon (AVX-512) the speedup for $n\ge200$ is
+about $6$--$7\times$; on the Spark's $20$ Arm cores it is about
+$13$--$15\times$ (those cores are $10$ fast and $10$ slower, so $20$ is
+not a clean multiple). A separate measurement of comparable \lean{linCheck} calls (not the
+harness of \cref{tab:gpulin}) gives, for $n=1000$, $13.6$\,s versus
+$2.08$\,s on the 8-core box and $22.8$\,s versus $1.68$\,s on the Spark;
+the double-double residual takes $109$\,s versus $15.7$\,s and $332$\,s
+versus $24.1$\,s.
+
+\paragraph{Counting, singular values, nonsymmetric checks and least squares on the GPU.}
+The same opt-in CUDA path also covers eigenvalue counting, tight eigenvalue
+bounds, singular values, nonsymmetric checks and least squares
+(\lean{Interval64/LinGpu2.lean}). Two new trusted kernels,
+\lean{countRowsOutGpu} (\texttt{iv64\_count\_rows\_gpu}) and
+\lean{gramOutGpu} (\texttt{iv64\_gram\_gpu}), together with an untrusted
+helper \lean{tightDataOutGpu}, each have a single-thread C, a multithreaded
+C and an NVRTC version; without a GPU they fall back to the multithreaded
+C kernels. All three are bit-identical to a Lean specification. Equality of
+the \lean{\ldots Gpu} checks with the corresponding CPU checks is proved in
+Mathlib (\lean{countsOKGpu\_eq}, \lean{gramIGpu\_eq}, and likewise for the
+singular-value, nonsymmetric and least-squares checks; some of the last two
+hold by \lean{rfl} on existing kernels). The Jacobi eigensolver and the
+approximate inverse stay on one CPU core.
+
+On a Spark GB10 (20 cores; host \texttt{spark-2ff5}), a standalone test of
+351 cases and $1{,}979{,}754$ entries had 0 mismatches among the GPU,
+multithreaded and single-thread C versions, and was clean under
+\texttt{compute-sanitizer}. Kernel speedups against 20 CPU threads are about
+$2.6$--$4\times$. Counting rows at $n=2000$ (with $n+1$ queries) takes
+$178$\,s on one thread, $11.3$\,s on 20 threads and $2.9$\,s on the GPU.
+End to end from Lean, with default CPU threads, \lean{eigSepCheck} at
+$n=400$ goes from $32$\,s to $0.15$\,s, and \lean{svBounds} from $42$\,s to
+$8.5$\,s. Most of the counting and Gram gain is already present when the new
+C kernels run on the CPU: with one thread and the GPU disabled,
+\lean{eigSepCheck} at $n=400$ still drops from $33.2$\,s to $2.69$\,s, by
+replacing Lean loops with a C kernel. In that same setting \lean{nsCheck} is
+$2.1\times$ faster through the \lean{\ldots Gpu} name although both paths
+call the same C products; the cause is not established, and this is not a
+GPU speedup.
+
+\paragraph{Matrix exponential and sparse matrices.}
+Unreleased work on \lean{main} also encloses the matrix exponential
+$\exp A'$ for a point matrix or every real matrix in a box (\lean{expm?},
+\lean{expmWithin}), by scaling and squaring with a Taylor polynomial and a
+proved tail bound, about Mathlib's \lean{NormedSpace.exp}
+(\lean{expm\_mem}). A comparison against 60-digit \texttt{mpmath} on 92
+matrices ($21{,}813$ entries) had 0 containment failures. Sparse and
+structured interval matrices in CSR form (\lean{ISparse}) have certified
+matrix--vector products, triangular solves and a sparse \lean{linCheck}
+(\lean{spLinCheck\_sound}); the C kernels are bit-identical to the
+specification for every input, including malformed CSR data.
+
+\section{Finite sums}\label{sec:sums}
+
+Bounds on sums such as $H_{10^6}=\sum_{i=1}^{10^6}1/i$ are common in
+analytic number theory, but expanding the sum into $10^6$ terms is
+impractical in the kernel (hours) and wasteful in a tactic. The tactic
+\lean{sum\_bound} (and the command \lean{\#realfp\_sum}, which prints an
+enclosure) proves bounds on finite sums over $\mathbb N$ with numeral
+ranges (\lean{Finset.range}, \lean{Ico}, \lean{Icc}, \lean{Ioc},
+\lean{Ioo}), conjunctions, and arithmetic or comparisons between several
+sums and closed constants such as $\pi$:
+\begin{lstlisting}
+example : (∑ i ∈ Finset.range 100, 1 / ((i : ℝ) + 1)) ∈
+    Set.Icc (5.18737751 : ℝ) 5.18737752 := by sum_bound
+example : Real.pi ^ 2 / 6 - 1 / 100 <
+    ∑ i ∈ Finset.Icc (1 : ℕ) 100, 1 / (i : ℝ) ^ 2 := by sum_bound
+\end{lstlisting}
+The summand may be any expression of the interval evaluator's language in
+the index $i$ and rational constants, and may also contain the atoms $q^i$
+($q$ rational) and $i!$.
+
+\paragraph{Design.} The sum is not unrolled. A reified description of the
+sum (summand as an \lean{IExpr}, range, block size) is evaluated by the
+interval evaluator, and the term enclosures are added in a \emph{pairwise
+tree} whose leaves hold at most four terms. The enclosure of $N$ terms
+thus accumulates $O(\log N)$ rounding errors instead of $N$, and the
+kernel's evaluation stack is $O(\log N+b)$ deep for leaf size $b$. The rational constants of
+the summand are hoisted: each is enclosed once, not once per term. The
+width of the enclosure of $H_{10^6}$ is about $3\cdot10^{-14}$ with the
+tree, against $1.8\cdot10^{-9}$ for a left-to-right pass
+(\lean{(block := 1000000)}).
+
+\begin{theorem}[Pairwise tree; \lean{treeG\_rel}, \lean{treeG\_sum},
+  \lean{val\_mem\_encI}, \lean{sum\_le\_K}]
+For any relation between two accumulators that is preserved by addition,
+the tree of related summands is related; the tree of the real terms is
+$\sum_{i\in[lo,lo+n)}f(i)$; hence the real sum lies in the
+\lean{Interval64} enclosure computed by the tree, and the kernel (bit
+pattern) enclosure converts to exactly that interval. If the check on the
+enclosure of the goal's outer expression returns \lean{true}, the real
+inequality holds.
+\end{theorem}
+The soundness argument is written once; the tactic itself is untrusted
+glue that identifies the goal's sums with the reified description (by
+\lean{Finset.sum\_congr}, \lean{push\_cast} and \lean{ring\_nf}) and fails
+with an error rather than produce a wrong proof.
+
+\paragraph{Trust.} In the default mode the Lean kernel evaluates the
+natural-number mirror of the tree and the theorem depends only on the
+three standard axioms. With \lean{(trust := native)} the compiled
+evaluation is used and the compiler-trust axiom is added, as for the other
+tactics. The one piece of compiled code not covered by the proofs is the
+fast conversion of the loop index with \lean{Nat.toFloat} (exact below
+$2^{53}$) used in native mode; it is tested against the specification, and
+kernel-mode proofs never use it.
+
+\paragraph{Speed.} \Cref{tab:sums} gives the time to evaluate the
+enclosure once. The tactic evaluates each conjunct about three times in
+native mode (pre-check, \lean{native\_decide}, kernel
+\lean{reduceBool}); end to end, $H_{10^6}\in[14.39272672286,\
+14.39272672287]$ takes about 4\,s in C (about 84\,s in the pure
+backend) beyond the 5--7\,s of loading Mathlib. In kernel mode a rational
+summand costs about 17--20\,ms per term ($N=100$: 2\,s, $N=1000$: 19\,s) and
+$\exp$ about 0.5\,s per term, so the kernel is practical for a few hundred
+rational terms and tens of transcendental ones; larger sums need native
+mode.
+\begin{table}[t]
+\centering
+\caption{Native evaluation of a finite-sum enclosure (one evaluation,
+single thread; x86-64 with AVX-512). The pure backend has no
+C kernels for $\exp$ and $\sin$ (about 1--2\,ms per term); cells marked
+``--'' were estimated (about 17 and 35 minutes) but not run.}
+\label{tab:sums}
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{$N=10^5$} & \multicolumn{2}{c}{$N=10^6$}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+summand & C & pure & C & pure\\
+\midrule
+$1/(i+1)$      & 51\,ms  & 0.93\,s & 0.51\,s & 9.1\,s\\
+$\exp(-i/10^4)$ & 71\,ms  & 99\,s   & 0.70\,s & --\\
+$\sin i$       & 1.6\,s  & 212\,s  & 17\,s   & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Limitations.} Only sums over $\mathbb N$ with numeral bounds:
+no symbolic $N$, nested sums, \lean{Fin n} or filters (a statement about all
+$N$ needs a real proof, for which \lean{sum\_bound} can supply the finite
+part). A telescoping sum is bounded term by term, not simplified, and an
+alternating series is enclosed term by term, so bounds must leave a margin
+above the accumulated rounding ($\approx10^{-13}$ at $N=10^6$). A term
+$1/i$ at $i=0$ gives the enclosure $[-\infty,\infty]$, so such sums must
+start at $1$. Only binary64 is supported.
+
+\section{Eventual bounds}\label{sec:eventual}
+
+Asymptotic statements (``for all sufficiently large $n$'') are the
+natural next step after finite sums, and the one that interval arithmetic
+handles worst, because the box is unbounded. The tactic
+\lean{eventually\_bound} proves inequalities for all $x\ge X$ (real) or
+$n\ge N$ (natural), and the command \lean{\#realfp\_eventually} reports the
+least $N$ for which a claim is certified:
+\begin{lstlisting}
+example : ∀ x : ℝ, 10 ≤ x → 1 / x ^ 2 ≤ 1 / 100 := by eventually_bound
+example : ∀ x : ℝ, 1 ≤ x → Real.log x ≤ Real.sqrt x := by eventually_bound
+example : ∀ n : ℕ, 10 ≤ n → (n : ℝ) ^ 3 ≤ 2 ^ n := by eventually_bound
+example : ∀ n : ℕ, 4 ≤ n → (2 : ℝ) ^ n ≤ (n.factorial : ℝ) := by
+  eventually_bound
+example : ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ 2 ≤ 2 ^ n := by eventually_bound
+#realfp_eventually fun n : ℕ => (n : ℝ) ^ 3 ≤ 2 ^ n
+\end{lstlisting}
+The accepted goals are $\forall x\ge X$, $\forall n\ge N$,
+$\forall^{\mathrm f}n$ \lean{in atTop} and $\exists N$, with $\le,<,\ge,>$,
+\lean{Set.Icc} and conjunctions; $n$ may occur as $(n:\R)$, as the
+exponent of $a^n$, or in \lean{Finset.range}/\lean{Icc} sums and factorials.
+
+\paragraph{Certificates.} \realfp{} intervals may have infinite endpoints,
+so the derivative certificate of \cref{sec:theorems} applies unchanged on
+the one-variable box $[X,+\infty]$; this proves $e(x)\le c$ for all
+$x\ge X$ (\lean{tail\_le} and relatives), with no new checker. When $e$
+approaches $c$ at the left end (for example $1/x^2\le1/100$ at $x=10$), a
+certificate that $e'\le0$ on $[X,+\infty]$ plus an exact check at $X$
+gives the bound (\lean{tail\_antitone}, \lean{le\_of\_mono}). Further
+lemmas, all proved once in Lean with only the standard axioms, support the
+untrusted strategies: a real tail gives the natural-number tail
+(\lean{nat\_of\_real}), finitely many points plus a later tail
+(\lean{nat\_split}), the substitutions $x=e^u$ and $x=1/t$, comparison of
+logarithms of positive sides, and an induction step method
+(\lean{le\_of\_step\_incr}: $f(N)\le g(N)$ and
+$f(n{+}1)-f(n)\le g(n{+}1)-g(n)$; \lean{le\_of\_step\_ratio}, for
+positive $f,g$) for sums, factorials and $a^n$.
+
+\paragraph{Strategies.} The search is untrusted glue that tries, in order:
+(i)~\emph{polynomial/rational}: substitute $x=X+z^2$, clear denominators
+with \lean{field\_simp}, expand, and close by \lean{positivity}, which also
+handles goals tight at infinity; (ii)~\emph{plain}: a half-line
+certificate after splitting $[a,2a]$ pieces off the half-line; (iii)~the
+\emph{logarithm}; (iv)~the \emph{exponential} substitution (polynomial against
+exponential growth becomes linear against exponential);
+(v)~$\log\circ\exp$, \emph{inverse} and $\log\circ$inverse variants. For
+$n\in\mathbb N$ with exponentials $a^n$ are rewritten as
+$\exp(n\log a)$ and $(n:\R)$ becomes a real variable $\ge N$; if the tail
+from $N$ fails, a tail from $N+1,N+4,N+16,N+64$ is tried, proving the points
+in between one by one. A false claim is \emph{refused}: the \emph{plain}
+strategy evaluates the claim rigorously at $X$, $X+1$, $2X+1$,
+$10X+10$ and $1000X+1000$ and reports a point where it fails.
+
+\paragraph{Results.} On the examples above the times from a cold process
+(including about 3.5\,s of imports; C backend) are $4.3$\,s for
+$2^n\le n!$, $7.2$\,s for $n^3\le2^n$, $10.4$\,s for $\log x\le\sqrt x$ and
+$10.1$\,s for $1/x^2\le1/100$; the Basel bound
+$\sum_{i<n}1/(i+1)^2\le2-1/n$ takes $4.0$\,s, $x^3\le e^x$ takes $4.4$\,s, false
+claims are refused in 4--9\,s and \lean{\#realfp\_eventually} for $n^3\le2^n$
+reports the least cut-off $N=10$ (and refutes $n=9$) in $7.3$\,s. The
+repository's test file (15 goals) takes 37\,s in C and 60\,s in the pure
+backend. Evaluations during the search run in the interpreter at about
+4\,ms for rational expressions and 35\,ms when $\exp$ or $\log$ occur, so a
+failing search with the default budget can last a minute or more.
+
+\paragraph{What is not proved.} Interval arithmetic on $[X,+\infty]$
+cannot prove bounds whose two sides have the same limit unless the
+monotonicity or polynomial strategy applies. The following goals are
+\emph{not} proved by the tactic (they time out or fail at the default budget):
+$\arctan x\le\pi/2$; $\log(1+1/n)\le1/n$ and $1/(n+1)\le\log(1+1/n)$;
+$H_n\ge\log(n+1)$ (its induction step is tight at infinity);
+$(1+1/n)^n\le e$; and $n^{1/n}\le3/2$. Nested sums, products with
+irregular factors and sums of factorials are outside the step method, and
+$\exists N$ and $\forall^{\mathrm f}$ goals use the first doubling cut-off that works,
+not the least (use \lean{\#realfp\_eventually} for that). Large
+exponential and logarithmic certificates are slow in the kernel (about
+0.5\,s per transcendental term) and need \lean{(trust := native)}.
+
+\section{A Python package}\label{sec:python}
+
+Many numerical users search in Python. The package \texttt{realfp}
+(pure Python, \texttt{numpy} only; \texttt{scipy}, \texttt{cvxpy},
+\texttt{mpmath} and \texttt{sympy} are optional) lets the search happen
+there and has Lean decide:
+\begin{lstlisting}[language=Python,literate={}]
+import realfp
+realfp.set_default_project(realfp.Project("myproject"))
+r = realfp.bound("exp(x)", hi="1 + x + x**2", domain={"x": (0, 1)})
+print(r.proved, r.trust)          # True kernel
+\end{lstlisting}
+Python has no trusted role. It parses the expression, finds a certificate
+(an approximate inverse, eigenvectors, a Gram matrix, a rounded constant),
+writes a Lean file and runs it with \lean{lake lean}. A result is
+\lean{proved} only if \emph{all} of the following hold, computed from
+Lean's own JSON output: Lean exits with status $0$ and reports no error;
+there is no \lean{sorry} warning and the source does not contain
+\lean{skipKernelTC}; every declaration that was supposed to be proved has a
+\lean{\#print axioms} line that the runner itself appended after the source,
+so that the checked file cannot print a forged one; and every axiom is among
+\lean{propext}, \lean{Classical.choice} and \lean{Quot.sound}, plus the
+\lean{native\_decide} axiom if and only if native mode is allowed, in which
+case \lean{Result.trust == "native"}. Anything else, including an axiom
+declared in the file, makes \lean{proved} false. The statement and the
+generated source are returned with the result, so the user can read the
+theorem that was proved.
+
+\paragraph{API.} The functions are \lean{bound} and \lean{prove}
+(inequalities), \lean{minimize}, \lean{maximize}, \lean{integral},
+\lean{finite\_sum}, \lean{eventually} and \lean{least\_cutoff} (the latter
+displays the least cut-off and does not itself prove it),
+\lean{root}, \lean{root\_system} and \lean{no\_root}, \lean{solve}, \lean{eigenvalues}, \lean{pos\_def}, \lean{singular\_values},
+\lean{least\_squares}, \lean{stability} and \lean{prove\_sos}, a
+\lean{Project.check\_file} that judges a file by the rule above, and a
+command-line program. The linear-algebra certificates (\cref{sec:lin}) are
+computed by \texttt{numpy} and written as exact rational matrices and
+IEEE bit patterns; a tampered certificate is rejected by Lean. Their proofs
+use \lean{native\_decide} and are labelled \lean{trust == "native"}, whereas
+\lean{pos\_def} and the bound, sum and eventual tactics are
+kernel-checked by default.
+
+\paragraph{Evidence and status.} The package has 93 tests: 69 offline tests
+(translator, exact decimal literals, judging of spoofed or missing axioms, scaffold
+consistency, pre-checks) that need no Lean, and 24 that run Lean.
+On the release branch all 93 passed in 279\,s (with scipy and cvxpy installed). Two example scripts timed on
+2~December 2026 are the finite-sum script (21.6\,s, of which a
+100-term harmonic sum takes 7.4\,s and the Basel bound 9.3\,s in the
+kernel, and a $10^5$-term sum 4.7\,s natively) and the eventual-bounds
+script (29.9\,s: $n^3\le2^n$ 6.2\,s, $\log x\le\sqrt x$ 9.4\,s, the least
+cut-off of $n^3\le2^n$ 6.3\,s, and a false claim refused). Python-side
+pre-checks can only refuse to run Lean; ``no counterexample found'' is never
+used as evidence. The released package is on PyPI (\lean{pip install realfp==0.2.0}); unreleased changes install from a checkout or
+from GitHub (\lean{pip install "git+https://github.com/schlafly1/realfp.git\#subdirectory=python"}), and
+\lean{realfp.init} scaffolds a Lean project. The scaffold depends on the
+tag \lean{v0.2.0}, which contains every checker the package wraps
+(\lean{init} also accepts another revision or a local path). The
+offline tests also run in continuous integration on \lean{windows-latest}.
+We have not run the Lean-backed functions on native Windows, because the
+pinned toolchain was blocked there (\cref{sec:pure}). Root finding (\lean{root}, \lean{root\_system}, \lean{no\_root}) and the
+128-bit path (\lean{precision=128}) are wrapped; \lean{interval\_grid} and
+Taylor-model integration are not yet.
+
+\section{Assurance}\label{sec:assurance}
+
+\paragraph{No \lean{sorry}; axiom audit.} The default build of the Mathlib
+layer includes an audit module that enumerates every declaration in the
+\lean{RealFP} namespace and fails the build if any theorem depends on an
+axiom other than \lean{propext}, \lean{Classical.choice} and
+\lean{Quot.sound}; \lean{sorryAx} is never allowed. Only theorems in the
+\lean{RealFP.Demo} and \lean{RealFP.Examples} namespaces may use
+\lean{native\_decide}, and the audit counts them. At the time of writing the
+full audit covers 2861 theorems; a script performs the same check for the
+Mathlib-free core.
+
+\paragraph{Differential testing.} The C runtime is a trust assumption only
+in native mode, but it is tested heavily because the search depends on it
+for completeness. Test executables compare every C kernel with the Lean
+specification bit for bit on random inputs, special values (signed zeros,
+subnormals, overflow, infinities, NaN) and hard cases; compare the portable
+backend with AVX-512 and with an \lean{fesetround} reference, also for
+aarch64 under QEMU; and check the transcendental bounds against
+high-precision \texttt{mpmath} oracles. A regression test checks that kernel
+and compiled evaluation of a checker agree and that a bound just past the
+true enclosure is rejected in both modes.
+
+\paragraph{Continuous integration.} Every push to the main branch builds
+the core library and proofs, runs the tests and both axiom audits, and
+compiles every tutorial snippet (about 11--16 minutes on GitHub-hosted
+runners, using the portable backend), on x86-64 and on aarch64; both jobs also
+build the grid module and a CPU-only search tool; the slow example files and
+the full audit run weekly. A separate workflow tests the pure-Lean
+backend: on Linux (forced) it builds the core and proofs, runs a shortened
+differential test ($2\cdot10^5$ cases) and the core axiom audit; on
+\lean{windows-latest}, where pure is the default, it builds the core and
+runs a $10^5$-case differential test.
+
+\paragraph{Size.} The library consists of about 69{,}000 lines of Lean in
+280 files (the core, proofs, Mathlib layer, tests and examples, but not
+\texttt{experimental/}) and about 5{,}700 lines of C and CUDA, plus the
+unmodified CORE-MATH sources, counting the opt-in modules of
+\cref{sec:grid,sec:taylor,sec:sos,sec:lin}.
+
+\section{Related work}\label{sec:related}
+
+\paragraph{Arb / FLINT.} Arb~\cite{arb}, now part of FLINT~\cite{flint},
+implements arbitrary-precision ball (midpoint--radius) arithmetic with an
+exceptionally broad range of special functions, polynomials, power series,
+matrices and rigorous integration, and it is very fast. It is the natural
+tool for rigorous numerics outside a proof assistant, but its results are
+not formal proofs: one trusts its C implementation. \realfp{} has far fewer
+functions and only two precisions, but its results are Lean theorems; Arb
+remains useful alongside it for exploration and for finding certificates.
+
+\paragraph{Coq/Rocq.} The most mature formal counterpart is CoqInterval by
+Melquiond and coauthors~\cite{melquiond2008,martindorelmelquiond2016},
+which provides the \lean{interval} tactic for Coq (now Rocq~\cite{rocq})
+with bisection, automatic differentiation, univariate Taylor models and
+verified definite integrals~\cite{mahboubi2016}. It builds on the Flocq
+formalization of floating-point arithmetic~\cite{flocq} and on the
+Coquelicot real-analysis library~\cite{coquelicot}, and since primitive
+binary64 floats were added to the Coq kernel~\cite{primfloats} it can
+evaluate with hardware floats in reduction. \realfp{} follows the same
+``compute, then check by reflection'' philosophy in Lean, where no such
+library existed. Two differences: \realfp{} offers an explicit choice
+between pure kernel evaluation and compiled evaluation per proof, and it
+adds multivariate Krawczyk systems, exact positive definiteness,
+touching-point certificates, sum-of-squares certificates and verified
+linear algebra. CoqInterval's univariate Taylor-model machinery is more
+developed.
+
+\paragraph{Isabelle/HOL and HOL Light.} Isabelle's \lean{approximation}
+method~\cite{hoelzl2009} proves real inequalities by interval arithmetic
+with software floats. In HOL Light, Solovyev and Hales verified the
+nonlinear inequalities of the Kepler conjecture with formal Taylor interval
+approximations~\cite{solovyevhales2013,flyspeck}.
+
+\paragraph{FloatLib.} FloatLib~\cite{floatlib} is a large Lean~4 library of
+executable floating-point formats (IEEE binary and decimal, posits,
+low-precision machine-learning formats) with proved rounding, status flags,
+roundoff analysis, and kernel-checked automation: \lean{float\_decide}, and
+an \lean{interval} tactic that proves real inequalities by certified
+evaluation and subdivision, with quadratic forms for points where the margin
+is zero. Its emphasis is the formal semantics of many floating-point formats,
+with real-number tactics built on top, whereas \realfp{} targets real-number
+enclosures in binary64 with hardware directed rounding;
+its interval arithmetic runs on software floats in the kernel. At the
+revision we examined it had no hardware directed-rounding path in its
+proofs. \realfp{} adapts one routine from FloatLib (a bit-length
+method used by the kernel fast path; MIT license).
+
+\paragraph{LeanCert.} LeanCert~\cite{leancert} is a Lean~4 library for
+certified numerics with rational, dyadic and affine interval backends,
+automatic differentiation, global optimization, root existence and
+Krawczyk systems, integration, finite sums, natural-number tails and a
+Python SDK. It is broader than \realfp{} in goal shapes and tooling; its
+default trust mode is \lean{native\_decide} with a kernel option. \realfp{}
+is narrower but faster on the goals both handle (\cref{sec:bench}). For
+asymptotic goals, LeanCert's \lean{eventual\_bound} (as of the revision we
+examined) handles upper bounds $q/n^k\le c$ over $\mathbb N$ by an exact
+rational check; \realfp{}'s \lean{eventually\_bound}
+(\cref{sec:eventual}) accepts a wider family of expressions over
+$\mathbb N$ and $\mathbb R$ but is a heuristic search, and refuses or fails
+on the tight-at-infinity goals listed there.
+
+\paragraph{Sums of squares.} Rational SOS certificates obtained by
+rounding a numerical SDP, in the style of Peyrl and Parrilo and of
+Harrison's HOL Light procedure~\cite{peyrl2008,harrison2007}, are also
+used by the Lean~4 library \texttt{leanprover/sos}~\cite{leansos} (CSDP
+through FFI) and by \texttt{sostactic}. \realfp{}'s checker is a small
+self-contained rational identity, its search tool is a separate Python
+program, and certificates are plain text that can be committed.
+
+\paragraph{Other Lean work.} Irving's \lean{interval}
+library~\cite{irvinginterval} provides conservative interval arithmetic in
+Lean~4 on a software 64+64-bit floating-point type, with proofs of
+conservativity.
+
+\section{Limitations}\label{sec:limits}
+
+We list the main limitations; a complete, current list is maintained in the
+repository.
+\begin{itemize}[nosep]
+\item \emph{Shape of goals.} Domains are boxes with numeral endpoints, so
+  $[0,\pi/2]$ must be replaced by a rational sub-interval or handled by a
+  separate argument. Optimization certificates are first order, and argmin
+  localization is one-dimensional. \lean{integral\_bound} handles
+  one-dimensional integrals (a two-dimensional Taylor quadrature exists at
+  the library level).
+\item \emph{Dimension and dependency.} Like all interval methods, the cost
+  of bisection grows quickly with the number of variables and with
+  cancellation in the expression. Derivative, centred-form and touching
+  certificates reduce the number of boxes greatly, but goals in more than a
+  handful of variables need problem-specific structure, the native grid
+  module of \cref{sec:grid,sec:taylor}, or, for polynomials,
+  \lean{realfp\_sos}.
+\item \emph{Kernel cost.} A kernel-checked elementary function evaluation
+  costs roughly 0.1\,s for $\log$ and 0.5\,s for $\sin$ or $\cos$, so tight
+  trigonometric bounds needing many boxes can be slow or exceed heartbeat
+  limits; a few such examples in the repository use native mode. Very large
+  certificates (millions of operations) are beyond kernel checking and need
+  \lean{trust := native}; see \cref{sec:bench}.
+\item \emph{Touching points.} A bound attained \emph{exactly} at an
+  irrational point, such as $(x^2-2)^2\ge0$ at $\sqrt2$, cannot be proved by
+  interval evaluation at all, because every enclosure of $f$ near $\sqrt2$
+  contains negative numbers; such goals need a symbolic step
+  (\lean{nlinarith} suffices here). Degenerate minima such as $(x-1)^4$ are
+  rejected, \lean{touch := auto} only finds interior non-degenerate minima
+  (up to six variables), and touching certificates are binary64 only.
+\item \emph{Precision 128.} Some functions ($\arctan$, $\tan$, $\arcsin$,
+  $\arccos$, registered functions) are still evaluated with binary64
+  accuracy inside the 128-bit mode, and the 128-bit Krawczyk preconditioner
+  is a binary64 inverse.
+\item \emph{Function coverage.} Compared with Arb, the set of functions is
+  small; there are no special functions beyond $\operatorname{erf}$ and the
+  registered examples, and no complex interval arithmetic.
+\item \emph{Toolchain.} The library is pinned to Lean and Mathlib
+  \lean{v4.36.0}. On x86-64 the default backend needs AVX-512F and a C
+  compiler; other machines use the portable backend, and machines without a
+  compiler (including native Windows) the pure-Lean backend, which is about
+  $90\times$ slower on linear-algebra kernels, has no GPU or grid support,
+  and has only been run on native Windows with a different Lean version
+  (\cref{sec:pure}).
+\item \emph{Native mode and the GPU.} In native mode the C runtime (or, in a pure build, the pure
+  kernels) is trusted on the strength of testing, not proof. The same holds for the
+  grid checker and for the linear-algebra kernels. The grid's CUDA
+  \emph{search} is never trusted. The linear-algebra GPU path, by contrast,
+  implements the trusted check and is trusted under \lean{native\_decide};
+  it has been tested for bit-identity on one GPU only (the GB10).
+\item \emph{Sum of squares.} Certificates exist only for polynomials, and
+  not every nonnegative polynomial has one at the tool's default degree.
+\item \emph{Sums and asymptotics.} Finite sums need numeral ranges and
+  binary64 enclosures, and eventual bounds cannot prove goals that are tight at
+  infinity, such as $\arctan x\le\pi/2$ or $(1+1/n)^n\le e$
+  (\cref{sec:sums,sec:eventual}).
+\item \emph{Python.} The PyPI package is the released version only, its scaffold pins the
+  release \lean{v0.2.0}, and its Lean-backed functions have not been run on
+  native Windows (\cref{sec:python}).
+\item \emph{Linear algebra.} Checks are \lean{native\_decide} only.
+  Binary64 residuals certify Hilbert invertibility and positive
+  definiteness through $n=11$; the double-double path reaches $n=21$.
+  Nonsymmetric eigenvalue disks are a union enclosure, with no per-disk
+  count, and can be wide for sensitive spectra. The trusted matrix
+  products are multithreaded on POSIX C builds; native Windows and the
+  pure-Lean backend stay single-threaded, as do the untrusted inverse and
+  eigensolver. The new scheduling code is trusted on tests, not proof.
+\end{itemize}
+
+
+\section{Availability and conclusion}
+
+\realfp{} is available at \url{https://github.com/schlafly1/realfp} under
+the Apache-2.0 license. A project uses it by adding
+\begin{lstlisting}
+require realfp_mathlib from git
+  "https://github.com/schlafly1/realfp" @ "v0.2.0" / "RealFPMathlib"
+\end{lstlisting}
+to its lakefile and using the same Lean and Mathlib versions
+(\lean{v4.36.0}). The pin is the latest release (\lean{v0.2.0}), which includes the work
+listed in the introduction through the Python package. The GPU counting
+and singular-value paths, the matrix exponential and the sparse CSR layer
+of \cref{sec:lin} are on \lean{main} and unreleased, so a project that
+wants them must pin a commit of \lean{main} instead. The repository contains a tutorial in which every snippet
+is compiled, a reference manual, the soundness notes summarized in
+\cref{cor:trust}, the benchmark scripts and logs behind \cref{sec:bench},
+and a list of known limitations.
+
+The design principle is simple: specifications in Lean, speed in C,
+checking in the kernel. Floating-point arithmetic is precisely specified by
+IEEE~754, so it can be modelled exactly in a proof assistant; directed
+rounding makes it rigorous; and the search/check split lets the fast,
+unverified part do the hard work of finding certificates while only a small
+verified checker has to be trusted. The same split lets a GPU do the search
+for certificates with billions of boxes, while Lean re-checks them; lets an
+SDP solver propose a sum-of-squares identity that the kernel checks; and
+lets an approximate linear solver or eigensolver be turned into a theorem
+about every matrix in a box; and lets a Python script do the search while
+only Lean's verdict counts. For a mathematician with a numerical
+lemma inside a formal proof, the result is a tactic that is usually one
+line, usually takes seconds, and produces a theorem with the same axioms as
+the rest of Mathlib.
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}
