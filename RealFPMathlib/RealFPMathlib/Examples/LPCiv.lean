@@ -24,12 +24,9 @@ def testQs : List Rat :=
   [0, 1, -1, 2, 3, 1 / 2, -3 / 8, 2 ^ 53, -(2 ^ 53), 2 ^ 53 + 1, 2 ^ 100, 1 / 2 ^ 60,
    152 / 1000, -3639 / 10000, 1 / 3, -2 / 3, 1 / 10, 3141592653589793 / 1000000000000000,
    -1175479656091822 / 1000000000000000, 10 ^ 30, -(10 ^ 30), 1 / 10 ^ 30, 10 ^ 300, 10 ^ 400,
-   -(10 ^ 400), 1 / 10 ^ 320, 1 / 2 ^ 1075, 3 / 2 ^ 1074, 1 / 10 ^ 400]
+   -(10 ^ 400), 1 / 10 ^ 320, 1 / 2 ^ 1074, 1 / 2 ^ 1075, 3 / 2 ^ 1074, 1 / 10 ^ 400]
 
-/-- The fast conversion is exactly `ofRat` on all of them. (It is not always the *tightest*
-    interval: for a denominator above `2^1023`, e.g. `1 / 2^1074`, the hardware candidate is `0`
-    and `civ` returns `[0, 2^-1074]`, still sound; the sound-but-wider cases never arise for
-    coefficients of ordinary size.) -/
+/-- The fast conversion is exactly `ofRat` (the tightest enclosure) on all of them. -/
 theorem civ_eq_ofRat : testQs.all (fun q => sameBits (civ q) (Interval64.ofRat q)) = true := by
   native_decide
 

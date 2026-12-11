@@ -196,7 +196,15 @@ theorem climb_spec (q : ℚ) (up : Bool) : ∀ (n : ℕ) (b c d : UInt64),
     rcases hd : decBits (nextBits up b) with _ | ⟨s, m, e⟩
     · simp only [hd] at h; cases h
     · simp only [hd] at h
-      obtain ⟨hbr, hle, hge, -⟩ := decBits_spec hd q
+      obtain ⟨hbr, hle, hge, heq⟩ := decBits_spec hd q
+      by_cases he : ((scaledCmp s m e q).1 == (scaledCmp s m e q).2) = true
+      · rw [if_pos he] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        have hq := heq (beq_iff_eq.1 he)
+        exact ⟨⟨decVal (s, m, e), hbr, fun _ => hq.le, fun _ => hq.ge⟩,
+          ⟨decVal (s, m, e), hbr, fun _ => hq.ge, fun _ => hq.le⟩⟩
+      rw [if_neg he] at h
       by_cases hc : (if up = true then decide ((scaledCmp s m e q).2 ≤ (scaledCmp s m e q).1)
           else decide ((scaledCmp s m e q).1 ≤ (scaledCmp s m e q).2)) = true
       · rw [if_pos hc] at h

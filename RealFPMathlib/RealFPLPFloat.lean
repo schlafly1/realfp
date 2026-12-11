@@ -117,7 +117,7 @@ def nextBits (up : Bool) (b : UInt64) : UInt64 :=
 
 /-- Walk from `b` (whose value is below `q` when `up`, above otherwise) to the first float on the
     other side of `q`, at most `n` steps: `some (c, d)` with `c` the last float on the near side
-    and `d` the first on the far side (adjacent bit patterns). -/
+    and `d` the first on the far side (adjacent bit patterns); `(d, d)` when `d` is exactly `q`. -/
 def climb (q : Rat) (up : Bool) : Nat → UInt64 → Option (UInt64 × UInt64)
   | 0, _ => none
   | n + 1, b =>
@@ -126,7 +126,8 @@ def climb (q : Rat) (up : Bool) : Nat → UInt64 → Option (UInt64 × UInt64)
     | none => none
     | some (s, m, e) =>
       let p := scaledCmp s m e q
-      if (if up then decide (p.2 ≤ p.1) else decide (p.1 ≤ p.2)) then some (b, b')
+      if p.1 == p.2 then some (b', b')   -- `b'` is exactly `q`
+      else if (if up then decide (p.2 ≤ p.1) else decide (p.1 ≤ p.2)) then some (b, b')
       else climb q up n b'
 
 /-- Enclosure of a rational coefficient: the point interval of a float when the float is
