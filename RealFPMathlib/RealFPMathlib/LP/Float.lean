@@ -5,6 +5,7 @@ Neumaier–Shcherbina bounds from a binary64 dual vector, evaluated in outward-r
 `native_decide` (see `RealFPMathlib/Examples/LPFloat.lean`).
 -/
 import RealFPLPFloat
+import RealFPMathlib.LP.Civ
 import RealFPMathlib.Conv
 import RealFPMathlib.Mem
 import RealFPMathlib.Unbounded
@@ -77,29 +78,8 @@ theorem zero_mem_zI : (0 : ℝ) ∈ zI.toSet := by
   rw [Rat.cast_zero] at h
   exact h
 
-theorem rat_mem (q : ℚ) : (q : ℝ) ∈ (q : Interval64).toSet := ratCoe_mem q
-
-theorem mem_pt {f : Float} {q : ℚ} (h : bitsToRat? f.toBits = some q) : Float.toReal f ∈ (pt f).toSet := by
-  rw [toReal_of_bitsToRat? h]
-  exact mem_toSet_of_toE (I := pt f) (isNaN_false_of_bitsToRat? h) (isNaN_false_of_bitsToRat? h)
-    (le_of_eq (toE_of_bitsToRat? h)) (ge_of_eq (toE_of_bitsToRat? h))
-
-theorem mem_civ (q : ℚ) : (q : ℝ) ∈ (civ q).toSet := by
-  unfold civ
-  dsimp only
-  by_cases h : (bitsToRat? (Float.ofInt q.num / Float.ofNat q.den).toBits == some q) = true
-  · simp only [h, ↓reduceIte]
-    have h' := beq_iff_eq.1 h
-    have := mem_pt h'
-    rwa [toReal_of_bitsToRat? h'] at this
-  · simp only [h, ↓reduceIte, Bool.false_eq_true]; exact rat_mem q
-
 theorem mem_boxIv {D : RatLP} {j : ℕ} {x : ℝ} (h1 : (D.l j : ℝ) ≤ x) (h2 : x ≤ (D.u j : ℝ)) :
-    x ∈ (boxIv D j).toSet := by
-  obtain ⟨⟨hl, hl'⟩, -⟩ := mem_toSet_iff_toE.1 (ratCoe_mem (D.l j))
-  obtain ⟨-, ⟨hh, hh'⟩⟩ := mem_toSet_iff_toE.1 (ratCoe_mem (D.u j))
-  exact mem_toSet_of_toE (I := boxIv D j) hl hh
-    (hl'.trans (EReal.coe_le_coe_iff.2 h1)) ((EReal.coe_le_coe_iff.2 h2).trans hh')
+    x ∈ (boxIv D j).toSet := mem_ivQ h1 h2
 
 /-! ## Array invariants -/
 
@@ -200,8 +180,8 @@ theorem mem_zIv {D : RatLP} {x : ℕ → ℝ} (hx : D.inBox x) {j : ℕ} (hj : j
   cases hl : D.hasLo j <;> cases hh : D.hasHi j <;> simp only [hl, hh, ite_true, Bool.false_eq_true,
     ite_false] at hb ⊢
   · exact zero_mem_zI
-  · exact rat_mem _
-  · exact rat_mem _
+  · exact mem_civ _
+  · exact mem_civ _
   · exact mem_boxIv (hb.1 trivial) (hb.2 trivial)
 
 /-- With the sign condition, `rⱼ xⱼ ≤ rⱼ zⱼ` on the box. -/

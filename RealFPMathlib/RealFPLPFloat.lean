@@ -70,12 +70,61 @@ def zI : Interval64 := ((0 : Rat) : Interval64)
 /-- The point interval of a float. -/
 def pt (f : Float) : Interval64 := ⟨f, f⟩
 
+/-! ### Fast rational → binary64 enclosure
+
+`civ q` is the conversion done for every coefficient, right-hand side and box bound, so its cost
+dominates the check (profile in `docs/LP.md`). The general `Interval64.ofRat` runs the full
+rounding specification (about 9 µs). Here an *untrusted candidate* is computed with the hardware
+(`Float.ofInt num / Float.ofNat den`, the correctly rounded quotient when `|num|, den ≤ 2⁵³`, so
+exact for integers and dyadic rationals in that range, and within one ulp otherwise) and then
+*verified exactly* with integer arithmetic on the decoded bits (`decBits`, `scaledCmp`): the
+float is the value `q` (point interval), or it and its bit-neighbour bracket `q`. If a check
+fails the result is `ofRat q`. Soundness (`mem_civ`, `RealFPMathlib/LP/Civ.lean`) needs only the
+verified inequalities, never the quality of the candidate. -/
+
+/-- Decode binary64 bits: `(negative, m, e)` with value `±m·2^e` (zero gives `m = 0`);
+    `none` for infinities and NaNs. Equal to `Interval64.Spec.bitsToRat?` (`bitsToRat?_eq_decBits`). -/
+def decBits (b : UInt64) : Option (Bool × Nat × Int) :=
+  let ex := ((b >>> 52) &&& 0x7FF).toNat
+  if ex == 0x7FF then none
+  else
+    let fr := (b &&& 0xFFFFFFFFFFFFF).toNat
+    let neg := (b >>> 63) != 0
+    if ex == 0 then some (neg, fr, -1074) else some (neg, fr + 4503599627370496, (ex : Int) - 1075)
+
+/-- Integers `(lhs, rhs)` with `v ≤ q ↔ lhs ≤ rhs` (and likewise for `=`, `≥`, `<`, `>`) for the
+    value `v = ±m·2^e` and the rational `q = num/den` (cross-multiplied, powers of two moved
+    to the smaller side). -/
+def scaledCmp (neg : Bool) (m : Nat) (e : Int) (q : Rat) : Int × Int :=
+  let a : Int := if neg then -((m * q.den : Nat) : Int) else ((m * q.den : Nat) : Int)
+  if 0 ≤ e then (a * ((2 ^ e.toNat : Nat) : Int), q.num)
+  else (a, q.num * ((2 ^ e.natAbs : Nat) : Int))
+
 /-- Enclosure of a rational coefficient: the point interval of a float when the float is
-    exactly `q` (checked by `bitsToRat?`; cheap for integers and dyadic decimals), else
-    `ofRat q` (directed rounding). -/
+    exactly `q` (integers and dyadic rationals up to 2⁵³ in magnitude), otherwise the float
+    and its neighbour that bracket `q` (the tightest enclosure for `|num|, den ≤ 2⁵³`, as
+    `ofRat q`); `ofRat q` (directed rounding) when a check fails. All checks are exact integer
+    comparisons on the decoded bits. -/
 def civ (q : Rat) : Interval64 :=
   let f := Float.ofInt q.num / Float.ofNat q.den
-  if Interval64.Spec.bitsToRat? f.toBits == some q then pt f else (q : Interval64)
+  let b := f.toBits
+  match decBits b with
+  | none => (q : Interval64)
+  | some (s, m, e) =>
+    let p := scaledCmp s m e q
+    if p.1 == p.2 then pt f
+    else
+      let below := decide (p.1 < p.2)   -- the float is below `q`: the neighbour above is needed
+      let b' := if below == !s then b + 1 else b - 1
+      match decBits b' with
+      | none => (q : Interval64)
+      | some (s', m', e') =>
+        let p' := scaledCmp s' m' e' q
+        if below then (if decide (p'.2 ≤ p'.1) then ⟨f, Float.ofBits b'⟩ else (q : Interval64))
+        else (if decide (p'.1 ≤ p'.2) then ⟨Float.ofBits b', f⟩ else (q : Interval64))
+
+/-- Enclosure of the rational interval `[lo, hi]` (outer ends of `civ`). -/
+def ivQ (lo hi : Rat) : Interval64 := ⟨(civ lo).lo, (civ hi).hi⟩
 
 /-- Column indices in range. -/
 def idxOk (D : RatLP) : Bool :=
@@ -110,14 +159,14 @@ def sumYB (D : RatLP) (y : FloatArray) (T : Interval64) (L : List Nat) : Interva
   L.foldl (fun T i => T + pt (fget y i) * civ (D.b i)) T
 
 /-- Box of variable `j`. -/
-def boxIv (D : RatLP) (j : Nat) : Interval64 := ⟨(D.l j : Interval64).lo, (D.u j : Interval64).hi⟩
+def boxIv (D : RatLP) (j : Nat) : Interval64 := ivQ (D.l j) (D.u j)
 
 /-- The interval multiplying the reduced cost `Rⱼ` in the bound: the box `[lⱼ, uⱼ]`; for a
     variable with one infinite end, the finite end (the sign check `colOk` makes `Rⱼ xⱼ` largest
     there); for a free variable, `0` (`colOk` forces `Rⱼ = 0`). -/
 def zIv (D : RatLP) (j : Nat) : Interval64 :=
-  if D.hasLo j then (if D.hasHi j then boxIv D j else (D.l j : Interval64))
-  else (if D.hasHi j then (D.u j : Interval64) else zI)
+  if D.hasLo j then (if D.hasHi j then boxIv D j else civ (D.l j))
+  else (if D.hasHi j then civ (D.u j) else zI)
 
 /-- Sign condition on the reduced cost of a variable with an infinite end (Neumaier–Shcherbina):
     no upper bound needs `Rⱼ ≤ 0`, no lower bound `Rⱼ ≥ 0`, free both (so `Rⱼ = 0`). -/
