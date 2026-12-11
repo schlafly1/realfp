@@ -394,6 +394,22 @@ class LPData:
         self.obj = []       # [(j, F)]
         self.lo = [F(0)] * n    # F, or None: no lower bound
         self.hi = [F(0)] * n    # F, or None: no upper bound
+        # interval data (Lean `IntLP`): per row ([(j, lo, hi)], (blo, bhi)); `rows` then holds
+        # the midpoints (for the solver). None for point data.
+        self.iv = None
+
+
+def num_iv(w: str):
+    """A number or an interval token `[LO,HI]`: (lo, hi)."""
+    if w.startswith("[") and w.endswith("]"):
+        a, b = w[1:-1].split(",")
+        return num(a), num(b)
+    q = num(w)
+    return q, q
+
+
+def _mid(lo, hi):
+    return lo if lo == hi else (lo + hi) / 2
 
 
 def parse_data(txt: str) -> LPData:
@@ -424,7 +440,19 @@ def parse_data(txt: str) -> LPData:
             elif ws[0] == "row":
                 if ws[1] not in ("le", "eq"):
                     raise ValueError(ws[1])
-                d.rows.append((ws[1] == "eq", parse_entries(ws[3:]), num(ws[2])))
+                if "[" in line:
+                    if d.iv is None:
+                        d.iv = [([(j, a, a) for j, a in r], (b, b)) for _, r, b in d.rows]
+                    es = parse_entries_iv(ws[3:])
+                    bl, bh = num_iv(ws[2])
+                    d.iv.append((es, (bl, bh)))
+                    d.rows.append((ws[1] == "eq", [(j, _mid(lo, hi)) for j, lo, hi in es],
+                                   _mid(bl, bh)))
+                else:
+                    r, b = parse_entries(ws[3:]), num(ws[2])
+                    if d.iv is not None:
+                        d.iv.append(([(j, a, a) for j, a in r], (b, b)))
+                    d.rows.append((ws[1] == "eq", r, b))
             elif ws[0] == "obj":
                 d.obj += parse_entries(ws[1:])
             else:
@@ -437,13 +465,27 @@ def parse_data(txt: str) -> LPData:
 
 
 def num_lo(w):
-    """A lower bound: a number, or `-inf` (None: no bound)."""
-    return None if w in ("-inf", "-Inf") else num(w)
+    """A lower bound: a number, `[LO,HI]` (its outer end LO), or `-inf` (None: no bound)."""
+    return None if w in ("-inf", "-Inf") else num_iv(w)[0]
 
 
 def num_hi(w):
-    """An upper bound: a number, or `inf` / `+inf` (None: no bound)."""
-    return None if w in ("inf", "+inf", "Inf") else num(w)
+    """An upper bound: a number, `[LO,HI]` (its outer end HI), or `inf` / `+inf` (None)."""
+    return None if w in ("inf", "+inf", "Inf") else num_iv(w)[1]
+
+
+def parse_entries_iv(ws):
+    out = []
+    for w in ws:
+        j, a = w.split(":", 1)
+        lo, hi = num_iv(a)
+        out.append((int(j), lo, hi))
+    return out
+
+
+def iv_of(lo, hi):
+    """Outward enclosure of the rational interval [lo, hi] (a superset of Lean's `civ2`)."""
+    return iv_rat(lo) if lo == hi else (iv_rat(lo)[0], iv_rat(hi)[1])
 
 
 def fmt_lo(q):
@@ -562,6 +604,12 @@ def ns_bound(d: LPData, y, obj=None):
         if yi == 0.0:
             continue
         Y = (yi, yi)
+        if d.iv is not None:            # interval data (Lean `IntLP.bound`)
+            es, (bl, bh) = d.iv[i]
+            for j, lo, hi in es:
+                R[j] = iv_sub(R[j], iv_mul(Y, iv_of(lo, hi)))
+            T = iv_add(T, iv_mul(Y, iv_of(bl, bh)))
+            continue
         for j, a in r:
             R[j] = iv_sub(R[j], iv_mul(Y, iv_rat(a)))
         T = iv_add(T, iv_mul(Y, iv_rat(b)))

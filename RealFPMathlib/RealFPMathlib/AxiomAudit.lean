@@ -90,6 +90,7 @@ import RealFPMathlib.Examples.LP
 import RealFPMathlib.Examples.LP50
 import RealFPMathlib.Examples.LPFloat
 import RealFPMathlib.Examples.LPFloatHyps
+import RealFPMathlib.Examples.LPInterval
 import RealFPMathlib.Examples.SDP
 import RealFPMathlib.Examples.SDPBlock
 import RealFPMathlib.Examples.SOS
@@ -173,6 +174,7 @@ import RealFPMathlib.Tests.LP2Test
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.SOSGramTest
 import RealFPMathlib.Tests.MILPTest
+import RealFPMathlib.Tests.LPKeplerTest
 import RealFPMathlib.Tests.QPTest
 import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.EventualTest
