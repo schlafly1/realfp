@@ -1,9 +1,22 @@
-# Build the paper: `make` (needs pdflatex + bibtex, e.g. TeX Live), or `latexmk -pdf realfp.tex`.
+# Build the papers (need pdflatex + bibtex, e.g. TeX Live).
+#   make               the working draft for the next release (realfp.pdf)
+#   make v0.2.0        the paper that describes the v0.2.0 release (realfp-v0.2.0.pdf, frozen)
+#   latexmk -pdf realfp.tex   also works
+all: realfp.pdf
+
 realfp.pdf: realfp.tex refs.bib
 	pdflatex -interaction=nonstopmode realfp.tex
 	bibtex realfp
 	pdflatex -interaction=nonstopmode realfp.tex
 	pdflatex -interaction=nonstopmode realfp.tex
+
+v0.2.0: realfp-v0.2.0.pdf
+
+realfp-v0.2.0.pdf: realfp-v0.2.0.tex refs.bib
+	pdflatex -interaction=nonstopmode realfp-v0.2.0.tex
+	bibtex realfp-v0.2.0
+	pdflatex -interaction=nonstopmode realfp-v0.2.0.tex
+	pdflatex -interaction=nonstopmode realfp-v0.2.0.tex
 
 # Check every Lean snippet used in the paper (from a built checkout).
 snippets:
@@ -12,4 +25,4 @@ snippets:
 clean:
 	rm -f *.aux *.bbl *.blg *.log *.out *.toc *.fls *.fdb_latexmk
 
-.PHONY: snippets clean
+.PHONY: all v0.2.0 snippets clean

@@ -5,3 +5,8 @@ realfp.log
 realfp.out
 *.fls
 *.fdb_latexmk
+realfp-v0.2.0.aux
+realfp-v0.2.0.bbl
+realfp-v0.2.0.blg
+realfp-v0.2.0.log
+realfp-v0.2.0.out
