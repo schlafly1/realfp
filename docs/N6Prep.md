@@ -156,6 +156,25 @@ other's great circle, and the arc test `(X·(p_i + p_i+1))·(X·(q_j + q_j+1)) >
   an independent separating-axis overlap test (edge planes and vertex–vertex planes; agrees with
   `spheretri.overlaps` on 15,000 pairs). Arc test: 0 false claims everywhere, and every real
   overlap has a positive atom (full coverage). Old term: false claims as above.
+* *Lean time of the pair example after the fix.* The arc-test crossing atoms make the
+  generated goal larger (644 kB instead of 452 kB; each `cross` atom about 1.6× the text and
+  operations of the old one). The grid tool and the certificate are barely affected: tool 22.3 s →
+  24.5 s, certificate 217,152 → 226,890 hex digits (89,734 → 94,810 leaves, 868,605 → 907,558 bits,
+  +4.5%), C verify below 1 s. But the Lean check went from 7.6 min to more than 50 min, and one run
+  was killed by the out-of-memory killer after 67 min. The cause is the closing step of
+  `interval_grid` (`denoteSimp`, used by `closeDisj`): it proves that each disjunct equals the
+  denotation of its reified atom, and the two sides differ only by rational literals written as
+  `1 / 5` on one side and `↑(1 / 5)` on the other. `push_cast; done` does not close that, so
+  `ring_nf` ran on every disjunct; with the old atoms `ring_nf` took 260 s of the 456 s run, and
+  with the larger new atoms much longer. The cost does not depend on the certificate: the same
+  17 atoms on `θ ≤ 1/20` (certificate of 63 hex digits, 28 leaves) took 473 s with the old atoms.
+  Trying `rfl` before `push_cast` did not help and was slower.
+* *Fix of the closing step.* `denoteSimp` now tries `push_cast; with_reducible rfl` before
+  `ring_nf`, and falls back to `ring_nf` if that fails. `push_cast` turns `↑(1 / 5)` into `1 / 5`,
+  after which the sides agree. With it, the old pair example takes 119 s and the new one 230 s
+  with the certificate given, 279 s for the full run (tool search and check); axioms: standard +
+  `native_decide`. `RealFPGridExamples` (including `AnyHoldsTactic`) builds, and the axiom audits
+  pass (core 3353, full 3901, grid 464 theorems).
 * *End to end* (`gen_sphtri.py pair`, not committed, 450 kB): A at the pole, B with
   `θ ∈ [0, 3/20]`, circumradius 1/5, `φ, ψ ∈ [0, 2π/3]`. `interval_grid (split := widest)
   (mono := true)` with `realfp-grid` (8 threads, CPU): 831,927 boxes, 19 s, certificate 217,152

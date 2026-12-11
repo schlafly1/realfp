@@ -747,6 +747,7 @@ def denoteSimp : TacticM Unit := do
        all_goals first
        | (with_reducible rfl)
        | (push_cast; done)
+       | (push_cast; with_reducible rfl)
        | (push_cast; ring_nf; done)
        | (norm_num; done)
        | (norm_num <;> ring_nf; done)

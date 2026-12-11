@@ -12,6 +12,9 @@ between minor versions.
   `(X·(p_i + p_i+1))·(X·(q_j + q_j+1))`, `X = (p_i × p_i+1) × (q_j × q_j+1)` (sound for edges
   < 180°); same atom count (17 per pair); `--old-hemi` keeps the old term for comparison. The
   numpy check now covers edge lengths 60°, 90°, 95.4° and 110°. No certificate-format change.
+- **`interval_grid`: faster closing of disjuncts.** `denoteSimp` tries `push_cast; with_reducible rfl`
+  before `ring_nf` (fallback unchanged). The two-triangle pair example with the arc-test atoms
+  took more than 50 min in Lean before and 279 s after (docs/N6Prep.md, item 6).
 - **N=6 preparation** (`docs/N6Prep.md`; no certificate-format change). Variable limit 16 → 32
   (`RFG_MAXD`, `gridMaxD`) and disjunct limit 64 → 256 (`RFG_MAXATOMS`, `gridMaxAtoms`) in the C
   checker, the tool and the Lean gates (the GPU check keeps 16 / 64 and falls back to the CPU);
