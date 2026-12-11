@@ -530,6 +530,154 @@ c·x`) 2.5 s search (rounding and one tightened re-solve) + 0.15 s check; enclos
 `optVal ∈ [344.7, 344.75]` 3.4 s + 0.9 s. The small examples in `Tests/LP2Test.lean` take a few
 milliseconds each.
 
+## Interval data, batches and split trees
+
+Infeasibility only (`sense inf`); box-bounded LPs (finite `lo`/`hi` on every variable). New
+modules: `RealFPLPNative` roots `RealFPIntLP`, `RealFPLPBatch`, `RealFPLPTree` (checkers) and
+`RealFPMathlib.LP.Interval`, `LP.Batch`, `LP.Tree`, `LP.BatchTactic` (soundness, tactic). All
+main theorems use the standard axioms only; the `native_decide` step adds `Lean.ofReduceBool`
+as for every float certificate. The certificate formats `realfp-lpf-cert 1` are unchanged; the
+data format gains one token, and trees have their own format `realfp-lpt-cert 1`.
+
+### Interval data (`IntLP`)
+
+Any number in a `row`, `eq`, `box`/`boxall` line of `realfp-lp-data 1` may be an interval
+`[lo,hi]` (no spaces, rationals or decimals, `lo ≤ hi`):
+
+```
+realfp-lp-data 1
+vars 2
+boxall 0 10
+row le [-7.0000001,-6.9999999] 0:[-3.141593,-3.141592]
+row le 2 0:1
+```
+
+`IntLP.parse` reads it (a point number is the interval `[v,v]`; an interval box bound uses the
+outer ends; `obj` lines are ignored; `inf`/`free` bounds are rejected). Existing files parse to
+the same LPs as before (`IntLP.ofRatLP`). The statement quantifies over **all** real data in the
+enclosure — `a i k ∈ [aLo, aHi]` for the `k`-th listed entry `(j, [aLo, aHi])` of row `i`
+(positional; unlisted variables have coefficient 0), `b i ∈ [bLo, bHi]` — with equality rows
+taking multipliers of either sign:
+
+```lean
+theorem RealFP.LP.F.IntLP.not_exists_of_checkInf {D : IntLP} {y : FloatArray}
+    (h : D.checkInf y = true) :
+    ∀ a b, D.Encl a b → ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x
+```
+
+(`feasibleWith a b x`: `∑ₖ a i k * x jₖ ≤ b i`, `= b i` on `eq` rows; `linA`.) The check is the
+Neumaier–Shcherbina bound with interval coefficients: residual `yᵀA` as an interval, then
+`sup(yᵀb) - inf over the box of (yᵀA)x` must be `< 0`. One certificate (for the midpoint LP,
+e.g. the usual one) usually covers a narrow enclosure: `lp/widen_lp.py data.lp --rel 1e-12 -o wide.lp` widens
+every decimal by a relative amount, and `Examples/LPInterval.lean` checks `intlp20` widened by
+`1e-12` with the certificate of the point LP. The tactic accepts the same goal:
+
+```lean
+theorem intlp20_tac : ∀ a b, intlp20.Encl a b → ¬ ∃ x, intlp20.inBox x ∧ intlp20.feasibleWith a b x := by
+  realfp_lp (cert := "lpdata/intlp20.cert")       -- or no cert: the tool runs on the midpoint LP
+```
+
+A real coefficient such as `π` is handled by instantiating `a`: `Examples/LPInterval.no_x_pi :
+¬ ∃ x : ℝ, 0 ≤ x ∧ x ≤ 10 ∧ 7 ≤ Real.pi * x ∧ x ≤ 2` uses `piLP_inf` with `a 0 0 = -π` and
+`realfp` for `3.141592 ≤ π ≤ 3.141593`.
+
+### Batches
+
+Concatenate the data files (each block starts with `realfp-lp-data 1`) and the certificates
+(each `realfp-lpf-cert 1` block; only its `y` line is read), in the same order:
+
+```lean
+def batch4 : Array RatLP := parseMany (include_str "lpdata/batch4.lps")
+theorem batch4_check : checkInfAll batch4 (certsOf (include_str "lpdata/batch4.certs")) = true := by
+  native_decide
+theorem batch4_inf : ∀ D ∈ batch4, ¬ ∃ x, D.inBox x ∧ D.feasible x :=
+  not_exists_of_checkInfAll batch4_check
+-- or: by realfp_lp (cert := "lpdata/batch4.certs")
+-- indexed: not_exists_of_checkInfAll_idx : ∀ i (hi : i < Ds.size), ¬ ∃ x, Ds[i].inBox x ∧ …
+-- interval data: IntLP.parseMany, IntLP.checkInfAll, IntLP.not_exists_of_checkInfAll
+--   : ∀ D ∈ Ds, ∀ a b, D.Encl a b → ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x
+```
+
+When the check fails the tactic names the first failing LP (`firstFail`): "LP i (0-based) …;
+LPs 0 … i-1 pass", or the size mismatch between LPs and `y` lines. `#eval infBounds Ds ys`
+(`IntLP.boundsAll`) lists the checked bounds.
+
+**Chunking.** One `native_decide` per batch compiles the whole data literal once; for thousands
+of leaves split the files into chunks of a few hundred LPs (a few MB of data each), prove one
+theorem per chunk, and combine them with `forall_mem_append`:
+
+```lean
+theorem all : ∀ D ∈ chunk0 ++ chunk1, ¬ ∃ x, D.inBox x ∧ D.feasible x :=
+  forall_mem_append.2 ⟨chunk0_inf, chunk1_inf⟩
+```
+
+**Timings and profile** (Flyspeck-style leaves, ~1575 rows, ~4700 nonzeros, 2026-12-11): five
+leaves in one batch theorem: `native_decide` 0.34–0.47 s total; the same five as five theorems:
+about the same wall and CPU time (each 0.115 s `native_decide` + 0.05 s pre-check in the
+tactic). Per leaf: parse 16 ms, `checkInf` 51 ms of which ~42 ms is converting rational
+coefficients to intervals (6.5 µs per entry; matrix 31 ms, rhs 11 ms, box 12 ms), `yOk` 1.5 ms,
+certificate parse 1.3 ms. So the "0.16 s per leaf" is check work, not elaboration overhead; a
+batch saves the per-theorem fixed costs only (a fast path for integer/short-binary entries in
+`civ` would be the next speedup; not implemented). The widened interval batch: 0.56 s.
+
+### Split trees (linear case splits)
+
+A tree splits on a linear form `a·x ≤ t | a·x ≥ t`; every leaf carries a Farkas vector for the
+LP with the rows of its path appended (LP rows first, then path rows from the root; the right
+child's row is `-a·x ≤ -t`). Format, nodes in preorder:
+
+```
+realfp-lpt-cert 1
+split 0 0:1 1:-1
+y 3fe5555555555555 0000000000000000 3ff0000000000000 3fd5555555555555
+y 0000000000000000 3fe5555555555555 3ff0000000000000 3fd5555555555555
+```
+
+```lean
+theorem not_exists_of_checkTree {D : RatLP} {T : LTree} (h : checkTree D T = true) :
+    ¬ ∃ x, D.inBox x ∧ D.feasible x
+theorem tri_tac : ¬ ∃ x, tri.inBox x ∧ tri.feasible x := by
+  realfp_lp (cert := "realfp-lpt-cert 1\nsplit 0 0:1 1:-1\ny …\ny …\n")  -- or a .lpt file path
+```
+
+`#eval treeBounds D T` lists the leaf bounds; a failing tree is reported by its preorder leaf
+index. Tool: `python3 lp/realfp_lptree.py data.lp --tree spec.json -o t.lpt` (given splits, JSON
+`{"a": {"0": "1", "1": "-1"}, "t": "0", "left": "leaf", "right": "leaf"}`), `--auto
+[--max-depth 8]` (bisect the widest variable until each leaf has a certificate), `--check t.lpt`.
+Only linear splits; there are no `cases` nodes (disjunctions of other row sets). For a plain LP
+a tree never proves more than one Farkas vector (LP duality); trees mirror a case analysis and
+keep leaf certificates small.
+
+### Showing the checked bound
+
+`realfp_lp (bound := true)` logs the bound the checker accepted (single float LPs, interval,
+batch and tree goals), e.g. `realfp_lp: checked upper bound of the objective 36.000000 (3 rows,
+2 variables)`. The same numbers by `#eval`: `leBound D y`, `geBound D y`, `infBound D y`,
+`infBounds Ds ys`, `IntLP.boundHi D y`, `IntLP.boundsAll Ds ys`, `treeBounds D T`.
+
+### Python API (`lp/realfp_lp.py`, `realfp.lp`)
+
+```python
+import realfp_lp as rl                    # or: from realfp import lp (same names, RealfpError)
+d  = rl.read_data("leaf0.lp")             # path, file or text; intervals allowed
+ds = rl.read_data_many("leaves.lps")      # concatenated blocks (Lean parseMany)
+rl.split_blocks(txt)                      # the block texts of a concatenation
+y  = rl.farkas(d)                         # binary64 Farkas vector (HiGHS or simplex)
+rl.check_inf(d, y)                        # checked bound (< 0: Lean's checkInf passes)
+yc = rl.clean_dual(d, my_y)               # caller's dual: pad/trim, non-finite → 0, ≤-row signs
+y, b = rl.certify_inf(d, my_y)            # caller's dual if it works, else farkas
+rl.write_cert("leaf0.cert", y, b)         # one realfp-lpf-cert 1 file
+ys, bs = rl.batch_inf(ds, duals=my_ys)    # all LPs; NoCertificate names the first failure
+rl.write_certs("leaves.certs", ys, bs)    # concatenated, for a batch theorem
+rl.cert_text_inf(y, b)                    # the certificate as text (a `bound` line rounded up)
+rl.read_certs("leaves.certs"); rl.read_cert("leaf0.cert")
+```
+
+CLI: `python3 lp/realfp_lp.py --batch a.lp b.lps … [-o all.certs | --out-dir certs/] [--duals
+duals.txt]` (one process; `--duals` is concatenated `y` lines, used after cleaning when their
+bound is negative, else the solver runs), or `realfp lp-batch …`. `lp/widen_lp.py data.lp --rel 1e-12 -o wide.lp`
+writes interval data.
+
 ## Limitations
 
 * Linear arithmetic over `ℝ` only (`ℚ`, `ℤ`, `ℕ` goals are not handled; cast them first).
@@ -555,6 +703,9 @@ milliseconds each.
 * Coefficients are dense lists in the check; very sparse problems with many variables pay for
   the zeros.
 * The tool is a plain simplex: no presolve, no warm start, no sparse LU.
+* Interval data, batches and trees: infeasibility only, finite boxes only; interval coefficients
+  are positional (`a i k` for the `k`-th listed entry of row `i`), and trees are linear splits of a pure LP (no
+  `cases` nodes, no MILP or nonlinear leaves).
 * No CI step runs the tool yet (the examples and tests carry inline certificates and do not
   need it); the drafted CI patch is pending.
 

@@ -6,6 +6,21 @@ between minor versions.
 
 ## Unreleased
 
+- **LP: interval data, batches, linear split trees, Python API** ([docs/LP.md](docs/LP.md#interval-data-batches-and-split-trees)).
+  *Interval data*: `[lo,hi]` tokens in `realfp-lp-data 1` (existing files unchanged), `IntLP`,
+  `IntLP.checkInf`, soundness `IntLP.not_exists_of_checkInf : checkInf D y = true → ∀ a b,
+  D.Encl a b → ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x` (all real data in the enclosure; `eq`
+  rows with free-sign multipliers), tool `lp/widen_lp.py`; example `no_x_pi` with `Real.pi`.
+  *Batches*: `parseMany`, `certsOf`, `checkInfAll` (one `native_decide`), `not_exists_of_checkInfAll`
+  (`_idx`, `IntLP.` versions), `forall_mem_append` for chunks; the tactic names the first failing
+  LP. *Split trees*: `LTree`, `checkTree`, `not_exists_of_checkTree`, certificate
+  `realfp-lpt-cert 1`, tool `lp/realfp_lptree.py` (`--tree`, `--auto`, `--check`); linear splits
+  only. *Bounds*: `realfp_lp (bound := true)` logs the checked bound; `#eval`-able `leBound`,
+  `geBound`, `infBound`, `infBounds`, `IntLP.boundHi`, `IntLP.boundsAll`, `treeBounds`.
+  *Python*: `read_data`, `read_data_many`, `farkas`, `check_inf`, `clean_dual`, `certify_inf`,
+  `batch_inf`, `write_cert(s)`, `read_cert(s)` (in `lp/realfp_lp.py` and `realfp.lp`), CLI
+  `realfp_lp.py --batch [--out-dir|--duals]` and `realfp lp-batch`. New formats only; existing
+  certificate formats unchanged.
 - **Certified optimization** ([docs/Optimization.md](docs/Optimization.md)).
   *Mixed-integer LP*: `RatMILP`, branch-and-bound certificates `realfp-milp-cert 1` whose leaves
   are Neumaier–Shcherbina / Farkas LP certificates (float: `native_decide`; exact: `decide

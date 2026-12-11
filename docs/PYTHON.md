@@ -339,6 +339,15 @@ lp2 = realfp.LP(c=[1, 0], A_ub=[[-1, 1]], b_ub=[1], bounds=(0, None))
 cert = lp2.certificate("unb")     # LPPointCertificate: point x and ray d
 lp2.prove(cert).proved            # ∀ M, ∃ x feasible, M < c·x  (sense "unb-min": below)
 
+# LP infeasibility: data files (intervals allowed), Farkas vectors, batches (docs/LP.md)
+from realfp import lp as rlp
+d = rlp.read_data("leaf0.lp"); ds = rlp.read_data_many("leaves.lps")
+y = rlp.farkas(d); rlp.check_inf(d, y)          # checked bound; < 0 means Lean's check passes
+y, b = rlp.certify_inf(d, my_dual)              # caller's dual (clean_dual) if it works, else farkas
+ys, bs = rlp.batch_inf(ds, duals=my_duals)      # RealfpError names the first LP without one
+rlp.write_certs("leaves.certs", ys, bs)         # for one batch theorem; write_cert for one LP
+rlp.read_certs("leaves.certs"); rlp.read_cert("leaf0.cert")
+
 # an SDP: max-cut / Lovász theta, or any symmetric matrices
 sdp = realfp.SDP.maxcut(5, [(i, (i + 1) % 5) for i in range(5)])
 sdp = realfp.SDP.from_matrices(C, [A1, A2], [1.0, 0.5], kinds=["eq", "ge"])   # numpy / scipy.sparse
@@ -363,7 +372,7 @@ back to `$REALFP_SOS_PYTHON`, then the current interpreter). Extras: `pip instal
 (scipy), `"./python[sdp]"` (cvxpy, clarabel); without them the LP search uses the stdlib simplex
 and SDP certificates must come from elsewhere (hand-written ones still re-check and prove). CLI:
 `realfp lp data.lp [--sense le|ge|inf] [--solver …] [-o cert] [--check cert] [--lean] [--prove]`,
-`realfp sdp data.sdp [--exact] …`.
+`realfp lp-batch a.lp b.lps … [-o all.certs | --out-dir DIR] [--duals FILE]`, `realfp sdp data.sdp [--exact] …`.
 
 ### Checking any Lean file
 

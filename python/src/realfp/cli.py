@@ -301,6 +301,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             q.add_argument("--exact", action="store_true", help="rational certificate (kernel-checked; small n)")
 
+    q = sub.add_parser("lp-batch", help="infeasibility certificates for many LPs in one process "
+                       "(files may be concatenations of realfp-lp-data blocks)")
+    q.add_argument("data", nargs="+", help="data files")
+    q.add_argument("-o", "--output", help="write the concatenated certificates (for a batch theorem)")
+    q.add_argument("--out-dir", help="write one NAME.cert per LP")
+    q.add_argument("--duals", help="caller-supplied duals (concatenated `y` lines), cleaned and used "
+                   "when their bound is negative")
+    q.add_argument("--solver", choices=["auto", "highs", "simplex"], default="auto")
+
     q = sub.add_parser("milp", help="bound a mixed-integer LP (realfp-milp-data 1 file) by a "
                        "branch-and-bound tree, re-check it in Python, optionally have Lean prove it")
     q.add_argument("data", help="data file (docs/Optimization.md)")
@@ -343,6 +352,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         if args.cmd in ("lp", "sdp"):
             return _lp_sdp(args)
+        if args.cmd == "lp-batch":
+            from ._search import load_tool
+            argv2 = ["--batch", *args.data, "--solver", args.solver]
+            for k in ("output", "out_dir", "duals"):
+                if getattr(args, k):
+                    argv2 += ["--" + k.replace("_", "-") if k != "output" else "-o", getattr(args, k)]
+            return load_tool("lp").main(argv2)
         if args.cmd == "milp":
             return _milp(args)
         if args.cmd == "qp":

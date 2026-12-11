@@ -31,7 +31,9 @@ import sys
 from fractions import Fraction as F
 from math import gcd
 
-__all__ = ["Problem", "parse_problem", "find_certificate", "check", "simplex", "NoCertificate"]
+__all__ = ["Problem", "parse_problem", "find_certificate", "check", "simplex", "NoCertificate",
+           "LPData", "read_data", "read_data_many", "farkas", "check_inf", "certify_inf",
+           "clean_dual", "write_cert", "write_certs", "read_cert", "read_certs", "batch_inf"]
 
 
 class NoCertificate(Exception):
@@ -394,6 +396,22 @@ class LPData:
         self.obj = []       # [(j, F)]
         self.lo = [F(0)] * n    # F, or None: no lower bound
         self.hi = [F(0)] * n    # F, or None: no upper bound
+        # interval data (Lean `IntLP`): per row ([(j, lo, hi)], (blo, bhi)); `rows` then holds
+        # the midpoints (for the solver). None for point data.
+        self.iv = None
+
+
+def num_iv(w: str):
+    """A number or an interval token `[LO,HI]`: (lo, hi)."""
+    if w.startswith("[") and w.endswith("]"):
+        a, b = w[1:-1].split(",")
+        return num(a), num(b)
+    q = num(w)
+    return q, q
+
+
+def _mid(lo, hi):
+    return lo if lo == hi else (lo + hi) / 2
 
 
 def parse_data(txt: str) -> LPData:
@@ -424,7 +442,19 @@ def parse_data(txt: str) -> LPData:
             elif ws[0] == "row":
                 if ws[1] not in ("le", "eq"):
                     raise ValueError(ws[1])
-                d.rows.append((ws[1] == "eq", parse_entries(ws[3:]), num(ws[2])))
+                if "[" in line:
+                    if d.iv is None:
+                        d.iv = [([(j, a, a) for j, a in r], (b, b)) for _, r, b in d.rows]
+                    es = parse_entries_iv(ws[3:])
+                    bl, bh = num_iv(ws[2])
+                    d.iv.append((es, (bl, bh)))
+                    d.rows.append((ws[1] == "eq", [(j, _mid(lo, hi)) for j, lo, hi in es],
+                                   _mid(bl, bh)))
+                else:
+                    r, b = parse_entries(ws[3:]), num(ws[2])
+                    if d.iv is not None:
+                        d.iv.append(([(j, a, a) for j, a in r], (b, b)))
+                    d.rows.append((ws[1] == "eq", r, b))
             elif ws[0] == "obj":
                 d.obj += parse_entries(ws[1:])
             else:
@@ -437,13 +467,27 @@ def parse_data(txt: str) -> LPData:
 
 
 def num_lo(w):
-    """A lower bound: a number, or `-inf` (None: no bound)."""
-    return None if w in ("-inf", "-Inf") else num(w)
+    """A lower bound: a number, `[LO,HI]` (its outer end LO), or `-inf` (None: no bound)."""
+    return None if w in ("-inf", "-Inf") else num_iv(w)[0]
 
 
 def num_hi(w):
-    """An upper bound: a number, or `inf` / `+inf` (None: no bound)."""
-    return None if w in ("inf", "+inf", "Inf") else num(w)
+    """An upper bound: a number, `[LO,HI]` (its outer end HI), or `inf` / `+inf` (None)."""
+    return None if w in ("inf", "+inf", "Inf") else num_iv(w)[1]
+
+
+def parse_entries_iv(ws):
+    out = []
+    for w in ws:
+        j, a = w.split(":", 1)
+        lo, hi = num_iv(a)
+        out.append((int(j), lo, hi))
+    return out
+
+
+def iv_of(lo, hi):
+    """Outward enclosure of the rational interval [lo, hi] (a superset of Lean's `civ2`)."""
+    return iv_rat(lo) if lo == hi else (iv_rat(lo)[0], iv_rat(hi)[1])
 
 
 def fmt_lo(q):
@@ -562,6 +606,12 @@ def ns_bound(d: LPData, y, obj=None):
         if yi == 0.0:
             continue
         Y = (yi, yi)
+        if d.iv is not None:            # interval data (Lean `IntLP.bound`)
+            es, (bl, bh) = d.iv[i]
+            for j, lo, hi in es:
+                R[j] = iv_sub(R[j], iv_mul(Y, iv_of(lo, hi)))
+            T = iv_add(T, iv_mul(Y, iv_of(bl, bh)))
+            continue
         for j, a in r:
             R[j] = iv_sub(R[j], iv_mul(Y, iv_rat(a)))
         T = iv_add(T, iv_mul(Y, iv_rat(b)))
@@ -1370,12 +1420,198 @@ def main_float(args) -> int:
     return 0
 
 
+
+# --- in-process API (docs/LP.md "Python API"): no process start per LP --------------------------
+#
+#     import realfp_lp as R                     # lp/ on sys.path (or realfp.lp in the package)
+#     d = R.read_data("leaf.lp")                # LPData (point or interval data)
+#     y = R.farkas(d)                           # binary64 Farkas vector (as --sense inf)
+#     b = R.check_inf(d, y)                     # its checked bound (< 0: a certificate)
+#     y, b = R.certify_inf(d, my_dual)          # clean a caller's dual; solve only if needed
+#     R.write_cert("leaf.cert", y)
+#     ds = R.read_data_many("graph.lps")        # concatenated realfp-lp-data blocks
+#     R.write_certs("graph.certs", [R.farkas(d) for d in ds])
+
+def _text_of(src) -> str:
+    if hasattr(src, "read"):
+        return src.read()
+    s = str(src)
+    if "\n" in s or s.lstrip().startswith("realfp-lp"):
+        return s
+    with open(s) as f:
+        return f.read()
+
+
+def read_data(src) -> LPData:
+    """LP data from a path, an open file or the text itself (`realfp-lp-data 1`, intervals
+    allowed). Raises SystemExit with the line number on a parse error."""
+    return parse_data(_text_of(src))
+
+
+def split_blocks(txt: str, header: str = "realfp-lp-data 1"):
+    """The blocks of a concatenation (each starts at a line equal to `header`), like Lean's
+    `splitBlocks`."""
+    out, cur = [], None
+    for line in txt.splitlines():
+        if line.strip() == header:
+            if cur is not None:
+                out.append("\n".join(cur) + "\n")
+            cur = [line]
+        elif cur is not None:
+            cur.append(line)
+    if cur is not None:
+        out.append("\n".join(cur) + "\n")
+    return out
+
+
+def read_data_many(src):
+    """The LPs of a concatenation of `realfp-lp-data 1` blocks (Lean `parseMany`)."""
+    return [parse_data(b) for b in split_blocks(_text_of(src))]
+
+
+def clean_dual(d: LPData, y):
+    """A caller-supplied dual as a certificate candidate: one binary64 float per row (missing
+    entries 0, extra entries dropped), non-finite entries 0, negative entries on `<=` rows 0."""
+    y = [float(t) for t in list(y)[:len(d.rows)]] + [0.0] * max(0, len(d.rows) - len(y))
+    return clean_y(d, y)
+
+
+def check_inf(d: LPData, y) -> float:
+    """The checked infeasibility bound of `y` (outward rounded, at least Lean's): negative means
+    Lean's `checkInf` (or `IntLP.checkInf` for interval data) passes. `inf` when the size or a
+    sign is wrong."""
+    y = list(y)
+    if len(y) != len(d.rows):
+        return math.inf
+    for (e, _, _), t in zip(d.rows, y):
+        if not math.isfinite(t) or (not e and t < 0):
+            return math.inf
+    b = ns_bound(d, y, obj=[])
+    return b if math.isfinite(b) else math.inf
+
+
+_farkas_problem = farkas     # the exact Farkas search on a `Problem` (phase 1)
+
+
+def farkas(d, solver: str = "auto"):
+    """A binary64 Farkas vector proving the LP data `d` infeasible (as `--sense inf`); raises
+    NoCertificate. (On a phase-1 `Problem`: the exact rational Farkas multipliers, as before.)"""
+    if isinstance(d, Problem):
+        return _farkas_problem(d)
+    status, y, _ = float_certificate(d, "inf", solver)
+    return y
+
+
+def certify_inf(d: LPData, y=None, solver: str = "auto"):
+    """`(y, bound)`: the caller's dual `y` cleaned (`clean_dual`) when its bound is negative,
+    else the tool's own Farkas vector. Raises NoCertificate when neither works."""
+    if y is not None:
+        yc = clean_dual(d, y)
+        b = check_inf(d, yc)
+        if b < 0:
+            return yc, b
+    yf = farkas(d, solver)
+    return yf, check_inf(d, yf)
+
+
+def cert_text_inf(y, bound=None) -> str:
+    """A `realfp-lpf-cert 1` text for an infeasibility certificate."""
+    b = round_up_dec(bound) if bound is not None and math.isfinite(bound) and bound < 0 else None
+    return ("realfp-lpf-cert 1\nsense inf\n" + (f"bound {fmt(b)}\n" if b is not None else "")
+            + "y " + " ".join(float_hex(float(t)) for t in y) + "\n")
+
+
+def write_cert(path, y, bound=None) -> str:
+    """Write one infeasibility certificate; returns the path."""
+    with open(path, "w") as f:
+        f.write(cert_text_inf(y, bound))
+    return str(path)
+
+
+def write_certs(path, ys, bounds=None) -> str:
+    """Write the concatenation of certificates (Lean `certsOf`, for a batch theorem)."""
+    bounds = bounds or [None] * len(ys)
+    with open(path, "w") as f:
+        for y, b in zip(ys, bounds):
+            f.write(cert_text_inf(y, b))
+    return str(path)
+
+
+def read_certs(src):
+    """The `y` vectors of one or more concatenated certificates (Lean `certsOf`)."""
+    out = []
+    for line in _text_of(src).splitlines():
+        if line.startswith("y "):
+            out.append([struct.unpack(">d", bytes.fromhex(h))[0] for h in line.split()[1:]])
+    return out
+
+
+def read_cert(src):
+    """The `y` vector of one certificate."""
+    ys = read_certs(src)
+    if len(ys) != 1:
+        raise ValueError(f"{len(ys)} `y` lines")
+    return ys[0]
+
+
+def batch_inf(ds, duals=None, solver: str = "auto", log=None):
+    """Infeasibility certificates for a list of LPs: `(ys, bounds)`. `duals[i]` (optional) is the
+    caller's dual for LP `i` (cleaned, used when its bound is negative). Raises NoCertificate
+    naming the first LP without one."""
+    ys, bs = [], []
+    for i, d in enumerate(ds):
+        try:
+            y, b = certify_inf(d, None if duals is None else duals[i], solver)
+        except (NoCertificate, SimplexFail) as e:
+            raise NoCertificate(f"LP {i}: {e}")
+        ys.append(y)
+        bs.append(b)
+        if log:
+            log(i, b)
+    return ys, bs
+
+
+def main_batch(args) -> int:
+    """`--batch`: one certificate per LP (`--out-dir`), or the concatenation (`-o`)."""
+    import os
+    ds, names = [], []
+    for p in args.problem:
+        blocks = split_blocks(_text_of(p))
+        for k, b in enumerate(blocks):
+            ds.append(parse_data(b))
+            base = os.path.splitext(os.path.basename(p))[0]
+            names.append(base if len(blocks) == 1 else f"{base}_{k}")
+    duals = None
+    if args.duals:
+        duals = read_certs(args.duals)
+        if len(duals) != len(ds):
+            print(f"realfp-lp: {len(duals)} duals for {len(ds)} LPs", file=sys.stderr)
+            return 1
+    try:
+        ys, bs = batch_inf(ds, duals, args.solver)
+    except NoCertificate as e:
+        print(f"realfp-lp: no certificate: {e}", file=sys.stderr)
+        return 1
+    if args.out_dir:
+        os.makedirs(args.out_dir, exist_ok=True)
+        for n, y, b in zip(names, ys, bs):
+            write_cert(os.path.join(args.out_dir, n + ".cert"), y, b)
+    if args.output:
+        write_certs(args.output, ys, bs)
+    if not args.out_dir and not args.output:
+        for y, b in zip(ys, bs):
+            sys.stdout.write(cert_text_inf(y, b))
+    print(f"realfp-lp: {len(ds)} LPs infeasible; largest checked bound {max(bs):.6g}",
+          file=sys.stderr)
+    return 0
+
+
 POINT_SENSES = ["feas", "opt", "encl", "unb", "unb-min"]
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("problem", help="problem file ('-' for stdin)")
+    ap.add_argument("problem", nargs="+", help="problem file ('-' for stdin); several with --batch")
     ap.add_argument("-o", "--output", help="write the certificate here (default stdout)")
     ap.add_argument("--sense", choices=["le", "ge", "inf", "point"] + POINT_SENSES, default="le",
                     help="LP data: upper bound (le), lower bound (ge), infeasibility (inf); "
@@ -1388,7 +1624,19 @@ def main(argv=None):
                     "(float: outward-rounded bound; exact: the Lean check in rationals)")
     ap.add_argument("--solver", choices=["auto", "highs", "simplex", "exact"], default="auto",
                     help="float mode: HiGHS via scipy (auto: when installed) or the built-in simplex")
+    ap.add_argument("--batch", action="store_true",
+                    help="infeasibility certificates for every LP of the files (each may be a "
+                    "concatenation of realfp-lp-data blocks): -o FILE writes the concatenation, "
+                    "--out-dir DIR one NAME.cert per LP")
+    ap.add_argument("--out-dir", help="--batch: directory for one certificate per LP")
+    ap.add_argument("--duals", help="--batch: caller-supplied duals (concatenated `y` lines, one per "
+                    "LP), cleaned and used when their bound is negative")
     args = ap.parse_args(argv)
+    if args.batch:
+        return main_batch(args)
+    if len(args.problem) != 1:
+        ap.error("one problem file (or --batch)")
+    args.problem = args.problem[0]
     if args.problem != "-":
         with open(args.problem) as f:
             first = f.readline().strip()

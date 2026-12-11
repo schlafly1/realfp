@@ -149,6 +149,16 @@ def floatCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
       | _ => boundHi Dv Y
     throwError "realfp_lp: the float certificate does not check (index, sign or bound: \
       the certified bound is about {hi}; the goal asks {v})"
+  if cfg.showBound then
+    let hi : Float := match sense with
+      | .ge => -(boundHi Dv.negObj Y)
+      | .inf => boundHi Dv.zeroObj Y
+      | _ => boundHi Dv Y
+    let what : String := match sense with
+      | .ge => "lower bound of the objective"
+      | .inf => "infeasibility bound (negative)"
+      | _ => "upper bound of the objective"
+    logInfo m!"realfp_lp: checked {what} {hi} ({Dv.m} rows, {Dv.n} variables)"
   -- the `native_decide` check
   let hexs := " ".intercalate ((List.range Y.size).map fun i =>
     let b := (Y.get! i).toBits.toNat

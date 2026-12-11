@@ -43,3 +43,17 @@ python3 realfp_lp.py goal.problem --sense point            # a point for a hypot
 
 `tests/*.lp` must get a bound, `tests/*.inf.lp` an infeasibility certificate;
 `tests/test_float.py` compares the bounds with exact optima.
+
+### Interval data, batches, split trees
+
+See `docs/LP.md` ("Interval data, batches and split trees").
+
+```bash
+python3 widen_lp.py data.lp --rel 1e-12 -o wide.lp           # interval data [lo,hi]
+python3 realfp_lp.py --batch a.lp b.lps -o all.certs         # one process, concatenated certs
+python3 realfp_lp.py --batch leaves.lps --out-dir certs --duals my_duals.txt
+python3 realfp_lptree.py data.lp --auto -o t.lpt             # linear split tree (bisection)
+python3 realfp_lptree.py data.lp --check t.lpt
+```
+
+`tests/test_kepler.py` tests intervals, trees and the API.

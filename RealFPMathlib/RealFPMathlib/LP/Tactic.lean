@@ -276,6 +276,8 @@ structure LCfg where
   export? : Option String := none
   timing : Bool := false
   quiet : Bool := false
+  /-- Log the checked interval bound of each float/interval certificate (`(bound := true)`). -/
+  showBound : Bool := false
   /-- `some true`: float mode; `some false`: exact only; `none`: automatic. -/
   float : Option Bool := none
 
@@ -287,6 +289,7 @@ def parseOpts (opts : Array (TSyntax `lpOpt)) : TacticM LCfg := do
     | `(lpOpt| (problem := $s:str)) => c := { c with export? := some s.getString }
     | `(lpOpt| (timing := true)) => c := { c with timing := true }
     | `(lpOpt| (quiet := true)) => c := { c with quiet := true }
+    | `(lpOpt| (bound := true)) => c := { c with showBound := true }
     | `(lpOpt| (float := true)) => c := { c with float := some true }
     | `(lpOpt| (float := false)) => c := { c with float := some false }
     | _ => throwErrorAt o "realfp_lp: unknown option"
