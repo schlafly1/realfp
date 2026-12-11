@@ -1,0 +1,11 @@
+realfp-qp-data 1
+# min ||x - (1,2,3)||^2 s.t. x0 + x1 + x2 = 3, x >= 0 (one-sided) -> 3 at (0,1,2)
+vars 3
+box 0 0 inf
+box 1 0 inf
+box 2 0 inf
+row eq 3 0:1 1:1 2:1
+obj 0:-2 1:-4 2:-6
+quad 0 0 1
+quad 1 1 1
+quad 2 2 1

@@ -29,6 +29,9 @@ _SPEC = {
     "milp": dict(env="REALFP_MILP", py=("REALFP_MILP_PYTHON", "REALFP_LP_PYTHON"), exe="realfp-milp",
                  rel=("milp", "realfp_milp.py"), need="stdlib only; scipy recommended (HiGHS)",
                  extra="lp"),
+    "qp": dict(env="REALFP_QP", py=("REALFP_QP_PYTHON", "REALFP_SDP_PYTHON", "REALFP_SOS_PYTHON"),
+               exe="realfp-qp", rel=("qp", "realfp_qp.py"), need="numpy, cvxpy and clarabel",
+               extra="sdp"),
     "sdp": dict(env="REALFP_SDP", py=("REALFP_SDP_PYTHON", "REALFP_SOS_PYTHON"), exe="realfp-sdp",
                 rel=("sdp", "realfp_sdp.py"), need="numpy, cvxpy and clarabel", extra="sdp"),
 }

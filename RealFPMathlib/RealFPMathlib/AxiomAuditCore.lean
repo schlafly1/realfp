@@ -32,6 +32,7 @@ import RealFPMathlib.Examples.SDPBlock
 import RealFPMathlib.Examples.SOS
 import RealFPMathlib.Examples.SOSGram
 import RealFPMathlib.Examples.MILP
+import RealFPMathlib.Examples.QP
 import RealFPMathlib.Examples.TouchingPoints
 import RealFPMathlib.Ext
 import RealFPMathlib.Extensions.Arsinh
@@ -102,6 +103,7 @@ import RealFPMathlib.Tests.LP2Test
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.SOSGramTest
 import RealFPMathlib.Tests.MILPTest
+import RealFPMathlib.Tests.QPTest
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc
 import RealFPMathlib.Trig

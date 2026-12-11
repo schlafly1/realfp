@@ -87,6 +87,35 @@ def _lp_sdp(args) -> int:
     return 0
 
 
+def _qp(args) -> int:
+    """``realfp qp DATA``: Clarabel dual certificate, Python re-check, optional Lean proof."""
+    from pathlib import Path
+    from .qp import QP
+    prob = QP.from_file(args.data)
+    if args.check:
+        cert = prob._parse(Path(args.check).read_text(encoding="utf-8"))
+    else:
+        cert = prob.certificate(args.sense, point=not args.no_point)
+    chk = prob.verify(cert)
+    what = ("infeasible" if cert.sense == "inf" else f"min >= {cert.bound}"
+            + (f", feasible point with value <= {cert.value}" if cert.value is not None else ""))
+    print(f"qp: {'re-check ok' if chk.ok else 'RE-CHECK FAILED'}: {what}"
+          + ("" if chk.ok else f" ({chk.reason})"), file=sys.stderr)
+    if args.output:
+        Path(args.output).write_text(cert.text, encoding="utf-8")
+    elif not (args.lean or args.prove):
+        sys.stdout.write(cert.text)
+    if not chk.ok:
+        return 1
+    if args.lean:
+        print(prob.lean(cert, name=args.name))
+    if args.prove:
+        proj = _proj(args)
+        r = prob.prove(cert, name=args.name, project=proj, timeout=args.timeout)
+        return _report(r, args)
+    return 0
+
+
 def _milp(args) -> int:
     """``realfp milp DATA``: branch-and-bound certificate, Python re-check, optional Lean proof."""
     from pathlib import Path
@@ -267,6 +296,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     q.add_argument("--prove", action="store_true", help="have Lean prove it (needs a Lean project)")
     q.add_argument("--name", default="milp1", help="Lean namespace suffix")
 
+    q = sub.add_parser("qp", help="bound a convex QP / SOCP (realfp-qp-data 1 file) by a Clarabel "
+                       "dual certificate, re-check it in Python, optionally have Lean prove it")
+    q.add_argument("data", help="data file (docs/Optimization.md)")
+    q.add_argument("--sense", choices=["min", "inf"], default="min",
+                   help="lower bound / enclosure of the minimum (min) or infeasibility (inf)")
+    q.add_argument("--no-point", action="store_true", help="only the lower bound (no feasible point)")
+    q.add_argument("-o", "--output", help="write the certificate here (default: print it)")
+    q.add_argument("--check", metavar="CERT", help="do not solve: re-check this certificate file")
+    q.add_argument("--lean", action="store_true", help="print the Lean file (theorem + realfp_qp call)")
+    q.add_argument("--prove", action="store_true", help="have Lean prove it (needs a Lean project)")
+    q.add_argument("--name", default="qp1", help="Lean namespace suffix")
+
     d = sub.add_parser("doctor", help="show what was found (lake, project, toolchain)")
     n = sub.add_parser("init", help="scaffold a Lean project that depends on realfp")
     n.add_argument("directory")
@@ -286,6 +327,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return _lp_sdp(args)
         if args.cmd == "milp":
             return _milp(args)
+        if args.cmd == "qp":
+            return _qp(args)
         proj = _proj(args)
         if args.cmd == "doctor":
             for k, v in proj.info().items():

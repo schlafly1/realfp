@@ -158,5 +158,5 @@ lean_lib RealFPSOSNative where
     `native_decide`), and `RealFPSDPFloat` (phase 3: SDP data, the float SDP check,
     `docs/SDP.md`). Imported by `RealFPMathlib.LP.Basic` / `LP.Float` / `SDP.Basic` (default target). -/
 lean_lib RealFPLPNative where
-  roots := #[`RealFPLPNative, `RealFPLPFloat, `RealFPSDPFloat, `RealFPMILP]
+  roots := #[`RealFPLPNative, `RealFPLPFloat, `RealFPSDPFloat, `RealFPMILP, `RealFPQP]
   precompileModules := true

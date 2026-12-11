@@ -29,6 +29,7 @@ from .emit import LeanFile, default_project, set_default_project
 from .expr import TranslationError, translate
 from .lp import LP, LPCertificate, LPPointCertificate, prove_linear
 from .milp import MILP, MILPCertificate
+from .qp import QP, QPCertificate
 from .sdp import SDP, SDPCertificate, BlockSDP
 from .linalg import (eigenvalues, expm, least_squares, pos_def, singular_values, solve,
                      sparse_solve, stability)
@@ -48,7 +49,7 @@ __all__ = [
     "root", "root_system", "no_root", "find_root", "find_root_system",
     "solve", "eigenvalues", "pos_def", "singular_values", "least_squares", "stability", "expm",
     "sparse_solve",
-    "prove_sos", "SOS", "sos_lower_bound", "LP", "LPCertificate", "LPPointCertificate", "prove_linear", "MILP", "MILPCertificate", "SDP", "SDPCertificate", "BlockSDP",
+    "prove_sos", "SOS", "sos_lower_bound", "LP", "LPCertificate", "LPPointCertificate", "prove_linear", "MILP", "MILPCertificate", "QP", "QPCertificate", "SDP", "SDPCertificate", "BlockSDP",
     "translate", "TranslationError",
     "Precheck", "precheck_bound", "precheck_sum", "precheck_integral", "precheck_linear",
     "precheck_posdef",

@@ -91,6 +91,8 @@ import RealFPMathlib.SDP.Block
 import RealFPMathlib.SDP.Tactic
 import RealFPMathlib.MILP.Basic
 import RealFPMathlib.MILP.Tactic
+import RealFPMathlib.QP.Basic
+import RealFPMathlib.QP.Tactic
 
 /-!
 Optional Mathlib layer for Interval64: the core theorems restated over `ℝ`.
