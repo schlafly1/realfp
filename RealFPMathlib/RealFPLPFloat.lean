@@ -75,7 +75,7 @@ def pt (f : Float) : Interval64 := ⟨f, f⟩
 `civ q` is the conversion done for every coefficient, right-hand side and box bound, so its cost
 dominates the check (profile in `docs/LP.md`). The general `Interval64.ofRat` runs the full
 rounding specification (about 9 µs). Here an *untrusted candidate* is computed with the hardware
-(`Float.ofInt num / Float.ofNat den`, the correctly rounded quotient when `|num|, den ≤ 2⁵³`, so
+(`intF num / natF den`, the correctly rounded quotient when `|num|, den ≤ 2⁵³`, so
 exact for integers and dyadic rationals in that range, and within one ulp otherwise) and then
 *verified exactly* with integer arithmetic on the decoded bits (`decBits`, `scaledCmp`): the
 float is the value `q` (point interval), or it and its bit-neighbour bracket `q`. If a check
@@ -100,13 +100,43 @@ def scaledCmp (neg : Bool) (m : Nat) (e : Int) (q : Rat) : Int × Int :=
   if 0 ≤ e then (a * ((2 ^ e.toNat : Nat) : Int), q.num)
   else (a, q.num * ((2 ^ e.natAbs : Nat) : Int))
 
+/-- Approximate `Float` of a natural number (the candidate only; never trusted). `Float.ofNat` is
+    slow (about 10 µs) beyond 2⁶³, this is a shift, a `UInt64` conversion and a `scaleB`. -/
+def natF (n : Nat) : Float :=
+  if n < 9223372036854775808 then n.toUInt64.toFloat
+  else (n >>> (n.log2 - 62)).toUInt64.toFloat.scaleB ((n.log2 - 62 : Nat) : Int)
+
+/-- Approximate `Float` of an integer (candidate only). -/
+def intF (z : Int) : Float := if z < 0 then -natF z.natAbs else natF z.natAbs
+
+/-- The neighbouring binary64 bit pattern toward `+∞` (`up`) or `-∞`: the magnitude grows
+    with the bits, so this is `+1` for a positive float going up or a negative one going down,
+    else `-1` (a wrap-around at zero gives a NaN/infinity pattern, rejected by `decBits`). -/
+def nextBits (up : Bool) (b : UInt64) : UInt64 :=
+  if up == ((b >>> 63) == 0) then b + 1 else b - 1
+
+/-- Walk from `b` (whose value is below `q` when `up`, above otherwise) to the first float on the
+    other side of `q`, at most `n` steps: `some (c, d)` with `c` the last float on the near side
+    and `d` the first on the far side (adjacent bit patterns). -/
+def climb (q : Rat) (up : Bool) : Nat → UInt64 → Option (UInt64 × UInt64)
+  | 0, _ => none
+  | n + 1, b =>
+    let b' := nextBits up b
+    match decBits b' with
+    | none => none
+    | some (s, m, e) =>
+      let p := scaledCmp s m e q
+      if (if up then decide (p.2 ≤ p.1) else decide (p.1 ≤ p.2)) then some (b, b')
+      else climb q up n b'
+
 /-- Enclosure of a rational coefficient: the point interval of a float when the float is
-    exactly `q` (integers and dyadic rationals up to 2⁵³ in magnitude), otherwise the float
-    and its neighbour that bracket `q` (the tightest enclosure for `|num|, den ≤ 2⁵³`, as
-    `ofRat q`); `ofRat q` (directed rounding) when a check fails. All checks are exact integer
-    comparisons on the decoded bits. -/
+    exactly `q` (integers and dyadic rationals up to 2⁵³ in magnitude), otherwise the two
+    adjacent floats that bracket `q` (the tightest enclosure, as `ofRat q`). The hardware
+    candidate is exact or within a few ulps (more when `|num|` or `den` exceed 2⁵³), and the walk
+    to the bracketing pair takes up to 4 steps; `ofRat q` (directed rounding) when a check fails.
+    All checks are exact integer comparisons on the decoded bits. -/
 def civ (q : Rat) : Interval64 :=
-  let f := Float.ofInt q.num / Float.ofNat q.den
+  let f := intF q.num / natF q.den
   let b := f.toBits
   match decBits b with
   | none => (q : Interval64)
@@ -114,14 +144,10 @@ def civ (q : Rat) : Interval64 :=
     let p := scaledCmp s m e q
     if p.1 == p.2 then pt f
     else
-      let below := decide (p.1 < p.2)   -- the float is below `q`: the neighbour above is needed
-      let b' := if below == !s then b + 1 else b - 1
-      match decBits b' with
+      let below := decide (p.1 < p.2)   -- the float is below `q`: climb upward (else downward)
+      match climb q below 4 b with
       | none => (q : Interval64)
-      | some (s', m', e') =>
-        let p' := scaledCmp s' m' e' q
-        if below then (if decide (p'.2 ≤ p'.1) then ⟨f, Float.ofBits b'⟩ else (q : Interval64))
-        else (if decide (p'.1 ≤ p'.2) then ⟨Float.ofBits b', f⟩ else (q : Interval64))
+      | some (c, d) => if below then ⟨Float.ofBits c, Float.ofBits d⟩ else ⟨Float.ofBits d, Float.ofBits c⟩
 
 /-- Enclosure of the rational interval `[lo, hi]` (outer ends of `civ`). -/
 def ivQ (lo hi : Rat) : Interval64 := ⟨(civ lo).lo, (civ hi).hi⟩
