@@ -87,6 +87,39 @@ def _lp_sdp(args) -> int:
     return 0
 
 
+def _milp(args) -> int:
+    """``realfp milp DATA``: branch-and-bound certificate, Python re-check, optional Lean proof."""
+    from pathlib import Path
+    from .milp import MILP
+    prob = MILP.from_file(args.data)
+    if args.check:
+        cert = prob._parse(Path(args.check).read_text(encoding="utf-8"))
+    else:
+        cert = prob.certificate(args.sense, mode="exact" if args.exact else "float",
+                                max_nodes=args.max_nodes)
+    chk = prob.verify(cert)
+    what = ("infeasible" if cert.sense == "inf" else
+            f"{'max' if cert.sense == 'le' else 'min'} c·x {'<=' if cert.sense == 'le' else '>='} {cert.bound}")
+    if cert.value is not None:
+        what += f", incumbent value {cert.value}" + (" (optimal)" if cert.exact_optimum else "")
+    print(f"milp: {'re-check ok' if chk.ok else 'RE-CHECK FAILED'}: {what}"
+          + (f" ({cert.nodes} nodes, {cert.leaves} leaves, depth {cert.depth})" if cert.nodes else "")
+          + ("" if chk.ok else f" ({chk.reason})"), file=sys.stderr)
+    if args.output:
+        Path(args.output).write_text(cert.text, encoding="utf-8")
+    elif not (args.lean or args.prove):
+        sys.stdout.write(cert.text)
+    if not chk.ok:
+        return 1
+    if args.lean:
+        print(prob.lean(cert, name=args.name))
+    if args.prove:
+        proj = _proj(args)
+        r = prob.prove(cert, name=args.name, project=proj, timeout=args.timeout)
+        return _report(r, args)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="realfp", description=(
         "Python front end for realfp. Python searches; Lean checks. Exit 0 = proved by Lean "
@@ -221,6 +254,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             q.add_argument("--exact", action="store_true", help="rational certificate (kernel-checked; small n)")
 
+    q = sub.add_parser("milp", help="bound a mixed-integer LP (realfp-milp-data 1 file) by a "
+                       "branch-and-bound tree, re-check it in Python, optionally have Lean prove it")
+    q.add_argument("data", help="data file (docs/Optimization.md)")
+    q.add_argument("--sense", choices=["le", "ge", "inf"], default="le",
+                   help="max c·x (le), min c·x (ge) or no integral feasible point (inf)")
+    q.add_argument("--exact", action="store_true", help="rational leaf duals (decide +kernel; small problems)")
+    q.add_argument("--max-nodes", type=int, default=200000)
+    q.add_argument("-o", "--output", help="write the certificate here (default: print it)")
+    q.add_argument("--check", metavar="CERT", help="do not search: re-check this certificate file")
+    q.add_argument("--lean", action="store_true", help="print the Lean file (theorem + realfp_milp call)")
+    q.add_argument("--prove", action="store_true", help="have Lean prove it (needs a Lean project)")
+    q.add_argument("--name", default="milp1", help="Lean namespace suffix")
+
     d = sub.add_parser("doctor", help="show what was found (lake, project, toolchain)")
     n = sub.add_parser("init", help="scaffold a Lean project that depends on realfp")
     n.add_argument("directory")
@@ -238,6 +284,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         if args.cmd in ("lp", "sdp"):
             return _lp_sdp(args)
+        if args.cmd == "milp":
+            return _milp(args)
         proj = _proj(args)
         if args.cmd == "doctor":
             for k, v in proj.info().items():

@@ -1,0 +1,522 @@
+realfp-milp-cert 1
+mode float
+sense le
+intobj 1
+bound 910
+point 0 0 1 1 0 1 0 1 1 1 0 1 0 0 0 0 0 1 1 1 0 0 1 0 0 1 1 1 1 0
+value 910
+# nodes 513 leaves 257 depth 21
+tree
+split 8 0
+split 1 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+split 0 0
+leaf 3fe999999999999a
+leaf 3ff1e4791e4791e4
+leaf 3ff1e4791e4791e4
+leaf 3ff1e4791e4791e4
+leaf 3ff1e4791e4791e4
+split 28 0
+leaf 3fee8ba2e8ba2e8c
+split 18 0
+leaf 3fee8ba2e8ba2e8c
+split 7 0
+leaf 3feeb851eb851eb8
+leaf 3ff269349a4d2693
+leaf 3ff1e4791e4791e4
+leaf 3ff1e4791e4791e4
+leaf 3ff1e4791e4791e4
+split 28 0
+leaf 3ff071c71c71c71c
+split 18 0
+leaf 3ff071c71c71c71c
+split 7 0
+leaf 3ff071c71c71c71c
+split 5 0
+leaf 3ff071c71c71c71c
+split 14 0
+leaf 3ff07a44c6afc2de
+split 13 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+leaf 3fea12f684bda12f
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 23 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+leaf 3feeb851eb851eb8
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 22 0
+leaf 3ff071c71c71c71c
+split 3 0
+leaf 3ff07a44c6afc2de
+split 9 0
+leaf 3ff07a44c6afc2de
+split 19 0
+leaf 3ff07a44c6afc2de
+split 11 0
+leaf 3ff07a44c6afc2de
+split 25 0
+leaf 3ff07a44c6afc2de
+split 27 0
+leaf 3ff07a44c6afc2de
+split 17 0
+leaf 3ff07a44c6afc2de
+split 26 0
+leaf 3ff07a44c6afc2de
+leaf 3ff0000000000000
+split 28 0
+leaf 3ff07a44c6afc2de
+split 18 0
+leaf 3ff07a44c6afc2de
+split 7 0
+leaf 3ff07a44c6afc2de
+split 5 0
+leaf 3ff07a44c6afc2de
+split 14 0
+leaf 3ff07a44c6afc2de
+split 23 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+split 0 0
+split 4 0
+leaf 0000000000000000
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 22 0
+leaf 3ff07a44c6afc2de
+split 3 0
+leaf 3ff07a44c6afc2de
+split 9 0
+leaf 3ff07a44c6afc2de
+split 19 0
+leaf 3ff07a44c6afc2de
+split 11 0
+leaf 3ff0e38e38e38e39
+split 25 0
+leaf 3ff2762762762762
+leaf 3ff9d89d89d89d8a
+split 28 0
+leaf 3ff0e38e38e38e39
+split 18 0
+leaf 3ff0e38e38e38e39
+split 7 0
+leaf 3ff0e38e38e38e39
+leaf 3ff269349a4d2693
+split 28 0
+split 15 0
+split 10 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+leaf 3feeb851eb851eb8
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+split 18 0
+split 15 0
+leaf 3ff0e38e38e38e39
+leaf 3ff20ea0ea0ea0ea
+split 7 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+split 0 0
+split 4 0
+leaf 0000000000000000
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff270d0456c797e
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff270d0456c797e
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+split 5 0
+leaf 3ff0fc0fc0fc0fc1
+leaf 3ff2762762762762
+split 28 0
+split 1 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+leaf 3fea12f684bda12f
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+leaf 3ff1f07c1f07c1f0
+split 18 0
+leaf 3ff071c71c71c71c
+split 7 0
+leaf 3ff071c71c71c71c
+split 5 0
+leaf 3ff071c71c71c71c
+split 14 0
+leaf 3ff07a44c6afc2de
+split 13 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+leaf 3fea12f684bda12f
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 23 0
+leaf 3ff07a44c6afc2de
+split 22 0
+leaf 3ff071c71c71c71c
+split 3 0
+leaf 3ff07a44c6afc2de
+split 9 0
+leaf 3ff07a44c6afc2de
+split 19 0
+leaf 3ff07a44c6afc2de
+split 11 0
+leaf 3ff07a44c6afc2de
+split 25 0
+leaf 3ff07a44c6afc2de
+split 27 0
+leaf 3ff07a44c6afc2de
+split 17 0
+leaf 3ff07a44c6afc2de
+split 26 0
+leaf 3ff07a44c6afc2de
+leaf 3ff0000000000000
+split 18 0
+leaf 3ff07a44c6afc2de
+split 7 0
+leaf 3ff07a44c6afc2de
+split 5 0
+leaf 3ff07a44c6afc2de
+split 14 0
+leaf 3ff07a44c6afc2de
+split 23 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+leaf 3feeb851eb851eb8
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 22 0
+leaf 3ff07a44c6afc2de
+split 3 0
+leaf 3ff07a44c6afc2de
+split 9 0
+leaf 3ff07a44c6afc2de
+split 19 0
+leaf 3ff07a44c6afc2de
+split 11 0
+leaf 3ff0e38e38e38e39
+leaf 3ff6276276276276
+split 18 0
+leaf 3ff0e38e38e38e39
+leaf 3ff20ea0ea0ea0ea
+split 18 0
+leaf 3ff0fc0fc0fc0fc1
+split 7 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+leaf 3feeb851eb851eb8
+leaf 3ff269349a4d2693
+leaf 3ff270d0456c797e
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+leaf 3ff269349a4d2693
+split 18 0
+split 1 0
+split 15 0
+split 10 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+split 0 0
+split 4 0
+leaf 0000000000000000
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff20ea0ea0ea0ea
+split 7 0
+leaf 3ff07a44c6afc2de
+split 5 0
+leaf 3ff07a44c6afc2de
+split 14 0
+leaf 3ff07a44c6afc2de
+split 23 0
+leaf 3ff0e38e38e38e39
+split 22 0
+leaf 3ff07a44c6afc2de
+split 3 0
+leaf 3ff07a44c6afc2de
+split 9 0
+leaf 3ff07a44c6afc2de
+split 19 0
+leaf 3ff07a44c6afc2de
+split 11 0
+leaf 3ff0e38e38e38e39
+split 25 0
+leaf 3ff2762762762762
+split 27 0
+leaf 3ff2762762762762
+split 17 0
+leaf 3ff2762762762762
+split 26 0
+leaf 3ff2762762762762
+leaf 3ff0000000000000
+leaf 3ff20ea0ea0ea0ea
+split 7 0
+leaf 3ff0fc0fc0fc0fc1
+leaf 3ff269349a4d2693
+split 5 0
+split 7 0
+leaf 3ff15da895da895e
+split 14 0
+leaf 3ff15da895da895e
+split 13 0
+split 1 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+leaf 3feeb851eb851eb8
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2c8590b21642d
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 23 0
+leaf 3ff15da895da895e
+split 22 0
+leaf 3ff15da895da895e
+split 3 0
+leaf 3ff15da895da895e
+split 9 0
+leaf 3ff15da895da895e
+split 19 0
+leaf 3ff15da895da895e
+split 11 0
+leaf 3ff15da895da895e
+split 25 0
+leaf 3ff15da895da895e
+leaf 3ff9d89d89d89d8a
+split 14 0
+split 7 0
+leaf 3ff15da895da895e
+split 23 0
+split 1 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+leaf 3feeb851eb851eb8
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2762762762762
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 22 0
+leaf 3ff15da895da895e
+split 3 0
+leaf 3ff15da895da895e
+split 9 0
+leaf 3ff15da895da895e
+split 19 0
+leaf 3ff15da895da895e
+split 11 0
+leaf 3ff15da895da895e
+split 25 0
+leaf 3ff2762762762762
+leaf 3ff9d89d89d89d8a
+split 13 0
+split 7 0
+split 1 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+split 24 0
+split 20 0
+split 16 0
+split 0 0
+split 4 0
+leaf 0000000000000000
+leaf 3ff2c8590b21642d
+leaf 3ff2c8590b21642d
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 23 0
+leaf 3ff07a44c6afc2de
+split 22 0
+leaf 3ff071c71c71c71c
+split 3 0
+leaf 3ff07a44c6afc2de
+split 9 0
+leaf 3ff07a44c6afc2de
+split 19 0
+leaf 3ff07a44c6afc2de
+leaf 3ff45d1745d1745d
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 23 0
+split 7 0
+split 1 0
+split 15 0
+split 10 0
+split 2 0
+split 6 0
+split 12 0
+split 29 0
+split 21 0
+leaf 3feeb851eb851eb8
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 22 0
+leaf 3ff071c71c71c71c
+split 3 0
+leaf 3ff07a44c6afc2de
+split 9 0
+leaf 3ff07a44c6afc2de
+split 19 0
+leaf 3ff07a44c6afc2de
+split 11 0
+leaf 3ff07a44c6afc2de
+split 25 0
+leaf 3ff07a44c6afc2de
+leaf 3ff9d89d89d89d8a
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+leaf 3ff2d2d2d2d2d2d3
+split 22 0
+leaf 3ff15da895da895e
+split 3 0
+split 7 0
+leaf 3ff15da895da895e
+leaf 3ff34f72c234f72c
+split 9 0
+leaf 3ff20ea0ea0ea0ea
+split 19 0
+leaf 3ff20ea0ea0ea0ea
+split 11 0
+leaf 3ff20ea0ea0ea0ea
+split 25 0
+leaf 3ff20ea0ea0ea0ea
+leaf 3ff9d89d89d89d8a

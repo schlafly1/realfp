@@ -26,10 +26,14 @@ from .project import Project, RealfpError
 _SPEC = {
     "lp": dict(env="REALFP_LP", py=("REALFP_LP_PYTHON",), exe="realfp-lp", rel=("lp", "realfp_lp.py"),
                need="stdlib only; scipy optional (HiGHS)", extra="lp"),
+    "milp": dict(env="REALFP_MILP", py=("REALFP_MILP_PYTHON", "REALFP_LP_PYTHON"), exe="realfp-milp",
+                 rel=("milp", "realfp_milp.py"), need="stdlib only; scipy recommended (HiGHS)",
+                 extra="lp"),
     "sdp": dict(env="REALFP_SDP", py=("REALFP_SDP_PYTHON", "REALFP_SOS_PYTHON"), exe="realfp-sdp",
                 rel=("sdp", "realfp_sdp.py"), need="numpy, cvxpy and clarabel", extra="sdp"),
 }
 _modules: Dict[str, object] = {}
+_DOC = {"milp": "Optimization", "qp": "Optimization"}
 
 
 def python_for(kind: str) -> str:
@@ -75,7 +79,7 @@ def tool_command(kind: str, project: Optional[Project] = None) -> List[str]:
     raise RealfpError(
         f"the realfp-{kind} search tool was not found: set ${s['env']} to {Path(*s['rel'])} of a "
         f"realfp checkout (or set $REALFP_REPO), and ${s['py'][0]} to the Python 3 that runs it "
-        f"({s['need']}); see docs/{kind.upper()}.md")
+        f"({s['need']}); see docs/{_DOC.get(kind, kind.upper())}.md")
 
 
 def run_tool(kind: str, args: List[str], text: Optional[str] = None,

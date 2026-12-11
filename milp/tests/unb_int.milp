@@ -1,0 +1,9 @@
+realfp-milp-data 1
+# x0 integer with no upper bound, x1 continuous free: max x0 + x1 s.t. 2x0 + x1 <= 7.5, x1 - x0 <= 1, x0 >= 0
+vars 2
+box 0 0 inf
+free 1
+row le 7.5 0:2 1:1
+row le 1 0:-1 1:1
+obj 0:1 1:1
+int 0

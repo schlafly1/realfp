@@ -1,0 +1,7 @@
+realfp-milp-data 1
+# 0-1 knapsack: maximize value, weight <= 50
+vars 10
+boxall 0 1
+row le 50 0:23 1:31 2:29 3:44 4:53 5:38 6:63 7:85 8:89 9:82
+obj 0:92 1:57 2:49 3:68 4:60 5:43 6:67 7:84 8:87 9:72
+intall

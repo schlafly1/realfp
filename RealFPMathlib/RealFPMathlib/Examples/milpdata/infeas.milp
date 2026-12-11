@@ -1,0 +1,7 @@
+realfp-milp-data 1
+# 2x + 2y = 3 has no integer solution
+vars 2
+boxall -10 10
+row eq 3 0:2 1:2
+obj 0:1
+intall

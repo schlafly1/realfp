@@ -1,0 +1,32 @@
+realfp-milp-cert 1
+mode float
+sense le
+intobj 1
+bound 92
+point 1 0 0 0 0 0 0 0 0 0
+value 92
+# nodes 23 leaves 12 depth 9
+tree
+split 1 0
+split 2 0
+split 3 0
+split 4 0
+split 5 0
+split 6 0
+split 7 0
+split 8 0
+split 9 0
+leaf 0000000000000000
+leaf 3ff0000000000000
+leaf 3ff0000000000000
+leaf 3ff0000000000000
+leaf 3ff0000000000000
+leaf 4010000000000000
+leaf 3ff0000000000000
+leaf 4010000000000000
+split 0 0
+leaf 3ff8ba2e8ba2e8ba
+leaf 3ff0000000000000
+split 0 0
+leaf 3ffb08d3dcb08d3e
+leaf 3ff0000000000000
