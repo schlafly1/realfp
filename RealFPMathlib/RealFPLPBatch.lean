@@ -75,3 +75,13 @@ def boundsAll (Ds : Array IntLP) (ys : Array FloatArray) : Array Float :=
 end IntLP
 
 end RealFP.LP.F
+
+namespace RealFP.LP.F
+
+/-- The checked upper bound of `c·x` for a dual `y` (`check D y v` needs it `≤ v`), for `#eval`. -/
+def leBound (D : RatLP) (y : FloatArray) : Float := boundHi D y
+
+/-- The checked lower bound of `c·x` for a dual `y` (`checkGe D y v` needs it `≥ v`). -/
+def geBound (D : RatLP) (y : FloatArray) : Float := -(boundHi D.negObj y)
+
+end RealFP.LP.F

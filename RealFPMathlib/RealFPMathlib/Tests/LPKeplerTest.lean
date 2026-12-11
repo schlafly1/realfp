@@ -144,3 +144,29 @@ example : checkTree tri (parseTree ("split 0 0:1 1:-1\nsplit 1/2 0:1\n" ++ lY ++
     lY ++ " 0000000000000000\n" ++ rY)) = true := by native_decide
 
 end RealFP.Examples.LPKeplerTests
+
+namespace RealFP.Examples.LPKeplerTests
+
+/-! ### Checked bounds (`#eval`-able) and `(bound := true)` -/
+
+def small : RatLP := parse "realfp-lp-data 1
+vars 2
+boxall 0 10
+row le 4 0:1
+row le 12 1:2
+row le 18 0:3 1:2
+obj 0:3 1:5
+"
+
+def ySmall : FloatArray := parseFloats "0000000000000000 3ff8000000000000 3ff0000000000000"
+
+example : leBound small ySmall = 36 := by native_decide
+example : infBound (parseMany two)[0]! (parseFloats "3ff0000000000000") < 0 := by native_decide
+
+theorem small_le : ∀ x, small.inBox x → small.feasible x → small.objVal x ≤ 36.0000001 := by
+  realfp_lp (bound := true) (cert := "y 0000000000000000 3ff8000000000000 3ff0000000000000")
+
+theorem two0_inf : ¬ ∃ x, (parseMany two)[0]!.inBox x ∧ (parseMany two)[0]!.feasible x := by
+  realfp_lp (bound := true) (cert := "y 3ff0000000000000")
+
+end RealFP.Examples.LPKeplerTests
