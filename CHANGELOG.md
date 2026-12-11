@@ -6,7 +6,7 @@ between minor versions.
 
 ## Unreleased
 
-- **Certified optimization** ([docs/Optimization.md](docs/Optimization.md); branch `wip-opt`).
+- **Certified optimization** ([docs/Optimization.md](docs/Optimization.md)).
   *Mixed-integer LP*: `RatMILP`, branch-and-bound certificates `realfp-milp-cert 1` whose leaves
   are Neumaier–Shcherbina / Farkas LP certificates (float: `native_decide`; exact: `decide
   +kernel`), soundness `MILP/Basic.lean` (`optVal_eq`, `minVal_mem`, …), tactic `realfp_milp`,
