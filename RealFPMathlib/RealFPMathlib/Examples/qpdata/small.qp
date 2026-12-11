@@ -1,0 +1,9 @@
+realfp-qp-data 1
+# min (x0-1)^2 + (x1-2)^2 + x0 x1  s.t. x0 + x1 <= 2, 0 <= x <= 3
+vars 2
+boxall 0 3
+row le 2 0:1 1:1
+obj 0:-2 1:-4
+quad 0 0 1
+quad 1 1 1
+quad 0 1 1

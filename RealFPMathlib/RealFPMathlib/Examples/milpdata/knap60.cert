@@ -1,0 +1,434 @@
+realfp-milp-cert 1
+mode float
+sense le
+intobj 1
+bound 2027
+point 1 1 1 1 0 1 1 1 0 1 1 1 1 1 1 1 0 1 0 1 0 1 0 0 1 1 1 1 1 1 1 0 0 0 1 1 1 1 0 1 0 0 0 0 1 1 0 0 1 0 0 1 0 0 0 0 0 1 0 0
+value 2027
+# nodes 425 leaves 213 depth 31
+tree
+split 39 0
+split 4 0
+split 23 0
+split 17 0
+split 8 0
+split 22 0
+split 20 0
+split 47 0
+split 41 0
+split 54 0
+split 53 0
+split 49 0
+split 16 0
+split 55 0
+split 33 0
+split 18 0
+split 52 0
+split 42 0
+split 50 0
+split 46 0
+split 43 0
+split 59 0
+split 56 0
+split 58 0
+split 38 0
+split 40 0
+leaf 0000000000000000
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+leaf 3ff1a7b9611a7b96
+split 10 0
+leaf 3ff11a7b9611a7b9
+split 31 0
+leaf 3ff11a7b9611a7b9
+split 5 0
+leaf 3ff11a7b9611a7b9
+leaf 3ff1fab8be054742
+split 10 0
+leaf 3ff1555555555555
+split 31 0
+split 17 0
+leaf 3ff11a7b9611a7b9
+leaf 3ff1af286bca1af3
+split 5 0
+leaf 3ff1555555555555
+split 13 0
+leaf 3ff1555555555555
+split 32 0
+split 2 0
+leaf 3ff1555555555555
+leaf 3ff2492492492492
+split 51 0
+leaf 3ff1555555555555
+leaf 3ff26c9b26c9b26d
+split 10 0
+split 17 0
+split 8 0
+leaf 3ff0dd67c8a60dd6
+leaf 3ff1a98ef606a63c
+leaf 3ff199999999999a
+split 31 0
+split 17 0
+split 8 0
+split 22 0
+split 20 0
+split 47 0
+split 41 0
+split 54 0
+split 53 0
+split 49 0
+split 16 0
+split 55 0
+split 33 0
+split 18 0
+leaf 3fef6db6db6db6db
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff199999999999a
+leaf 3ff1af286bca1af3
+leaf 3ff199999999999a
+leaf 3ff1af286bca1af3
+leaf 3ff199999999999a
+leaf 3ff1745d1745d174
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff199999999999a
+split 5 0
+leaf 3ff1555555555555
+split 13 0
+leaf 3ff1555555555555
+split 32 0
+split 23 0
+split 17 0
+split 8 0
+split 22 0
+split 20 0
+split 47 0
+split 41 0
+split 54 0
+split 53 0
+split 49 0
+split 16 0
+split 55 0
+split 33 0
+split 18 0
+leaf 3fef6db6db6db6db
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+split 51 0
+leaf 3ff1555555555555
+split 21 0
+leaf 3ff1745d1745d174
+split 15 0
+leaf 3ff1745d1745d174
+split 36 0
+leaf 3ff1745d1745d174
+split 12 0
+leaf 3ff1555555555555
+split 27 0
+leaf 3ff1745d1745d174
+split 3 0
+leaf 3ff1745d1745d174
+split 26 0
+leaf 3ff1745d1745d174
+split 45 0
+leaf 3ff1555555555555
+split 30 0
+leaf 3ff1745d1745d174
+split 6 0
+leaf 3ff1745d1745d174
+split 44 0
+leaf 3ff1745d1745d174
+split 29 0
+leaf 3ff1745d1745d174
+split 9 0
+leaf 3ff1745d1745d174
+split 19 0
+leaf 3ff1745d1745d174
+leaf 3ff430c30c30c30c
+split 10 0
+split 23 0
+split 17 0
+split 8 0
+split 22 0
+split 20 0
+split 47 0
+split 41 0
+split 54 0
+split 53 0
+split 49 0
+split 16 0
+split 55 0
+split 33 0
+split 18 0
+leaf 3fef6db6db6db6db
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+leaf 3ff199999999999a
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+leaf 3ff199999999999a
+leaf 3ff18c6318c6318c
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+split 2 0
+split 4 0
+split 17 0
+split 8 0
+leaf 3ff0dd67c8a60dd6
+leaf 3ff1a98ef606a63c
+leaf 3ff1a98ef606a63c
+split 31 0
+leaf 3ff11a7b9611a7b9
+split 5 0
+leaf 3ff11a7b9611a7b9
+split 13 0
+leaf 3ff11a7b9611a7b9
+leaf 3ff2108421084211
+split 31 0
+leaf 3ff1555555555555
+split 5 0
+leaf 3ff1555555555555
+split 13 0
+leaf 3ff11a7b9611a7b9
+split 32 0
+leaf 3ff18c6318c6318c
+split 51 0
+leaf 3ff1555555555555
+split 21 0
+leaf 3ff1555555555555
+split 15 0
+leaf 3ff1555555555555
+split 36 0
+leaf 3ff1555555555555
+split 12 0
+leaf 3ff1555555555555
+split 27 0
+leaf 3ff1555555555555
+split 3 0
+leaf 3ff1555555555555
+split 26 0
+leaf 3ff1555555555555
+split 45 0
+leaf 3ff1555555555555
+leaf 3ff3400000000000
+split 31 0
+split 4 0
+split 23 0
+split 17 0
+split 8 0
+leaf 3ff0dd67c8a60dd6
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+split 2 0
+split 17 0
+split 8 0
+split 22 0
+split 20 0
+split 47 0
+split 41 0
+split 54 0
+split 53 0
+split 49 0
+split 16 0
+split 55 0
+split 33 0
+split 18 0
+leaf 3fef6db6db6db6db
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+split 5 0
+leaf 3ff11a7b9611a7b9
+split 13 0
+leaf 3ff11a7b9611a7b9
+split 32 0
+leaf 3ff1555555555555
+leaf 3ff2492492492492
+split 2 0
+split 23 0
+split 17 0
+split 8 0
+leaf 3ff0dd67c8a60dd6
+leaf 3ff1af286bca1af3
+leaf 3ff1af286bca1af3
+split 5 0
+leaf 3ff11a7b9611a7b9
+leaf 3ff1fab8be054742
+split 5 0
+leaf 3ff1555555555555
+split 13 0
+leaf 3ff1555555555555
+split 32 0
+leaf 3ff1745d1745d174
+split 51 0
+leaf 3ff1555555555555
+split 21 0
+leaf 3ff1555555555555
+split 15 0
+leaf 3ff1555555555555
+split 36 0
+leaf 3ff1745d1745d174
+split 12 0
+leaf 3ff1555555555555
+split 27 0
+leaf 3ff1555555555555
+split 3 0
+leaf 3ff1555555555555
+split 26 0
+leaf 3ff1555555555555
+split 45 0
+leaf 3ff1555555555555
+split 30 0
+leaf 3ff1555555555555
+split 6 0
+leaf 3ff1555555555555
+split 44 0
+leaf 3ff1555555555555
+split 29 0
+leaf 3ff1555555555555
+split 9 0
+leaf 3ff1745d1745d174
+split 19 0
+leaf 3ff1555555555555
+split 7 0
+leaf 3ff1745d1745d174
+split 57 0
+leaf 3ff1745d1745d174
+split 35 0
+leaf 3ff1745d1745d174
+split 14 0
+leaf 3ff1745d1745d174
+split 28 0
+leaf 3ff1555555555555
+split 34 0
+leaf 3ff1745d1745d174
+split 48 0
+leaf 3ff1745d1745d174
+split 11 0
+leaf 3ff1745d1745d174
+leaf 3ff8618618618618
+split 5 0
+split 23 0
+split 17 0
+split 8 0
+leaf 3ff0dd67c8a60dd6
+leaf 3ff1fab8be054742
+leaf 3ff199999999999a
+split 4 0
+split 17 0
+split 8 0
+split 22 0
+split 20 0
+split 47 0
+split 41 0
+split 54 0
+split 53 0
+split 49 0
+split 16 0
+split 55 0
+split 33 0
+split 18 0
+leaf 3fef6db6db6db6db
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+leaf 3ff1fab8be054742
+split 13 0
+leaf 3ff11a7b9611a7b9
+leaf 3ff2108421084211
+split 13 0
+leaf 3ff1745d1745d174
+split 32 0
+split 2 0
+split 4 0
+split 23 0
+split 17 0
+split 8 0
+split 22 0
+split 20 0
+split 47 0
+split 41 0
+split 54 0
+split 53 0
+split 49 0
+split 16 0
+split 55 0
+split 33 0
+split 18 0
+leaf 3fef6db6db6db6db
+leaf 3ff2492492492492
+leaf 3ff26c9b26c9b26d
+leaf 3ff2492492492492
+leaf 3ff26c9b26c9b26d
+leaf 3ff2492492492492
+leaf 3ff26c9b26c9b26d
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff26c9b26c9b26d
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff26c9b26c9b26d
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+leaf 3ff2492492492492
+split 51 0
+leaf 3ff18c6318c6318c
+leaf 3ff26c9b26c9b26d

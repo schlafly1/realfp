@@ -1,0 +1,8 @@
+realfp-qp-data 1
+# min x0 + x1  s.t. ||(x0, x1)|| <= 1 (x2 unused, in a box)  ->  -sqrt 2
+vars 3
+boxall -5 5
+obj 0:1 1:1
+soc 1
+socrow 0 0:1
+socrow 0 1:1

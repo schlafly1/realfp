@@ -1,0 +1,31 @@
+realfp-qp-data 1
+# Fermat-Weber point of 6 points, seed 2: min Σ t_i, ||(x,y) - p_i|| <= t_i
+# points: (-17,-15) (-15,3) (-10,-1) (-4,18) (-7,18) (-18,17)
+vars 8
+box 0 -100 100
+box 1 -100 100
+box 2 0 200
+box 3 0 200
+box 4 0 200
+box 5 0 200
+box 6 0 200
+box 7 0 200
+obj 2:1 3:1 4:1 5:1 6:1 7:1
+soc 0 2:1
+socrow 17 0:1
+socrow 15 1:1
+soc 0 3:1
+socrow 15 0:1
+socrow -3 1:1
+soc 0 4:1
+socrow 10 0:1
+socrow 1 1:1
+soc 0 5:1
+socrow 4 0:1
+socrow -18 1:1
+soc 0 6:1
+socrow 7 0:1
+socrow -18 1:1
+soc 0 7:1
+socrow 18 0:1
+socrow -17 1:1

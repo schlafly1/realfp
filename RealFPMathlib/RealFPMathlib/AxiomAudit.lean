@@ -94,6 +94,10 @@ import RealFPMathlib.Examples.SDP
 import RealFPMathlib.Examples.SDPBlock
 import RealFPMathlib.Examples.SOS
 import RealFPMathlib.Examples.SOSGram
+import RealFPMathlib.Examples.MILP
+import RealFPMathlib.Examples.QP
+import RealFPMathlib.Examples.NLOpt
+import RealFPMathlib.Examples.Lyapunov
 import RealFPMathlib.Examples.Ops
 import RealFPMathlib.Examples.Optimization
 import RealFPMathlib.Examples.PolyQuad
@@ -168,6 +172,8 @@ import RealFPMathlib.Tests.LPSDPDocsTest
 import RealFPMathlib.Tests.LP2Test
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.SOSGramTest
+import RealFPMathlib.Tests.MILPTest
+import RealFPMathlib.Tests.QPTest
 import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.EventualTest
 import RealFPMathlib.Tests.MatanTest

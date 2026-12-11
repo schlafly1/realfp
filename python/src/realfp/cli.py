@@ -87,6 +87,68 @@ def _lp_sdp(args) -> int:
     return 0
 
 
+def _qp(args) -> int:
+    """``realfp qp DATA``: Clarabel dual certificate, Python re-check, optional Lean proof."""
+    from pathlib import Path
+    from .qp import QP
+    prob = QP.from_file(args.data)
+    if args.check:
+        cert = prob._parse(Path(args.check).read_text(encoding="utf-8"))
+    else:
+        cert = prob.certificate(args.sense, point=not args.no_point)
+    chk = prob.verify(cert)
+    what = ("infeasible" if cert.sense == "inf" else f"min >= {cert.bound}"
+            + (f", feasible point with value <= {cert.value}" if cert.value is not None else ""))
+    print(f"qp: {'re-check ok' if chk.ok else 'RE-CHECK FAILED'}: {what}"
+          + ("" if chk.ok else f" ({chk.reason})"), file=sys.stderr)
+    if args.output:
+        Path(args.output).write_text(cert.text, encoding="utf-8")
+    elif not (args.lean or args.prove):
+        sys.stdout.write(cert.text)
+    if not chk.ok:
+        return 1
+    if args.lean:
+        print(prob.lean(cert, name=args.name))
+    if args.prove:
+        proj = _proj(args)
+        r = prob.prove(cert, name=args.name, project=proj, timeout=args.timeout)
+        return _report(r, args)
+    return 0
+
+
+def _milp(args) -> int:
+    """``realfp milp DATA``: branch-and-bound certificate, Python re-check, optional Lean proof."""
+    from pathlib import Path
+    from .milp import MILP
+    prob = MILP.from_file(args.data)
+    if args.check:
+        cert = prob._parse(Path(args.check).read_text(encoding="utf-8"))
+    else:
+        cert = prob.certificate(args.sense, mode="exact" if args.exact else "float",
+                                max_nodes=args.max_nodes)
+    chk = prob.verify(cert)
+    what = ("infeasible" if cert.sense == "inf" else
+            f"{'max' if cert.sense == 'le' else 'min'} c·x {'<=' if cert.sense == 'le' else '>='} {cert.bound}")
+    if cert.value is not None:
+        what += f", incumbent value {cert.value}" + (" (optimal)" if cert.exact_optimum else "")
+    print(f"milp: {'re-check ok' if chk.ok else 'RE-CHECK FAILED'}: {what}"
+          + (f" ({cert.nodes} nodes, {cert.leaves} leaves, depth {cert.depth})" if cert.nodes else "")
+          + ("" if chk.ok else f" ({chk.reason})"), file=sys.stderr)
+    if args.output:
+        Path(args.output).write_text(cert.text, encoding="utf-8")
+    elif not (args.lean or args.prove):
+        sys.stdout.write(cert.text)
+    if not chk.ok:
+        return 1
+    if args.lean:
+        print(prob.lean(cert, name=args.name))
+    if args.prove:
+        proj = _proj(args)
+        r = prob.prove(cert, name=args.name, project=proj, timeout=args.timeout)
+        return _report(r, args)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="realfp", description=(
         "Python front end for realfp. Python searches; Lean checks. Exit 0 = proved by Lean "
@@ -128,6 +190,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     mn.add_argument("--max", action="store_true", help="maximise instead")
     mn.add_argument("--digits", type=int, default=6)
     mn.add_argument("--precision", type=int, choices=[64, 128], help="interval precision: 128 = 128-bit dyadic endpoints")
+
+    en = sub.add_parser("enclose", help="prove sInf/sSup (f '' box) ∈ [lo, hi] as one theorem")
+    en.add_argument("expr")
+    en.add_argument("--var", action="append")
+    en.add_argument("--max", action="store_true", help="enclose the maximum (sSup)")
+    en.add_argument("--lo")
+    en.add_argument("--hi")
+    en.add_argument("--method", choices=["interval", "sos"], default="interval",
+                    help="inner side: realfp branch and bound, or an SOS certificate (polynomials)")
+    en.add_argument("--digits", type=int, default=6)
+    en.add_argument("--native", action="store_true")
+    en.add_argument("--depth", type=int)
+    en.add_argument("--precision", type=int, choices=[64, 128])
+    en.add_argument("--emit", help="also write the Lean file here")
+
+    ly = sub.add_parser("lyapunov", help="prove Hurwitz/Schur stability by a Lyapunov certificate")
+    ly.add_argument("matrix", help='rows separated by ";", entries by ",", e.g. "-1,2;0,-3"')
+    ly.add_argument("--kind", choices=["hurwitz", "schur"], default="hurwitz")
 
     s = sub.add_parser("sum", help="prove a bound on a finite sum with sum_bound")
     s.add_argument("expr")
@@ -221,6 +301,31 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             q.add_argument("--exact", action="store_true", help="rational certificate (kernel-checked; small n)")
 
+    q = sub.add_parser("milp", help="bound a mixed-integer LP (realfp-milp-data 1 file) by a "
+                       "branch-and-bound tree, re-check it in Python, optionally have Lean prove it")
+    q.add_argument("data", help="data file (docs/Optimization.md)")
+    q.add_argument("--sense", choices=["le", "ge", "inf"], default="le",
+                   help="max c·x (le), min c·x (ge) or no integral feasible point (inf)")
+    q.add_argument("--exact", action="store_true", help="rational leaf duals (decide +kernel; small problems)")
+    q.add_argument("--max-nodes", type=int, default=200000)
+    q.add_argument("-o", "--output", help="write the certificate here (default: print it)")
+    q.add_argument("--check", metavar="CERT", help="do not search: re-check this certificate file")
+    q.add_argument("--lean", action="store_true", help="print the Lean file (theorem + realfp_milp call)")
+    q.add_argument("--prove", action="store_true", help="have Lean prove it (needs a Lean project)")
+    q.add_argument("--name", default="milp1", help="Lean namespace suffix")
+
+    q = sub.add_parser("qp", help="bound a convex QP / SOCP (realfp-qp-data 1 file) by a Clarabel "
+                       "dual certificate, re-check it in Python, optionally have Lean prove it")
+    q.add_argument("data", help="data file (docs/Optimization.md)")
+    q.add_argument("--sense", choices=["min", "inf"], default="min",
+                   help="lower bound / enclosure of the minimum (min) or infeasibility (inf)")
+    q.add_argument("--no-point", action="store_true", help="only the lower bound (no feasible point)")
+    q.add_argument("-o", "--output", help="write the certificate here (default: print it)")
+    q.add_argument("--check", metavar="CERT", help="do not solve: re-check this certificate file")
+    q.add_argument("--lean", action="store_true", help="print the Lean file (theorem + realfp_qp call)")
+    q.add_argument("--prove", action="store_true", help="have Lean prove it (needs a Lean project)")
+    q.add_argument("--name", default="qp1", help="Lean namespace suffix")
+
     d = sub.add_parser("doctor", help="show what was found (lake, project, toolchain)")
     n = sub.add_parser("init", help="scaffold a Lean project that depends on realfp")
     n.add_argument("directory")
@@ -238,6 +343,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 0
         if args.cmd in ("lp", "sdp"):
             return _lp_sdp(args)
+        if args.cmd == "milp":
+            return _milp(args)
+        if args.cmd == "qp":
+            return _qp(args)
         proj = _proj(args)
         if args.cmd == "doctor":
             for k, v in proj.info().items():
@@ -263,6 +372,30 @@ def main(argv: Optional[List[str]] = None) -> int:
                                                          digits=args.digits, **popt, **kw)
             print(e)
             return 0 if e.proved else 1
+        elif args.cmd == "enclose":
+            from . import nlopt as NL
+            eo = dict(popt)
+            if args.depth is not None:
+                eo["depth"] = args.depth
+            e = (NL.enclose_max if args.max else NL.enclose_min)(
+                args.expr, _domain(args.var), lo=args.lo, hi=args.hi, method=args.method,
+                digits=args.digits, trust="native" if args.native else "kernel", **eo, **kw)
+            print(e)
+            if e.statement:
+                print("  " + e.statement)
+            if args.emit and e.lean_source:
+                open(args.emit, "w", encoding="utf-8").write(e.lean_source)
+            if not e.proved and e.result is not None:
+                print("  reason:", e.result.reason)
+            return 0 if e.proved else 1
+        elif args.cmd == "lyapunov":
+            from .lyapunov import lyapunov as LY
+            A = [[c.strip() for c in row.split(",")] for row in args.matrix.split(";")]
+            r = LY(A, args.kind, **kw)
+            print(("PROVED" if r.proved else "NOT proved") + f" ({args.kind}): {r.statement or ''}")
+            if not r.proved:
+                print("  reason:", r.reason)
+            return 0 if r.proved else 1
         elif args.cmd == "sum":
             skw = dict(kw)
             if args.block is not None:

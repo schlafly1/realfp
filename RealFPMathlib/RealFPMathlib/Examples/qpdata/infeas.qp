@@ -1,0 +1,8 @@
+realfp-qp-data 1
+# ||(x0, x1)|| <= 1 and x0 + x1 >= 2: infeasible
+vars 2
+boxall -5 5
+row le -2 0:-1 1:-1
+soc 1
+socrow 0 0:1
+socrow 0 1:1

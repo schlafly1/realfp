@@ -28,6 +28,10 @@ from .bounds import (Cutoff, Extremum, bound, eventually, finite_sum, integral, 
 from .emit import LeanFile, default_project, set_default_project
 from .expr import TranslationError, translate
 from .lp import LP, LPCertificate, LPPointCertificate, prove_linear
+from .milp import MILP, MILPCertificate
+from .qp import QP, QPCertificate
+from .nlopt import Enclosure, enclose_max, enclose_min
+from .lyapunov import lyapunov
 from .sdp import SDP, SDPCertificate, BlockSDP
 from .linalg import (eigenvalues, expm, least_squares, pos_def, singular_values, solve,
                      sparse_solve, stability)
@@ -42,12 +46,12 @@ from .sos import SOS, lower_bound as sos_lower_bound
 __all__ = [
     "Project", "Session", "Result", "Message", "Job", "RealfpError", "LeanFile", "init",
     "find_lake", "find_theorems", "set_default_project", "default_project",
-    "bound", "prove", "minimize", "maximize", "Extremum", "integral", "finite_sum",
+    "bound", "prove", "minimize", "maximize", "Extremum", "enclose_min", "enclose_max", "Enclosure", "lyapunov", "integral", "finite_sum",
     "eventually", "least_cutoff", "Cutoff",
     "root", "root_system", "no_root", "find_root", "find_root_system",
     "solve", "eigenvalues", "pos_def", "singular_values", "least_squares", "stability", "expm",
     "sparse_solve",
-    "prove_sos", "SOS", "sos_lower_bound", "LP", "LPCertificate", "LPPointCertificate", "prove_linear", "SDP", "SDPCertificate", "BlockSDP",
+    "prove_sos", "SOS", "sos_lower_bound", "LP", "LPCertificate", "LPPointCertificate", "prove_linear", "MILP", "MILPCertificate", "QP", "QPCertificate", "SDP", "SDPCertificate", "BlockSDP",
     "translate", "TranslationError",
     "Precheck", "precheck_bound", "precheck_sum", "precheck_integral", "precheck_linear",
     "precheck_posdef",

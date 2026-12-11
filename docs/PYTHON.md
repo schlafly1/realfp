@@ -168,6 +168,10 @@ bound) and `min ≤ upper` (a witness point), with the estimate rounded outward 
 decimals. Options (`trust`, `depth`, `maxBoxes`, `order`, `chunk`, `precision`, `deriv`) are
 passed to the tactic.
 
+`enclose_min` / `enclose_max` prove the two sides as **one** Mathlib theorem
+`sInf (f '' box) ∈ Set.Icc lo hi` (any number of variables; `method="sos"` for polynomial inner
+bounds); `MILP`, `QP` and `lyapunov` are described in [Optimization](Optimization.md).
+
 ### Roots, exclusion and the 128-bit path ([REFERENCE](REFERENCE.md#precision-128-precision--128))
 
 Python searches (`mpmath`, untrusted) and writes the claim; Lean's `root_unique` / `root_exists`

@@ -1,0 +1,14 @@
+realfp-milp-data 1
+# weighted set cover: 8 elements, 10 sets; minimize cost (use --sense ge)
+vars 10
+boxall 0 1
+row le -1 0:-1 3:-1 7:-1
+row le -1 0:-1 1:-1 8:-1
+row le -1 1:-1 4:-1 9:-1
+row le -1 2:-1 4:-1 7:-1
+row le -1 2:-1 5:-1 8:-1
+row le -1 3:-1 5:-1 9:-1
+row le -1 0:-1 6:-1 9:-1
+row le -1 1:-1 6:-1 2:-1
+obj 0:3 1:4 2:3 3:2 4:5 5:3 6:4 7:2 8:3 9:4
+intall
