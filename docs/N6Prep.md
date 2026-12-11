@@ -119,9 +119,9 @@ is a minimum, `min(a, b) = (a + b − |a − b|)/2`, which is what `grid/pilot/f
 frames `Rz(φ) Ry(θ) Rz(ψ)`, per pair 17 atoms: 6 `vin` (a vertex strictly inside the other
 triangle: the three determinants `det(q_k, q_k+1, p)` positive), 2 `cin` (centre inside),
 9 `cross` (edge `i` of P and edge `j` of Q cross: endpoints strictly on opposite sides of each
-other's great circle, and the two edge midpoint sums have positive dot product so that the
-great circles do not meet at the antipodal point). Optional `--witness` adds the
-"midpoint of the centres lies in both" atom; `--no-hemi` drops the hemisphere term. The converse
+other's great circle, and the arc test `(X·(p_i + p_i+1))·(X·(q_j + q_j+1)) > 0` with
+`X = (p_i × p_i+1) × (q_j × q_j+1)`, see the soundness fix below). Optional `--witness` adds the
+"midpoint of the centres lies in both" atom; `--no-hemi` drops the arc-test term. The converse
 (separating great circle, one atom per edge of either triangle) is `separation_atoms`.
 
 * *Soundness of each atom.* `vin` and `cin`: a point strictly inside the other triangle and a
@@ -130,8 +130,51 @@ great circles do not meet at the antipodal point). Optional `--witness` adds the
   triangles' interiors contain points on either side, so the interiors meet. These are the
   geometric facts the Lean link to `Gauge.lean` must prove (they are not proved in realfp; the
   theorem here says only that some inequality holds on the box).
-* *Check.* `gen_sphtri.py check`: 20,000 random configurations against an independent numpy
-  overlap test: 0 atom-positive without overlap, 0 samples with no positive atom.
+* *Soundness bug in the crossing atom (found by @math, fixed on `wip-sphtri-fix`).* Up to main
+  95ae5a2 the third term of `cross` was the "same hemisphere" term `(p_i + p_i+1)·(q_j + q_j+1) > 0`.
+  The two great circles meet at two antipodal points `±X`, `X = (p_i × p_i+1) × (q_j × q_j+1)`;
+  the two side conditions say that each arc contains exactly one of them, and the edges cross
+  only if it is the same one. The hemisphere term does not test that: it is sound only when both
+  edges are ≤ 90°. For N=6 the edge is 95.4°, and in 20,000 random pairs per edge length (B placed
+  by a uniform random rotation) it gave 2 false overlap claims at 95.4° and 54 at 110° (in 5,000
+  pairs with B's centre near the antipode of A's: 162 at 110°). A false claim can wrongly exclude
+  a packing, so it is unsound in the direction that matters. The N=6 example of item 6 and any
+  use of the old generator with edges > 90° are affected; the two-triangle pair example
+  (circumradius 1/5, edge ≈ 19.8°) is not.
+* *Fix: the arc test.* The third term is now `(X·(p_i + p_i+1))·(X·(q_j + q_j+1))`, following
+  math's prototype (`/workspace/n6proto/gen_n6.py`). Why it is sound for edges < 180°: `p_i + p_i+1`
+  points to the midpoint of the edge arc, and every point of an arc shorter than 180° is less than
+  90° from its midpoint, so `Y·(p_i + p_i+1) > 0` for the point `Y ∈ {±X}` on the arc and `< 0`
+  for the other one (which is 180° away). So the two factors have the same sign iff the same one
+  of `±X` lies on both arcs. It uses only `+ − ×` and is still one term of the same `min`, so the
+  atom count is unchanged (17 per pair, 255 for the 15 pairs of N=6, limit 256) and no certificate
+  format changes. `--old-hemi` keeps the old term for comparison only. The generated Lean goal of
+  the pair example grows from 452 kB to 644 kB (the generator also drops literal `0 * …` terms in cross products, which shrinks some `vin`/`cin` atoms).
+* *Check.* `gen_sphtri.py check [--edges 60,90,95.4,110] [--n 20000] [--old-hemi]`: the original
+  pair-example samples, plus per edge length 20,000 random pairs, 10,000 near-crossing pairs (a
+  point of an edge of B within 20° of a point of an edge of A) and 5,000 antipodal pairs, against
+  an independent separating-axis overlap test (edge planes and vertex–vertex planes; agrees with
+  `spheretri.overlaps` on 15,000 pairs). Arc test: 0 false claims everywhere, and every real
+  overlap has a positive atom (full coverage). Old term: false claims as above.
+* *Lean time of the pair example after the fix.* The arc-test crossing atoms make the
+  generated goal larger (644 kB instead of 452 kB; each `cross` atom about 1.6× the text and
+  operations of the old one). The grid tool and the certificate are barely affected: tool 22.3 s →
+  24.5 s, certificate 217,152 → 226,890 hex digits (89,734 → 94,810 leaves, 868,605 → 907,558 bits,
+  +4.5%), C verify below 1 s. But the Lean check went from 7.6 min to more than 50 min, and one run
+  was killed by the out-of-memory killer after 67 min. The cause is the closing step of
+  `interval_grid` (`denoteSimp`, used by `closeDisj`): it proves that each disjunct equals the
+  denotation of its reified atom, and the two sides differ only by rational literals written as
+  `1 / 5` on one side and `↑(1 / 5)` on the other. `push_cast; done` does not close that, so
+  `ring_nf` ran on every disjunct; with the old atoms `ring_nf` took 260 s of the 456 s run, and
+  with the larger new atoms much longer. The cost does not depend on the certificate: the same
+  17 atoms on `θ ≤ 1/20` (certificate of 63 hex digits, 28 leaves) took 473 s with the old atoms.
+  Trying `rfl` before `push_cast` did not help and was slower.
+* *Fix of the closing step.* `denoteSimp` now tries `push_cast; with_reducible rfl` before
+  `ring_nf`, and falls back to `ring_nf` if that fails. `push_cast` turns `↑(1 / 5)` into `1 / 5`,
+  after which the sides agree. With it, the old pair example takes 119 s and the new one 230 s
+  with the certificate given, 279 s for the full run (tool search and check); axioms: standard +
+  `native_decide`. `RealFPGridExamples` (including `AnyHoldsTactic`) builds, and the axiom audits
+  pass (core 3353, full 3901, grid 464 theorems).
 * *End to end* (`gen_sphtri.py pair`, not committed, 450 kB): A at the pole, B with
   `θ ∈ [0, 3/20]`, circumradius 1/5, `φ, ψ ∈ [0, 2π/3]`. `interval_grid (split := widest)
   (mono := true)` with `realfp-grid` (8 threads, CPU): 831,927 boxes, 19 s, certificate 217,152

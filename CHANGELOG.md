@@ -6,6 +6,15 @@ between minor versions.
 
 ## Unreleased
 
+- **Spherical-triangle crossing atom: soundness fix** (`grid/pilot/sphtri`, `docs/N6Prep.md`
+  item 6). The "same hemisphere" term of the edge-crossing atom was sound only for edges ≤ 90°
+  and gave false overlap claims for longer edges (N=6: 95.4°). It is replaced by the arc test
+  `(X·(p_i + p_i+1))·(X·(q_j + q_j+1))`, `X = (p_i × p_i+1) × (q_j × q_j+1)` (sound for edges
+  < 180°); same atom count (17 per pair); `--old-hemi` keeps the old term for comparison. The
+  numpy check now covers edge lengths 60°, 90°, 95.4° and 110°. No certificate-format change.
+- **`interval_grid`: faster closing of disjuncts.** `denoteSimp` tries `push_cast; with_reducible rfl`
+  before `ring_nf` (fallback unchanged). The two-triangle pair example with the arc-test atoms
+  took more than 50 min in Lean before and 279 s after (docs/N6Prep.md, item 6).
 - **Gram-matrix SOS certificates and lower bounds** ([docs/SOS.md](docs/SOS.md#gram-certificates)).
   `realfp-sos-gram 1`: per block a basis (polynomials) and a rational symmetric Gram matrix,
   mixed freely with the explicit squares of `realfp-sos-cert 1`. `RealFPSOSGram` (precompiled:
