@@ -26,6 +26,15 @@ Method: Gram-matrix SDP (cvxpy + Clarabel, SCS fallback) with Newton-polytope pr
 (unconstrained goals) and facial reduction at rational zeros; the solution is rounded to
 rationals, projected exactly onto the coefficient equations (python-flint, or Fractions), and
 factored exactly as L D L^T. Needs: numpy, scipy, cvxpy, clarabel; python-flint optional.
+
+With --gram the exact L D L^T is skipped: the output is a `realfp-sos-gram 1` certificate
+whose blocks carry the basis and the rational Gram matrix (`gram K`, `b <poly>` per basis
+element, `q i j v` per upper-triangle entry); Lean checks the identity exactly and Q > 0 by
+interval Cholesky (native_decide). Needs Q positive definite with some margin.
+
+With --lower the goal line is ignored: the tool maximises g such that p - g is SOS (plus the
+constraint terms; multiplier fixed to 1), rounds g down to a short rational, and writes a
+certificate for p - g >= 0 with a comment line `# lower g`.
 """
 import argparse, itertools, math, os, random, sys, time
 from fractions import Fraction as F
@@ -451,10 +460,25 @@ def solve(n, goal, p, gs, args):
             break
     if not isinstance(res, tuple) or res[0] == "kernel":
         return None
+    if res[0] == "lower":
+        return res
     eps, sqs = res
-    cert = {"qc": qc, "qsq": qsq, "eps": eps, "blocks": sqs}
+    grams = []
+    if isinstance(sqs, tuple) and sqs[0] == "gram":
+        grams, sqs = sqs[1], []
+    cert = {"qc": qc, "qsq": qsq, "eps": eps, "blocks": sqs, "grams": grams}
     # exact self-check
     rhs = {(0,) * n: eps} if eps != 0 else {}
+    for K, w, Q in grams:
+        gk = {(0,) * n: F(1)}
+        for i in K:
+            gk = pmul(gk, gs[i])
+        s = {}
+        for i in range(len(w)):
+            for j in range(len(w)):
+                if Q[i][j] != 0:
+                    s = padd(s, pscale(pmul(w[i], w[j]), Q[i][j]))
+        rhs = padd(rhs, pmul(gk, s))
     for K, L in sqs:
         gk = {(0,) * n: F(1)}
         for i in K:
@@ -557,6 +581,12 @@ def sdp_round(n, goal, target, blocks, eps_fixed, args):
             except Exception as ex:  # noqa
                 log(f"realfp-sos: {solver} failed: {ex}")
         return prob
+    if getattr(args, "lower_probe", False):
+        prob = run(eps, [c for c in cons if c is not cons[-2]] + [t >= 0])
+        if prob.status not in ("optimal", "optimal_inaccurate") or eps.value is None:
+            log(f"realfp-sos: SDP status {prob.status} (no lower bound)")
+            return None
+        return ("lower", float(eps.value))
     if strict:
         prob = run(eps, cons + [t >= 0])
         if prob.status not in ("optimal", "optimal_inaccurate") or eps.value is None or eps.value <= 0:
@@ -597,12 +627,20 @@ def sdp_round(n, goal, target, blocks, eps_fixed, args):
         if x is None:
             log("realfp-sos: coefficient equations have no exact solution (monomial basis too small)")
             return None
-        ok, sqs = True, []
+        ok, sqs, grams = True, [], []
         for bi, (K, gk, basis, N) in enumerate(blocks):
             r = len(wpolys[bi])
             Q = [[F(0)] * r for _ in range(r)]
             for col, i, j in trip[bi]:
                 Q[i][j] = Q[j][i] = x[col]
+            if getattr(args, "gram", False):
+                Qf = np.array([[float(v) for v in row] for row in Q])
+                scale = max(1.0, float(np.max(np.abs(Qf))))
+                if float(np.linalg.eigvalsh(Qf)[0]) <= 1e-9 * scale * r:
+                    ok = False
+                    break
+                grams.append((K, wpolys[bi], Q))
+                continue
             fac = ldl_exact(Q)
             if fac is None:
                 ok = False
@@ -621,6 +659,8 @@ def sdp_round(n, goal, target, blocks, eps_fixed, args):
                 sqs.append((K, terms))
         if ok:
             log(f"realfp-sos: rounded with denominator {den}")
+            if getattr(args, "gram", False):
+                return eps_out, ("gram", grams)
             return eps_out, sqs
     # rounding failed: if the Gram matrices are (numerically) singular, return their kernels,
     # rationalised, so the caller can restrict the bases and solve again
@@ -681,7 +721,11 @@ def rationalise_rows(Kt, maxden=100, tol=2e-3):
 
 
 def write_cert(cert, out):
-    lines = ["realfp-sos-cert 1", f"qc {fmt_rat(cert['qc'])}"]
+    grams = cert.get("grams") or []
+    lines = ["realfp-sos-gram 1" if grams else "realfp-sos-cert 1"]
+    if cert.get("lower") is not None:
+        lines.append(f"# lower {fmt_rat(cert['lower'])}")
+    lines.append(f"qc {fmt_rat(cert['qc'])}")
     for d, l in cert["qsq"]:
         lines.append(f"qsq {fmt_rat(d)} {fmt_poly(l)}")
     lines.append(f"eps {fmt_rat(cert['eps'])}")
@@ -689,11 +733,53 @@ def write_cert(cert, out):
         lines.append("block " + (",".join(map(str, K)) if K else "-"))
         for d, l in L:
             lines.append(f"sq {fmt_rat(d)} {fmt_poly(l)}")
+    for K, w, Q in grams:
+        lines.append("gram " + (",".join(map(str, K)) if K else "-"))
+        for wi in w:
+            lines.append(f"b {fmt_poly(wi)}")
+        for i in range(len(w)):
+            for j in range(i, len(w)):
+                if Q[i][j] != 0:
+                    lines.append(f"q {i} {j} {fmt_rat(Q[i][j])}")
     text = "\n".join(lines) + "\n"
     if out == "-":
         sys.stdout.write(text)
     else:
         open(out, "w").write(text)
+
+
+def lower_main(n, p, gs, args):
+    """--lower: best g with p - g = sigma_0 + sum g_K sigma_K (multiplier 1), rounded down."""
+    if args.mult:
+        log("realfp-sos: --lower uses the multiplier 1 (--mult ignored)")
+    args.mult = 0
+    if not args.degree:
+        d = max([deg(p)] + [deg(g) for g in gs])
+        args.degree = d + d % 2
+    args.lower_probe = True
+    args.no_zeros = True
+    res = solve(n, "pos", p, gs, args)
+    if res is None:
+        return 1
+    gstar = res[1]
+    log(f"realfp-sos: lower bound (float) {gstar:.12g}")
+    args.lower_probe = False
+    args.no_zeros = False
+    zero = (0,) * n
+    for k in range(6):
+        delta = max(1e-9, abs(gstar)) * 10.0 ** (k - args.digits)
+        g = gstar - delta
+        e = math.floor(math.log10(max(abs(g), 1e-12)))
+        den = 10 ** max(0, args.digits - 1 - e)
+        gq = F(math.floor(g * den), den)
+        p2 = padd(p, {zero: -gq})
+        log(f"realfp-sos: trying p - ({fmt_rat(gq)}) >= 0")
+        cert = solve(n, "nonneg", p2, gs, args)
+        if cert is not None:
+            cert["lower"] = gq
+            write_cert(cert, args.out)
+            return 0
+    return 1
 
 
 def main():
@@ -708,11 +794,16 @@ def main():
     ap.add_argument("--no-zeros", action="store_true", help="no facial reduction")
     ap.add_argument("--no-newton", action="store_true")
     ap.add_argument("--box", type=float, default=3.0, help="zero search in [-box, box]^n")
+    ap.add_argument("--gram", action="store_true", help="write a Gram-matrix certificate (realfp-sos-gram 1; Lean checks Q > 0 in floating point)")
+    ap.add_argument("--lower", action="store_true", help="find the best lower bound g (p - g >= 0) instead of proving the goal")
+    ap.add_argument("--digits", type=int, default=6, help="--lower: significant digits of g")
     args = ap.parse_args()
     args.zeros = [tuple(v.split(",")) for v in args.zeros.split(";") if v]
     n, goal, p, gs = read_problem(args.problem)
     if args.products is None:
         args.products = 2 if 2 <= len(gs) <= 6 else 1
+    if args.lower:
+        return lower_main(n, p, gs, args)
     if args.mult is not None or args.degree:
         args.mult = args.mult or 0
         cert = solve(n, goal, p, gs, args)

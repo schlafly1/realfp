@@ -1,0 +1,7 @@
+realfp-sdp-data 1
+# two blocks: X0 (2x2) and X1 (1x1, a nonnegative scalar)
+# max 2 X0[0,1] + X1/2  s.t.  tr X0 + X1 = 1   (optimum 1)
+blocks 2 1
+obj 0:0:1:1 1:0:0:1/2
+row eq 1 0:0:0:1 0:1:1:1 1:0:0:1
+row le 3 0:0:0:1

@@ -19,6 +19,11 @@ check mix3-le "realfp-sdp-cert 1" "" "$here/tests/mix3.sdp" --exact
 check mix3-ge-float "realfp-sdpf-cert 1" "-1.23606" "$here/tests/mix3.sdp" --sense ge
 check inf3-exact "realfp-sdp-cert 1" "0" "$here/tests/inf3.sdp" --sense inf --exact
 check inf3-float "realfp-sdpf-cert 1" "0" "$here/tests/inf3.sdp" --sense inf
+check blk2-float "realfp-sdpf-cert 1" "1.0000000" "$here/tests/blk2.sdp"
+check blk2-exact "realfp-sdp-cert 1" "" "$here/tests/blk2.sdp" --exact
+check blk2-ge "realfp-sdpf-cert 1" "-1.0000000" "$here/tests/blk2.sdp" --sense ge
+check c5x3-float "realfp-sdpf-cert 1" "13.5676" "$here/tests/c5x3_maxcut.sdp"
+check c5x3-exact "realfp-sdp-cert 1" "" "$here/tests/c5x3_maxcut.sdp" --exact
 # a feasible problem has no infeasibility certificate
 if "$py" "$tool" "$here/tests/c5_maxcut.sdp" --sense inf >/dev/null 2>&1; then
   echo "FAIL feasible-inf (tool claimed infeasible)"; fail=1
