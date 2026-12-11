@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- **LP: fast verified rational → binary64 conversion** ([docs/LP.md](docs/LP.md), "Timings and
+  profile"). `civ` (coefficients, right-hand sides, box bounds of `RatLP`, `IntLP`, batches,
+  trees, and the SDP/SOS/QP/MILP checkers that use it) first tries a hardware candidate and
+  verifies it exactly with integer arithmetic on the decoded bits (`decBits`, `scaledCmp`,
+  `climb`): point interval for exact values (integers, dyadics up to 2⁵³), the adjacent float pair
+  otherwise, `ofRat` if a check fails. The result equals `Interval64.ofRat` (tested), no change to
+  any certificate or data format. `checkInf` on a 1575-row, 4693-nonzero Flyspeck leaf: 51–57 ms →
+  7.3 ms; the five-leaf batch `native_decide`: 0.34–0.47 s → 0.134 s; interval (widened) data:
+  42 ms → 11.4 ms per leaf, interval batch 0.56 s → 0.24 s. Soundness `mem_civ`, `mem_ivQ`, `decBits_eq`, `bitsToRat?_eq_decBits`,
+  `scaledCmp_spec`, `climb_spec` in `RealFPMathlib/LP/Civ.lean` (standard axioms only);
+  `ivQ` now lives in `RealFPLPFloat` and uses `civ`. Replaced code: `experimental/lp-civ-old/`.
 - **LP: interval data, batches, linear split trees, Python API** ([docs/LP.md](docs/LP.md#interval-data-batches-and-split-trees)).
   *Interval data*: `[lo,hi]` tokens in `realfp-lp-data 1` (existing files unchanged), `IntLP`,
   `IntLP.checkInf`, soundness `IntLP.not_exists_of_checkInf : checkInf D y = true → ∀ a b,
