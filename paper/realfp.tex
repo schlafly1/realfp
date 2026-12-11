@@ -1310,7 +1310,8 @@ optimum enclosure in 3.4\,s plus 0.9\,s.
 
 \subsection{Interval data, batches and split trees}\label{sec:lpkepler}
 % Source: origin/wip-kepler 68255e7 (docs/LP.md, CHANGELOG Unreleased); this work was
-% done for the Flyspeck/Kepler linear programs. TODO(update): reword "branch" once merged to main.
+% done for the Flyspeck/Kepler linear programs. TODO(update): reword "branch" once merged to main. Status 2026-12-11 13:13 PST: merged locally as febdc7d
+% (local main), but origin/main is still 8d223dd, so the wording stays "development branch" until febdc7d is pushed.
 Three extensions, developed for the linear programs of the Flyspeck proof of the
 Kepler conjecture~\cite{flyspeck}, are on the development branch
 \lean{wip-kepler} at the time of writing; they handle infeasibility
@@ -1336,8 +1337,9 @@ failing LP. On Flyspeck-style leaves (about 1575 rows and 4700 nonzeros) the
 documentation reports that five leaves in one batch theorem take 0.34--0.47\,s of
 \lean{native\_decide}, and that a leaf costs about 16\,ms to parse and
 51\,ms to check, of which about 42\,ms converts rational coefficients to intervals.
-The roughly 0.16\,s per leaf quoted below is thus check work rather than
-elaboration overhead; a batch saves only per-theorem fixed costs.
+The documentation concludes that the roughly 0.16\,s per leaf of the external check
+reported below is check work rather than elaboration overhead, and that a batch saves only
+per-theorem fixed costs.
 
 \paragraph{Split trees.} A tree splits on a linear form, $a\!\cdot\!x\le t\mid a\!\cdot\!x\ge t$, and
 every leaf carries a Farkas vector for the LP extended by the rows of its path
@@ -1360,17 +1362,21 @@ and no MILP or nonlinear leaves.
 \paragraph{An external check.}\label{par:flyspeckcheck}
 A user working on the Flyspeck/Kepler linear programs (not the author) has reported
 a check of this kind with \realfp{}: 42{,}501 infeasibility certificates, covering
-19{,}715 tame graphs, were all accepted by Lean, in 11\,min 24\,s elapsed,
-at a cost of about 0.16\,s per leaf. We did not run, and have not reproduced, this
-computation; the figures are the user's report.
-% TODO(verify): source of these figures is the owner's message relaying the Flyspeck/Kepler user's report;
-% there is no log in docs/ or in the notes (searched /workspace/realfp-notes). Get a citable source (log, issue, or
-% the user's permission and name) or soften before release.
-% TODO(verify): 11 min 24 s = 684 s for 42,501 leaves is about 16 ms per leaf elapsed; "0.16 s per leaf" must be
-% CPU/check time per leaf (the docs measure about 0.16 s per leaf in separate theorems:
-% 0.115 s native_decide + 0.05 s pre-check), so the run was presumably parallel (about 10-fold). Confirm
-% with the user whether 0.16 s is per-leaf CPU time and what parallelism/chunking was used.
-% TODO(verify): which realfp revision and features (batch/chunked checks, interval data) the check used.
+19{,}715 tame graphs, were all accepted by Lean. The certificates were checked in
+214 Lean files of up to 200 leaves each, 10 files at a time; the Lean check took
+11\,min 24\,s elapsed, with a summed wall time of 6{,}631\,s (about 0.16\,s per leaf)
+and a CPU time of 8{,}190\,s. The certificate search with HiGHS took about 13\,min
+elapsed. According to the report the run used \realfp{} commit \texttt{95ae5a2}, before
+the features of \cref{sec:lpkepler}, which that report requests. We did not run, and
+have not reproduced, this computation; the figures are the user's report, which is a
+private communication.
+% TODO(verify): citable source for these figures. They come from the requester's file (kept privately as
+% /workspace/realfp-notes/kepler/request.txt), a private communication; there is no public log or issue.
+% Get a citable source (or the user's permission and name) or soften before release.
+% Timings as reported there: Lean check 11 min 24 s elapsed, summed wall 6,631 s (about 0.16 s per leaf),
+% CPU 8,190 s; 200 leaves per Lean file, 214 files, 10 files at a time; certificate search (HiGHS)
+% about 13 min elapsed, 18 processes. 6,631 / 42,501 = 0.156 s.
+% TODO(verify): "commit 95ae5a2" is as stated in that file; confirm before release.
 
 \section{Semidefinite programs}\label{sec:sdp}
 % Source: docs/SDP.md on main (single block, multi-block), CHANGELOG Unreleased (wip-sos 924b51f).
@@ -2152,7 +2158,8 @@ wants them must pin a commit of \lean{main} instead. The interval-data, batch an
 LP features of \cref{sec:lpkepler} are on the \lean{wip-kepler} branch at the time of writing.
 % TODO(update): once wip-kepler (68255e7) is merged to main, say "on main"; when the next release is tagged
 % (possibly v0.3.0), update the pin, the version sentence in the introduction, the title block, the Python
-% scaffold tag and the test counts. Not tagged here. The repository contains a tutorial in which every snippet
+% scaffold tag and the test counts. Not tagged here.
+The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in
 \cref{cor:trust}, the benchmark scripts and logs behind \cref{sec:bench},
 and a list of known limitations.
