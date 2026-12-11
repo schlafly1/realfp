@@ -314,8 +314,10 @@ theorem empty : ¬ ∃ x, other.inBox x ∧ other.feasible x := by realfp_lp (ce
   finite, and `≥ 0` on `≤` rows (exact test of its rational value); then
   `r = c − Aᵀy` by a scatter over the nonzeros (`Array.modify`, in place),
   `T = Σ yᵢ bᵢ + Σ rⱼ [lⱼ, uⱼ]`, and `T.hi ≤ v` compared exactly. Coefficients that are exact
-  binary64 numbers (integers, dyadic decimals) become point intervals; others are rounded
-  outward (`ofRat`). Linear in the number of nonzeros: about 2 µs per nonzero.
+  binary64 numbers (integers, dyadic rationals up to 2⁵³) become point intervals; others become
+  the two adjacent floats around them (the same enclosure as `Interval64.ofRat`), found by the
+  fast verified conversion `civ` (see "Timings and profile"). Linear in the number of nonzeros:
+  about 1 µs per nonzero for the conversion.
 * **Soundness** (standard axioms only): `RealFP.LP.F.le_of_check`, `lt_of_checkLt`,
   `ge_of_checkGe`, `infeasible_of_checkInf`, `not_exists_of_checkInf`. The applications close
   `check … = true` by `native_decide`, which trusts the compiled checker and realfp's C interval
@@ -611,14 +613,42 @@ theorem all : ∀ D ∈ chunk0 ++ chunk1, ¬ ∃ x, D.inBox x ∧ D.feasible x :
   forall_mem_append.2 ⟨chunk0_inf, chunk1_inf⟩
 ```
 
-**Timings and profile** (Flyspeck-style leaves, ~1575 rows, ~4700 nonzeros, 2026-12-11): five
-leaves in one batch theorem: `native_decide` 0.34–0.47 s total; the same five as five theorems:
-about the same wall and CPU time (each 0.115 s `native_decide` + 0.05 s pre-check in the
-tactic). Per leaf: parse 16 ms, `checkInf` 51 ms of which ~42 ms is converting rational
-coefficients to intervals (6.5 µs per entry; matrix 31 ms, rhs 11 ms, box 12 ms), `yOk` 1.5 ms,
-certificate parse 1.3 ms. So the "0.16 s per leaf" is check work, not elaboration overhead; a
-batch saves the per-theorem fixed costs only (a fast path for integer/short-binary entries in
-`civ` would be the next speedup; not implemented). The widened interval batch: 0.56 s.
+**Timings and profile** (Flyspeck-style leaves, ~1575 rows, ~4700 nonzeros, 2026-12-11).
+*Before the fast conversion*: five leaves in one batch theorem, `native_decide` 0.34–0.47 s
+total (the same five as five theorems: about the same). Per leaf: parse 16 ms, `checkInf` 51–57 ms
+of which ~42 ms was converting rational coefficients to intervals (6.5 µs per entry; matrix 28 ms,
+rhs 11 ms, box 12 ms), `yOk` 1.5 ms, certificate parse 1.3 ms. The widened interval batch took
+0.56 s.
+
+*Fast conversion* (`civ`, `RealFPLPFloat.lean`; soundness `mem_civ` in
+`RealFPMathlib/LP/Civ.lean`, standard axioms only). The general `Interval64.ofRat` runs the full
+rounding specification (about 9–10 µs per call; most coefficients of the sample are decimals such
+as `0.152`, which are not binary64 numbers, so an integer-only shortcut would have covered
+about half of the matrix entries and saved little). Instead `civ` makes an *untrusted candidate*
+with the hardware (`intF num / natF den`, correctly rounded when `|num|, den ≤ 2⁵³`), decodes its
+bits with a few integer operations (`decBits`), and compares the float with `q = num/den`
+exactly by cross-multiplication (`scaledCmp`, bignum integers; no rational arithmetic, no
+`gcd`). If the candidate equals `q` the result is the point interval (exact integers and dyadic
+rationals, no rounding work); otherwise it walks to the adjacent bit patterns (at most 4 steps,
+`climb`) until `q` is bracketed, again by exact comparison. If any check fails (infinity, NaN,
+more than 4 steps) the result is `ofRat q`. So the soundness proof (`mem_civ`, via `decBits_eq`,
+`bitsToRat?_eq_decBits`, `scaledCmp_spec`, `decBits_spec`, `climb_spec`) never depends on the
+candidate being good, and the result is *identical* to `ofRat q` in practice (checked on 200 000
+random and all sample rationals; `RealFP.Examples.LPCiv.civ_eq_ofRat`). The Lean library's own
+`Float.ofNat` is slow beyond `2⁶³` (10–20 µs), which hurts data with 25-digit rationals such as
+widened `π` bounds, so the candidate uses a shift and `scaleB` (`natF`) there.
+
+*After* (re-measured on an idle box): conversion of all entries 28.6 → 4.5 ms, rhs 10.6 → 1.3 ms,
+box 12.0 → 1.2 ms (about 1 µs per value, including the timing loop), `checkInf` 7.3 ms per leaf
+(7.2–7.4 ms across the five leaves; 8.7–9.5 ms with other jobs on the box before), about 7×.
+Five leaves in one batch theorem, `native_decide`: 0.34–0.47 → 0.134 s. The widened interval data
+(25-digit endpoints): `checkInf` 42 → 11.4 ms per leaf, and the interval batch theorem
+0.56 → 0.24 s. What dominates now: parsing the data text (`parse`, about 15 ms per leaf: the
+decimals become `Rat`s with `gcd` normalisation), which is about twice the check; then the check
+(≈ 7 ms, nearly all of it still the conversion of coefficients, which is exact integer arithmetic
+on bignum `Rat` numerators and denominators), `yOk` 1.4 ms and certificate parse 1.1 ms; the
+interval arithmetic itself is under 1 ms. A parser that avoids `Rat` normalisation would be the
+next speedup.
 
 ### Split trees (linear case splits)
 

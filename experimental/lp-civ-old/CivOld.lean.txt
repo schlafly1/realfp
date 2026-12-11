@@ -1,0 +1,25 @@
+/- Replaced by the fast verified `civ` / `ivQ` (wip-intfast). Kept for reference; not built.
+   Old definitions from RealFPMathlib/RealFPLPFloat.lean and RealFPIntLP.lean (namespace RealFP.LP.F),
+   and the old soundness lemma `mem_civ` from RealFPMathlib/RealFPMathlib/LP/Float.lean. -/
+
+/-- Enclosure of a rational coefficient: the point interval of a float when the float is
+    exactly `q` (checked by `bitsToRat?`; cheap for integers and dyadic decimals), else
+    `ofRat q` (directed rounding). -/
+def civ (q : Rat) : Interval64 :=
+  let f := Float.ofInt q.num / Float.ofNat q.den
+  if Interval64.Spec.bitsToRat? f.toBits == some q then pt f else (q : Interval64)
+
+
+/-- The interval `[lo, hi]` (outward-rounded ends). -/
+def ivQ (lo hi : Rat) : Interval64 := ⟨(lo : Interval64).lo, (hi : Interval64).hi⟩
+
+-- theorem mem_civ (q : ℚ) : (q : ℝ) ∈ (civ q).toSet := by
+--   unfold civ
+--   dsimp only
+--   by_cases h : (bitsToRat? (Float.ofInt q.num / Float.ofNat q.den).toBits == some q) = true
+--   · simp only [h, ↓reduceIte]
+--     have h' := beq_iff_eq.1 h
+--     have := mem_pt h'
+--     rwa [toReal_of_bitsToRat? h'] at this
+--   · simp only [h, ↓reduceIte, Bool.false_eq_true]; exact rat_mem q
+-- 

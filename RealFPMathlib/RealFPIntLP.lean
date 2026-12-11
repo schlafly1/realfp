@@ -68,9 +68,6 @@ def stats (D : IntLP) : Nat × Nat × Nat :=
 
 end IntLP
 
-/-- The interval `[lo, hi]` (outward-rounded ends). -/
-def ivQ (lo hi : Rat) : Interval64 := ⟨(lo : Interval64).lo, (hi : Interval64).hi⟩
-
 /-- Enclosure of a rational interval: `civ q` for a point interval (exact when `q` is a float),
     else `ivQ`. -/
 def civ2 (lo hi : Rat) : Interval64 := if lo == hi then civ lo else ivQ lo hi

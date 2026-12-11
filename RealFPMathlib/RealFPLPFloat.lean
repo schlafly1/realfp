@@ -70,12 +70,88 @@ def zI : Interval64 := ((0 : Rat) : Interval64)
 /-- The point interval of a float. -/
 def pt (f : Float) : Interval64 := ⟨f, f⟩
 
+/-! ### Fast rational → binary64 enclosure
+
+`civ q` is the conversion done for every coefficient, right-hand side and box bound, so its cost
+dominates the check (profile in `docs/LP.md`). The general `Interval64.ofRat` runs the full
+rounding specification (about 9 µs). Here an *untrusted candidate* is computed with the hardware
+(`intF num / natF den`, the correctly rounded quotient when `|num|, den ≤ 2⁵³`, so
+exact for integers and dyadic rationals in that range, and within one ulp otherwise) and then
+*verified exactly* with integer arithmetic on the decoded bits (`decBits`, `scaledCmp`): the
+float is the value `q` (point interval), or it and its bit-neighbour bracket `q`. If a check
+fails the result is `ofRat q`. Soundness (`mem_civ`, `RealFPMathlib/LP/Civ.lean`) needs only the
+verified inequalities, never the quality of the candidate. -/
+
+/-- Decode binary64 bits: `(negative, m, e)` with value `±m·2^e` (zero gives `m = 0`);
+    `none` for infinities and NaNs. Equal to `Interval64.Spec.bitsToRat?` (`bitsToRat?_eq_decBits`). -/
+def decBits (b : UInt64) : Option (Bool × Nat × Int) :=
+  let ex := ((b >>> 52) &&& 0x7FF).toNat
+  if ex == 0x7FF then none
+  else
+    let fr := (b &&& 0xFFFFFFFFFFFFF).toNat
+    let neg := (b >>> 63) != 0
+    if ex == 0 then some (neg, fr, -1074) else some (neg, fr + 4503599627370496, (ex : Int) - 1075)
+
+/-- Integers `(lhs, rhs)` with `v ≤ q ↔ lhs ≤ rhs` (and likewise for `=`, `≥`, `<`, `>`) for the
+    value `v = ±m·2^e` and the rational `q = num/den` (cross-multiplied, powers of two moved
+    to the smaller side). -/
+def scaledCmp (neg : Bool) (m : Nat) (e : Int) (q : Rat) : Int × Int :=
+  let a : Int := if neg then -((m * q.den : Nat) : Int) else ((m * q.den : Nat) : Int)
+  if 0 ≤ e then (a * ((2 ^ e.toNat : Nat) : Int), q.num)
+  else (a, q.num * ((2 ^ e.natAbs : Nat) : Int))
+
+/-- Approximate `Float` of a natural number (the candidate only; never trusted). `Float.ofNat` is
+    slow (about 10 µs) beyond 2⁶³, this is a shift, a `UInt64` conversion and a `scaleB`. -/
+def natF (n : Nat) : Float :=
+  if n < 9223372036854775808 then n.toUInt64.toFloat
+  else (n >>> (n.log2 - 62)).toUInt64.toFloat.scaleB ((n.log2 - 62 : Nat) : Int)
+
+/-- Approximate `Float` of an integer (candidate only). -/
+def intF (z : Int) : Float := if z < 0 then -natF z.natAbs else natF z.natAbs
+
+/-- The neighbouring binary64 bit pattern toward `+∞` (`up`) or `-∞`: the magnitude grows
+    with the bits, so this is `+1` for a positive float going up or a negative one going down,
+    else `-1` (a wrap-around at zero gives a NaN/infinity pattern, rejected by `decBits`). -/
+def nextBits (up : Bool) (b : UInt64) : UInt64 :=
+  if up == ((b >>> 63) == 0) then b + 1 else b - 1
+
+/-- Walk from `b` (whose value is below `q` when `up`, above otherwise) to the first float on the
+    other side of `q`, at most `n` steps: `some (c, d)` with `c` the last float on the near side
+    and `d` the first on the far side (adjacent bit patterns); `(d, d)` when `d` is exactly `q`. -/
+def climb (q : Rat) (up : Bool) : Nat → UInt64 → Option (UInt64 × UInt64)
+  | 0, _ => none
+  | n + 1, b =>
+    let b' := nextBits up b
+    match decBits b' with
+    | none => none
+    | some (s, m, e) =>
+      let p := scaledCmp s m e q
+      if p.1 == p.2 then some (b', b')   -- `b'` is exactly `q`
+      else if (if up then decide (p.2 ≤ p.1) else decide (p.1 ≤ p.2)) then some (b, b')
+      else climb q up n b'
+
 /-- Enclosure of a rational coefficient: the point interval of a float when the float is
-    exactly `q` (checked by `bitsToRat?`; cheap for integers and dyadic decimals), else
-    `ofRat q` (directed rounding). -/
+    exactly `q` (integers and dyadic rationals up to 2⁵³ in magnitude), otherwise the two
+    adjacent floats that bracket `q` (the tightest enclosure, as `ofRat q`). The hardware
+    candidate is exact or within a few ulps (more when `|num|` or `den` exceed 2⁵³), and the walk
+    to the bracketing pair takes up to 4 steps; `ofRat q` (directed rounding) when a check fails.
+    All checks are exact integer comparisons on the decoded bits. -/
 def civ (q : Rat) : Interval64 :=
-  let f := Float.ofInt q.num / Float.ofNat q.den
-  if Interval64.Spec.bitsToRat? f.toBits == some q then pt f else (q : Interval64)
+  let f := intF q.num / natF q.den
+  let b := f.toBits
+  match decBits b with
+  | none => (q : Interval64)
+  | some (s, m, e) =>
+    let p := scaledCmp s m e q
+    if p.1 == p.2 then pt f
+    else
+      let below := decide (p.1 < p.2)   -- the float is below `q`: climb upward (else downward)
+      match climb q below 4 b with
+      | none => (q : Interval64)
+      | some (c, d) => if below then ⟨Float.ofBits c, Float.ofBits d⟩ else ⟨Float.ofBits d, Float.ofBits c⟩
+
+/-- Enclosure of the rational interval `[lo, hi]` (outer ends of `civ`). -/
+def ivQ (lo hi : Rat) : Interval64 := ⟨(civ lo).lo, (civ hi).hi⟩
 
 /-- Column indices in range. -/
 def idxOk (D : RatLP) : Bool :=
@@ -110,14 +186,14 @@ def sumYB (D : RatLP) (y : FloatArray) (T : Interval64) (L : List Nat) : Interva
   L.foldl (fun T i => T + pt (fget y i) * civ (D.b i)) T
 
 /-- Box of variable `j`. -/
-def boxIv (D : RatLP) (j : Nat) : Interval64 := ⟨(D.l j : Interval64).lo, (D.u j : Interval64).hi⟩
+def boxIv (D : RatLP) (j : Nat) : Interval64 := ivQ (D.l j) (D.u j)
 
 /-- The interval multiplying the reduced cost `Rⱼ` in the bound: the box `[lⱼ, uⱼ]`; for a
     variable with one infinite end, the finite end (the sign check `colOk` makes `Rⱼ xⱼ` largest
     there); for a free variable, `0` (`colOk` forces `Rⱼ = 0`). -/
 def zIv (D : RatLP) (j : Nat) : Interval64 :=
-  if D.hasLo j then (if D.hasHi j then boxIv D j else (D.l j : Interval64))
-  else (if D.hasHi j then (D.u j : Interval64) else zI)
+  if D.hasLo j then (if D.hasHi j then boxIv D j else civ (D.l j))
+  else (if D.hasHi j then civ (D.u j) else zI)
 
 /-- Sign condition on the reduced cost of a variable with an infinite end (Neumaier–Shcherbina):
     no upper bound needs `Rⱼ ≤ 0`, no lower bound `Rⱼ ≥ 0`, free both (so `Rⱼ = 0`). -/

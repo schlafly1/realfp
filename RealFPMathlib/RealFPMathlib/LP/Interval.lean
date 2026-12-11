@@ -71,13 +71,6 @@ theorem linA_eq_sum {n : ℕ} (x : ℕ → ℝ) :
 
 /-! ## Interval facts -/
 
-theorem mem_ivQ {lo hi : ℚ} {x : ℝ} (h1 : (lo : ℝ) ≤ x) (h2 : x ≤ (hi : ℝ)) :
-    x ∈ (ivQ lo hi).toSet := by
-  obtain ⟨⟨hl, hl'⟩, -⟩ := mem_toSet_iff_toE.1 (ratCoe_mem lo)
-  obtain ⟨-, ⟨hh, hh'⟩⟩ := mem_toSet_iff_toE.1 (ratCoe_mem hi)
-  exact mem_toSet_of_toE (I := ivQ lo hi) hl hh
-    (hl'.trans (EReal.coe_le_coe_iff.2 h1)) ((EReal.coe_le_coe_iff.2 h2).trans hh')
-
 theorem mem_civ2 {lo hi : ℚ} {x : ℝ} (h1 : (lo : ℝ) ≤ x) (h2 : x ≤ (hi : ℝ)) :
     x ∈ (civ2 lo hi).toSet := by
   unfold civ2
