@@ -6,6 +6,22 @@ between minor versions.
 
 ## Unreleased
 
+- **Certified optimization** ([docs/Optimization.md](docs/Optimization.md); branch `wip-opt`).
+  *Mixed-integer LP*: `RatMILP`, branch-and-bound certificates `realfp-milp-cert 1` whose leaves
+  are Neumaier–Shcherbina / Farkas LP certificates (float: `native_decide`; exact: `decide
+  +kernel`), soundness `MILP/Basic.lean` (`optVal_eq`, `minVal_mem`, …), tactic `realfp_milp`,
+  tool `milp/realfp_milp.py` (HiGHS), `realfp.MILP`, CLI `realfp milp`; examples knapsack, set
+  cover, facility, parity. *Convex QP / SOCP*: `RatQP` with second-order cones, certificate
+  `realfp-qp-cert 1` from Clarabel (weak duality, exact cone multipliers, interval-Cholesky
+  curvature on a support set), soundness `QP/Basic.lean` (`ge_of_checkQP`,
+  `infeasible_of_checkInfQP`, `minVal_mem_of_check`), tactic `realfp_qp`, tool `qp/realfp_qp.py`,
+  `realfp.QP`, CLI `realfp qp`; examples portfolio, box QP (150 vars, 0.2 s), Fermat–Weber,
+  disc. *Nonlinear*: `RealFP.NL.sInf_image_mem_Icc_of` / `sSup_…` / `exists_isMinOn_of`;
+  `realfp.enclose_min` / `enclose_max` (one theorem `sInf (f '' box) ∈ Set.Icc lo hi`, inner side
+  by `realfp` or an SOS certificate), CLI `realfp enclose`. *Lyapunov*:
+  `RealFP.Lyap.hurwitz_of_lyapunov`, `schur_of_stein` (standard axioms), `realfp.lyapunov`
+  (scipy `P`, `pos_def` + exact `ℚ` identity, kernel; 10×10 in 70 s), CLI `realfp lyapunov`.
+  New certificate formats only; existing formats unchanged.
 - **Spherical-triangle crossing atom: soundness fix** (`grid/pilot/sphtri`, `docs/N6Prep.md`
   item 6). The "same hemisphere" term of the edge-crossing atom was sound only for edges ≤ 90°
   and gave false overlap claims for longer edges (N=6: 95.4°). It is replaced by the arc test

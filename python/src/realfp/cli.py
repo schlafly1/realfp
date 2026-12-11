@@ -205,6 +205,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     en.add_argument("--precision", type=int, choices=[64, 128])
     en.add_argument("--emit", help="also write the Lean file here")
 
+    ly = sub.add_parser("lyapunov", help="prove Hurwitz/Schur stability by a Lyapunov certificate")
+    ly.add_argument("matrix", help='rows separated by ";", entries by ",", e.g. "-1,2;0,-3"')
+    ly.add_argument("--kind", choices=["hurwitz", "schur"], default="hurwitz")
+
     s = sub.add_parser("sum", help="prove a bound on a finite sum with sum_bound")
     s.add_argument("expr")
     s.add_argument("--index", default="i")
@@ -384,6 +388,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             if not e.proved and e.result is not None:
                 print("  reason:", e.result.reason)
             return 0 if e.proved else 1
+        elif args.cmd == "lyapunov":
+            from .lyapunov import lyapunov as LY
+            A = [[c.strip() for c in row.split(",")] for row in args.matrix.split(";")]
+            r = LY(A, args.kind, **kw)
+            print(("PROVED" if r.proved else "NOT proved") + f" ({args.kind}): {r.statement or ''}")
+            if not r.proved:
+                print("  reason:", r.reason)
+            return 0 if r.proved else 1
         elif args.cmd == "sum":
             skw = dict(kw)
             if args.block is not None:
