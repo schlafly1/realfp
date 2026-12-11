@@ -65,3 +65,46 @@ example : (IntLP.ofRatLP infeas60).checkInf (certFloats (include_str "../Example
     true := by native_decide
 
 end RealFP.Examples.LPKeplerTests
+
+namespace RealFP.Examples.LPKeplerTests
+
+/-! ### Batches -/
+
+def two : String := "realfp-lp-data 1
+vars 1
+box 0 0 1
+row le -1 0:1
+# second LP
+realfp-lp-data 1
+vars 2
+boxall 0 1
+row le -3 0:-1 1:-1
+row le -1 0:-1
+"
+
+example : (parseMany two).size = 2 ∧ ((parseMany two).map (·.m)) = #[1, 2] := by native_decide
+/-- Text before the first header is ignored. -/
+example : (parseMany ("# comment\n" ++ two)).size = 2 := by native_decide
+example : (IntLP.parseMany two).size = 2 := by native_decide
+
+def twoCerts : String := "realfp-lpf-cert 1
+sense inf
+y 3ff0000000000000
+realfp-lpf-cert 1
+y 3ff0000000000000 0000000000000000
+"
+
+example : (certsOf twoCerts).size = 2 := by native_decide
+example : checkInfAll (parseMany two) (certsOf twoCerts) = true := by native_decide
+example : IntLP.checkInfAll (IntLP.parseMany two) (certsOf twoCerts) = true := by native_decide
+/-- Too few certificates, or a wrong one: rejected; `firstFail` names the index. -/
+example : checkInfAll (parseMany two) ((certsOf twoCerts).extract 0 1) = false := by native_decide
+example : firstFail (parseMany two) (certsOf twoCerts) = none := by native_decide
+example : firstFail (parseMany two) #[parseFloats "3ff0000000000000", parseFloats "0000000000000000 3ff0000000000000"] =
+    some 1 := by native_decide
+example : (infBounds (parseMany two) (certsOf twoCerts)).all (· < 0) = true := by native_decide
+
+theorem two_inf : ∀ D ∈ parseMany two, ¬ ∃ x, D.inBox x ∧ D.feasible x := by
+  realfp_lp (cert := "y 3ff0000000000000\ny 3ff0000000000000 0000000000000000")
+
+end RealFP.Examples.LPKeplerTests

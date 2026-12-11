@@ -7,10 +7,20 @@ Tactic support for the interval LP data (`IntLP`), batches of LPs and linear cas
 * `∀ a b, D.Encl a b → ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x`
   (`IntLP.not_exists_of_checkInf`)
 
-from a `realfp-lpf-cert 1` certificate (`(cert := "file")`, inline `(cert := "y HEX …")`, or the
+and, for a closed `Ds : Array RatLP` (for example `parseMany (include_str "ID.lps")`) or
+`Ds : Array IntLP`, with one `native_decide`,
+
+* `∀ D ∈ Ds, ¬ ∃ x, D.inBox x ∧ D.feasible x`                            (`not_exists_of_checkInfAll`)
+* `∀ D ∈ Ds, ∀ a b, D.Encl a b → ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x` (`IntLP.not_exists_of_checkInfAll`)
+
+from the concatenated certificates (`(cert := "ID.certs")`: the `y` lines in order; the tool
+writes the file when it is missing). A failing batch names the first failing index.
+
+Single LPs: from a `realfp-lpf-cert 1` certificate (`(cert := "file")`, inline `(cert := "y HEX …")`, or the
 `realfp-lp` tool, which solves the midpoint LP). The check runs by `native_decide`.
 -/
 import RealFPMathlib.LP.Interval
+import RealFPMathlib.LP.Batch
 import RealFPMathlib.LP.FloatTactic
 
 open Lean Meta Elab Tactic
@@ -103,13 +113,117 @@ def intCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
   goal.assign pf
   replaceMainGoal []
 
-/-- `realfp_lp` on interval-LP goals. -/
+/-! ### Batches -/
+
+/-- `∀ D ∈ Ds, …`: `(Ds, isInterval)`. -/
+def batchShape? (tgt : Expr) : MetaM (Option (Expr × Bool)) := do
+  let tgt ← instantiateMVars tgt
+  unless tgt.isForall do return none
+  forallBoundedTelescope tgt (some 2) fun xs concl => do
+    unless xs.size == 2 do return none
+    let ty ← inferType xs[0]!
+    let isInt ← if ty.isConstOf ``RatLP then pure false
+      else if ty.isConstOf ``IntLP then pure true else return none
+    let hm ← inferType xs[1]!
+    unless hm.isAppOfArity ``Membership.mem 5 do return none
+    let args := hm.getAppArgs
+    let Ds := if args[3]! == xs[0]! then args[4]! else args[3]!
+    if Ds.hasFVar then return none
+    if isInt then
+      if (← intShape? (concl.replaceFVar xs[0]! (mkConst ``Unit.unit))).isNone && !concl.isForall then
+        return none
+    else
+      unless concl.isAppOfArity ``Not 1 do return none
+    return some (Ds, isInt)
+
+unsafe def evalRatLPsUnsafe (D : Expr) : MetaM (Array RatLP) :=
+  evalExpr (Array RatLP) (mkApp (mkConst ``Array [levelZero]) (mkConst ``RatLP)) D
+@[implemented_by evalRatLPsUnsafe] opaque evalRatLPs (D : Expr) : MetaM (Array RatLP)
+
+unsafe def evalIntLPsUnsafe (D : Expr) : MetaM (Array IntLP) :=
+  evalExpr (Array IntLP) (mkApp (mkConst ``Array [levelZero]) (mkConst ``IntLP)) D
+@[implemented_by evalIntLPsUnsafe] opaque evalIntLPs (D : Expr) : MetaM (Array IntLP)
+
+def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
+  let goal ← getMainGoal
+  goal.withContext do
+  let tgt ← instantiateMVars (← goal.getType)
+  let some (Ds, isInt) ← batchShape? tgt | throwError "realfp_lp: not a batch goal"
+  let t0 ← IO.monoMsNow
+  -- the data is evaluated in the tactic only to run the tool or to explain a failure
+  -- (`native_decide` evaluates it again)
+  let info : Unit → MetaM (Array (Unit → String) × Array Nat) := fun _ => do
+    if isInt then
+      let v ← evalIntLPs Ds
+      return ((v.map fun D => fun (_ : Unit) => D.toText), v.map (·.m))
+    else
+      let v ← evalRatLPs Ds
+      return ((v.map fun D => fun (_ : Unit) => D.toText), v.map (·.m))
+  let t1 ← IO.monoMsNow
+  -- certificates: a file (written by the tool, one LP at a time, when missing) or inline
+  let txt ← match cfg.cert with
+    | some s =>
+      if lpfInline s then pure s
+      else do
+        let f ← relPath s
+        if ← f.pathExists then IO.FS.readFile f
+        else
+          let (texts, _) ← info ()
+          let nLP := texts.size
+          let mut out := ""
+          for i in [0:nLP] do
+            let t ← try runToolS (texts[i]! ()) "inf"
+              catch e => throwError "realfp_lp: no certificate for LP {i} of the batch: {e.toMessageData}"
+            out := out ++ t
+          IO.FS.writeFile f out
+          logInfo m!"realfp_lp: {nLP} certificates written to {s}"
+          pure out
+    | none => throwError "realfp_lp: a batch needs (cert := \"file\") (concatenated certificates)"
+  let ys := certsOf txt
+  let t2 ← IO.monoMsNow
+  -- no separate pre-check: `native_decide` runs the check once; only when it fails is the
+  -- first failing index computed (for the message)
+  let boundsF : Unit → MetaM (Array Float) := fun _ => do
+    if isInt then return IntLP.boundsAll (← evalIntLPs Ds) ys
+    else return infBounds (← evalRatLPs Ds) ys
+  let YsE := mkApp (mkConst ``certsOf) (mkStrLit
+    (String.join (ys.toList.map fun y => "y " ++ hexOf y ++ "\n")))
+  let (chk, thm) := if isInt then (``IntLP.checkInfAll, ``IntLP.not_exists_of_checkInfAll)
+    else (``checkInfAll, ``not_exists_of_checkInfAll)
+  let hc ← try nativeTrue (mkApp2 (mkConst chk) Ds YsE) catch _ => do
+    let (_, sizes) ← info ()
+    let nLP := sizes.size
+    unless ys.size == nLP do
+      throwError "realfp_lp: {ys.size} certificates (`y` lines) for {nLP} LPs"
+    let fail ← if isInt then pure (IntLP.firstFail (← evalIntLPs Ds) ys)
+      else pure (firstFail (← evalRatLPs Ds) ys)
+    let i := fail.getD 0
+    throwError "realfp_lp: the certificate of LP {i} (0-based) of the batch does not check \
+      (index, sign or bound: its bound is about {(← boundsF ())[i]!}, {sizes[i]!} rows)\
+      {if i = 0 then "" else s!"; LPs 0 … {i - 1} pass"}"
+  let t3 ← IO.monoMsNow
+  if cfg.showBound then
+    let bounds ← boundsF ()
+    let worst := bounds.foldl max (-1.0e308)
+    logInfo m!"realfp_lp: {bounds.size} LPs, checked bounds (largest = smallest margin {worst}): {bounds}"
+  let pf := mkApp3 (mkConst thm) Ds YsE hc
+  unless ← isDefEq (← inferType pf) tgt do
+    throwError "realfp_lp: internal error (proof type mismatch)"
+  if cfg.timing then
+    logInfo m!"realfp_lp (batch): {ys.size} LPs: setup {t1 - t0} ms, certificates {t2 - t1} ms, \
+      native_decide check {t3 - t2} ms"
+  goal.assign pf
+  replaceMainGoal []
+
+/-- `realfp_lp` on interval-LP goals and batches. -/
 @[tactic RealFP.LP.Tac.realfpLp] def evalRealfpLpBatch : Tactic := fun stx => do
   match stx with
   | `(tactic| realfp_lp $opts:lpOpt*) =>
     let tgt ← getMainTarget
     if (← intShape? tgt).isSome then
       intCore (← RealFP.LP.Tac.parseOpts opts)
+    else if (← batchShape? tgt).isSome then
+      batchCore (← RealFP.LP.Tac.parseOpts opts)
     else throwUnsupportedSyntax
   | _ => throwUnsupportedSyntax
 
