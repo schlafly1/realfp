@@ -92,5 +92,23 @@ class TestTree(unittest.TestCase):
             T.auto_tree(d, max_depth=2)
 
 
+class TestAPI(unittest.TestCase):
+    def test_api_and_batch_cli(self):
+        d = L.read_data(TRI)
+        y = L.farkas(d)
+        self.assertLess(L.check_inf(d, y), 0)
+        y2, b = L.certify_inf(d, [1 / 3, 1 / 3, 1.0])
+        self.assertEqual(y2, [1 / 3, 1 / 3, 1.0])
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "two.lps")
+            open(p, "w").write(TRI + PI_IV)
+            c = os.path.join(td, "two.certs")
+            self.assertEqual(L.main(["--batch", p, "-o", c]), 0)
+            ys = L.read_certs(c)
+            self.assertEqual(len(ys), 2)
+            for dd, yy in zip(L.read_data_many(p), ys):
+                self.assertLess(L.check_inf(dd, yy), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

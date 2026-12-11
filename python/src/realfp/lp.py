@@ -442,3 +442,87 @@ def prove_linear(goal: str, hyps: Sequence[str] = (), project: Optional[Project]
     r.statement = f.statement
     r.extra["certificate"] = out
     return r
+
+
+# ---------------------------------------------------------------------------------------------
+# in-process infeasibility API (no process start per LP): the functions of ``lp/realfp_lp.py``
+# (docs/LP.md "Python API"). ``lp`` may be an :class:`LP`, the tool's ``LPData``, a path or the
+# ``realfp-lp-data 1`` text (interval tokens ``[lo,hi]`` allowed).
+
+def _tool(project: Optional[Project] = None):
+    return load_tool("lp", project)
+
+
+def read_data(src, project: Optional[Project] = None):
+    """LP data (the tool's ``LPData``) from a path, an open file or the text."""
+    if isinstance(src, LP):
+        src = src.to_text()
+    return _tool(project).read_data(src)
+
+
+def read_data_many(src, project: Optional[Project] = None):
+    """The LPs of a concatenation of ``realfp-lp-data 1`` blocks (Lean ``parseMany``)."""
+    return _tool(project).read_data_many(src)
+
+
+def _data(lp, project=None):
+    t = _tool(project)
+    return lp if isinstance(lp, t.LPData) else read_data(lp, project)
+
+
+def farkas(lp, solver: str = "auto", project: Optional[Project] = None) -> List[float]:
+    """A binary64 Farkas vector proving ``lp`` infeasible (as ``--sense inf``)."""
+    t = _tool(project)
+    try:
+        return t.farkas(_data(lp, project), solver)
+    except (t.NoCertificate, t.SimplexFail) as e:
+        raise RealfpError(f"no infeasibility certificate: {e}") from None
+
+
+def check_inf(lp, y, project: Optional[Project] = None) -> float:
+    """The checked infeasibility bound of ``y`` (outward rounded; negative: Lean's ``checkInf``
+    passes; ``inf`` for a wrong size or sign)."""
+    return _tool(project).check_inf(_data(lp, project), y)
+
+
+def clean_dual(lp, y, project: Optional[Project] = None) -> List[float]:
+    """A caller's dual made a candidate: binary64, one per row, non-finite and wrong-sign entries 0."""
+    return _tool(project).clean_dual(_data(lp, project), y)
+
+
+def certify_inf(lp, y=None, solver: str = "auto", project: Optional[Project] = None):
+    """``(y, bound)``: the caller's dual (cleaned) if its bound is negative, else the tool's own."""
+    t = _tool(project)
+    try:
+        return t.certify_inf(_data(lp, project), y, solver)
+    except (t.NoCertificate, t.SimplexFail) as e:
+        raise RealfpError(f"no infeasibility certificate: {e}") from None
+
+
+def batch_inf(lps, duals=None, solver: str = "auto", project: Optional[Project] = None):
+    """``(ys, bounds)`` for a list of LPs (or a path to a concatenation); ``duals[i]`` optional."""
+    t = _tool(project)
+    ds = read_data_many(lps, project) if isinstance(lps, str) else [_data(d, project) for d in lps]
+    try:
+        return t.batch_inf(ds, duals, solver)
+    except (t.NoCertificate, t.SimplexFail) as e:
+        raise RealfpError(str(e)) from None
+
+
+def write_cert(path, y, bound=None, project: Optional[Project] = None) -> str:
+    """Write a ``realfp-lpf-cert 1`` infeasibility certificate."""
+    return _tool(project).write_cert(path, y, bound)
+
+
+def write_certs(path, ys, bounds=None, project: Optional[Project] = None) -> str:
+    """Write concatenated certificates (for a batch theorem, Lean ``certsOf``)."""
+    return _tool(project).write_certs(path, ys, bounds)
+
+
+def read_certs(src, project: Optional[Project] = None) -> List[List[float]]:
+    """The ``y`` vectors of (concatenated) certificates."""
+    return _tool(project).read_certs(src)
+
+
+def read_cert(src, project: Optional[Project] = None) -> List[float]:
+    return _tool(project).read_cert(src)
