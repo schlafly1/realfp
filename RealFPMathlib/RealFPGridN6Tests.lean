@@ -3,4 +3,6 @@ import RealFPGridN6Tests.ArgMod2Vec
 import RealFPGridN6Tests.Split
 import RealFPGridN6Tests.Tapes
 import RealFPGridN6Tests.Tab
+import RealFPGridN6Tests.X
+import RealFPGridN6Tests.XSound
 /-! DRAFT (wip-n6mvs): tests of the N=6 minimal build. -/
