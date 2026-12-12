@@ -28,6 +28,7 @@ and rational Gram matrix per block, no exact `LDLᵀ`); the identity is still ex
 certificate given with `(cert := …)` is always checked this way. Scales to bigger Gram
 matrices; needs `Q` positive definite (not just semidefinite).
 -/
+import RealFPMathlib.TacUtil
 import RealFPMathlib.SOS.Basic
 import RealFPMathlib.SOS.Gram
 import Mathlib.Tactic.NormNum.Core
@@ -82,13 +83,6 @@ namespace Tac
 
 /-! ### Reification -/
 
-def ratOf? (e : Expr) : MetaM (Option ℚ) := do
-  if e.hasFVar || e.hasMVar then return none
-  try
-    let r ← Mathlib.Meta.NormNum.derive (u := Level.zero) (α := mkConst ``Real) e
-    return r.toRat
-  catch _ => return none
-
 def natOf? (e : Expr) : MetaM (Option Nat) := do
   let e ← instantiateMVars e
   if e.hasFVar || e.hasMVar then return none
@@ -141,9 +135,6 @@ partial def _root_.RealFP.SOS.PExpr.toE : PExpr → Expr
   | .neg a => mkApp (mkConst ``PExpr.neg) a.toE
   | .pow a n => mkApp2 (mkConst ``PExpr.pow) a.toE (toExpr n)
 
-def listE (ty : Expr) (xs : List Expr) : Expr :=
-  xs.foldr (fun x acc => mkApp3 (mkConst ``List.cons [0]) ty x acc) (mkApp (mkConst ``List.nil [0]) ty)
-
 def certE (c : Cert) : Expr :=
   mkApp4 (mkConst ``Cert.mk) (toExpr c.qc) (toExpr c.qsq) (toExpr c.eps) (toExpr c.blocks)
 
@@ -158,14 +149,6 @@ def problemText (n : Nat) (strict : Bool) (p : Poly) (gs : List Poly) : String :
   let gl := gs.map fun g => s!"g {polyStr g}\n"
   s!"realfp-sos-problem 1\nvars {n}\ngoal {if strict then "pos" else "nonneg"}\np {polyStr p}\n" ++
     String.join gl
-
-def parseRat (s : String) : Except String ℚ :=
-  match s.splitOn "/" with
-  | [a] => match a.toInt? with | some i => .ok i | none => .error s!"bad number {s}"
-  | [a, b] => match a.toInt?, b.toNat? with
-    | some i, some d => if d = 0 then .error s!"bad number {s}" else .ok ((i : ℚ) / d)
-    | _, _ => .error s!"bad number {s}"
-  | _ => .error s!"bad number {s}"
 
 def parsePoly (ts : List String) : Except String Poly :=
   ts.mapM fun t => do
@@ -201,11 +184,6 @@ def parseCert (txt : String) : Except String Cert := do
   return { c with blocks := blocks.toList.map fun (K, L) => (K, L.toList) }
 
 /-! ### The tool -/
-
-def relPath (p : String) : MetaM System.FilePath := do
-  if p.startsWith "/" then return p
-  let dir := (← getFileName) |> System.FilePath.mk |>.parent |>.getD "."
-  return dir / p
 
 /-- Command (and leading arguments) of the `realfp-sos` tool, if found. -/
 def findTool : IO (Option (String × Array String)) := do
@@ -266,9 +244,6 @@ def parseOpts (opts : Array (TSyntax `sosOpt)) : TacticM SCfg := do
     | `(sosOpt| (float := false)) => c := { c with float := false }
     | _ => throwErrorAt o "realfp_sos: unknown option"
   return c
-
-def isReal (e : Expr) : MetaM Bool := do
-  return (← instantiateMVars (← inferType e)).isConstOf ``Real
 
 /-- Constraints `(t, proof of 0 ≤ t)` from a proof `h : ty`. -/
 partial def constraintsOf (h ty : Expr) : MetaM (List (Expr × Expr)) := do

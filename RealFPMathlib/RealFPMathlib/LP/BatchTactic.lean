@@ -153,6 +153,27 @@ unsafe def evalIntLPsUnsafe (D : Expr) : MetaM (Array IntLP) :=
   evalExpr (Array IntLP) (mkApp (mkConst ``Array [Level.zero]) (mkConst ``IntLP)) D
 @[implemented_by evalIntLPsUnsafe] opaque evalIntLPs (D : Expr) : MetaM (Array IntLP)
 
+/-- A string literal, possibly behind definitions (`def txt : String := include_str …`). -/
+partial def strLit? (e : Expr) (fuel : Nat := 8) : MetaM (Option String) := do
+  let e ← instantiateMVars e
+  if let .lit (.strVal t) := e then return some t
+  if fuel = 0 then return none
+  match ← unfoldDefinition? e with
+  | some e' => strLit? e' (fuel - 1)
+  | none => return none
+
+/-- If `Ds` is (after unfolding definitions such as `def leaves := parseMany (include_str …)`)
+    `parseMany s` / `IntLP.parseMany s` for a string literal `s`, the literal. The streaming
+    check (`checkInfAllText`) then parses one LP at a time instead of building the array. -/
+partial def parseManyLit? (isInt : Bool) (Ds : Expr) (fuel : Nat := 8) : MetaM (Option String) := do
+  let Ds ← instantiateMVars Ds
+  if Ds.isAppOfArity (if isInt then ``IntLP.parseMany else ``parseMany) 1 then
+    return ← strLit? Ds.appArg!
+  if fuel = 0 then return none
+  match ← unfoldDefinition? Ds with
+  | some Ds' => parseManyLit? isInt Ds' (fuel - 1)
+  | none => return none
+
 def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
   let goal ← getMainGoal
   goal.withContext do
@@ -192,15 +213,25 @@ def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
   let t2 ← IO.monoMsNow
   -- no separate pre-check: `native_decide` runs the check once; only when it fails is the
   -- first failing index computed (for the message)
+  let lit? ← parseManyLit? isInt Ds
   let boundsF : Unit → MetaM (Array Float) := fun _ => do
-    if isInt then return IntLP.boundsAll (← evalIntLPs Ds) ys
-    else return infBounds (← evalRatLPs Ds) ys
+    match lit? with
+    | some t => return if isInt then IntLP.boundsAllText t ys else infBoundsText t ys
+    | none =>
+      if isInt then return IntLP.boundsAll (← evalIntLPs Ds) ys
+      else return infBounds (← evalRatLPs Ds) ys
   let YsE := mkApp (mkConst ``certsOf) (mkStrLit
     (String.join (ys.toList.map fun y => "y " ++ hexOf y ++ "\n")))
-  let (chk, thm) := if isInt then (``IntLP.checkInfAll, ``IntLP.not_exists_of_checkInfAll)
-    else (``checkInfAll, ``not_exists_of_checkInfAll)
+  -- streaming check when the data is a literal text: one LP is parsed at a time
+  let (chk, thm, arg) := match lit? with
+    | some t =>
+      if isInt then (``IntLP.checkInfAllText, ``IntLP.not_exists_of_checkInfAllText, mkStrLit t)
+      else (``checkInfAllText, ``not_exists_of_checkInfAllText, mkStrLit t)
+    | none =>
+      if isInt then (``IntLP.checkInfAll, ``IntLP.not_exists_of_checkInfAll, Ds)
+      else (``checkInfAll, ``not_exists_of_checkInfAll, Ds)
   RealFP.requireNative
-  let hc ← try nativeTrue (mkApp2 (mkConst chk) Ds YsE) catch _ => do
+  let hc ← try nativeTrue (mkApp2 (mkConst chk) arg YsE) catch _ => do
     let (_, sizes) ← info ()
     let nLP := sizes.size
     unless ys.size == nLP do
@@ -216,7 +247,7 @@ def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
     let bounds ← boundsF ()
     let worst := bounds.foldl max (-1.0e308)
     logInfo m!"realfp_lp: {bounds.size} LPs, checked bounds (largest = smallest margin {worst}): {bounds}"
-  let pf := mkApp3 (mkConst thm) Ds YsE hc
+  let pf := mkApp3 (mkConst thm) arg YsE hc
   unless ← isDefEq (← inferType pf) tgt do
     throwError "realfp_lp: internal error (proof type mismatch)"
   if cfg.timing then

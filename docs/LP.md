@@ -658,6 +658,43 @@ and the combining module imports them and states
 `split_chunks.py`, which writes the chunk modules and the combining module from one `all.lps` and `all.certs`.
 Tested on 150 synthetic leaves in 6 chunks: `lake build` 8 s wall; the combining module needs about the
 memory of a plain import (3.3 GB peak against 3.1 GB for the import alone).
+**Memory of a batch** (measured 2026-12-11 on a synthetic 200-LP batch: 865 variables,
+~1,500 rows, ~5,300 nonzeros and 135 KB of `[lo,hi]` data per LP; `lp/gen_batch_bench.py`; one
+`lake lean` process, `RssAnon` = private memory, `RssFile` = mapped `.olean`/library pages).
+Most of the resident size of a `lake lean` process is *not* the batch:
+
+| | before (main 4be994f) | after (wip-kepler2-mem) |
+|---|---|---|
+| file that only imports `RealFPMathlib.LP.BatchTactic` | 3.26–3.38 GB (anon 0.17 + file 3.09) | 2.55 GB (anon 0.14 + file 2.41) |
+| 50 LPs (6.9 MB text) | 3.32 GB, anon 214 MB | 2.58 GB, anon 164 MB |
+| 100 LPs | 3.37 GB, anon 264 MB | 2.59 GB, anon 177 MB |
+| 200 LPs (27 MB text) | 3.47 GB, anon 363 MB | 2.64 GB, anon 220 MB |
+| `native_decide` check, 200 LPs | 7.0 s | 6.8 s (same work) |
+
+* **About 90 % is the import baseline**: the `.olean` files of Lean and the Mathlib part that
+  `realfp_lp` needs (they are mapped read-only, so ten parallel `lean` processes share them in
+  the page cache; `RssAnon` in `/proc/PID/status`, or PSS, is the per-process cost). The
+  import list was trimmed: `RealFPMathlib.LP.*` no longer imports `RealFPMathlib.Conv`/`Ops`
+  (transcendental functions) and `LP.Tactic` no longer imports `SOS.Tactic` (its five small
+  helpers moved to `RealFPMathlib/TacUtil.lean`, same names): −0.7 GB mapped per process.
+* **Per LP**: 1.0 MB private memory before (about 0.27 MB for the two copies of the data text that
+  `include_str` and the compiler keep, 0.65 MB for the parsed `Array IntLP`, which stayed
+  alive until the whole batch was checked), 0.35 MB after. The tactic now proves `∀ D ∈ parseMany s, …`
+  (`s` a string literal, directly or behind a `def`) with `checkInfAllText s ys`
+  (`IntLP.checkInfAllText`, soundness `not_exists_of_checkInfAllText`, equal to `checkInfAll
+  (parseMany s) ys` by `checkInfAllText_eq`), which parses and checks one LP at a time. Statements,
+  data and certificate formats are unchanged; other `Ds` expressions use the array check as before.
+  `splitBlocks` is now one lazy pass over the text (the old one built a list of all lines; same
+  blocks, tested; old code in `experimental/lp-split-old/`).
+* **Importing chunk modules costs their `.olean` size in private memory**: a 200-LP chunk module is
+  32.7 MB (the data text once, the certificates once: ~164 KB per LP), and loading six of them
+  added 157 MB. A file that imports 45 chunk modules to combine them with `forall_mem_append`
+  therefore holds about 1.5 GB for the data, on top of the baseline. That is the cost of
+  combining, not of checking. To keep it down: combine in a separate small run (it takes 1.5 s),
+  do not import the chunk modules into files that also check data, and prefer fewer, larger chunks
+  only if the baseline matters more than the combine (chunk size itself costs ~0.35 MB per LP).
+* Not reproduced: 20 MB per LP. A chunk of 200 LPs added 0.22 GB (before 0.36 GB) to the empty-file
+  baseline; the 3.6–4.6 GB peak is the baseline plus, for the combining file, the chunk modules.
 
 **Timings and profile** (Flyspeck-style leaves, ~1575 rows, ~4700 nonzeros, 2026-12-11).
 *Before the fast conversion*: five leaves in one batch theorem, `native_decide` 0.34–0.47 s

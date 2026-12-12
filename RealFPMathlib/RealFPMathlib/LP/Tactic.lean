@@ -29,7 +29,7 @@ The certificate is checked by `decide +kernel` (`RealFP.LP.checkL`, sound by
 -/
 import RealFPMathlib.LP.Basic
 import RealFPMathlib.LP.FloatRows
-import RealFPMathlib.SOS.Tactic
+import RealFPMathlib.TacUtil
 import RealFPMathlib.Trust
 
 open Lean Meta Elab Tactic

@@ -51,6 +51,20 @@ between minor versions.
   return_info=True)` returns a list of them and `path_counts` counts the paths; `realfp lp-batch --duals`
   prints the counts. Default return values unchanged. Tests in `python/tests/test_lp_api.py`.
 
+- **LP: lower memory for large batches** ([docs/LP.md](docs/LP.md), "Memory of a batch"). A
+  200-LP interval batch (27 MB of data text) now needs 0.22 GB of private memory instead of 0.36 GB,
+  and the `lean` process that imports `RealFPMathlib.LP.BatchTactic` maps 0.7 GB less
+  (3.3 → 2.55 GB resident, the rest being shared Lean/Mathlib `.olean` pages): the `LP` modules no
+  longer import `RealFPMathlib.Conv`/`Ops` and `LP.Tactic` no longer imports `SOS.Tactic` (helpers
+  `ratOf?`, `listE`, `parseRat`, `relPath`, `isReal` moved unchanged to
+  `RealFPMathlib/TacUtil.lean`; `MILP.Basic` imports `Mathlib.Data.Rat.BigOperators` itself).
+  New streaming checks `checkInfAllText`, `infBoundsText`, `IntLP.checkInfAllText`,
+  `IntLP.boundsAllText` (one LP parsed at a time; `checkInfAllText_eq` shows they equal the array
+  versions; `not_exists_of_checkInfAllText`, `IntLP.not_exists_of_checkInfAllText`); `realfp_lp`
+  uses them for `parseMany <literal>` batches. `splitBlocks` is a lazy single pass with the same
+  blocks (old code: `experimental/lp-split-old/`). No change to any theorem statement, data or
+  certificate format. Tests in `Tests/LPKeplerTest.lean`; benchmark generator
+  `lp/gen_batch_bench.py`.
 - **Decimal output with a direction** ([docs/REFERENCE.md](docs/REFERENCE.md), "Display"). New in
   `Interval64/Display.lean`: `decimalOfRatDir q sig up` (round toward −∞/+∞ at `sig` significant
   digits, negative values too), `decimalOfFloatDown`/`decimalOfFloatUp`, `X.toStringOutward sig`

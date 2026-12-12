@@ -55,6 +55,59 @@ theorem not_exists_of_checkInfAll {Ds : Array IntLP} {ys : Array FloatArray}
 
 end IntLP
 
+
+/-! ### Streaming check (low memory)
+
+`checkInfAllText s ys` parses and checks one block at a time (peak memory: one LP, not the whole
+array); it is equal to `checkInfAll (parseMany s) ys`. -/
+
+theorem getD_map_str {β : Type*} (bs : Array String) (f : String → β) (d : β) {i : ℕ}
+    (hi : i < bs.size) : (bs.map f).getD i d = f (bs.getD i "") := by
+  rw [getD_eq_getElem' (bs.map f) d (by simpa using hi), getD_eq_getElem' bs "" hi]
+  simp
+
+theorem checkInfAllText_eq (s : String) (ys : Array FloatArray) :
+    checkInfAllText s ys = checkInfAll (parseMany s) ys := by
+  unfold checkInfAllText checkInfAll parseMany
+  generalize splitBlocks "realfp-lp-data 1" s = bs
+  rw [Array.size_map]
+  apply Bool.eq_iff_iff.2
+  simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range]
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, fun i hi => by rw [getD_map_str bs _ default hi]; exact h2 i hi⟩
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, fun i hi => by have := h2 i hi; rwa [getD_map_str bs _ default hi] at this⟩
+
+/-- **Batch infeasibility**, streaming check on the data text. -/
+theorem not_exists_of_checkInfAllText {s : String} {ys : Array FloatArray}
+    (h : checkInfAllText s ys = true) : ∀ D ∈ parseMany s, ¬ ∃ x, D.inBox x ∧ D.feasible x :=
+  not_exists_of_checkInfAll ((checkInfAllText_eq s ys) ▸ h)
+
+namespace IntLP
+
+theorem checkInfAllText_eq (s : String) (ys : Array FloatArray) :
+    IntLP.checkInfAllText s ys = IntLP.checkInfAll (IntLP.parseMany s) ys := by
+  unfold IntLP.checkInfAllText IntLP.checkInfAll IntLP.parseMany
+  generalize splitBlocks "realfp-lp-data 1" s = bs
+  rw [Array.size_map]
+  apply Bool.eq_iff_iff.2
+  simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range]
+  constructor
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, fun i hi => by rw [getD_map_str bs _ default hi]; exact h2 i hi⟩
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, fun i hi => by have := h2 i hi; rwa [getD_map_str bs _ default hi] at this⟩
+
+/-- **Batch interval infeasibility**, streaming check on the data text. -/
+theorem not_exists_of_checkInfAllText {s : String} {ys : Array FloatArray}
+    (h : checkInfAllText s ys = true) :
+    ∀ D ∈ IntLP.parseMany s, ∀ (a : ℕ → ℕ → ℝ) (b : ℕ → ℝ), D.Encl a b →
+      ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x :=
+  not_exists_of_checkInfAll ((checkInfAllText_eq s ys) ▸ h)
+
+end IntLP
+
 /-- Combine chunk theorems: a property of every element of `A` and of `B` holds on `A ++ B`. -/
 theorem forall_mem_append {α : Type*} {P : α → Prop} {A B : Array α} (hA : ∀ D ∈ A, P D)
     (hB : ∀ D ∈ B, P D) : ∀ D ∈ A ++ B, P D := by

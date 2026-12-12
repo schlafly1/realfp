@@ -1,0 +1,21 @@
+-- Old splitBlocks (RealFPLPBatch.lean before wip-kepler2-mem): builds the list of all lines.
+-- Replaced by a lazy single pass with the same result (test: LPKeplerTest splitBlocks_eq_old).
+namespace RealFP.LP.F
+
+/-- The blocks of a concatenation: each block starts at a line equal to `header` (after
+    trimming); text before the first header is dropped. -/
+def splitBlocks (header : String) (s : String) : Array String := Id.run do
+  let mut out : Array String := #[]
+  let mut cur : Array String := #[]
+  let mut inBlock := false
+  for line in s.splitOn "\n" do
+    if line.trimAscii.toString == header then
+      if inBlock then out := out.push ("\n".intercalate cur.toList)
+      cur := #[line]
+      inBlock := true
+    else if inBlock then
+      cur := cur.push line
+  if inBlock then out := out.push ("\n".intercalate cur.toList)
+  return out
+
+end RealFP.LP.F
