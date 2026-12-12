@@ -55,13 +55,20 @@
     {ℚ}{{$\mathbb{Q}$}}1 {ℕ}{{$\mathbb{N}$}}1 {≤}{{$\le$}}1 {≥}{{$\ge$}}1
     {∫}{{$\textstyle\int$}}1 {∧}{{$\wedge$}}1 {×}{{$\times$}}1 {→}{{$\to$}}1
     {≠}{{$\ne$}}1 {ˢ}{{$^{s}$}}1 {π}{{$\pi$}}1 {√}{{$\surd$}}1 {∑}{{$\textstyle\sum$}}1 {ᶠ}{{$^{\mathrm f}$}}1
-    {²}{{$^2$}}1 {⁻}{{$^{-}$}}1 {¹}{{$^1$}}1,
+    {²}{{$^2$}}1 {⁻}{{$^{-}$}}1 {¹}{{$^1$}}1 {¬}{{$\neg$}}1,
 }
 
 \title{\realfp: Fast, Kernel-Checked Interval Arithmetic\\ for Lean~4 and Mathlib}
 \author{Roger Schlafly\thanks{E-mail: \href{mailto:roger@darkbuzz.com}{\texttt{roger@darkbuzz.com}}.
 ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}}.}}
-\date{December 2026}
+% TODO(author): affiliation is still missing from the author block (open since the first draft).
+% TODO(carried over, unverified claims kept unchanged from earlier updates; do not harden without evidence):
+%  - CoqInterval's use of primitive floats (Related work);
+%  - LeanCert's default trust is native (Related work);
+%  - FloatLib has no hardware directed-rounding path (checked at d24844f only);
+%  - the em8/four-body numbers are recorded from earlier runs, not re-run;
+%  - the roughly 740 CPU-hour estimate for kernel replay of the four-body certificates.
+\date{\textbf{Draft, post-v0.2.0}\\ Working text for the next release (unreleased work on \texttt{main}); December 2026}
 
 \emergencystretch=2em
 \begin{document}
@@ -97,7 +104,13 @@ polynomial inequalities, including bounds that are attained and goals on
 unbounded sets. A verified linear-algebra layer certifies linear systems,
 eigenvalues, singular values and least squares, with an optional GPU path
 and multithreaded CPU kernels for the trusted checks, a matrix exponential,
-and sparse CSR systems. Further tactics prove bounds on finite
+and sparse CSR systems. Unreleased work adds linear-programming
+certificates, exact (rational duals, kernel-checked) and floating-point
+(binary64 Neumaier--Shcherbina duals checked in interval arithmetic), with
+interval coefficients, batches and split trees for Flyspeck-style problems;
+multi-block semidefinite bounds and Gram-matrix sum-of-squares certificates;
+and mixed-integer, convex quadratic and conic, nonlinear-minimum and
+Lyapunov-stability certificates. Further tactics prove bounds on finite
 sums with up to $10^6$ terms by a pairwise-tree evaluation, and
 inequalities that hold for all sufficiently large $x$ or $n$ by
 half-line certificates; a Python package lets numerical search happen in
@@ -159,7 +172,8 @@ Both theorems are checked by the Lean kernel and depend only on
   by a compiled checker with a soundness proof over $\R$; it accepts
   elementary functions and first- and second-order Taylor-model leaves, and
   it proves 8-variable polynomial bounds needing $10^{10}$ nodes in about
-  ten minutes (\cref{sec:grid,sec:taylor}).
+  ten minutes (\cref{sec:grid,sec:taylor}); unreleased work speeds up
+  the closing step of large disjunction goals (\cref{sec:grid}).
 \item Exact rational sum-of-squares certificates for polynomial inequalities,
   found by an untrusted SDP tool and checked by \lean{decide +kernel}
   (\cref{sec:sos}).
@@ -170,6 +184,14 @@ Both theorems are checked by the Lean kernel and depend only on
   products; unreleased work on \lean{main} adds GPU paths for counting,
   singular values, nonsymmetric checks and least squares, a matrix
   exponential, and sparse CSR systems (\cref{sec:lin}).
+\item Linear-programming certificates: exact rational duals checked by the
+  kernel, and binary64 Neumaier--Shcherbina duals checked in outward-rounded
+  interval arithmetic for problems with up to $5\cdot10^5$ nonzeros, with infinite bounds,
+  point and ray certificates, interval coefficients, batches and
+  linear split trees (\cref{sec:lp}); multi-block semidefinite bounds and Gram-matrix
+  sum-of-squares certificates (\cref{sec:sos,sec:sdp}); and mixed-integer, convex
+  quadratic and conic, nonlinear-minimum and Lyapunov-stability certificates
+  (\cref{sec:opt}). These are unreleased.
 \item Finite sums with up to $10^6$ terms by a pairwise-tree evaluation
   with a proved soundness theorem, in the kernel or natively
   (\cref{sec:sums}).
@@ -185,7 +207,8 @@ Both theorems are checked by the Lean kernel and depend only on
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
 \end{itemize}
-This paper describes version~0.2.0, which adds to the earlier
+This draft describes version~0.2.0 and the unreleased work since it; the text of
+version~0.2.0 alone is \texttt{paper/realfp-v0.2.0.pdf} in the repository. Version~0.2.0 adds to the earlier
 releases (0.1.0, and 0.1.1 with the touching-point features and build
 portability) elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
@@ -193,7 +216,9 @@ linear algebra (including multithreaded CPU kernels for the trusted
 matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package.
 Subsequent unreleased work on the \lean{main} branch adds GPU paths for
 eigenvalue counting, singular values, nonsymmetric checks and least squares,
-a matrix exponential, and sparse CSR linear systems. The library is licensed under
+a matrix exponential, and sparse CSR linear systems, and the
+optimization certificates listed above
+(\cref{sec:lp,sec:sdp,sec:opt}). The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -452,7 +477,13 @@ The corollary is not a Lean theorem but a statement about what
 described in \cref{sec:assurance}. The opt-in grid module of
 \cref{sec:grid,sec:taylor} and the linear-algebra checks of \cref{sec:lin}
 always use native checking. Sum-of-squares certificates
-(\cref{sec:sos}) are kernel-checked by default.
+(\cref{sec:sos}) are kernel-checked by default. Of the newer certificate
+families, exact LP, SDP and MILP certificates, the nonlinear enclosures and the
+Lyapunov certificates are kernel-checked, whereas floating-point LP, SDP and MILP
+certificates, QP/SOCP certificates and Gram-matrix SOS certificates run under
+\lean{native\_decide}: their soundness theorems use the standard axioms, but each
+application adds the compiler-trust axiom and trusts the compiled checker
+(\cref{sec:lp,sec:sdp,sec:opt,sec:sos}).
 
 The other certificate families have soundness theorems of the same shape.
 We list the mathematical content.
@@ -969,6 +1000,27 @@ certificates for those rows would take months (an extrapolation). Most of
 the gain comes from plain bisection with a compiled multithreaded checker;
 the GPU makes the search another 5--12$\times$ faster.
 
+\paragraph{Faster closing of disjunctions.}\label{par:closedisj}
+% Source: docs/N6Prep.md (item 6 analysis), commit 619a069, CHANGELOG Unreleased.
+After the compiled checker accepts a certificate for a disjunction goal, Lean
+must still show that each disjunct equals the denotation of its reified atom
+(\lean{denoteSimp}, used by \lean{closeDisj}). The two sides differ only in how
+rational literals are written, for example \lean{1 / 5} against \lean{↑(1 / 5)}, but
+\lean{push\_cast; done} did not close them, so \lean{ring\_nf} ran on every disjunct.
+In the documentation's analysis of a larger pair-of-spherical-triangles example this step
+dominated the Lean time, whatever the certificate: with the earlier, smaller atoms \lean{ring\_nf}
+took 260\,s of a 456\,s run, and with the larger atoms of the corrected overlap test the Lean
+check grew from 7.6\,min to more than 50\,min (one run was killed by the operating
+system's memory limit after 67\,min), although the search (22.3\,s to 24.5\,s) and the compiled
+check (under 1\,s) were barely affected. The fix tries \lean{push\_cast; with\_reducible rfl}
+first and falls back to \lean{ring\_nf}. The larger example then takes 279\,s from the
+goal to the theorem (tool search and check; 230\,s with the certificate given), and the earlier one
+119\,s with the certificate given. The axioms are unchanged: the standard ones plus
+\lean{native\_decide}.
+% TODO(check): figures are from docs/N6Prep.md (item 6) on the box; "7.6 min" is the whole-file time of the smaller-atom
+% example, and 456 s / 260 s are quoted from the same note. Not re-run for this draft.
+% TODO(check): "pair of spherical triangles" example is not committed (450 kB generated by gen_sphtri.py pair).
+
 \paragraph{Elementary functions.} The checker evaluates every node with
 \realfp{}'s existing interval functions, whose enclosure theorems are
 unchanged; there are no new axioms. In C, $\exp$, $\log$ and $\arctan$ use
@@ -990,10 +1042,17 @@ $\sum_i\sin x_i-5\sin((\sum_i x_i)/5)\le1/16$ on $[0,3]^5$
 143\,s on GPU fp64 and 599\,s on 20 CPU threads; SIN5 at $1/32$
 ($8.7\cdot10^9$ nodes) takes 90\,s, 136\,s and 709\,s.
 
-\paragraph{Limitations of the module.} No strict inequalities (prove a
-slightly tighter $\le$), no kernel-only mode (the kernel checks about
-15 boxes per second), at most 16 variables and 4096 tape instructions
-(1024 in the tool), and little-endian hosts only. Registered extension
+\paragraph{Limitations of the module.} The kernel checks only about
+15 boxes per second, so very large certificates need native checking; unreleased work
+adds a kernel-checked mode for small trees (\lean{interval\_grid (kernel := true)},
+standard axioms only, no second-order leaves). The unreleased work also proves strict goals directly
+(with a margin of $2^{-1100}$, then \lean{linarith}). The documented limits
+are 32 variables and 256 disjuncts on the CPU (16 variables and 64 disjuncts on the GPU
+check, which falls back to the CPU) and 65{,}536 tape instructions (4096 at version~0.2.0);
+only little-endian hosts are supported.
+% TODO(check): limits restated from CHANGELOG Unreleased (N=6 preparation, Flyspeck round 2); v0.2.0 text said
+% 16 variables, 4096 tape instructions (1024 in the tool) and no strict inequalities. The tool's tape limit after
+% the change (was 1024) is not stated in the changelog; verify before release. Registered extension
 functions are not supported. It was tested on Linux x86-64 (CPU) and
 aarch64 (CPU and CUDA, on the GB10 only); macOS, Windows and other GPUs
 are untested.
@@ -1117,6 +1176,318 @@ polynomials only; not every nonnegative polynomial has a certificate at the
 tool's default degree; kernel checking grows quickly beyond about 20 basis
 monomials per block (a dense 6-variable degree-4 identity takes about
 $16$\,s in the kernel and $0.2$\,s native).
+
+
+\paragraph{Gram certificates and lower bounds.}\label{par:gram}
+% Source: docs/SOS.md ("Gram certificates", "Lower bounds"), CHANGELOG Unreleased (wip-sos, f360332).
+For large Gram matrices the exact $LDL^{\mathsf T}$ factorisation makes the
+rationals, and the certificate, blow up, and kernel checking becomes slow.
+A \emph{Gram certificate} (\lean{realfp-sos-gram 1}) keeps the matrix instead:
+a block stands for $\sigma_K=b^{\mathsf T}Qb$ with explicit rational $Q$ and
+an explicit polynomial basis $b$. Lean checks the identity
+$q\cdot p=\varepsilon+\sum_K g_K\sigma_K$ exactly over $\Q$, as before, and
+that every $Q$ is positive definite: $Q$ is exactly symmetric and its
+outward-rounded binary64 enclosure passes the interval Cholesky test of
+\cref{sec:lin} (\lean{RealFP.Mat.posDef\_of\_isPD}). Both parts run under
+\lean{native\_decide}, with the certificate passed as a string and parsed
+inside the check. The soundness theorems (\lean{GramBlock.eval\_nonneg},
+\lean{GCert.nonneg\_text}, \lean{GCert.pos\_text}) use only the standard
+axioms; each application adds the \lean{native\_decide} axiom. The price is
+that $Q$ must be positive \emph{definite}, with some margin; the tool's
+facial reduction removes exact kernels, so attained bounds such as Motzkin's
+polynomial still work, but a hand-written singular $Q$ is rejected. It is
+selected by \lean{realfp\_sos (float := true)}. In the documentation's
+examples the Gram check takes 36\,ms for a univariate quartic lower bound,
+0.1\,s for a cubic bound on a box (11 blocks of size 3--6), 0.2\,s for Motzkin
+and for Hurwitz's six-variable AM--GM (40 blocks), and for a dense
+four-variable identity with 35 Gram blocks, 40\,ms and a 5.5\,kB certificate,
+against a 44\,kB exact certificate that takes 0.5\,s under \lean{native\_decide}
+and runs out of heartbeats under \lean{decide +kernel}.
+The same tool can also \emph{search for the bound}: with \lean{--lower} it
+maximises $\gamma$ such that $p-\gamma$ has a certificate, rounds $\gamma$
+down to a short decimal, and Lean proves $\gamma\le p$ (\lean{realfp.SOS.lower\_bound}
+from Python). The result is the SOS bound of the chosen degree, which can be
+below the true minimum.
+
+\section{Linear-programming certificates}\label{sec:lp}
+% Source: docs/LP.md on main (exact, float, lp2); the "Interval data, batches and
+% split trees" part is docs/LP.md on origin/wip-kepler (68255e7), not yet on main.
+
+Linear programs fit the search/check split exactly. An untrusted solver
+(HiGHS through \texttt{scipy}, or a built-in exact or floating-point simplex
+using only the Python standard library) returns dual multipliers $y$; Lean
+checks, by weak duality or Farkas' lemma, that the multipliers prove the
+bound or the infeasibility. The tactic \lean{realfp\_lp}, with the checkers
+in a Mathlib-free module and the soundness proofs in \lean{RealFPMathlib/LP},
+accepts goals about a problem $D$ with box bounds
+$\ell\le x\le u$, rows $a_i\!\cdot\!x\le b_i$ (or $=b_i$) and objective $c\!\cdot\!x$,
+or ordinary linear hypotheses over real variables in the local context.
+
+\paragraph{Exact certificates.} For rows $a_i\!\cdot\!x\le b_i$ and a goal
+$c\!\cdot\!x\le v$, a certificate is one rational multiplier $y_i$ per row,
+$y_i\ge0$ on inequality rows and of either sign on equations, with
+$\sum_i y_ia_i=c$ and $\sum_iy_ib_i\le v$ (weak duality), or with
+$\sum_i y_ia_i=0$ and $\sum_iy_ib_i<0$ (Farkas: the hypotheses are
+contradictory). Then at every feasible point $c\!\cdot\!x=\sum_iy_i(a_i\!\cdot\!x)\le\sum_iy_ib_i\le v$.
+The check is linear in the number of nonzeros, run by \lean{decide +kernel},
+so the theorem depends on the standard axioms only. For a random $50\times50$
+packing LP at its exact optimum the kernel check takes about 2\,s in matrix
+form and 0.9\,s through the tactic with 100 hypotheses, where Mathlib's
+\lean{linarith} needs about 14\,s; a $100\times100$ instance takes about 6\,s,
+and the exact search itself dominates beyond a few hundred rows (\cref{tab:lp}).
+
+\paragraph{Floating-point duals.} For large problems the multipliers are an
+approximate binary64 dual vector $y$ from a floating-point solver, with
+$y_i\ge0$ on inequality rows. With $r=c-A^{\mathsf T}y$, every feasible
+$x$ in the box satisfies the bound of Neumaier and
+Shcherbina~\cite{neumaiershcherbina2004},
+\[
+  c\!\cdot\!x\;=\;\sum_i y_i(a_i\!\cdot\!x)+r\!\cdot\!x\;\le\;\sum_i y_ib_i+\sum_j\max(r_j\ell_j,\,r_ju_j),
+\]
+and the right side is evaluated in \realfp{}'s outward-rounded
+\lean{Interval64} arithmetic, so rounding errors in $y$, in $r$ and in the sums
+only loosen the bound a little (about $10^{-10}$ relative on the examples
+in the documentation). With $c=0$ and a negative bound the same check proves infeasibility.
+Rigorous LP bounds of this kind are classical~\cite{neumaiershcherbina2004,jansson2004}; the
+point here is that the check is a verified Lean function. A
+certificate (\lean{realfp-lpf-cert 1}) is the vector $y$ as 16-digit hexadecimal bit
+patterns, so no decimal round trip occurs. The soundness theorems
+(\lean{RealFP.LP.F.le\_of\_check}, \lean{lt\_of\_checkLt}, \lean{ge\_of\_checkGe},
+\lean{infeasible\_of\_checkInf}) use the standard axioms only; the check
+itself is run by \lean{native\_decide}, so, as for the grid and
+linear-algebra certificates, each application trusts the compiled checker
+and the C interval kernels (\cref{cor:trust}). Coefficients that are exact binary64 numbers
+become point intervals and the others are rounded outward; the check costs about
+2\,$\mu$s per nonzero. The data are exact rationals
+(\lean{realfp-lp-data 1}), so the statement is about the real LP, not about its
+floating-point image.
+
+\begin{lstlisting}
+def big : RatLP := parse (include_str "big.lp")
+theorem big_max : ∀ x, big.inBox x → big.feasible x → big.objVal x ≤ 403.6159471681 := by
+  realfp_lp (cert := "big.cert")   -- runs the tool once and stores the certificate
+\end{lstlisting}
+
+\begin{table}[t]
+\centering
+\caption{Float LP certificates for random packing LPs
+(\texttt{randomLP k k dens 5}, box $[0,10]$), from \texttt{docs/LP.md}: x86-64, Lean \lean{v4.36.0}.
+``Check'' is the compiled checker alone (the tactic adds about 0.13\,s of data evaluation and
+\lean{native\_decide} overhead at $500\times500$). The exact columns are the earlier
+rational certificates (search by the exact simplex, check by \lean{decide +kernel}).}
+\label{tab:lp}
+\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+LP & nonzeros & search (HiGHS) & float check & exact search & exact kernel check\\
+\midrule
+$100\times100$ & 995 & 0.4\,s & 3\,ms & 10\,s & 6.6\,s\\
+$200\times200$ & 3\,949 & 0.4\,s & 9\,ms & 435\,s & 55\,s\\
+$500\times500$ & 24\,628 & 0.5\,s & 51\,ms & none in 20\,min & ---\\
+$1000\times1000$ & 100\,735 & 0.9\,s & 0.21\,s & --- & ---\\
+$2000\times2000$ & 200\,015 & 2.5\,s & 0.37\,s & --- & ---\\
+$5000\times5000$ & 500\,559 & 25\,s & 1.0\,s & --- & ---\\
+\bottomrule
+\end{tabular}
+\end{table}
+% TODO(check): "none in 20 min" is the documented stop of the exact simplex at 500x500 (docs/LP.md, Phase 2 table).
+
+\paragraph{Infinite bounds, points, rays and enclosures.} Variables may be
+free or one-sided: the float check then also tests the sign condition on the
+reduced cost $r_j$ of such a variable (it must vanish for a free one), which is exactly
+what keeps the bound finite. Two more certificate kinds are exact rational data checked by
+\lean{decide +kernel} (or \lean{native\_decide} for large data): a feasible \emph{point}
+proves $\exists x,\ D.\mathrm{inBox}\,x\wedge D.\mathrm{feasible}\,x$, optionally with
+$v\le D.\mathrm{objVal}\,x$, and a \emph{ray} $d$ with $Ad\le0$, $c\!\cdot\!d>0$ and the
+sign conditions at the finite bounds proves that the objective is unbounded. A point and a dual
+certificate together prove $D.\mathrm{optVal}\in[a,b]$, an enclosure of the optimum.
+\lean{realfp\_lp} also closes $\exists x_1\dots x_k:\R,\ P$ for a conjunction $P$
+of linear (in)equalities by supplying a rational point and checking $P$ with \lean{norm\_num}.
+On \lean{randomLP 1000 1000 10 7} with every upper bound removed, the documentation
+reports a dual bound in 1.5\,s of search and 0.8\,s of \lean{native\_decide}, and an
+optimum enclosure in 3.4\,s plus 0.9\,s.
+% TODO(check): the lp2 timings are from docs/LP.md ("Timings (box, this machine, HiGHS)"); not re-run.
+
+\subsection{Interval data, batches and split trees}\label{sec:lpkepler}
+% Source: origin/wip-kepler 68255e7 (docs/LP.md, CHANGELOG Unreleased); this work was
+% done for the Flyspeck/Kepler linear programs. TODO(update): reword "branch" once merged to main. Status 2026-12-11 13:13 PST: merged locally as febdc7d
+% (local main), but origin/main is still 8d223dd, so the wording stays "development branch" until febdc7d is pushed.
+Three extensions, developed for the linear programs of the Flyspeck proof of the
+Kepler conjecture~\cite{flyspeck}, are on the development branch
+\lean{wip-kepler} at the time of writing; they handle infeasibility
+certificates on box-bounded problems, and the existing certificate format
+is unchanged.
+
+\paragraph{Interval coefficients.} Any number in a \lean{row}, \lean{eq}, or
+\lean{box} line may be an interval \lean{[lo,hi]}. The theorem
+\lean{IntLP.not\_exists\_of\_checkInf} then says that, for \emph{all} real data
+$a_{ik}\in[\underline a_{ik},\overline a_{ik}]$, $b_i\in[\underline b_i,\overline b_i]$,
+no point of the box satisfies the rows. The check is the Neumaier--Shcherbina bound
+with interval coefficients: it evaluates $y^{\mathsf T}A$ as an interval
+and requires $\sup(y^{\mathsf T}b)-\inf_{x\in\text{box}}(y^{\mathsf T}A)x<0$,
+as in Jansson's treatment of LPs whose data vary between bounds~\cite{jansson2004}. One certificate for the midpoint problem usually covers a narrow
+enclosure: a tool widens every decimal by a relative amount, and the documentation's example checks
+a 20-row LP widened by $10^{-12}$ with the point LP's certificate. A coefficient such as $\pi$
+is handled by instantiating $a$ with a rational enclosure and proving the enclosure with \lean{realfp}.
+
+\paragraph{Batches.} Concatenated data files and certificates are checked by one
+\lean{native\_decide} (\lean{checkInfAll}), with soundness for every member, and
+chunks combine with \lean{forall\_mem\_append}. A failing batch names the first
+failing LP. On Flyspeck-style leaves (about 1575 rows and 4700 nonzeros) the
+documentation reports that five leaves in one batch theorem take 0.34--0.47\,s of
+\lean{native\_decide}, and that a leaf costs about 16\,ms to parse and
+51\,ms to check, of which about 42\,ms converts rational coefficients to intervals.
+The documentation concludes that the roughly 0.16\,s per leaf of the external check
+reported below is check work rather than elaboration overhead, and that a batch saves only
+per-theorem fixed costs.
+
+\paragraph{Split trees.} A tree splits on a linear form, $a\!\cdot\!x\le t\mid a\!\cdot\!x\ge t$, and
+every leaf carries a Farkas vector for the LP extended by the rows of its path
+(\lean{realfp-lpt-cert 1}; \lean{checkTree}, \lean{not\_exists\_of\_checkTree}). The tool
+can bisect the widest variable automatically until each leaf has a certificate.
+Only linear splits are supported. For a plain LP a tree never proves more than one Farkas
+vector would, by LP duality, but it mirrors a case analysis and keeps each leaf's certificate small.
+
+\paragraph{Bounds and Python.} \lean{realfp\_lp (bound := true)} logs the bound that the checker
+accepted, for single, interval, batch and tree goals. In Python,
+\lean{realfp.lp} (also \texttt{lp/realfp\_lp.py}) reads interval data and concatenated
+files, computes a Farkas vector in process, checks the bound,
+accepts a caller's own dual vector (cleaned to binary64 with the sign conditions) and falls
+back to the solver, and writes single or batch certificates; a command-line
+\lean{--batch} mode does the same for many files in one process.
+\emph{Limitations:} interval data, batches and trees are for infeasibility on finite boxes
+only; interval coefficients are positional; there are no case nodes other than linear splits,
+and no MILP or nonlinear leaves.
+
+\paragraph{An external check.}\label{par:flyspeckcheck}
+A user working on the Flyspeck/Kepler linear programs (not the author) has reported
+a check of this kind with \realfp{}: 42{,}501 infeasibility certificates, covering
+19{,}715 tame graphs, were all accepted by Lean. The certificates were checked in
+214 Lean files of up to 200 leaves each, 10 files at a time; the Lean check took
+11\,min 24\,s elapsed, with a summed wall time of 6{,}631\,s (about 0.16\,s per leaf)
+and a CPU time of 8{,}190\,s. The certificate search with HiGHS took about 13\,min
+elapsed. According to the report the run used \realfp{} commit \texttt{95ae5a2}, before
+the features of \cref{sec:lpkepler}, which that report requests. We did not run, and
+have not reproduced, this computation; the figures are the user's report, which is a
+private communication.
+% TODO(verify): citable source for these figures. They come from the requester's file (kept privately as
+% /workspace/realfp-notes/kepler/request.txt), a private communication; there is no public log or issue.
+% Get a citable source (or the user's permission and name) or soften before release.
+% Timings as reported there: Lean check 11 min 24 s elapsed, summed wall 6,631 s (about 0.16 s per leaf),
+% CPU 8,190 s; 200 leaves per Lean file, 214 files, 10 files at a time; certificate search (HiGHS)
+% about 13 min elapsed, 18 processes. 6,631 / 42,501 = 0.156 s.
+% TODO(verify): "commit 95ae5a2" is as stated in that file; confirm before release.
+
+\section{Semidefinite programs}\label{sec:sdp}
+% Source: docs/SDP.md on main (single block, multi-block), CHANGELOG Unreleased (wip-sos 924b51f).
+
+The same pattern gives rigorous bounds for semidefinite programs. For
+$\max\langle C,X\rangle$ subject to $\langle A_i,X\rangle\le b_i$ (or $=b_i$) and
+$X\succeq0$, an untrusted solver (cvxpy with Clarabel~\cite{clarabel}) returns a dual vector $y$.
+With the slack $Z=\sum_iy_iA_i-C$, Lean checks that $Z-\lambda I\succ0$ for some
+$\lambda$ (interval Cholesky for the float checker, exact $LDL^{\mathsf T}$ over $\Q$
+for small problems), and that exact multipliers $\mu$ with $\sum_i\mu_iA_i=I$ and
+$\mu_i\ge0$ on inequality rows bound the trace, $\operatorname{tr}X\le T=\sum_i\mu_ib_i$. For every
+feasible $X\succeq0$ then
+\[
+  \langle C,X\rangle\;=\;\sum_iy_i\langle A_i,X\rangle-\langle Z,X\rangle\;\le\;b^{\mathsf T}y+\max(0,-\lambda)\,T .
+\]
+The tactic is \lean{realfp\_sdp}; the exact checker runs under
+\lean{decide +kernel} and the float checker under \lean{native\_decide}, with soundness theorems
+in the standard axioms. The documentation reports, for example, the max-cut relaxation of the
+5-cycle with bound $4.5226$ (optimum $4.52254$), checked exactly in 0.67\,s and in floats in
+4\,ms, and a random 100-vertex max-cut relaxation checked in floats in 0.93\,s,
+while the search with cvxpy takes 16\,s.
+% Numbers from docs/SDP.md (check only; "data" evaluation, 1.7 s for cut100, is not included).
+% The displayed inequality is derived here from the weak-duality argument in docs/LP.md notes (wip-lp progress, Phase 3
+% plan) and the SDP.md description; TODO(check): compare with SDP/Basic.lean objVal_le_core / trace_le_of_muOk before release.
+
+\paragraph{Multi-block problems.} Many SDPs have several matrix variables
+$X_0\succeq0,\dots,X_{B-1}\succeq0$ (a $1\times1$ block is a nonnegative scalar,
+i.e.\ an LP variable). The certificate is the single-block one, with one $\lambda$
+for all blocks, and the check runs \emph{block by block}: $Z_k-\lambda I\succ0$
+for every $k$, so the cost is $\sum_kn_k^3$ rather than $(\sum_kn_k)^3$.
+\lean{RatBSDP} holds the data, and the theorems of \lean{SDP/Block.lean}
+(\lean{le\_of\_checkBF}, \lean{not\_exists\_of\_checkBFInf}, and the exact
+\lean{checkBQ} versions) are proved from the single-block facts, with the standard axioms.
+\Cref{tab:sdpblock} shows the effect: twenty random max-cut relaxations
+as twenty blocks of size 12 are checked in 0.53\,s, against 13.8\,s for the same
+data as one $240\times240$ block. Three copies of the 5-cycle relaxation as an exact
+\lean{decide +kernel} check take 2.6\,s. The search tool now builds each block's slack
+from a sparse matrix and states the PSD constraint directly; before this, $n=240$ ran out of memory.
+It solves the 20-block problem in about 1.3\,s and the one-block form in about 3\,s.
+
+\begin{table}[t]
+\centering
+\caption{Multi-block SDP checks (\texttt{Examples/SDPBlock.lean}, \texttt{docs/SDP.md}; check time only).}
+\label{tab:sdpblock}
+\small
+\begin{tabular}{@{}lllll@{}}
+\toprule
+example & blocks & bound & checker & check\\
+\midrule
+$3\times$ max-cut of $C_5$ & 5, 5, 5 & $\le13.568$ (optimum $13.5676$) & exact, kernel & 2.6\,s\\
+20 random max-cuts & $20\times12$ & $\le422.4$ & float & 0.53\,s\\
+the same as one block & 240 & $\le422.4$ & float & 13.8\,s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Polynomial bounds are the special case handled by \cref{sec:sos}; there the Gram
+matrix is the SDP variable and the certificate is an exact or Gram identity.
+
+\section{Further optimization certificates}\label{sec:opt}
+% Source: docs/Optimization.md on main (wip-opt merged as bd6d3a5), CHANGELOG Unreleased.
+
+Four more families follow the same pattern: an untrusted solver or search
+produces a certificate and Lean checks it, so a wrong or stale certificate makes
+the proof fail and cannot produce a false theorem.
+
+\paragraph{Mixed-integer LP.} \lean{RatMILP} is a \lean{RatLP} plus a set of integer
+variables, with semantics \lean{optVal} ($\sup$ of the objective over integral feasible points)
+and \lean{minVal}. A certificate (\lean{realfp-milp-cert 1}) is a branch-and-bound tree
+with splits $x_j\le k\mid x_j\ge k+1$, whose leaves are
+Neumaier--Shcherbina bounds (binary64 duals with interval residuals, checked by
+\lean{native\_decide}, or exact rational duals checked by \lean{decide +kernel}) or Farkas
+certificates for infeasible sub-boxes, plus an optional integral incumbent. With an integral objective
+a leaf closes once its bound is below the incumbent plus one, so the theorem is the exact
+\lean{optVal = v}. The tool is a branch-and-bound search on HiGHS. The documented examples
+(knapsack with 10, 30 and 60 items, set cover, facility location, a parity infeasibility)
+check in well under a second for knapsack with 30 items (513 nodes) and 60 items (425 nodes);
+the exact mode is meant for small trees.
+
+\paragraph{Convex QP and SOCP.} \lean{RatQP} minimises $\tfrac12x^{\mathsf T}Px+q\!\cdot\!x$ subject to
+the LP part and second-order cones $\|A_kx+b_k\|_2\le c_k\!\cdot\!x+d_k$. The certificate
+(\lean{realfp-qp-cert 1}) comes from Clarabel's duals: row multipliers, a centre, cone multipliers
+$(t_k,u_k)$ with $\|u_k\|\le t_k$ checked exactly in $\Q$, and a curvature bound on the
+support of $P$ proved by interval Cholesky. Lean verifies a weak-duality lower bound in interval arithmetic
+(soundness in \lean{QP/Basic.lean}, standard axioms; the check runs by \lean{native\_decide}), and
+an optional rational feasible point gives the upper end of an enclosure of the minimum. Documented timings:
+a 150-variable box QP checks in 0.2\,s, a 400-variable one in about 0.9\,s, and a dense
+100-asset portfolio in about 1\,s; enclosures are typically $10^{-6}$ to $10^{-8}$ relative because the duals are
+binary64. The objective must be convex.
+
+\paragraph{Nonlinear minima.} For a function $f$ on a box $B$,
+\lean{RealFP.NL.sInf\_image\_mem\_Icc\_of} proves
+$\inf f(B)\in[\ell,h]$ (or $\sup$) from an \emph{inner side} $\forall x\in B,\ \ell\le f(x)$,
+proved by \lean{realfp} or, for polynomials, by an SOS certificate under the box constraints,
+and an \emph{outer side}, a witness $x\in B$ with $f(x)\le h$, also proved by \lean{realfp}.
+\lean{realfp.enclose\_min} and \lean{enclose\_max} in Python obtain the bounds from the untrusted
+\lean{\#realfp\_min} estimate rounded outward to a chosen number of digits. The statements are
+Mathlib's \lean{sInf} and \lean{sSup} of an image, so they are theorems about the real minimum.
+Documented end-to-end times are 25--70\,s for the 1-D, 2-D and SOS examples (mostly the estimate), about 20\,s for
+the example file, and 3.5\,min for a three-variable example with $\sin$, because the kernel-checked inner side
+dominates; the documentation recommends \lean{trust := native} or the grid tools beyond about three variables.
+
+\paragraph{Lyapunov and Stein stability.} Two theorems, with standard axioms, hold for every real
+$n\times n$ matrix $A$: if $P\succ0$ and $-(A^{\mathsf T}P+PA)\succ0$ then every complex eigenvalue
+of $A$ has negative real part (\lean{RealFP.Lyap.hurwitz\_of\_lyapunov}), and if $P\succ0$ and
+$P-A^{\mathsf T}PA\succ0$ then every eigenvalue has modulus below $1$ (\lean{schur\_of\_stein}).
+The Python function \lean{realfp.lyapunov} finds $P$ with a scipy solver, rounds it to rationals, and
+Lean proves the two definiteness conditions with \lean{pos\_def} (exact congruence, kernel) and the identity
+for the second matrix over $\Q$. Documented end-to-end times in the kernel are 5--8\,s for $2\times2$
+and $3\times3$ matrices, 17\,s for $6\times6$ and 70\,s for $10\times10$. Only strict
+stability is covered. A marginally stable matrix has no certificate.
 
 \section{Verified linear algebra}\label{sec:lin}
 
@@ -1519,10 +1890,23 @@ use \lean{native\_decide} and are labelled \lean{trust == "native"}, whereas
 \lean{pos\_def} and the bound, sum and eventual tactics are
 kernel-checked by default.
 
-\paragraph{Evidence and status.} The package has 93 tests: 69 offline tests
+\paragraph{Optimization wrappers (unreleased).} The development version adds
+\lean{LP}, \lean{SDP}, \lean{BlockSDP}, \lean{MILP} and \lean{QP} classes that find a
+certificate with the untrusted solver, re-check it in Python and have Lean prove it
+(\lean{certificate}, \lean{verify}, \lean{prove}); \lean{SOS} and \lean{sos\_lower\_bound};
+\lean{enclose\_min} and \lean{enclose\_max}; \lean{lyapunov}; and command-line
+sub-commands for them (\cref{sec:lp,sec:sdp,sec:opt}). The development branch for the
+Kepler/Flyspeck work adds an in-process LP interface (\lean{read\_data}, \lean{farkas}, \lean{check\_inf},
+\lean{batch\_inf}, \lean{write\_certs}), described in \cref{sec:lpkepler}.
+
+\paragraph{Evidence and status.} At version~0.2.0 the package had 93 tests: 69 offline tests
 (translator, exact decimal literals, judging of spoofed or missing axioms, scaffold
 consistency, pre-checks) that need no Lean, and 24 that run Lean.
-On the release branch all 93 passed in 279\,s (with scipy and cvxpy installed). Two example scripts timed on
+On the release branch all 93 passed in 279\,s (with scipy and cvxpy installed).
+The suite has since grown with the optimization wrappers; the project's notes record
+213 passed and 1 skipped on the Kepler development branch on 11~December 2026.
+% TODO(check): 213 passed/1 skipped is from /workspace/realfp-notes/kepler/progress.md (wip-kepler 12:20 PST Dec 11);
+% the 93-test figure and its 279 s timing are v0.2.0 only. Re-count when the release is cut. Two example scripts timed on
 2~December 2026 are the finite-sum script (21.6\,s, of which a
 100-term harmonic sum takes 7.4\,s and the Basel bound 9.3\,s in the
 kernel, and a $10^5$-term sum 4.7\,s natively) and the eventual-bounds
@@ -1548,9 +1932,14 @@ layer includes an audit module that enumerates every declaration in the
 axiom other than \lean{propext}, \lean{Classical.choice} and
 \lean{Quot.sound}; \lean{sorryAx} is never allowed. Only theorems in the
 \lean{RealFP.Demo} and \lean{RealFP.Examples} namespaces may use
-\lean{native\_decide}, and the audit counts them. At the time of writing the
-full audit covers 2861 theorems; a script performs the same check for the
-Mathlib-free core.
+\lean{native\_decide}, and the audit counts them. At version~0.2.0 the
+full audit covered 2861 theorems; on the development branch it covers 4355
+(291 of them using \lean{native\_decide}, all in the Demo and Examples namespaces) as of
+11~December 2026. A script performs the same check for the
+Mathlib-free core, where the corresponding audit covers 3807 theorems (120 using
+\lean{native\_decide}).
+% TODO(check): counts from /workspace/realfp-notes/kepler/progress.md (wip-kepler 68255e7 final build, Dec 11);
+% main without that branch is smaller (opt: 4272/3724 at bd6d3a5). Re-read after the merge.
 
 \paragraph{Differential testing.} The C runtime is a trust assumption only
 in native mode, but it is tested heavily because the search depends on it
@@ -1574,11 +1963,13 @@ differential test ($2\cdot10^5$ cases) and the core axiom audit; on
 \lean{windows-latest}, where pure is the default, it builds the core and
 runs a $10^5$-case differential test.
 
-\paragraph{Size.} The library consists of about 69{,}000 lines of Lean in
+\paragraph{Size.} At version~0.2.0 the library consisted of about 69{,}000 lines of Lean in
 280 files (the core, proofs, Mathlib layer, tests and examples, but not
 \texttt{experimental/}) and about 5{,}700 lines of C and CUDA, plus the
 unmodified CORE-MATH sources, counting the opt-in modules of
-\cref{sec:grid,sec:taylor,sec:sos,sec:lin}.
+\cref{sec:grid,sec:taylor,sec:sos,sec:lin}. The unreleased optimization modules
+(\cref{sec:lp,sec:sdp,sec:opt}) are not included in these counts.
+% TODO(recount): lines of Lean/C for the draft (the new LP/SDP/MILP/QP/NL/Lyapunov/SOS-Gram modules are not counted).
 
 \section{Related work}\label{sec:related}
 
@@ -1650,6 +2041,17 @@ through FFI) and by \texttt{sostactic}. \realfp{}'s checker is a small
 self-contained rational identity, its search tool is a separate Python
 program, and certificates are plain text that can be committed.
 
+\paragraph{Linear and semidefinite programming.} Rigorous bounds on LP
+optima from approximate duals by directed rounding and interval arithmetic are due to
+Neumaier and Shcherbina~\cite{neumaiershcherbina2004} and, with interval data and
+finite box bounds, to Jansson~\cite{jansson2004}; \realfp{} implements the bound as a verified
+Lean checker, so that it becomes a theorem about real feasible points rather than an
+output of a program. The Flyspeck proof~\cite{flyspeck} included formal verification of large
+families of linear programs; we have not compared \realfp{} with that verification, or with
+Mathlib's \lean{linarith} beyond the timings quoted in \cref{sec:lp}.
+% TODO(check): the Flyspeck sentence is deliberately generic. Cite the specific Flyspeck LP-verification paper(s)
+% (Solovyev; Obua/Nipkow) once their bibliographic details are checked; do not claim more here.
+
 \paragraph{Other Lean work.} Irving's \lean{interval}
 library~\cite{irvinginterval} provides conservative interval arithmetic in
 Lean~4 on a software 64+64-bit floating-point type, with proofs of
@@ -1712,6 +2114,17 @@ repository.
   binary64 enclosures, and eventual bounds cannot prove goals that are tight at
   infinity, such as $\arctan x\le\pi/2$ or $(1+1/n)^n\le e$
   (\cref{sec:sums,sec:eventual}).
+\item \emph{Optimization certificates.} All are unreleased. Float LP, SDP, MILP and QP/SOCP checks run
+  under \lean{native\_decide}, and their bounds are slightly loose (about $10^{-10}$
+  relative for LPs, $10^{-6}$ to $10^{-8}$ for QPs) because the duals are binary64. LP
+  bounds need a finite box, or one-sided or free variables with the sign conditions of \cref{sec:lp}; derived
+  bounds are not computed. Interval data, batches and split trees are for infeasibility on finite
+  boxes only, with positional coefficients and linear splits only, and are on a development
+  branch. The built-in float simplex is slow beyond a few hundred rows (42\,s at
+  $500\times500$), so HiGHS is needed for large problems. Multi-block SDP checks cost $\sum_kn_k^3$, but the search for a single-block problem builds a
+  dense $n\times n$ variable (16\,s at $n=100$); nonlinear enclosures are for boxes only and are slow in the
+  kernel beyond about three variables; Lyapunov certificates cover strict stability only.
+  The Python optimization wrappers are unreleased.
 \item \emph{Python.} The PyPI package is the released version only, its scaffold pins the
   release \lean{v0.2.0}, and its Lean-backed functions have not been run on
   native Windows (\cref{sec:python}).
@@ -1738,8 +2151,15 @@ to its lakefile and using the same Lean and Mathlib versions
 (\lean{v4.36.0}). The pin is the latest release (\lean{v0.2.0}), which includes the work
 listed in the introduction through the Python package. The GPU counting
 and singular-value paths, the matrix exponential and the sparse CSR layer
-of \cref{sec:lin} are on \lean{main} and unreleased, so a project that
-wants them must pin a commit of \lean{main} instead. The repository contains a tutorial in which every snippet
+of \cref{sec:lin}, the optimization certificates of
+\cref{sec:lp,sec:sdp,sec:opt}, Gram-matrix SOS certificates and the faster
+\lean{interval\_grid} closing step are on \lean{main} and unreleased, so a project that
+wants them must pin a commit of \lean{main} instead. The interval-data, batch and split-tree
+LP features of \cref{sec:lpkepler} are on the \lean{wip-kepler} branch at the time of writing.
+% TODO(update): once wip-kepler (68255e7) is merged to main, say "on main"; when the next release is tagged
+% (possibly v0.3.0), update the pin, the version sentence in the introduction, the title block, the Python
+% scaffold tag and the test counts. Not tagged here.
+The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in
 \cref{cor:trust}, the benchmark scripts and logs behind \cref{sec:bench},
 and a list of known limitations.
@@ -1753,7 +2173,8 @@ verified checker has to be trusted. The same split lets a GPU do the search
 for certificates with billions of boxes, while Lean re-checks them; lets an
 SDP solver propose a sum-of-squares identity that the kernel checks; and
 lets an approximate linear solver or eigensolver be turned into a theorem
-about every matrix in a box; and lets a Python script do the search while
+about every matrix in a box; lets an LP, SDP or QP solver's dual vector be turned into a
+theorem about every feasible point; and lets a Python script do the search while
 only Lean's verdict counts. For a mathematician with a numerical
 lemma inside a formal proof, the result is a tactic that is usually one
 line, usually takes seconds, and produces a theorem with the same axioms as
