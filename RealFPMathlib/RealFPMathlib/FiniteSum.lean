@@ -210,7 +210,7 @@ def Vals : List ℝ → List SumSpec → Prop
 theorem sumsI_mem : ∀ {xs : List ℝ} {ss : List SumSpec}, Vals xs ss →
     List.Forall₂ (fun x X => x ∈ X.toSet) xs (sumsI ss)
   | [], [], _ => List.Forall₂.nil
-  | x :: xs, s :: ss, h => List.Forall₂.cons (h.1 ▸ val_mem_encI s) (sumsI_mem h.2)
+  | _x :: _xs, s :: _ss, h => List.Forall₂.cons (h.1 ▸ val_mem_encI s) (sumsI_mem h.2)
   | [], _ :: _, h => absurd h id
   | _ :: _, [], h => absurd h id
 

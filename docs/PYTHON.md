@@ -141,7 +141,8 @@ job = p.submit("Long", source, ["T"]); job.wait()   # background run, output in 
 
 `Project` runs `lake lean <file> -- --json` with an argument list (no shell), so it behaves the same
 on Linux, macOS, WSL and native Windows. (`lake lean`, not `lake env lean`: the latter does not load
-the compiled realfp kernels in the C-backend build and `realfp` then cannot search.) `Session` is an
+any compiled realfp code in the C-backend build and `realfp` then cannot search; see
+[REFERENCE.md](REFERENCE.md#build-and-run) for plain `lean`.) `Session` is an
 alias. Generated files go to `<project>/RealfpGen/` (gitignore it). Set `Project(env={"IV64_BACKEND": "pure"})`
 or the environment variable to force the pure-Lean backend.
 
@@ -344,7 +345,9 @@ from realfp import lp as rlp
 d = rlp.read_data("leaf0.lp"); ds = rlp.read_data_many("leaves.lps")
 y = rlp.farkas(d); rlp.check_inf(d, y)          # checked bound; < 0 means Lean's check passes
 y, b = rlp.certify_inf(d, my_dual)              # caller's dual (clean_dual) if it works, else farkas
+y, b, info = rlp.certify_inf(d, my_dual, return_info=True)   # info.path: "user" | "farkas" | "farkas_fallback"
 ys, bs = rlp.batch_inf(ds, duals=my_duals)      # RealfpError names the first LP without one
+ys, bs, infos = rlp.batch_inf(ds, duals=my_duals, return_info=True); rlp.path_counts(infos)   # {"user": 97, "farkas_fallback": 3}
 rlp.write_certs("leaves.certs", ys, bs)         # for one batch theorem; write_cert for one LP
 rlp.read_certs("leaves.certs"); rlp.read_cert("leaf0.cert")
 

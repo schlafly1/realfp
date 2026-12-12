@@ -18,13 +18,13 @@ theorem addLe_row_lt {D : RatLP} {a : List (ℕ × ℚ)} {t : ℚ} {i : ℕ} (hi
   simp [Nat.ne_of_lt hi']
 
 theorem addLe_row_m (D : RatLP) (a : List (ℕ × ℚ)) (t : ℚ) : (D.addLe a t).row D.m = a := by
-  simp [RatLP.addLe, RatLP.row, RatLP.m, Array.getD_eq_getD_getElem?, Array.getElem?_push]
+  simp [RatLP.addLe, RatLP.row, RatLP.m, Array.getD_eq_getD_getElem?]
 
 theorem addLe_b_lt {D : RatLP} {a : List (ℕ × ℚ)} {t : ℚ} {i : ℕ} (hi : i < D.m) :
     (D.addLe a t).b i = D.b i := by
   simp only [RatLP.addLe, RatLP.b, Array.getD_eq_getD_getElem?, Array.getElem?_push,
     Array.size_ofFn]
-  simp [Nat.ne_of_lt hi, Array.getElem?_ofFn, hi, RatLP.b, Array.getD_eq_getD_getElem?]
+  simp [Nat.ne_of_lt hi, hi]
 
 theorem addLe_b_m (D : RatLP) (a : List (ℕ × ℚ)) (t : ℚ) : (D.addLe a t).b D.m = t := by
   simp only [RatLP.addLe, RatLP.b, Array.getD_eq_getD_getElem?, Array.getElem?_push,
@@ -35,7 +35,7 @@ theorem addLe_eq_lt {D : RatLP} {a : List (ℕ × ℚ)} {t : ℚ} {i : ℕ} (hi 
     (D.addLe a t).eq i = D.eq i := by
   simp only [RatLP.addLe, RatLP.eq, Array.getD_eq_getD_getElem?, Array.getElem?_push,
     Array.size_ofFn]
-  simp [Nat.ne_of_lt hi, Array.getElem?_ofFn, hi, RatLP.eq, Array.getD_eq_getD_getElem?]
+  simp [Nat.ne_of_lt hi, hi]
 
 theorem addLe_eq_m (D : RatLP) (a : List (ℕ × ℚ)) (t : ℚ) : (D.addLe a t).eq D.m = false := by
   simp only [RatLP.addLe, RatLP.eq, Array.getD_eq_getD_getElem?, Array.getElem?_push,

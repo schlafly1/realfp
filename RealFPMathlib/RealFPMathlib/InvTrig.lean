@@ -64,7 +64,7 @@ theorem arctan_series_bounds {x : ℝ} (hx : 0 ≤ x) :
         have := (Real.hasDerivAt_arctan t).sub
           ((hasDerivAt_id t).sub ((hasDerivAt_pow 3 t).div_const 3))
         convert this using 1
-        · funext u; simp only [Pi.sub_apply, Pi.add_apply, id]
+        · funext u; simp only [Pi.sub_apply, id]
         · push_cast; ring)
       (by simp)
       (fun t _ => by
@@ -527,7 +527,7 @@ theorem arg_mem_argHull (z : ℂ) : Complex.arg z ∈ argHull.toSet := by
   obtain ⟨l, u⟩ := piBounds_spec 128 false
   have h1 := Complex.neg_pi_lt_arg z
   have h2 := Complex.arg_le_pi z
-  exact ⟨ofBits_down_loR (by push_cast; linarith), ofBits_up_hiR (by push_cast; linarith)⟩
+  exact ⟨ofBits_down_loR (by push_cast; linarith), ofBits_up_hiR (by linarith)⟩
 
 /-- `atan` interval enclosure (any interval, extended endpoints). -/
 theorem atan_mem_toSet {X : Interval64} {x : ℝ} (hx : x ∈ X.toSet) :

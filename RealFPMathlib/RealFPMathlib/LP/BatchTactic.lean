@@ -28,6 +28,7 @@ import RealFPMathlib.LP.Interval
 import RealFPMathlib.LP.Batch
 import RealFPMathlib.LP.Tree
 import RealFPMathlib.LP.FloatTactic
+import RealFPMathlib.Trust
 
 open Lean Meta Elab Tactic
 
@@ -46,6 +47,7 @@ def hexOf (Y : FloatArray) : String :=
 
 /-- Close `chk = true` by `native_decide`; returns the proof. -/
 def nativeTrue (chk : Expr) : TacticM Expr := do
+  RealFP.warnIfInterpreted "realfp__mathlib_RealFPLPNative" "the LP certificate checker (RealFPLPNative)"
   let hc ← mkFreshExprMVar (← mkEq chk (mkConst ``Bool.true))
   let gs ← Tactic.run hc.mvarId! (evalTactic (← `(tactic| native_decide)))
   unless gs.isEmpty do throwError "realfp_lp: native_decide check failed"
@@ -105,6 +107,7 @@ def intCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
   if cfg.showBound then
     logInfo m!"realfp_lp: checked bound {Dv.boundHi Y} ({Dv.m} rows, {Dv.n} variables)"
   let YE := mkApp (mkConst ``parseFloats) (mkStrLit (hexOf Y))
+  RealFP.requireNative
   let hc ← nativeTrue (mkApp2 (mkConst ``IntLP.checkInf) D YE)
   let t3 ← IO.monoMsNow
   let pf := mkApp3 (mkConst ``IntLP.not_exists_of_checkInf) D YE hc
@@ -143,11 +146,11 @@ def batchShape? (tgt : Expr) : MetaM (Option (Expr × Bool)) := do
     return some (Ds, isInt)
 
 unsafe def evalRatLPsUnsafe (D : Expr) : MetaM (Array RatLP) :=
-  evalExpr (Array RatLP) (mkApp (mkConst ``Array [levelZero]) (mkConst ``RatLP)) D
+  evalExpr (Array RatLP) (mkApp (mkConst ``Array [Level.zero]) (mkConst ``RatLP)) D
 @[implemented_by evalRatLPsUnsafe] opaque evalRatLPs (D : Expr) : MetaM (Array RatLP)
 
 unsafe def evalIntLPsUnsafe (D : Expr) : MetaM (Array IntLP) :=
-  evalExpr (Array IntLP) (mkApp (mkConst ``Array [levelZero]) (mkConst ``IntLP)) D
+  evalExpr (Array IntLP) (mkApp (mkConst ``Array [Level.zero]) (mkConst ``IntLP)) D
 @[implemented_by evalIntLPsUnsafe] opaque evalIntLPs (D : Expr) : MetaM (Array IntLP)
 
 def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
@@ -196,6 +199,7 @@ def batchCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
     (String.join (ys.toList.map fun y => "y " ++ hexOf y ++ "\n")))
   let (chk, thm) := if isInt then (``IntLP.checkInfAll, ``IntLP.not_exists_of_checkInfAll)
     else (``checkInfAll, ``not_exists_of_checkInfAll)
+  RealFP.requireNative
   let hc ← try nativeTrue (mkApp2 (mkConst chk) Ds YsE) catch _ => do
     let (_, sizes) ← info ()
     let nLP := sizes.size
@@ -243,6 +247,7 @@ def treeCore (cfg : RealFP.LP.Tac.LCfg) (txt : String) : TacticM Unit := do
   let t0 ← IO.monoMsNow
   let some T := parseTree? txt | throwError "realfp_lp: bad split-tree certificate (realfp-lpt-cert 1)"
   let TE := mkApp (mkConst ``parseTree) (mkStrLit T.toText)
+  RealFP.requireNative
   let hc ← try nativeTrue (mkApp2 (mkConst ``checkTree) D TE) catch _ => do
     let Dv ← evalRatLP D
     match treeFail Dv T with

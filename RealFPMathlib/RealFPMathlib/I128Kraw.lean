@@ -317,7 +317,7 @@ theorem kraw_existsQ (h : krawCheckQ Fs bs c = true) : ∃ xs, InBoxes xs bs ∧
   have hmem : ∀ v, v ∈ S ↔ InBoxes (vec n (toN v)) bs := by
     intro v; rw [inBoxes_vec rfl]
     constructor
-    · intro hv j hj; rw [show toN v j = v ⟨j, hj⟩ from dif_pos hj]; exact hv ⟨j, hj⟩
+    · intro hv j hj; rw [show toN v j = v ⟨j, hj⟩ from dite_eq_left hj]; exact hv ⟨j, hj⟩
     · intro hv i; have := hv i i.2; simp only [toN, i.2, ↓reduceDIte] at this; exact this
   have hS : IsClosed S := by
     have : S = ⋂ i : Fin n, ({v : Fin n → ℝ | lo i ≤ v i} ∩ {v | v i ≤ hi i}) := by
@@ -343,7 +343,7 @@ theorem kraw_existsQ (h : krawCheckQ Fs bs c = true) : ∃ xs, InBoxes xs bs ∧
     refine (dist_pi_le_iff (mul_nonneg hq0 dist_nonneg)).2 fun i => ?_
     rw [Real.dist_eq]
     refine lipQ hf ((hmem _).1 v.2) ((hmem _).1 w.2) dist_nonneg (fun j hj => ?_) i i.2
-    rw [show toN v.1 j = v.1 ⟨j, hj⟩ from dif_pos hj, show toN w.1 j = w.1 ⟨j, hj⟩ from dif_pos hj]
+    rw [show toN v.1 j = v.1 ⟨j, hj⟩ from dite_eq_left hj, show toN w.1 j = w.1 ⟨j, hj⟩ from dite_eq_left hj]
     rw [← Real.dist_eq]; exact dist_le_pi_dist v.1 w.1 ⟨j, hj⟩
   have hp := ContractingWith.fixedPoint_isFixedPt (f := f) hK
   set p := ContractingWith.fixedPoint f hK

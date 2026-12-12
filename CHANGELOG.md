@@ -22,6 +22,35 @@ between minor versions.
   records the path taken), `lp/gen_ilptree_bench.py`; Python `realfp.lptree`. Example
   `Examples/LPITree.lean` (one case fact per child, obligations proved, rejections). Face splits that
   change the variables stay separate batch LPs.
+- **Plain `lean`: the flags, the error and a warning** ([docs/REFERENCE.md](docs/REFERENCE.md),
+  "Which command"; [docs/LP.md](docs/LP.md), "Running batch files"). `lake lean File.lean` is the
+  recommended command; plain `lean` / `lake env lean` need all four `--load-dynlib` and three
+  `--plugin` flags that `lake lean` passes, not the two the old advice and error message listed.
+  Without `librealfp__mathlib_RealFPLPNative.so` the IntLP/batch checkers ran interpreted (3–4×
+  slower, twice the heartbeats, so big batches hit "(deterministic) timeout at `whnf`"). New
+  `lake exe realfp-lean-args [--json] [--dir D] (File.lean | --import M …)` prints those flags
+  (`Interval64/LeanArgs.lean`, `scripts/RealFPLeanArgs.lean`; synthetic batch of 150 leaves: 5.5–5.8 s
+  CPU with the flags, 7.0–7.5 s `lake lean`, 28 s with the two old flags). The "native code not
+  loaded" error of the `realfp_lp` tactics now names `lake lean` and the exact flags (computed with
+  `lake setup-file`), and the tactics warn when `RealFPLPNative` runs interpreted. The float path
+  (`Tactic.lean`) also checks for the native code first, so a missing library no longer shows up as
+  "the float certificate does not check".
+- **Build warnings fixed** in `Interval64` (`LinGpu`), `Interval64Proofs` (`KernelReflect`: deprecated
+  `ite_cond_eq_*`) and about 25 `RealFPMathlib` files (deprecated lemmas, unused simp arguments and
+  variables, unused tactics, the Lean 4.36 `linter.concreteInstances` on the deliberate `[ExtTbl]`
+  binders). No statement or semantics changed; `lake build` of both layers prints no realfp warning, so
+  `lake lean` on a user file prints none either.
+- **Chunk modules in a downstream Lake project** ([examples/downstream-chunks/](examples/downstream-chunks/README.md),
+  [docs/LP.md](docs/LP.md), "Chunks as modules"). One module per chunk theorem plus a combining module
+  with `forall_mem_append`, built by `lake build`; `split_chunks.py` writes the modules from `all.lps`
+  and `all.certs`. Tested with a local-path `require`. Docs fix: the combining lemma is
+  `forall_mem_append hA hB`, not `forall_mem_append.2 ⟨hA, hB⟩`.
+- **Python: which path `certify_inf` took** ([docs/LP.md](docs/LP.md), [docs/PYTHON.md](docs/PYTHON.md)).
+  `certify_inf(d, y, return_info=True)` returns `(y, bound, CertInfo)` with `path` `"user"`, `"farkas"`
+  or `"farkas_fallback"` (the caller's dual did not give a negative bound); `batch_inf(...,
+  return_info=True)` returns a list of them and `path_counts` counts the paths; `realfp lp-batch --duals`
+  prints the counts. Default return values unchanged. Tests in `python/tests/test_lp_api.py`.
+
 - **Decimal output with a direction** ([docs/REFERENCE.md](docs/REFERENCE.md), "Display"). New in
   `Interval64/Display.lean`: `decimalOfRatDir q sig up` (round toward −∞/+∞ at `sig` significant
   digits, negative values too), `decimalOfFloatDown`/`decimalOfFloatUp`, `X.toStringOutward sig`

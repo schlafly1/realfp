@@ -38,7 +38,7 @@ theorem contains_q2 : Contains2 q2 p2 := by
   rcases j with _ | _ | j
   · simpa [p2, q2, IPoly2.coeff] using contains_ofRats #[1, -1/2]
   · simpa [p2, q2, IPoly2.coeff] using contains_ofRats #[-1/2, 1]
-  · have : p2.coeff (j + 2) = 0 := by simp [p2, coeff_C, coeff_X]
+  · have : p2.coeff (j + 2) = 0 := by simp [p2]
     rw [this]
     simpa [q2, IPoly2.coeff] using contains_empty
 

@@ -318,7 +318,6 @@ theorem denote_mkMulC (p : ℚ) (b : IExpr) : (mkMulC p b).denote xs = (p : ℝ)
   all_goals first
     | (rename_i h; rw [← mul_assoc, ← Rat.cast_mul, h]; simp)
     | tauto
-    | skip
 
 theorem denote_mkMul (a b : IExpr) : (mkMul a b).denote xs = a.denote xs * b.denote xs := by
   unfold mkMul
@@ -326,7 +325,8 @@ theorem denote_mkMul (a b : IExpr) : (mkMul a b).denote xs = a.denote xs * b.den
 
 theorem denote_mkDiv (a b : IExpr) : (mkDiv a b).denote xs = a.denote xs / b.denote xs := by
   unfold mkDiv
-  split <;> simp only [IExpr.denote, Bool.cond_eq_ite, beq_iff_eq] <;> (try split_ifs) <;>
+  split <;> simp only [IExpr.denote, Bool.cond_eq_ite, beq_iff_eq]
+  split_ifs <;>
     simp_all [IExpr.denote, denote_mkMulC, div_eq_inv_mul]
 
 theorem denote_mkPow (a : IExpr) (n : Nat) : (mkPow a n).denote xs = a.denote xs ^ n := by

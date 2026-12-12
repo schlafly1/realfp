@@ -114,7 +114,7 @@ theorem lohStepPD_sound (hn : fs.length = n) {F : List Poly} (hF : polyFs fs = s
     (hh : ((h : ℚ) : ℝ) = (b : ℝ) - a) {X R : List KI} {c : List ℚ} {A : List (List ℚ)}
     {s : LStep} (hck : lohStepOKPD fs (lohDataPDL n (liePolys F p) p h) a b X c A R s = true)
     (hsol : ∀ t ∈ Icc (a : ℝ) b, HasDerivAt x (odeField fs t (x t)) t)
-    (hXw : ∀ K ∈ X, WF K) (hXl : X.length = n) (hRw : ∀ K ∈ R, WF K)
+    (hXw : ∀ K ∈ X, WF K) (hXl : X.length = n) (_hRw : ∀ K ∈ R, WF K)
     (hx0 : InBox (x a) X) (haff : AffIn (x a) c A R) :
     (∀ t ∈ Icc (a : ℝ) b, InBox (x t) s.1) ∧ (∀ K ∈ s.2.1, WF K) ∧ s.2.1.length = n ∧
       InBox (x b) s.2.1 ∧ (∀ K ∈ s.2.2.1, WF K) ∧

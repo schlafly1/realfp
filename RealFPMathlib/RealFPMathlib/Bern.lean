@@ -158,7 +158,7 @@ theorem contains_affine {A W : Interval64} {a w : ℝ} (ha : a ∈ A) (hw : w �
   rcases k with _ | _ | k
   · simpa [IPoly.coeff] using ha
   · simpa [IPoly.coeff, coeff_C] using hw
-  · simp [IPoly.coeff, Array.getD, coeff_X, coeff_C]; exact RealFP.Mat.zeroI_mem
+  · simp [IPoly.coeff, Array.getD]; exact RealFP.Mat.zeroI_mem
 
 theorem affine_cover {X : Interval64} {x : ℝ} (hx : x ∈ X) (hfl : Quad.finite X.lo = true)
     (hfh : Quad.finite X.hi = true) :

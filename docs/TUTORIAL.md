@@ -86,21 +86,24 @@ the tactics' searches run the compiled C kernels. You do **not** set it in your 
 (in a Mathlib project it would compile Mathlib to native code).
 
 **Run Lean through Lake.** Use the editor, `lake build`, or `lake lean File.lean`. Plain
-`lean` and `lake env lean` do not load the compiled kernels. Then `#eval` on an interval stops
-with `Could not find native implementation of external declaration …`, and the tactics stop
-with a message that says what is wrong and prints the two flags that fix it:
+`lean` and `lake env lean` do not load the compiled kernels (`lake env lean` is not a shortcut for
+`lake lean`). Then `#eval` on an interval stops with `Could not find native implementation of
+external declaration …`, and the tactics stop with a message that says what is wrong and gives the
+exact command (the file name and the flags are filled in from `lake setup-file`):
 
 ```
 realfp: the compiled realfp code (C kernels) is not loaded in this Lean process, so the
 certificate search cannot run (…). Run Lean through Lake: the editor, `lake build`, or
-`lake lean File.lean`. With plain `lean` / `lake env lean`, pass:
---load-dynlib=…/.lake/build/lib/libleaninterval64.so --plugin=…/.lake/build/lib/libinterval64_Interval64.so
+`lake lean File.lean` (not `lake env lean`). With plain `lean`, run it inside `lake env` as:
+lean --load-dynlib=…/libleaninterval64.so … --plugin=…/libinterval64_Interval64.so … File.lean
+(these are exactly the flags of `lake lean`; `lake exe realfp-lean-args File.lean` prints them).
 ```
 
-So `lake env lean --load-dynlib=<core>/.lake/build/lib/libleaninterval64.so
---plugin=<core>/.lake/build/lib/libinterval64_Interval64.so File.lean` works too (the dynlib
-must come first). Lean cannot load the plugin by itself after start-up (it crashes), so the
-flags are needed.
+If you really need plain `lean`: `lake env lean $(lake -q exe realfp-lean-args File.lean) File.lean`.
+Two flags are *not* enough for the LP, SOS and grid libraries: the compiled library of a module that
+is missing runs interpreted (3–4 times slower), which the tactics now warn about
+([REFERENCE.md](REFERENCE.md#build-and-run), "Which command").
+Lean cannot load the plugins by itself after start-up (it crashes), so the flags are needed.
 
 A first sanity check (`Tutorial.lean` §1):
 
@@ -774,7 +777,7 @@ minutes instead of days) and for what it trusts.
 | symptom | fix |
 |---|---|
 | `unknown tactic realfp` | `import RealFPMathlib` (or `RealFPMathlib.Front`) |
-| `Could not find native implementation of external declaration …`, or "the compiled realfp code (C kernels) is not loaded" | run through the editor, `lake build` or `lake lean`; with plain `lean` / `lake env lean` pass the `--load-dynlib … --plugin …` flags the message prints (§1) |
+| `Could not find native implementation of external declaration …`, or "the compiled realfp code (C kernels) is not loaded" | run through the editor, `lake build` or `lake lean File.lean` (not `lake env lean`); for plain `lean` use the flags from `lake exe realfp-lean-args File.lean` (§1) |
 | "option `k` does not apply" | that backend does not use the option; see the options in §3 and §5 |
 | build error about `immintrin.h` | `cc` is clang without x86 intrinsics headers; install gcc |
 | illegal instruction on x86 | CPU lacks AVX-512F: build with `-Kbackend=rnerr` (§1) |

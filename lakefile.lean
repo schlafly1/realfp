@@ -395,6 +395,13 @@ lean_exe interval64_native where
   srcDir := "experimental"
   root := `Interval64Native
 
+/-- Prints the `lean` flags (`--load-dynlib`, `--plugin`) that `lake lean File.lean` passes, so plain
+    `lean` can be run with the same compiled code loaded: `lake exe realfp-lean-args File.lean`
+    (scripts/RealFPLeanArgs.lean, `Interval64/LeanArgs.lean`; docs/GETTING_STARTED.md). -/
+lean_exe «realfp-lean-args» where
+  srcDir := "scripts"
+  root := `RealFPLeanArgs
+
 /-- Enclosure theorems about the Lean spec. Separate from the runtime library
     so the core stays light (and Mathlib-free). -/
 lean_lib Interval64Proofs

@@ -94,8 +94,8 @@ theorem decBits_eq (b : UInt64) : decBits b = (match unpackBits b with
     split_ifs <;> simp only
   · by_cases h0 : ex = 0
     · by_cases hm : (b &&& 4503599627370495).toNat = 0
-      · simp only [h1, h0, hm, h02, ↓reduceIte, ↓reduceDIte, hs]
-      · simp only [h1, h0, hm, h02, ↓reduceIte, ↓reduceDIte, hs]
+      · simp only [h0, hm, h02, ↓reduceIte, ↓reduceDIte, hs]
+      · simp only [h0, hm, h02, ↓reduceIte, ↓reduceDIte, hs]
         rw [hc]; rfl
     · simp only [h1, h0, hs, ↓reduceIte, hc]
 
@@ -124,11 +124,11 @@ theorem scaledCmp_spec (neg : Bool) (m : Nat) (e : Int) (q : Rat) :
   by_cases he : 0 ≤ e
   · refine ⟨q.den, hd, ?_, ?_⟩
     · simp only [he, ↓reduceIte]
-      cases neg <;> simp <;> push_cast <;> ring
+      cases neg <;> simp <;> ring
     · simp only [he, ↓reduceIte]; exact hq.symm
   · refine ⟨q.den * 2 ^ e.natAbs, by positivity, ?_, ?_⟩
     · simp only [he, ↓reduceIte]
-      cases neg <;> simp <;> push_cast <;> field_simp
+      cases neg <;> simp <;> field_simp
     · simp only [he, ↓reduceIte]
       push_cast; rw [← hq]; ring
 
@@ -198,22 +198,22 @@ theorem climb_spec (q : ℚ) (up : Bool) : ∀ (n : ℕ) (b c d : UInt64),
     · simp only [hd] at h
       obtain ⟨hbr, hle, hge, heq⟩ := decBits_spec hd q
       by_cases he : ((scaledCmp s m e q).1 == (scaledCmp s m e q).2) = true
-      · rw [if_pos he] at h
+      · rw [ite_eq_left he] at h
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         have hq := heq (beq_iff_eq.1 he)
         exact ⟨⟨decVal (s, m, e), hbr, fun _ => hq.le, fun _ => hq.ge⟩,
           ⟨decVal (s, m, e), hbr, fun _ => hq.ge, fun _ => hq.le⟩⟩
-      rw [if_neg he] at h
+      rw [ite_eq_right he] at h
       by_cases hc : (if up = true then decide ((scaledCmp s m e q).2 ≤ (scaledCmp s m e q).1)
           else decide ((scaledCmp s m e q).1 ≤ (scaledCmp s m e q).2)) = true
-      · rw [if_pos hc] at h
+      · rw [ite_eq_left hc] at h
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         refine ⟨hb, decVal (s, m, e), hbr, fun hu => ?_, fun hu => ?_⟩
         · subst hu; simp only [↓reduceIte] at hc; exact hge (of_decide_eq_true hc)
         · subst hu; simp only [Bool.false_eq_true, ↓reduceIte] at hc; exact hle (of_decide_eq_true hc)
-      · rw [if_neg hc] at h
+      · rw [ite_eq_right hc] at h
         refine climb_spec q up n _ c d ⟨decVal (s, m, e), hbr, fun hu => ?_, fun hu => ?_⟩ h
         · subst hu; simp only [↓reduceIte] at hc
           have : ¬ (scaledCmp s m e q).2 ≤ (scaledCmp s m e q).1 := by simpa using hc
@@ -228,8 +228,8 @@ theorem mem_civ (q : ℚ) : (q : ℝ) ∈ (civ q).toSet := by
   dsimp only
   generalize intF q.num / natF q.den = f
   rcases hd : decBits f.toBits with _ | ⟨s, m, e⟩
-  · simp only [hd]; exact rat_mem q
-  · simp only [hd]
+  · simp only; exact rat_mem q
+  · simp only
     obtain ⟨hb, hle, hge, heq⟩ := decBits_spec hd q
     by_cases hp : ((scaledCmp s m e q).1 == (scaledCmp s m e q).2) = true
     · simp only [hp, ↓reduceIte]
@@ -251,9 +251,9 @@ theorem mem_civ (q : ℚ) : (q : ℝ) ∈ (civ q).toSet := by
         have h1' := bitsToRat?_toBits_ofBits h1
         have h2' := bitsToRat?_toBits_ofBits h2
         cases hbb : below
-        · simp only [hbb, Bool.false_eq_true, ↓reduceIte]
+        · simp only [Bool.false_eq_true, ↓reduceIte]
           exact mem_of_bits h2' h1' (by exact_mod_cast h2d hbb) (by exact_mod_cast h1d hbb)
-        · simp only [hbb, ↓reduceIte]
+        · simp only [↓reduceIte]
           exact mem_of_bits h1' h2' (by exact_mod_cast h1u hbb) (by exact_mod_cast h2u hbb)
 
 theorem mem_ivQ {lo hi : ℚ} {x : ℝ} (h1 : (lo : ℝ) ≤ x) (h2 : x ≤ (hi : ℝ)) :

@@ -17,6 +17,7 @@ open Interval64 Interval64.Spec Interval64.KF
 open Interval64Proofs.FloatBits
 
 namespace Interval64.KF
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 variable [ExtTbl]
 
@@ -71,6 +72,7 @@ end Interval64.KF
 noncomputable section
 
 namespace RealFP
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 set_option linter.concreteInstances false
 variable [ExtTbl] [ExtSem]

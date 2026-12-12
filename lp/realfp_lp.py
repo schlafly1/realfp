@@ -387,6 +387,8 @@ def cert_text(y) -> str:
 # ---------------------------------------------------------------------------------------------
 import math
 import struct
+from dataclasses import dataclass
+from typing import Optional
 
 
 class LPData:
@@ -1502,16 +1504,62 @@ def farkas(d, solver: str = "auto"):
     return y
 
 
-def certify_inf(d: LPData, y=None, solver: str = "auto"):
+@dataclass(frozen=True)
+class CertInfo:
+    """How `certify_inf` obtained a certificate (`certify_inf(..., return_info=True)`).
+
+    `path` is one of
+      * `"user"`: the caller's dual, after `clean_dual`, has a negative checked bound and was used;
+      * `"farkas"`: no dual was given; the tool's own Farkas search ran;
+      * `"farkas_fallback"`: a dual was given but its cleaned bound is not negative (`user_bound`),
+        so the Farkas search ran instead.
+    `bound` is the checked bound of the returned vector (negative). `user_bound` is the checked bound
+    of the cleaned caller's dual (`inf`: wrong sign or size after cleaning; `None`: no dual given).
+    `cleaned` counts the entries `clean_dual` changed (padded, dropped, non-finite or wrong-sign
+    entries set to 0). `solver` is the solver requested for the Farkas search (`None` if it did not run).
+    """
+    path: str
+    bound: float
+    user_bound: Optional[float] = None
+    cleaned: int = 0
+    solver: Optional[str] = None
+
+    @property
+    def used_user_dual(self) -> bool:
+        return self.path == "user"
+
+
+def path_counts(infos) -> dict:
+    """`{path: number of LPs}` for the `CertInfo` list of `batch_inf(..., return_info=True)`."""
+    out: dict = {}
+    for i in infos:
+        out[i.path] = out.get(i.path, 0) + 1
+    return out
+
+
+def certify_inf(d: LPData, y=None, solver: str = "auto", return_info: bool = False):
     """`(y, bound)`: the caller's dual `y` cleaned (`clean_dual`) when its bound is negative,
-    else the tool's own Farkas vector. Raises NoCertificate when neither works."""
+    else the tool's own Farkas vector. Raises NoCertificate when neither works.
+
+    With `return_info=True` the result is `(y, bound, info)`, `info` a `CertInfo` that says which path
+    was taken (`"user"`, `"farkas"` or `"farkas_fallback"`), the checked bound of the caller's dual and
+    how many of its entries `clean_dual` had to change. The default result is unchanged."""
+    user_bound = None
+    cleaned = 0
     if y is not None:
+        raw = [float(t) for t in list(y)]
         yc = clean_dual(d, y)
+        cleaned = (sum(1 for a, b in zip(raw, yc) if not a == b) + max(0, len(raw) - len(yc))
+                   + max(0, len(yc) - len(raw)))
         b = check_inf(d, yc)
+        user_bound = b
         if b < 0:
-            return yc, b
+            return (yc, b, CertInfo("user", b, b, cleaned)) if return_info else (yc, b)
     yf = farkas(d, solver)
-    return yf, check_inf(d, yf)
+    b = check_inf(d, yf)
+    if return_info:
+        return yf, b, CertInfo("farkas" if y is None else "farkas_fallback", b, user_bound, cleaned, solver)
+    return yf, b
 
 
 def cert_text_inf(y, bound=None) -> str:
@@ -1554,21 +1602,23 @@ def read_cert(src):
     return ys[0]
 
 
-def batch_inf(ds, duals=None, solver: str = "auto", log=None):
+def batch_inf(ds, duals=None, solver: str = "auto", log=None, return_info: bool = False):
     """Infeasibility certificates for a list of LPs: `(ys, bounds)`. `duals[i]` (optional) is the
     caller's dual for LP `i` (cleaned, used when its bound is negative). Raises NoCertificate
-    naming the first LP without one."""
-    ys, bs = [], []
+    naming the first LP without one. With `return_info=True`: `(ys, bounds, infos)`, one
+    `CertInfo` per LP (`path_counts(infos)` summarizes them)."""
+    ys, bs, infos = [], [], []
     for i, d in enumerate(ds):
         try:
-            y, b = certify_inf(d, None if duals is None else duals[i], solver)
+            y, b, info = certify_inf(d, None if duals is None else duals[i], solver, return_info=True)
         except (NoCertificate, SimplexFail) as e:
             raise NoCertificate(f"LP {i}: {e}")
         ys.append(y)
         bs.append(b)
+        infos.append(info)
         if log:
             log(i, b)
-    return ys, bs
+    return (ys, bs, infos) if return_info else (ys, bs)
 
 
 def main_batch(args) -> int:
@@ -1588,7 +1638,7 @@ def main_batch(args) -> int:
             print(f"realfp-lp: {len(duals)} duals for {len(ds)} LPs", file=sys.stderr)
             return 1
     try:
-        ys, bs = batch_inf(ds, duals, args.solver)
+        ys, bs, infos = batch_inf(ds, duals, args.solver, return_info=True)
     except NoCertificate as e:
         print(f"realfp-lp: no certificate: {e}", file=sys.stderr)
         return 1
@@ -1601,7 +1651,9 @@ def main_batch(args) -> int:
     if not args.out_dir and not args.output:
         for y, b in zip(ys, bs):
             sys.stdout.write(cert_text_inf(y, b))
-    print(f"realfp-lp: {len(ds)} LPs infeasible; largest checked bound {max(bs):.6g}",
+    paths = path_counts(infos)
+    how = ("; certificates from: " + ", ".join(f"{k} {v}" for k, v in sorted(paths.items()))) if duals is not None else ""
+    print(f"realfp-lp: {len(ds)} LPs infeasible; largest checked bound {max(bs):.6g}{how}",
           file=sys.stderr)
     return 0
 

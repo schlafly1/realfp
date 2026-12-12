@@ -1,6 +1,6 @@
 /-
 Print the axioms used by the enclosure theorems.
-Run with: `lake build interval64_axioms` or `lake env lean Interval64Axioms.lean`.
+Run with: `lake build interval64_axioms` or `lake lean Interval64Axioms.lean`.
 -/
 import Interval64Proofs
 import Interval64.Conv

@@ -63,34 +63,49 @@ lake exe interval64_native                        # experimental/: native_decide
 taskset -c 0 nice -n 19 lake exe interval64_bench  # experimental/: micro-benchmarks
 ```
 
-**Plain `lean`.** `#eval` and the tactics need the compiled code, which Lake loads for the
-editor, `lake build` and `lake lean File.lean`. Plain `lean` / `lake env lean` do not; pass
-`--load-dynlib=<core>/.lake/build/lib/libleaninterval64.so
---plugin=<core>/.lake/build/lib/libinterval64_Interval64.so` (in that order). Without them the
-tactics stop with a clear message that prints these flags (`RealFP.requireNative`, using
-`Interval64.NativeLoad.loadFlags`); `#eval` gives Lean's `Could not find native
-implementation` error. Loading the plugin from inside Lean at run time is not possible (it
-crashes), so the flags cannot be applied automatically.
+**Which command.** Use the editor, `lake build`, or `lake lean File.lean`: they start `lean` with every
+compiled realfp library that the file's imports need. Plain `lean` and `lake env lean` load none
+of them (`lake env` only sets `LEAN_PATH` and friends). `lake env lean` is **not** a shortcut for
+`lake lean`: `#eval` fails with `Could not find native implementation`, and the tactics stop with a
+message (`RealFP.requireNative`) that gives the command below.
 
-**`interval_grid` needs two more flags.** The grid checker has its own compiled code. With the
-two flags above, `lake env lean` on a file that uses `interval_grid` (or `native_decide` on the
-grid checker) fails with `Could not find native implementation of external declaration
-'RealFP.Grid.checkTapeVExt'`. Add the grid libraries, in this order (checked with Lean 4.36.0,
-from `RealFPMathlib/`):
+**Two flags are not enough.** The old advice was `--load-dynlib=…/libleaninterval64.so
+--plugin=…/libinterval64_Interval64.so`. That runs the core library, but a Lean file also needs the
+precompiled libraries of the modules it imports: the IntLP/batch/tree LP checker
+(`librealfp__mathlib_RealFPLPNative.so`), the SOS and grid checkers, `Interval64Proofs`, and Lake's own
+plugin. If one is missing, the module that lives in it is run by Lean's *interpreter* instead of as
+compiled code: no error, but 3–4 times slower, and about twice the heartbeats, so a large batch can
+stop with `(deterministic) timeout at whnf`. (Measured on 150 synthetic Flyspeck-like interval LPs,
+13 MB, one `realfp_lp` batch theorem: CPU time 28 s with the two flags, 5.6 s with all of them,
+7.2 s through `lake lean`; the batch passes with `maxHeartbeats 60000` compiled but needs more than
+that, up to 120 000, interpreted.) The
+`realfp_lp` tactics now print a warning when they notice the library is not loaded.
+
+**Plain `lean` with the right flags.** `lake lean` runs `lean File.lean --setup <json>`; the JSON, from
+`lake setup-file File.lean`, lists the libraries to load and the olean of every import.
+`lake exe realfp-lean-args` turns it into flags (it needs only `lake`, in the project directory):
 
 ```
-lake env lean \
-  --load-dynlib=<core>/.lake/build/lib/libleaninterval64.so \
-  --plugin=<core>/.lake/build/lib/libinterval64_Interval64.so \
-  --load-dynlib=<core>/RealFPMathlib/.lake/build/lib/librealfpgrid.so \
-  --plugin=<core>/RealFPMathlib/.lake/build/lib/librealfp__mathlib_RealFPGridNative.so File.lean
+lake exe realfp-lean-args File.lean        # prints --load-dynlib=… … --plugin=… …  (one line)
+lake env lean $(lake -q exe realfp-lean-args File.lean) File.lean     # same as lake lean File.lean
+lake exe realfp-lean-args --json File.lean > setup.json               # Lake's whole answer
+lean --setup setup.json File.lean              # needs nothing else: no lake, LEAN_PATH or LD_LIBRARY_PATH
+lake exe realfp-lean-args --import RealFPMathlib.LP.BatchTactic       # flags for some imports
+lake exe realfp-lean-args --dir DIR File.lean                         # run in the Lake project DIR
 ```
 
-`<core>` is the repository root. Each `--load-dynlib` must come before the `--plugin` that uses
-it (the reverse order gives `symbol lookup error: … undefined symbol`). `lake lean File.lean`
-and `lake build` load all of these themselves, so they need no flags. A file that only imports
-a statement module such as `RealFPGrid.Pilot.FourSqCover` (Mathlib only) runs under plain
-`lake env lean`.
+The flags and the JSON depend only on the imports: compute them once and reuse them for every file with
+the same imports (`lake setup-file` also builds missing imports, so run `lake build` first). With the
+flags, `lean` also needs `LEAN_PATH` (`lake env` sets it; or use `lake env printenv LEAN_PATH` once). The
+`--setup setup.json` form carries the olean paths itself, so it runs without `lake` at all (checked). Options that your own
+lakefile adds to `lake lean` (`moreLeanArgs`, e.g. `-DautoImplicit=false`) are not part of the flags. This
+equals `lake lean` in speed, minus Lake's start-up (1.6 s here per file, mostly checking the
+workspace), which matters for thousands of small files. The order is Lake's (each `--load-dynlib` before
+the `--plugin` that uses it; the reverse gives `symbol lookup error: … undefined symbol`), and covers
+`interval_grid` too (`librealfpgrid.so`, `RealFPGridNative`). A file that only imports a statement
+module such as `RealFPGrid.Pilot.FourSqCover` (Mathlib only) runs under plain `lake env lean`. Loading
+the plugins from inside Lean at run time is not possible (it crashes), so the flags cannot be applied
+automatically.
 
 A downstream project can `require interval64 from` a local path to this repository
 (core only), or `require realfp_mathlib from` the `RealFPMathlib/` subdirectory

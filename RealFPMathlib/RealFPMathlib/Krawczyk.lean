@@ -102,7 +102,7 @@ theorem denote_sumE (xs : List ℝ) (n : Nat) (f : Nat → IExpr) :
 /-! ### Mean value theorem across a box (one coordinate at a time) -/
 
 omit [ExtTbl] [ExtSem] in
-theorem set_vec {n r : Nat} (x : Nat → ℝ) (hr : r < n) (s : ℝ) :
+theorem set_vec {n r : Nat} (x : Nat → ℝ) (_hr : r < n) (s : ℝ) :
     (vec n x).set r s = vec n (fun j => if j = r then s else x j) := by
   apply List.ext_getElem (by simp [vec]); intro j h1 h2
   simp only [List.getElem_set, vec, List.getElem_map, List.getElem_range]
@@ -616,7 +616,7 @@ theorem kraw_exists (h : krawCheck Fs bs c = true) : ∃ xs, InBoxes xs bs ∧ A
   have hmem : ∀ v, v ∈ S ↔ InBoxes (vec n (toN v)) bs := by
     intro v; rw [inBoxes_vec rfl]
     constructor
-    · intro hv j hj; rw [show toN v j = v ⟨j, hj⟩ from dif_pos hj]; exact hv ⟨j, hj⟩
+    · intro hv j hj; rw [show toN v j = v ⟨j, hj⟩ from dite_eq_left hj]; exact hv ⟨j, hj⟩
     · intro hv i; have := hv i i.2; simp only [toN, i.2, ↓reduceDIte] at this; exact this
   have hS : IsClosed S := by
     have : S = ⋂ i : Fin n, ({v : Fin n → ℝ | lo i ≤ v i} ∩ {v | v i ≤ hi i}) := by
@@ -642,7 +642,7 @@ theorem kraw_exists (h : krawCheck Fs bs c = true) : ∃ xs, InBoxes xs bs ∧ A
     refine (dist_pi_le_iff (mul_nonneg hq0 dist_nonneg)).2 fun i => ?_
     rw [Real.dist_eq]
     refine lip hf ((hmem _).1 v.2) ((hmem _).1 w.2) dist_nonneg (fun j hj => ?_) i i.2
-    rw [show toN v.1 j = v.1 ⟨j, hj⟩ from dif_pos hj, show toN w.1 j = w.1 ⟨j, hj⟩ from dif_pos hj]
+    rw [show toN v.1 j = v.1 ⟨j, hj⟩ from dite_eq_left hj, show toN w.1 j = w.1 ⟨j, hj⟩ from dite_eq_left hj]
     rw [← Real.dist_eq]; exact dist_le_pi_dist v.1 w.1 ⟨j, hj⟩
   have hp := ContractingWith.fixedPoint_isFixedPt (f := f) hK
   set p := ContractingWith.fixedPoint f hK

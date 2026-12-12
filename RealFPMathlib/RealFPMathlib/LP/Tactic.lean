@@ -30,6 +30,7 @@ The certificate is checked by `decide +kernel` (`RealFP.LP.checkL`, sound by
 import RealFPMathlib.LP.Basic
 import RealFPMathlib.LP.FloatRows
 import RealFPMathlib.SOS.Tactic
+import RealFPMathlib.Trust
 
 open Lean Meta Elab Tactic
 
@@ -234,7 +235,7 @@ def findTool : IO (Option (String × Array String)) := do
 /-- Run a search tool; friendly errors when the program cannot start or a Python module is
 missing. `who` is the tactic name, `toolEnv`/`pyEnv` the environment variables that select the
 tool and its Python (named in the messages). -/
-def runProc (who toolEnv pyEnv : String) (cmd : String) (args : Array String) : MetaM String := do
+def runProc (who _toolEnv pyEnv : String) (cmd : String) (args : Array String) : MetaM String := do
   let out ← try IO.Process.output { cmd := cmd, args := args }
     catch e => throwError "{who}: could not run `{cmd}` ({e.toMessageData}). Set {pyEnv} to a Python 3 \
       that can run the tool (default `python3`), or give (cert := …)"
@@ -355,6 +356,7 @@ def floatCore (cfg : LCfg) (goal : MVarId) (hsN : Array (Node × Node × Kind ×
         pure (t, false)
       else pure (t, true)
   let some Y := F.certY? certTxt | throwError "realfp_lp: bad float certificate (no `y` line)"
+  RealFP.requireNative   -- the check below calls the C kernels (a clear message under plain `lean`)
   let ok := if inf then F.checkLFInf n hsL Y else F.checkLF n hsL gL Y
   unless ok do
     let hi := if inf then F.boundHi D.zeroObj Y else F.boundHi D Y

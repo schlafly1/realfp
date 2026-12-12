@@ -196,8 +196,10 @@ certificate); exact certificates for `n ≲ 10`, float (`native_decide`) beyond,
   Details: [ODE.md](ODE.md#limitations).
 
 ## Tooling and API
-- Plain `lake env lean` needs `--load-dynlib` and `--plugin` flags for the C runtime; without them
-  tactics give a clear error, but `#eval` gives Lean's own error.
+- Plain `lean` / `lake env lean` load no compiled realfp code; without all the flags that `lake lean`
+  passes the tactics give a clear error (`#eval` gives Lean's own), or run LP/SOS/grid checkers
+  interpreted (slow; they warn). Use `lake lean File.lean`, or
+  `lake env lean $(lake -q exe realfp-lean-args File.lean) File.lean` ([REFERENCE.md](REFERENCE.md)).
 - The double-double type `Interval128` is not used by the tactics; the 128-bit tactics use the
   dyadic `Interval128.Dy` path instead.
 - `X.width` is a `Float` (an upper bound, rounded up, used by the search heuristics); the exact

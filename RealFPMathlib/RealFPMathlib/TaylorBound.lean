@@ -115,7 +115,7 @@ theorem taylor_lower_left : ∀ (K : ℕ) (F : ℕ → ℝ → ℝ) {a m : ℝ} 
         (-((m - t) ^ K / (K.factorial : ℝ))) t := fun t => by
       have h1 := hasDerivAt_powTerm 0 K (m - t)
       have h2 := h1.comp t ((hasDerivAt_id t).const_sub m)
-      simp only [sub_zero, Function.comp_def, id] at h2
+      simp only [sub_zero, Function.comp_def] at h2
       convert h2 using 1; ring
     have hder : ∀ t ∈ Icc a m, HasDerivAt h
         ((-1) ^ (K + 1) * (F 1 t - tay (fun j => F (j + 1)) m K t) +

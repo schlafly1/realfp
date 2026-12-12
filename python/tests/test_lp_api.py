@@ -61,6 +61,52 @@ def test_certify_inf_cleans_or_falls_back():
     assert b < 0 and any(y)
 
 
+def test_certify_inf_return_info():
+    d = rl.read_data(TRI)
+    # default result unchanged: a pair
+    assert len(rl.certify_inf(d, [1 / 3, 1 / 3, 1.0])) == 2
+    # the caller's dual is accepted
+    y, b, info = rl.certify_inf(d, [1 / 3, 1 / 3, 1.0], return_info=True)
+    assert info.path == "user" and info.used_user_dual and info.bound == b == info.user_bound < 0
+    assert info.cleaned == 0 and info.solver is None
+    # accepted after cleaning: an extra entry is dropped, a negative entry on a <= row is zeroed
+    y, b, info = rl.certify_inf(d, [1 / 3, 1 / 3, 1.0, 5.0], return_info=True)
+    assert info.path == "user" and info.cleaned == 1
+    y, b, info = rl.certify_inf(d, [1 / 3, 1 / 3, 1.0, ], return_info=True)
+    assert info.cleaned == 0
+    # no dual: the tool's own Farkas vector
+    y, b, info = rl.certify_inf(d, return_info=True, solver="simplex")
+    assert info.path == "farkas" and not info.used_user_dual and info.user_bound is None
+    assert info.solver == "simplex" and b < 0 and info.bound == b
+    # a useless dual: fall back to Farkas, and say why
+    y, b, info = rl.certify_inf(d, [0.0, 0.0, 0.0], return_info=True)
+    assert info.path == "farkas_fallback" and b < 0 and not info.user_bound < 0
+    assert info.cleaned == 0
+    y, b, info = rl.certify_inf(d, [-1.0, float("nan"), 0.0], return_info=True)   # cleaning zeroes both
+    assert info.path == "farkas_fallback" and info.cleaned == 2
+
+
+def test_batch_inf_return_info(tmp_path):
+    two = [TRI, PI_IV]
+    ys, bs, infos = rl.batch_inf(two, return_info=True)
+    assert [i.path for i in infos] == ["farkas", "farkas"] and len(rl.batch_inf(two)) == 2
+    assert rl.path_counts(infos) == {"farkas": 2}
+    ys, bs, infos = rl.batch_inf(two, duals=[ys[0], [0.0]], return_info=True)
+    assert [i.path for i in infos] == ["user", "farkas_fallback"]
+    assert rl.path_counts(infos) == {"user": 1, "farkas_fallback": 1}
+
+
+def test_cli_lp_batch_reports_paths(tmp_path, capsys):
+    from realfp.cli import main
+    f = tmp_path / "two.lps"
+    f.write_text(TRI + PI_IV)
+    out = tmp_path / "two.certs"
+    assert main(["lp-batch", str(f), "-o", str(out)]) == 0
+    assert "certificates from" not in capsys.readouterr().err        # no duals: no path summary
+    assert main(["lp-batch", str(f), "-o", str(tmp_path / "again.certs"), "--duals", str(out)]) == 0
+    assert "certificates from: user 2" in capsys.readouterr().err
+
+
 def test_feasible_raises():
     with pytest.raises(RealfpError):
         rl.farkas(TRI.replace("-0.9", "-0.5"))

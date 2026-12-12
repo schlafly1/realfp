@@ -48,6 +48,8 @@ theorem piLP_inf : ∀ a b, piLP.Encl a b → ¬ ∃ x, piLP.inBox x ∧ piLP.fe
 theorem pi_bounds6 : (3.141592 : ℝ) ≤ Real.pi ∧ Real.pi ≤ 3.141593 := by
   constructor <;> realfp
 
+set_option linter.unusedTactic false in
+set_option linter.unnecessarySeqFocus false in
 /-- The statement about `π` itself. -/
 theorem no_x_pi : ¬ ∃ x : ℝ, 0 ≤ x ∧ x ≤ 10 ∧ 7 ≤ Real.pi * x ∧ x ≤ 2 := by
   rintro ⟨x, h0, h10, h7, h2⟩

@@ -80,7 +80,7 @@ theorem hilbert8_sub_posDef :
     by_cases h : i = j
     · subst h; simp [hilbert, hs8, hq]
     · have h' : (i : ℕ) ≠ j := fun e => h (Fin.ext e)
-      simp [hilbert, hs8, hq, h, h', Matrix.one_apply_ne h]
+      simp [hilbert, hs8, hq, h', Matrix.one_apply_ne h]
   rw [e]
   exact posDef_of_ratMat (A := H8s) (c := pd_certs% 8 H8s) (by decide +kernel)
     (by decide +kernel) (fun i j _ _ => by simp only [hs8, hq, eq_comm (a := i)]; ring_nf)
