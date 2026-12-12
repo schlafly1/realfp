@@ -458,8 +458,11 @@ as `C:\lean`.
 
 **`Could not find native implementation of external declaration`** (from
 `#eval`) or a message from `realfp` about missing compiled code. You ran plain
-`lean`. Use the editor, `lake build`, or `lake lean File.lean`, which load
-realfp's compiled C routines.
+`lean` or `lake env lean`. Use the editor, `lake build`, or `lake lean File.lean`, which load
+realfp's compiled code (not `lake env lean`: that loads none of it). If you need plain `lean`, give it
+all the flags that `lake lean` passes: `lake env lean $(lake -q exe realfp-lean-args File.lean) File.lean`
+([REFERENCE.md](REFERENCE.md#build-and-run)). With only some of the libraries loaded, LP checks
+still run, but interpreted: 3–4 times slower, and a large batch can hit the heartbeat limit.
 
 **"Illegal instruction" crash.** The compiled code uses AVX-512 but the processor
 does not have it (for example, a build copied from another machine). Force the

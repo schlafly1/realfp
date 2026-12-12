@@ -490,23 +490,34 @@ def clean_dual(lp, y, project: Optional[Project] = None) -> List[float]:
     return _tool(project).clean_dual(_data(lp, project), y)
 
 
-def certify_inf(lp, y=None, solver: str = "auto", project: Optional[Project] = None):
-    """``(y, bound)``: the caller's dual (cleaned) if its bound is negative, else the tool's own."""
+def certify_inf(lp, y=None, solver: str = "auto", project: Optional[Project] = None,
+                return_info: bool = False):
+    """``(y, bound)``: the caller's dual (cleaned) if its bound is negative, else the tool's own.
+    With ``return_info=True``: ``(y, bound, info)``, ``info`` a ``CertInfo`` whose ``path`` is ``"user"`` (your
+    dual was accepted after ``clean_dual``), ``"farkas"`` (no dual given) or ``"farkas_fallback"`` (your dual
+    did not give a negative bound; see ``user_bound``, ``cleaned``)."""
     t = _tool(project)
     try:
-        return t.certify_inf(_data(lp, project), y, solver)
+        return t.certify_inf(_data(lp, project), y, solver, return_info=return_info)
     except (t.NoCertificate, t.SimplexFail) as e:
         raise RealfpError(f"no infeasibility certificate: {e}") from None
 
 
-def batch_inf(lps, duals=None, solver: str = "auto", project: Optional[Project] = None):
-    """``(ys, bounds)`` for a list of LPs (or a path to a concatenation); ``duals[i]`` optional."""
+def batch_inf(lps, duals=None, solver: str = "auto", project: Optional[Project] = None,
+              return_info: bool = False):
+    """``(ys, bounds)`` for a list of LPs (or a path to a concatenation); ``duals[i]`` optional.
+    With ``return_info=True``: ``(ys, bounds, infos)``, one ``CertInfo`` per LP (``path_counts(infos)``)."""
     t = _tool(project)
     ds = read_data_many(lps, project) if isinstance(lps, str) else [_data(d, project) for d in lps]
     try:
-        return t.batch_inf(ds, duals, solver)
+        return t.batch_inf(ds, duals, solver, return_info=return_info)
     except (t.NoCertificate, t.SimplexFail) as e:
         raise RealfpError(str(e)) from None
+
+
+def path_counts(infos, project: Optional[Project] = None) -> dict:
+    """``{path: number of LPs}`` for the ``infos`` of ``batch_inf(..., return_info=True)``."""
+    return _tool(project).path_counts(infos)
 
 
 def write_cert(path, y, bound=None, project: Optional[Project] = None) -> str:

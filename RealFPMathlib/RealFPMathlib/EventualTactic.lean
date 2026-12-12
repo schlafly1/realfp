@@ -9,6 +9,7 @@ open Lean Meta Elab Tactic Elab.Command
 open Interval64 Interval64.KF RealFP.IntervalTactic RealFP.Eventual
 
 namespace RealFP.EventualTactic
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 set_option linter.concreteInstances false
 
@@ -43,6 +44,7 @@ partial def searchTail (cfg : Cfg) (budget : Nat) (e : IExpr) (g : KI → Bool) 
 end RealFP.EventualTactic
 
 namespace RealFP.EventualTactic
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 /-! ### Options -/
 
@@ -267,6 +269,7 @@ where
 end RealFP.EventualTactic
 
 namespace RealFP.EventualTactic
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 /-! ### Closed goals (single points) -/
 
@@ -529,6 +532,7 @@ def proveRealTail [ExtTbl] (cfg : ECfg) (trust : Name) : TacticM Unit :=
 end RealFP.EventualTactic
 
 namespace RealFP.EventualTactic
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 /-! ### Natural-number tails `∀ n : ℕ, N ≤ n → P n` -/
 
@@ -662,6 +666,7 @@ def proveNatAtom [ExtTbl] (cfg : ECfg) (trust : Name) (natStep : TacticM Unit) :
 end RealFP.EventualTactic
 
 namespace RealFP.EventualTactic
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 /-! ### Entry point -/
 

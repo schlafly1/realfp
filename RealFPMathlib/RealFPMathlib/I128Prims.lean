@@ -257,13 +257,13 @@ theorem fma_encloses_lo {a b c : UInt64} {qa qb qc : ℚ} (ha : bitsToRat? a = s
   rcases bitsToRat?_cases ha with ⟨s1, hu1, rfl⟩ | ⟨s1, m1, e1, h1, hu1, rfl, hc1⟩ <;>
   rcases bitsToRat?_cases hb with ⟨s2, hu2, rfl⟩ | ⟨s2, m2, e2, h2, hu2, rfl, hc2⟩ <;>
   rw [hu1, hu2]
-  · simp only [zero_mul, mul_zero, zero_add] at *
+  · simp only [mul_zero, zero_add] at *
     exact (show fmaU (.zero s1) (.zero s2) (unpackBits c) false =
       addU (.zero (s1 * s2)) (unpackBits c) false from rfl) ▸ addZero_lo (s1 * s2) hc
-  · simp only [zero_mul, mul_zero, zero_add] at *
+  · simp only [zero_mul, zero_add] at *
     exact (show fmaU (.zero s1) (.finite s2 m2 e2 h2) (unpackBits c) false =
       addU (.zero (s1 * s2)) (unpackBits c) false from rfl) ▸ addZero_lo (s1 * s2) hc
-  · simp only [zero_mul, mul_zero, zero_add] at *
+  · simp only [mul_zero, zero_add] at *
     exact (show fmaU (.finite s1 m1 e1 h1) (.zero s2) (unpackBits c) false =
       addU (.zero (s1 * s2)) (unpackBits c) false from rfl) ▸ addZero_lo (s1 * s2) hc
   · rcases bitsToRat?_cases hc with ⟨s3, hu3, rfl⟩ | ⟨s3, m3, e3, h3, hu3, rfl, hc3⟩
@@ -303,13 +303,13 @@ theorem fma_encloses_hi {a b c : UInt64} {qa qb qc : ℚ} (ha : bitsToRat? a = s
   rcases bitsToRat?_cases ha with ⟨s1, hu1, rfl⟩ | ⟨s1, m1, e1, h1, hu1, rfl, hc1⟩ <;>
   rcases bitsToRat?_cases hb with ⟨s2, hu2, rfl⟩ | ⟨s2, m2, e2, h2, hu2, rfl, hc2⟩ <;>
   rw [hu1, hu2]
-  · simp only [zero_mul, mul_zero, zero_add] at *
+  · simp only [mul_zero, zero_add] at *
     exact (show fmaU (.zero s1) (.zero s2) (unpackBits c) true =
       addU (.zero (s1 * s2)) (unpackBits c) true from rfl) ▸ addZero_hi (s1 * s2) hc
-  · simp only [zero_mul, mul_zero, zero_add] at *
+  · simp only [zero_mul, zero_add] at *
     exact (show fmaU (.zero s1) (.finite s2 m2 e2 h2) (unpackBits c) true =
       addU (.zero (s1 * s2)) (unpackBits c) true from rfl) ▸ addZero_hi (s1 * s2) hc
-  · simp only [zero_mul, mul_zero, zero_add] at *
+  · simp only [mul_zero, zero_add] at *
     exact (show fmaU (.finite s1 m1 e1 h1) (.zero s2) (unpackBits c) true =
       addU (.zero (s1 * s2)) (unpackBits c) true from rfl) ▸ addZero_hi (s1 * s2) hc
   · rcases bitsToRat?_cases hc with ⟨s3, hu3, rfl⟩ | ⟨s3, m3, e3, h3, hu3, rfl, hc3⟩

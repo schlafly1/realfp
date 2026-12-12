@@ -67,18 +67,44 @@ unsafe def requireNativeImpl : MetaM Unit := do
   match (← getEnv).evalConst Bool (← getOptions) ``Interval64.NativeLoad.nativeOk with
   | .ok _ => pure ()
   | .error err =>
-    let flags ← Interval64.NativeLoad.loadFlags
-    let how := match flags with
-      | some f => s!" With plain `lean` / `lake env lean`, pass: {f}"
-      | none => ""
+    let file ← getFileName
+    let how ← match ← Interval64.NativeLoad.leanFlags file with
+      | some (f, true) =>
+        pure s!" With plain `lean`, run it inside `lake env` as: lean {f} {file}  (these are exactly the \
+          flags of `lake lean`; `lake exe realfp-lean-args {file}` prints them)."
+      | some (f, false) =>
+        pure s!" With plain `lean`, load these libraries (a best guess; `lake exe realfp-lean-args {file}` \
+          prints the exact flags): {f}"
+      | none =>
+        pure s!" With plain `lean`, run `lake exe realfp-lean-args {file}` to print the flags it needs."
     let first := (toString err).splitOn "\n" |>.headD ""
     throwError m!"realfp: the compiled realfp code (C kernels) is not loaded in this Lean \
       process, so the certificate search cannot run ({first}). Run Lean through Lake: the \
-      editor, `lake build`, or `lake lean File.lean`.{how}"
+      editor, `lake build`, or `lake lean {file}` (not `lake env lean`).{how}"
 
 /-- Fail with a clear message (instead of aborting the process) if realfp's compiled code is
 not loaded, e.g. under plain `lean` or `lake env lean`. -/
 @[implemented_by requireNativeImpl]
 opaque requireNative : MetaM Unit
+
+initialize interpretedWarned : IO.Ref (Array String) ← IO.mkRef #[]
+
+/-- Warn (once per library and process) when the library `lib<stem>.so` of a precompiled realfp
+module is not loaded although the core's own compiled code is: the module then runs
+*interpreted* (3-4 times slower for the LP batch checker, and its extra allocations can exceed
+`maxHeartbeats`). This is what happens under plain `lean` / `lake env lean` given only the two
+flags of the old advice. No warning where this cannot be told (not Linux) or in the pure-Lean
+build (no compiled code at all). -/
+def warnIfInterpreted (stem what : String) : CoreM Unit := do
+  if (← interpretedWarned.get).contains stem then return
+  let some core ← Interval64.NativeLoad.libLoaded? "interval64_Interval64" | return
+  let some here ← Interval64.NativeLoad.libLoaded? stem | return
+  if core && !here then
+    interpretedWarned.modify (·.push stem)
+    let file ← getFileName
+    logWarning m!"realfp: {what} runs interpreted: its compiled library lib{stem}.so is not loaded in \
+      this Lean process (plain `lean` / `lake env lean` without all the flags of `lake lean`). \
+      Expect it to be 3-4 times slower; large batches can hit the heartbeat limit. Use \
+      `lake lean {file}`, or give plain `lean` the flags printed by `lake exe realfp-lean-args {file}`."
 
 end RealFP

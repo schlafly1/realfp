@@ -18,6 +18,7 @@ float simplex; `$REALFP_LP_PYTHON` picks the Python). The check runs by `native_
 import RealFPMathlib.LP.Float
 import RealFPMathlib.LP.Point
 import RealFPMathlib.LP.Tactic
+import RealFPMathlib.Trust
 
 open Lean Meta Elab Tactic
 
@@ -171,6 +172,8 @@ def floatCore (cfg : RealFP.LP.Tac.LCfg) : TacticM Unit := do
     | .ge => (``checkGe, ``ge_of_checkGe)
     | .inf => (``checkInf, ``not_exists_of_checkInf)
   let chkE := if sense == .inf then mkApp2 (mkConst chk) D YE else mkApp3 (mkConst chk) D YE vE
+  RealFP.requireNative
+  RealFP.warnIfInterpreted "realfp__mathlib_RealFPLPNative" "the LP certificate checker (RealFPLPNative)"
   let hc ← mkFreshExprMVar (← mkEq chkE (mkConst ``Bool.true))
   let gs ← Tactic.run hc.mvarId! (evalTactic (← `(tactic| native_decide)))
   unless gs.isEmpty do throwError "realfp_lp: native_decide check failed"
@@ -318,6 +321,8 @@ def decideTrue (chk : Expr) (kernel : Bool) : TacticM (Expr × Bool) := do
       catch _ => pure false
     if ok then return (h, false)
     st.restore
+  RealFP.requireNative
+  RealFP.warnIfInterpreted "realfp__mathlib_RealFPLPNative" "the LP certificate checker (RealFPLPNative)"
   let gs ← Tactic.run h.mvarId! (evalTactic (← `(tactic| native_decide)))
   unless gs.isEmpty do throwError "realfp_lp: native_decide check failed"
   return (h, true)

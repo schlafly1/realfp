@@ -152,7 +152,7 @@ theorem asinDown_loR {a : Float} {q : ℚ} (h : bitsToEVal a.toBits = some (.rat
     rw [h, zero_of_unpack_zero hu h]; simp
   | finite s m e hm =>
     simp only [bitsToRat?_of_finite hu]
-    rw [val_of_unpack_finite hu h, if_pos (ratAbs_le_one hq)]
+    rw [val_of_unpack_finite hu h, ite_eq_left (ratAbs_le_one hq)]
     exact rndD_down_loR (fun p => (asinBounds_spec hq p).1)
 
 theorem asinUp_hiR {a : Float} {q : ℚ} (h : bitsToEVal a.toBits = some (.rat q))
@@ -167,7 +167,7 @@ theorem asinUp_hiR {a : Float} {q : ℚ} (h : bitsToEVal a.toBits = some (.rat q
     rw [h, zero_of_unpack_zero hu h]; simp
   | finite s m e hm =>
     simp only [bitsToRat?_of_finite hu]
-    rw [val_of_unpack_finite hu h, if_pos (ratAbs_le_one hq)]
+    rw [val_of_unpack_finite hu h, ite_eq_left (ratAbs_le_one hq)]
     exact rndD_up_hiR (fun p => (asinBounds_spec hq p).2)
 
 theorem acosDown_loR {a : Float} {q : ℚ} (h : bitsToEVal a.toBits = some (.rat q))
@@ -184,7 +184,7 @@ theorem acosDown_loR {a : Float} {q : ℚ} (h : bitsToEVal a.toBits = some (.rat
     push_cast at this ⊢; rw [Real.arccos_zero]; linarith
   | finite s m e hm =>
     simp only [bitsToRat?_of_finite hu]
-    rw [val_of_unpack_finite hu h, if_pos (ratAbs_le_one hq)]
+    rw [val_of_unpack_finite hu h, ite_eq_left (ratAbs_le_one hq)]
     exact rndD_down_loR (fun p => (acosBounds_spec hq p).1)
 
 theorem acosUp_hiR {a : Float} {q : ℚ} (h : bitsToEVal a.toBits = some (.rat q))
@@ -201,7 +201,7 @@ theorem acosUp_hiR {a : Float} {q : ℚ} (h : bitsToEVal a.toBits = some (.rat q
     push_cast at this ⊢; rw [Real.arccos_zero]; linarith
   | finite s m e hm =>
     simp only [bitsToRat?_of_finite hu]
-    rw [val_of_unpack_finite hu h, if_pos (ratAbs_le_one hq)]
+    rw [val_of_unpack_finite hu h, ite_eq_left (ratAbs_le_one hq)]
     exact rndD_up_hiR (fun p => (acosBounds_spec hq p).2)
 
 /-! ### Interval endpoints (clamped `Real.arcsin` / `Real.arccos`) -/

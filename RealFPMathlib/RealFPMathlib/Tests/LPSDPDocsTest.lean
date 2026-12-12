@@ -8,8 +8,8 @@ namespace RealFP.Examples.LPSDPDocs
 
 /-! ### docs/LP.md: quick start (exact) -/
 
-example (x y : ℝ) (h₁ : x ≤ 4) (h₂ : 2 * y ≤ 12) (h₃ : 3 * x + 2 * y ≤ 18)
-    (hx : 0 ≤ x) (hy : 0 ≤ y) : 3 * x + 5 * y ≤ 36 := by realfp_lp (cert := "y 0 3/2 1 0 0")
+example (x y : ℝ) (_h₁ : x ≤ 4) (h₂ : 2 * y ≤ 12) (h₃ : 3 * x + 2 * y ≤ 18)
+    (_hx : 0 ≤ x) (_hy : 0 ≤ y) : 3 * x + 5 * y ≤ 36 := by realfp_lp (cert := "y 0 3/2 1 0 0")
 example (x y : ℝ) (h₁ : x + y ≤ 1) (h₂ : 1 ≤ x) (h₃ : 1 ≤ y) : False := by
   realfp_lp (cert := "y 1 1 1")
 example (x y : ℝ) (h₁ : x < 1) (h₂ : y ≤ 2) : x + y < 3 := by realfp_lp (cert := "y 1 1")

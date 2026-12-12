@@ -72,20 +72,20 @@ theorem jw_cc (A : Matrix (Fin n) (Fin n) ℝ) (i j : Fin n) :
 
 theorem jw_cn (A : Matrix (Fin n) (Fin n) ℝ) (i j : Fin n) :
     jw A (Fin.castAdd n i) (Fin.natAdd n j) = A i j := by
-  simp only [jw, Fin.coe_castAdd, i.isLt, ↓reduceDIte, Fin.coe_natAdd]
-  rw [dif_neg (by omega)]
+  simp only [jw, Fin.val_castAdd, i.isLt, ↓reduceDIte, Fin.val_natAdd]
+  rw [dite_eq_right (by omega)]
   congr 1; ext; simp
 
 theorem jw_nc (A : Matrix (Fin n) (Fin n) ℝ) (i j : Fin n) :
     jw A (Fin.natAdd n i) (Fin.castAdd n j) = A j i := by
-  simp only [jw, Fin.coe_natAdd, Fin.coe_castAdd, j.isLt, ↓reduceDIte]
-  rw [dif_neg (by omega)]
+  simp only [jw, Fin.val_natAdd, Fin.val_castAdd, j.isLt, ↓reduceDIte]
+  rw [dite_eq_right (by omega)]
   congr 1; ext; simp
 
 theorem jw_nn (A : Matrix (Fin n) (Fin n) ℝ) (i j : Fin n) :
     jw A (Fin.natAdd n i) (Fin.natAdd n j) = 0 := by
-  simp only [jw, Fin.coe_natAdd]
-  rw [dif_neg (by omega), dif_neg (by omega)]
+  simp only [jw, Fin.val_natAdd]
+  rw [dite_eq_right (by omega), dite_eq_right (by omega)]
 
 theorem jw_symm (A : Matrix (Fin n) (Fin n) ℝ) : (jw A)ᵀ = jw A := by
   ext i j

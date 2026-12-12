@@ -406,7 +406,7 @@ theorem log_taylor (w : Dy) (hu : |val (Interval128.Dy.addX Interval128.Dy.one (
     have := abs_le.1 hu
     rw [← toRat_val] at this
     refine ⟨(Rat.cast_le (K := ℝ)).1 ?_, (Rat.cast_le (K := ℝ)).1 ?_⟩ <;> push_cast <;> linarith [this.1, this.2]
-  rw [if_pos hdec]
+  rw [ite_eq_left hdec]
   have hneg := mem_neg (mem_mulPt u (mem_horner (Interval128.Dy.coefs Interval128.Dy.logCoef 0
     Interval128.Dy.nL) u))
   have := mem_add hneg (mem_pm (le_trans hb hR))
@@ -429,7 +429,7 @@ theorem log_taylor' (w : Dy) : ∀ Y, Interval128.Dy.logSer w = Y →
     have := log_taylor w hu
     unfold Interval128.Dy.logSer at this
     dsimp only at this
-    rwa [if_pos h] at this
+    rwa [ite_eq_left h] at this
   · simp [DI.whole] at hs
 
 theorem mem_sqrtIter : ∀ (j : ℕ) {X : DI} {x : ℝ}, mem x X →
@@ -585,9 +585,9 @@ theorem sinhCoef_sum (y : ℝ) (n : ℕ) :
   simp only [Interval128.Dy.sinhCoef, zero_add, fact_eq]
   rcases Nat.even_or_odd m with h | h
   · have h2 : m % 2 = 0 := Nat.even_iff.1 h
-    rw [if_neg (by omega), h.neg_pow]; push_cast; ring
+    rw [ite_eq_right (by omega), h.neg_pow]; push_cast; ring
   · have h2 : m % 2 = 1 := Nat.odd_iff.1 h
-    rw [if_pos h2, h.neg_pow]; push_cast; ring
+    rw [ite_eq_left h2, h.neg_pow]; push_cast; ring
 
 theorem sinh_taylor_bound (y : ℝ) (hy : |y| ≤ 1 / 256) :
     |Real.sinh y - polyR (Interval128.Dy.coefs Interval128.Dy.sinhCoef 0 Interval128.Dy.nT) y| ≤

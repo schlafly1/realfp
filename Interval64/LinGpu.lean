@@ -126,7 +126,7 @@ opaque lin128GpuRaw (n m : @& Nat) (Alh All Auh Aul Blh Bll Buh Bul Rhi Rlo Xhi 
 
 /-- The GPU kernels do not exist in the pure-Lean build (`linOut128Gpu` is then the plain
     specification and never reaches this function). -/
-def lin128GpuF_unavailable (n m : Nat) (_Alh _All _Auh _Aul _Blh _Bll _Buh _Bul _Rhi _Rlo _Xhi _Xlo _D : FloatArray) :
+def lin128GpuF_unavailable (_n _m : Nat) (_Alh _All _Auh _Aul _Blh _Bll _Buh _Bul _Rhi _Rlo _Xhi _Xlo _D : FloatArray) :
     FloatArray := panic! "realfp: GPU kernels are not available in the pure-Lean build"
 
 @[iv64_pure lin128GpuF_unavailable]
@@ -138,7 +138,7 @@ def lin128GpuF (n m : Nat) (Alh All Auh Aul Blh Bll Buh Bul Rhi Rlo Xhi Xlo D : 
 @[extern "iv64_mul_xp128_gpu"]
 opaque mulXP128GpuRaw (n : @& Nat) (Alh All Auh Aul Xhi Xlo : @& FloatArray) : FloatArray
 
-def mulXP128GpuF_unavailable (n : Nat) (_Alh _All _Auh _Aul _Xhi _Xlo : FloatArray) : FloatArray :=
+def mulXP128GpuF_unavailable (_n : Nat) (_Alh _All _Auh _Aul _Xhi _Xlo : FloatArray) : FloatArray :=
   panic! "realfp: GPU kernels are not available in the pure-Lean build"
 
 @[iv64_pure mulXP128GpuF_unavailable]

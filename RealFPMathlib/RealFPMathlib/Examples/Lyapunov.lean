@@ -19,13 +19,13 @@ theorem Q_eq_q : (-(Matrix.transpose Aq * Pq + Pq * Aq)) = Qq := by decide +kern
 
 set_option maxHeartbeats 200000 in
 theorem castA : Aq.map (Rat.castHom ℝ) = (!![(0 : ℝ), (1 : ℝ), (0 : ℝ); (0 : ℝ), (0 : ℝ), (1 : ℝ); (-6 : ℝ), (-11 : ℝ), (-6 : ℝ)] : Matrix (Fin 3) (Fin 3) ℝ) := by
-  unfold Aq; ext i j; fin_cases i <;> fin_cases j <;> simp <;> norm_num
+  unfold Aq; ext i j; fin_cases i <;> fin_cases j <;> simp
 set_option maxHeartbeats 200000 in
 theorem castP : Pq.map (Rat.castHom ℝ) = (!![((4523 : ℝ) / 5000), ((2863 : ℝ) / 5000), ((83 : ℝ) / 2000); ((2863 : ℝ) / 5000), (1 : ℝ), ((747 : ℝ) / 10000); ((83 : ℝ) / 2000), ((747 : ℝ) / 10000), ((539 : ℝ) / 10000)] : Matrix (Fin 3) (Fin 3) ℝ) := by
-  unfold Pq; ext i j; fin_cases i <;> fin_cases j <;> simp <;> norm_num
+  unfold Pq; ext i j; fin_cases i <;> fin_cases j <;> simp
 set_option maxHeartbeats 200000 in
 theorem castQ : Qq.map (Rat.castHom ℝ) = (!![((249 : ℝ) / 500), ((1 : ℝ) / 10000), ((-1 : ℝ) / 5000); ((1 : ℝ) / 10000), ((2491 : ℝ) / 5000), ((-1 : ℝ) / 2500); ((-1 : ℝ) / 5000), ((-1 : ℝ) / 2500), ((2487 : ℝ) / 5000)] : Matrix (Fin 3) (Fin 3) ℝ) := by
-  unfold Qq; ext i j; fin_cases i <;> fin_cases j <;> simp <;> norm_num
+  unfold Qq; ext i j; fin_cases i <;> fin_cases j <;> simp
 
 theorem Q_eq : (-(Matrix.transpose (!![(0 : ℝ), (1 : ℝ), (0 : ℝ); (0 : ℝ), (0 : ℝ), (1 : ℝ); (-6 : ℝ), (-11 : ℝ), (-6 : ℝ)] : Matrix (Fin 3) (Fin 3) ℝ) * (!![((4523 : ℝ) / 5000), ((2863 : ℝ) / 5000), ((83 : ℝ) / 2000); ((2863 : ℝ) / 5000), (1 : ℝ), ((747 : ℝ) / 10000); ((83 : ℝ) / 2000), ((747 : ℝ) / 10000), ((539 : ℝ) / 10000)] : Matrix (Fin 3) (Fin 3) ℝ) + (!![((4523 : ℝ) / 5000), ((2863 : ℝ) / 5000), ((83 : ℝ) / 2000); ((2863 : ℝ) / 5000), (1 : ℝ), ((747 : ℝ) / 10000); ((83 : ℝ) / 2000), ((747 : ℝ) / 10000), ((539 : ℝ) / 10000)] : Matrix (Fin 3) (Fin 3) ℝ) * (!![(0 : ℝ), (1 : ℝ), (0 : ℝ); (0 : ℝ), (0 : ℝ), (1 : ℝ); (-6 : ℝ), (-11 : ℝ), (-6 : ℝ)] : Matrix (Fin 3) (Fin 3) ℝ))) = (!![((249 : ℝ) / 500), ((1 : ℝ) / 10000), ((-1 : ℝ) / 5000); ((1 : ℝ) / 10000), ((2491 : ℝ) / 5000), ((-1 : ℝ) / 2500); ((-1 : ℝ) / 5000), ((-1 : ℝ) / 2500), ((2487 : ℝ) / 5000)] : Matrix (Fin 3) (Fin 3) ℝ) := by
   rw [← castA, ← castP, ← castQ, ← Q_eq_q, Matrix.map_neg _ (map_neg _), Matrix.map_add _ (map_add _), Matrix.map_mul, Matrix.map_mul, Matrix.transpose_map]
@@ -57,13 +57,13 @@ theorem Q_eq_q : (Pq - Matrix.transpose Aq * Pq * Aq) = Qq := by decide +kernel
 
 set_option maxHeartbeats 200000 in
 theorem castA : Aq.map (Rat.castHom ℝ) = (!![((1 : ℝ) / 2), ((2 : ℝ) / 5); ((-3 : ℝ) / 10), ((3 : ℝ) / 5)] : Matrix (Fin 2) (Fin 2) ℝ) := by
-  unfold Aq; ext i j; fin_cases i <;> fin_cases j <;> simp <;> norm_num
+  unfold Aq; ext i j; fin_cases i <;> fin_cases j <;> simp
 set_option maxHeartbeats 200000 in
 theorem castP : Pq.map (Rat.castHom ℝ) = (!![((8191 : ℝ) / 10000), ((-197 : ℝ) / 10000); ((-197 : ℝ) / 10000), (1 : ℝ)] : Matrix (Fin 2) (Fin 2) ℝ) := by
-  unfold Pq; ext i j; fin_cases i <;> fin_cases j <;> simp <;> norm_num
+  unfold Pq; ext i j; fin_cases i <;> fin_cases j <;> simp
 set_option maxHeartbeats 200000 in
 theorem castQ : Qq.map (Rat.castHom ℝ) = (!![((103683 : ℝ) / 200000), ((13 : ℝ) / 500000); ((13 : ℝ) / 500000), ((324 : ℝ) / 625)] : Matrix (Fin 2) (Fin 2) ℝ) := by
-  unfold Qq; ext i j; fin_cases i <;> fin_cases j <;> simp <;> norm_num
+  unfold Qq; ext i j; fin_cases i <;> fin_cases j <;> simp
 
 theorem Q_eq : ((!![((8191 : ℝ) / 10000), ((-197 : ℝ) / 10000); ((-197 : ℝ) / 10000), (1 : ℝ)] : Matrix (Fin 2) (Fin 2) ℝ) - Matrix.transpose (!![((1 : ℝ) / 2), ((2 : ℝ) / 5); ((-3 : ℝ) / 10), ((3 : ℝ) / 5)] : Matrix (Fin 2) (Fin 2) ℝ) * (!![((8191 : ℝ) / 10000), ((-197 : ℝ) / 10000); ((-197 : ℝ) / 10000), (1 : ℝ)] : Matrix (Fin 2) (Fin 2) ℝ) * (!![((1 : ℝ) / 2), ((2 : ℝ) / 5); ((-3 : ℝ) / 10), ((3 : ℝ) / 5)] : Matrix (Fin 2) (Fin 2) ℝ)) = (!![((103683 : ℝ) / 200000), ((13 : ℝ) / 500000); ((13 : ℝ) / 500000), ((324 : ℝ) / 625)] : Matrix (Fin 2) (Fin 2) ℝ) := by
   rw [← castA, ← castP, ← castQ, ← Q_eq_q, Matrix.map_sub _ (map_sub _), Matrix.map_mul, Matrix.map_mul, Matrix.transpose_map]

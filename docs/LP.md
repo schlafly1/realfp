@@ -604,14 +604,60 @@ When the check fails the tactic names the first failing LP (`firstFail`): "LP i 
 LPs 0 … i-1 pass", or the size mismatch between LPs and `y` lines. `#eval infBounds Ds ys`
 (`IntLP.boundsAll`) lists the checked bounds.
 
+**Running batch files.** Use `lake lean File.lean` (or the editor, or `lake build`). Plain `lean` and
+`lake env lean` load none of the compiled libraries unless you give them every flag that `lake lean`
+uses (four `--load-dynlib`, three `--plugin`). Two flags (`libleaninterval64.so` and
+`libinterval64_Interval64.so`) are not enough: the certificate checkers of the LP layer (the
+`RealFPLPNative` library) then run in Lean's interpreter, 3–4 times slower with about twice the
+heartbeats, and a big batch dies with "(deterministic) timeout at `whnf`". The tactics now say so
+("runs interpreted: …"), and with no library at all they stop with an error that lists the flags.
+`lake exe realfp-lean-args File.lean` prints exactly the flags of `lake lean`
+([REFERENCE.md](REFERENCE.md), "Which command"):
+
+```
+lake env lean $(lake -q exe realfp-lean-args File.lean) File.lean    # = lake lean File.lean, without Lake's 1.6 s start-up
+```
+
+Measured (CPU seconds of the `lean` process, synthetic IntLP batches of 1575 × 865 leaves, 4.4 MB
+for 50 leaves and 13 MB for 150, default heartbeats; `gen.py`-style data, not real data):
+
+| command | 50 leaves | 150 leaves |
+|---|---|---|
+| `lake lean` | 4.8–5.4 | 7.0–7.5 |
+| `lake env lean` + the 2 old flags | 10.3–10.9 | 28.2, heartbeat timeout at 60 000 (passes at 120 000) |
+| `lake env lean $(realfp-lean-args …)` | 2.7 | 5.5–5.8 |
+
 **Chunking.** One `native_decide` per batch compiles the whole data literal once; for thousands
 of leaves split the files into chunks of a few hundred LPs (a few MB of data each), prove one
-theorem per chunk, and combine them with `forall_mem_append`:
+theorem per chunk, and combine them with `forall_mem_append hA hB` (a function of two proofs, in
+`RealFP.LP.F`; it needs no `.2`):
 
 ```lean
 theorem all : ∀ D ∈ chunk0 ++ chunk1, ¬ ∃ x, D.inBox x ∧ D.feasible x :=
-  forall_mem_append.2 ⟨chunk0_inf, chunk1_inf⟩
+  forall_mem_append chunk0_inf chunk1_inf
 ```
+
+**Chunks as modules in a downstream project.** For a project of your own that `require`s realfp,
+make each chunk its own module, so `lake build` checks the chunks in parallel and only rebuilds the
+changed ones (no hand-made `.olean`, no `lake env` tricks). A chunk module is
+
+```lean
+import RealFPMathlib.LP.BatchTactic
+namespace Chunks.C000
+open RealFP.LP.F
+def D : Array IntLP := IntLP.parseMany (include_str "../data/C000.lps")
+theorem inf : ∀ D' ∈ D, ∀ a b, D'.Encl a b → ¬ ∃ x, D'.inBox x ∧ D'.feasibleWith a b x := by
+  realfp_lp (cert := "../data/C000.certs")      -- paths are relative to the .lean file
+end Chunks.C000
+```
+
+and the combining module imports them and states
+`forall_mem_append C000.inf C001.inf` (`Chunks.all_inf`; a list of several chunks nests it). It checks nothing again; see
+`#print axioms Chunks.all_inf` (the standard axioms plus one `native_decide` axiom per chunk).
+[examples/downstream-chunks/](../examples/downstream-chunks/README.md) has the lakefile and
+`split_chunks.py`, which writes the chunk modules and the combining module from one `all.lps` and `all.certs`.
+Tested on 150 synthetic leaves in 6 chunks: `lake build` 8 s wall; the combining module needs about the
+memory of a plain import (3.3 GB peak against 3.1 GB for the import alone).
 
 **Timings and profile** (Flyspeck-style leaves, ~1575 rows, ~4700 nonzeros, 2026-12-11).
 *Before the fast conversion*: five leaves in one batch theorem, `native_decide` 0.34–0.47 s
@@ -696,12 +742,21 @@ y  = rl.farkas(d)                         # binary64 Farkas vector (HiGHS or sim
 rl.check_inf(d, y)                        # checked bound (< 0: Lean's checkInf passes)
 yc = rl.clean_dual(d, my_y)               # caller's dual: pad/trim, non-finite → 0, ≤-row signs
 y, b = rl.certify_inf(d, my_y)            # caller's dual if it works, else farkas
+y, b, info = rl.certify_inf(d, my_y, return_info=True)   # + which path: info.path is "user", "farkas" or "farkas_fallback"
 rl.write_cert("leaf0.cert", y, b)         # one realfp-lpf-cert 1 file
 ys, bs = rl.batch_inf(ds, duals=my_ys)    # all LPs; NoCertificate names the first failure
 rl.write_certs("leaves.certs", ys, bs)    # concatenated, for a batch theorem
+ys, bs, infos = rl.batch_inf(ds, duals=my_ys, return_info=True); rl.path_counts(infos)   # {"user": 97, "farkas_fallback": 3, …}
 rl.cert_text_inf(y, b)                    # the certificate as text (a `bound` line rounded up)
 rl.read_certs("leaves.certs"); rl.read_cert("leaf0.cert")
 ```
+
+`certify_inf` and `batch_inf` return `(y, bound)` / `(ys, bounds)` as before; with `return_info=True` they add
+a `CertInfo` (one per LP for a batch): `path` is `"user"` (the cleaned `my_y` gave a negative bound and is
+used), `"farkas"` (no dual was given, the solver ran) or `"farkas_fallback"` (a dual was given but its bound
+was not negative, so the solver ran instead); also `bound`, `user_bound` (the checked bound of the cleaned
+caller's dual; `None` if none was given), `cleaned` (how many entries cleaning changed) and `solver`. `path_counts(infos)` counts the paths.
+The CLI `--batch --duals` prints the same counts ("certificates from: …").
 
 CLI: `python3 lp/realfp_lp.py --batch a.lp b.lps … [-o all.certs | --out-dir certs/] [--duals
 duals.txt]` (one process; `--duals` is concatenated `y` lines, used after cleaning when their

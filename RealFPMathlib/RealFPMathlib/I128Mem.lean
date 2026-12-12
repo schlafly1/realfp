@@ -218,7 +218,7 @@ theorem mulHi_ge' {ah al bh bl : Float} {a1 a2 b1 b2 H L : ℝ} (ha1 : Fv ah a1)
   rw [fv_unique ha1 hc1, fv_unique ha2 hc2, fv_unique hb1 hd1, fv_unique hb2 hd2]; exact i
 
 theorem mixed_lo {xl xh yl yh x y : ℝ} (h1 : xl ≤ x) (h2 : x ≤ xh) (h3 : yl ≤ y) (h4 : y ≤ yh)
-    (s1 : xl < 0) (s2 : 0 < xh) (s3 : yl < 0) (s4 : 0 < yh) :
+    (s1 : xl < 0) (s2 : 0 < xh) (_s3 : yl < 0) (s4 : 0 < yh) :
     xl * yh ≤ x * y ∨ xh * yl ≤ x * y := by
   rcases le_total 0 x with hx | hx <;> rcases le_total 0 y with hy | hy
   · left; nlinarith
@@ -227,7 +227,7 @@ theorem mixed_lo {xl xh yl yh x y : ℝ} (h1 : xl ≤ x) (h2 : x ≤ xh) (h3 : y
   · left; nlinarith
 
 theorem mixed_hi {xl xh yl yh x y : ℝ} (h1 : xl ≤ x) (h2 : x ≤ xh) (h3 : yl ≤ y) (h4 : y ≤ yh)
-    (s1 : xl < 0) (s2 : 0 < xh) (s3 : yl < 0) (s4 : 0 < yh) :
+    (s1 : xl < 0) (s2 : 0 < xh) (_s3 : yl < 0) (_s4 : 0 < yh) :
     x * y ≤ xl * yl ∨ x * y ≤ xh * yh := by
   rcases le_total 0 x with hx | hx <;> rcases le_total 0 y with hy | hy
   · right; nlinarith
@@ -345,16 +345,16 @@ theorem mem_divPos {X Y : Interval128} {x y a1 a2 a3 a4 b1 b2 b3 b4 : ℝ}
     ?_ ?_ hs
   · intro H L hH hL
     by_cases c : DD.nonneg X.lh X.ll = true
-    · rw [if_pos c] at hH hL
+    · rw [ite_eq_left c] at hH hL
       exact le_trans (divLo_le fa1 fa2 fb3 fb4 hyh hH hL) (l1 ((nonneg_iff fa1 fa2).1 c))
-    · rw [if_neg c] at hH hL
+    · rw [ite_eq_right c] at hH hL
       exact le_trans (divLo_le fa1 fa2 fb1 fb2 hpos hH hL)
         (l2 (fun h => c ((nonneg_iff fa1 fa2).2 h)))
   · intro H L hH hL
     by_cases c : DD.nonneg X.uh X.ul = true
-    · rw [if_pos c] at hH hL
+    · rw [ite_eq_left c] at hH hL
       exact le_trans (u1 ((nonneg_iff fa3 fa4).1 c)) (divHi_ge fa3 fa4 fb1 fb2 hpos hH hL)
-    · rw [if_neg c] at hH hL
+    · rw [ite_eq_right c] at hH hL
       exact le_trans (u2 (fun h => c ((nonneg_iff fa3 fa4).2 h)))
         (divHi_ge fa3 fa4 fb3 fb4 hyh hH hL)
 

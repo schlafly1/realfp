@@ -111,9 +111,10 @@ Both backends produce bit-identical results; the theorems do not depend on
 which one you use. GitHub Actions CI always builds the portable backend.
 
 Run Lean through the editor, `lake build`, or `lake lean File.lean`. Plain
-`lean` / `lake env lean` do not load the C kernels unless you pass
-`--load-dynlib` and `--plugin`; the tactics print those flags if they are
-missing. Do not set `precompileModules` in your own Mathlib project: the
+`lean` / `lake env lean` do not load the compiled code unless you pass every
+`--load-dynlib` and `--plugin` flag that `lake lean` passes (two are not enough for the
+LP, SOS and grid libraries); `lake exe realfp-lean-args File.lean` prints them, and the
+tactics' error message gives the command. Do not set `precompileModules` in your own Mathlib project: the
 core package already precompiles its modules.
 
 ### Python

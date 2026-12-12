@@ -246,14 +246,14 @@ theorem count_of_signs {A : Matrix n n ℝ} (hA : A.IsHermitian) (Z : Matrix n n
     simp only [LinearMap.comp_apply, Matrix.mulVecLin_apply, one_mul]
     rw [quad_congr]
     exact quad_pos_of_support hKs (fun i => s i = true) hpos
-      (fun j hj => by rw [extL_apply, dif_neg hj]) (extL_ne_zero hy)
+      (fun j hj => by rw [extL_apply, dite_eq_right hj]) (extL_ne_zero hy)
   have hQ : Fintype.card {i // s i = false} ≤
       (univ.filter fun i => 0 < (-1 : ℝ) * (hA.eigenvalues i - t)).card := by
     refine card_le_of_quad hA t (-1) ((Matrix.mulVecLin Z).comp (extL s false)) fun y hy => ?_
     simp only [LinearMap.comp_apply, Matrix.mulVecLin_apply]
     rw [quad_congr]
     have := quad_neg_of_support hKs (fun i => s i = false) hneg
-      (fun j hj => by rw [extL_apply, dif_neg hj]) (extL_ne_zero hy)
+      (fun j hj => by rw [extL_apply, dite_eq_right hj]) (extL_ne_zero hy)
     linarith
   have eP : (univ.filter fun i => 0 < (1 : ℝ) * (hA.eigenvalues i - t)) =
       univ.filter fun i => t < hA.eigenvalues i := by
@@ -340,7 +340,7 @@ theorem evec_bound {A : Matrix n n ℝ} (hA : A.IsHermitian) (x : n → ℝ) (ρ
       rw [mulVec_diagonal, Pi.smul_apply, smul_eq_mul]
       by_cases hj : j = i0
       · subst hj; rfl
-      · simp [sv, Pi.single_apply, hj]
+      · simp [sv, hj]
     rw [mulVec_mulVec, A_mul_eU, ← mulVec_mulVec, hd, mulVec_smul]
   · have e1 : x - U *ᵥ sv = U *ᵥ (y - sv) := by
       rw [mulVec_sub, ← hx]
@@ -355,7 +355,7 @@ theorem evec_bound {A : Matrix n n ℝ} (hA : A.IsHermitian) (x : n → ℝ) (ρ
     · subst hj
       simp only [sv, Pi.single_eq_same, sub_self, mul_zero]
       exact mul_self_nonneg _
-    · have hs : sv j = 0 := by simp [sv, Pi.single_apply, hj]
+    · have hs : sv j = 0 := by simp [sv, hj]
       rw [hs, sub_zero]
       have h1 := hgap j hj
       have h2 : g ^ 2 ≤ (hA.eigenvalues j - ρ) ^ 2 := by

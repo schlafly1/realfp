@@ -35,11 +35,11 @@ theorem divPos_spec {n d : ℚ × ℚ} {x y : ℝ} (hn : (n.1 : ℝ) ≤ x ∧ x
         _ ≤ x / y := div_le_div_of_nonneg_right hn.1 hy.le
   · by_cases h : 0 ≤ n.2
     · have h' : (0 : ℝ) ≤ n.2 := by exact_mod_cast h
-      simp only [h, if_true]; push_cast
+      simp only [h, ite_true]; push_cast
       calc x / y ≤ n.2 / y := div_le_div_of_nonneg_right hn.2 hy.le
         _ ≤ n.2 / d.1 := div_le_div_of_nonneg_left h' hd0 hd.1
     · have h' : (n.2 : ℝ) < 0 := by exact_mod_cast lt_of_not_ge h
-      simp only [h, if_false]; push_cast
+      simp only [h, ite_false]; push_cast
       calc x / y ≤ n.2 / y := div_le_div_of_nonneg_right hn.2 hy.le
         _ ≤ n.2 / d.2 := by rw [div_le_div_iff₀ hy hd2]; nlinarith [hd.2]
 
@@ -206,7 +206,7 @@ theorem sinhRat_down (q : ℚ) : loR (bitsToEVal (sinhRat q false).1) (Real.sinh
     exact ofRatDown_loR (ovf_le_sinh (by exact_mod_cast h1))
   · by_cases h2 : q < -711
     · simp only [h1, h2, ↓reduceIte, Bool.false_eq_true]; rw [bitsToEVal_negInf]; trivial
-    · simp only [h1, h2, ↓reduceIte, Bool.false_eq_true]
+    · simp only [h1, h2, ↓reduceIte]
       exact rndD_down_loR (fun p => (sinhBounds_spec q p).1)
 
 theorem sinhRat_up (q : ℚ) : hiR (bitsToEVal (sinhRat q true).1) (Real.sinh q) := by
@@ -229,7 +229,7 @@ theorem coshRat_down (q : ℚ) : loR (bitsToEVal (coshRat q false).1) (Real.cosh
       · rename_i h; rw [abs_of_neg (by exact_mod_cast h)]
       · rename_i h; rw [abs_of_nonneg (by exact_mod_cast (not_lt.1 h))]
     rw [← this]; exact_mod_cast h1
-  · simp only [h1, ↓reduceIte, Bool.false_eq_true]
+  · simp only [h1, ↓reduceIte]
     exact rndD_down_loR (fun p => (coshBounds_spec q p).1)
 
 theorem coshRat_up (q : ℚ) : hiR (bitsToEVal (coshRat q true).1) (Real.cosh q) := by
@@ -247,7 +247,7 @@ theorem tanhRat_down (q : ℚ) : loR (bitsToEVal (tanhRat q false).1) (Real.tanh
   · by_cases h2 : q ≤ -22
     · simp only [h1, h2, ↓reduceIte, Bool.false_eq_true]
       exact ofRatDown_loR (by push_cast; exact (Real.neg_one_lt_tanh _).le)
-    · simp only [h1, h2, ↓reduceIte, Bool.false_eq_true]
+    · simp only [h1, h2, ↓reduceIte]
       exact rndD_down_loR (fun p => (tanhBounds_spec q p).1)
 
 theorem tanhRat_up (q : ℚ) : hiR (bitsToEVal (tanhRat q true).1) (Real.tanh q) := by
@@ -495,6 +495,7 @@ theorem logBBounds_spec (ten : Bool) {q : ℚ} (hq : 0 < q) (p : ℕ) :
   · simpa [baseR] using log2Bounds_spec hq p
   · simpa [baseR] using log10Bounds_spec hq p
 
+set_option linter.unusedVariables false in -- `s` is passed by name (`(s := .positive)`)
 theorem logBDown_loR (ten : Bool) {a : Float} {x : ℝ} (h : loR (bitsToEVal a.toBits) x)
     {s : Float.Model.UnpackedFloat.Sign} {m : ℕ} {e : ℤ} {hm : 0 < m}
     (hu : unpackBits a.toBits = .finite .positive m e hm) :

@@ -153,7 +153,7 @@ theorem tmTreeGo_le {M N : ℕ} {Ds : List LohDataT} {hs : List ℚ} {t1 : ℚ}
   | step ks nx ih =>
     obtain ⟨k, s⟩ := ks
     intro a X T A R h
-    simp only [tmTreeGo, parAnd_eq, Bool.and_eq_true] at h
+    simp only [tmTreeGo, Bool.and_eq_true] at h
     obtain ⟨⟨⟨_, hc⟩, _⟩, hnx⟩ := h
     have hlt : a < a + hs.getD k 0 := by
       obtain ⟨B, X', R', T', A', Ai'⟩ := s

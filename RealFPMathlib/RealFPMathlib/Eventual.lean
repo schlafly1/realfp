@@ -27,6 +27,7 @@ open Interval64Proofs.FloatBits
 noncomputable section
 
 namespace RealFP.Eventual
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 set_option linter.concreteInstances false
 
@@ -251,6 +252,7 @@ end RealFP.Eventual
 /-! ### Sequences: one-step criteria and `Filter.atTop` corollaries (no interval arithmetic) -/
 
 namespace RealFP.Eventual
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 /-- If `a (n+1) ≤ a n` from `N` on, then `a n ≤ a N` for `n ≥ N`. -/
 theorem step_antitone {a : ℕ → ℝ} {N : ℕ} (h : ∀ n, N ≤ n → a (n + 1) ≤ a n) :
@@ -305,6 +307,7 @@ end RealFP.Eventual
 /-! ### Glue lemmas for the tactic (variable changes, logarithms, cut-offs) -/
 
 namespace RealFP.Eventual
+set_option linter.concreteInstances false  -- the `[ExtTbl]` binders are deliberate (statements stay general)
 
 theorem nat_of_real {P : ℝ → Prop} {N : ℕ} (h : ∀ x : ℝ, ((N : ℚ) : ℝ) ≤ x → P x) :
     ∀ n : ℕ, N ≤ n → P (n : ℝ) := fun n hn => h n (by push_cast; exact_mod_cast hn)
