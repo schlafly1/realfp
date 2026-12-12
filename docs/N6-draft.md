@@ -1,6 +1,6 @@
 # N=6 minimal build: producer-facing encodings (DRAFT)
 
-Status: **DRAFT 2, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Changes from draft 1 are listed in §11 and marked **[D2]** where they occur. The file formats still carry the line `draft 1` (no text-format change in draft 2). Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
+Status: **DRAFT 2, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Changes from draft 1 are listed in §11 and marked **[D2]** where they occur; implementation notes since draft 2 (no change to any bit grammar or text layout) are marked **[D2.1]**. The file formats still carry the line `draft 1` (no text-format change in draft 2). Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
 
 Audience: the producer (the search that writes certificates; "math"). Scope is the approved minimal build:
 - the tape fix (prebuilt tapes);
@@ -28,7 +28,7 @@ Conventions as in docs/CertificateFormats.md §2.1:
 | Pair table (coarse) | `realfp-grid-table 1` (§4) | producer (L values from `rig_h01.npz`, possibly lowered) | `checkTabRows` with per-cell jobs |
 | Witness problem `qs` (15 atoms in a, b, z) | `realfp-grid-problem 4` with `splitrule widest` | Lean (`problemTextV qs env 3 1`), as in the Step 0 pilot | existing format-4 checker |
 | Per-cell jobs | `realfp-grid-tabjobs 1` (§5) | `grid/n6/tab.py jobs` **[D2]** or the producer | `checkTabRows` (existing `checkGridV` per cell, sr = 1) |
-| Search trees | format 5 bit strings (§3) | **producer** | `checkX` (C `rfg_check_x`, Lean spec `checkXSpec`) |
+| Search trees | format 5 bit strings (§3) | **producer** | `checkGridXT` (C `rfg_check_x`, `c/grid_x.c`) = `checkGridX` (Lean spec: `checkX` on `decodeX`) **[D2.1]** |
 | Roots and passes | `realfp-grid-roots 1` plus chunk v5 (§6) | producer | Lean chain (`campaignLeavesN`, kernel `rfl`) plus `leafOKX` under `native_decide` |
 
 **Source of truth for problems.** The checker builds every tape from the Lean terms, not from the text. If the producer's problem text differs from the Lean-generated one, the trees it writes decode against the wrong problem and fail. So:
@@ -83,7 +83,7 @@ Notes:
 - a tab atom is `tab <table index>`, then `consts`, `tape`, `outs 7` (one line of 7 registers: w s0 Y0 X0 s1 Y1 X1), `axes …`;
 - family rows: one line per row, 2c hex words separated by single spaces (lo_0 hi_0 … lo_{c−1} hi_{c−1});
 - a final `end` line.
-Lean's emitter `problemTextX` *(planned, first step of the checkX work)* will produce exactly this layout, so the producer can read Lean's file unchanged.
+Lean's emitter `problemTextX` produces exactly this layout, so the producer can read Lean's file unchanged. **[D2.1] Implemented:** `problemTextX (P : XProb) (Ts : List XTab) (env : List Interval64) : Option String` (`RealFPGridN6/X.lean`); the box is an argument, the `table` lines come from `Ts` (header fields, and the sha256 string stored in `XTab.sha`). Plain `ord 0` atoms and all family atoms are written as `ord 0` blocks: the tape of f only, `outs 1`, then `econds 0` and `conds 0`. Example output: `grid/n6/demo_x.problem`.
 
 ### 2.1 Lean shape (for the producer's Lean emitter)
 
@@ -94,7 +94,7 @@ structure TabAtom where
   ax : List (IExpr × IExpr × IExpr × Bool)    -- per axis (s, Y, X, isArg); 2 axes
 structure FamAtoms where
   c : Nat
-  rows : Array (Array (Float × Float))        -- K rows of c enclosures (binary64 lo, hi)
+  rows : Array (List KI)                      -- [D2.1] K rows of c enclosures, as bit patterns ⟨lo, hi⟩
   as : List GAtom                             -- over d + c variables, ord 0
 structure XProb where
   d : Nat
@@ -104,7 +104,15 @@ structure XProb where
   tabs : List TabAtom
   fams : List FamAtoms
 ```
-Tables are not part of `XProb`. The check takes `(P : XProb) (Ts : List Tab)` with `Tab` = header plus the L literal (§4). Names may still change; the shape is what matters to the producer.
+Tables are not part of `XProb`. **[D2.1]** The check takes `(P : XProb) (Ts : List XTab)`, with
+```lean
+structure XTab where
+  qs : List GAtom      -- the witness problem the table is certified for (TabCert qs hdr L)
+  hdr : TabHdr         -- §4.1, hlo/hhi/zlo as bit patterns
+  L : String           -- the L literal: exactly 16·n0·n1 lower-case hex digits (checked: XTab.ok)
+  sha : String := ""   -- the table file's sha256, only copied into the problem text
+```
+The box is passed separately (`env`). Names may still change; the shape is what matters to the producer.
 
 ---
 
@@ -310,7 +318,7 @@ r <i> <job_0> <job_1> … <job_{n1−1}>   one line per row; job_j = format-4c h
 
 ### 6.1 Lean
 - `campaignLeavesN (passes : List (List PTree)) (roots : List (List KI))` = `chainLeaves … passes roots`. Pass 0 has one tree per root, in order; pass p+1 has one tree per open leaf of pass p, in preorder.
-- Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX P Ts` (`checkX`, format 5, on the leaf's box); and `CLeaf.opn`.
+- Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX D` (`D : XData P Ts`, the prebuilt C data; `checkGridXT`, format 5, on the leaf's box); and `CLeaf.opn`. **[D2.1] Implemented** in `RealFPGridN6/Roots.lean`: `campaignLeavesN passes roots` (mode B), `campaignLeaves passes box0 = campaignLeavesN passes [box0]` (mode A, `rfl`), `openRoots t box0` (the open leaves of the above tree, in preorder: the mode-A cross-check against a root list), `rootsText` / `parseRoots` (§6.2). Soundness: `campaign_soundX` (every root), `proveCampaignX` (rational box0).
 - PTree splits are explicit (variable, point). Any non-NaN point is sound.
 - **Root coverage, recommended mode A:** the 143,916 roots are not trusted. They are the open leaves of an "above" tree over box0 (the 381,327 nodes down to level 20), given as pass 0 of `campaignLeavesN passes [box0]`. The chain check proves, bit for bit, that the roots are exactly those leaves, and the final theorem covers box0. In mode B (trusted root list), the theorem covers only the union of the roots, and the client proves coverage.
 - **[D2] (issue E7)** Agreed: roots20.npz (contracted, shaved and shuffled) cannot be the open leaves of a checked tree, so mode A needs roots regenerated by the producer's own above tree. realfp needs nothing more for that than pass 0 = that tree (a chunk with `top`/`open` records). The roots file stays a cross-check, and the near/bulk split is the producer's choice: any partition of the open leaves into passes works, as long as the order rule of §6.3 holds.
@@ -381,8 +389,8 @@ end <jobs> <opens>
 
 ## 8. Soundness summary (what realfp will prove, for the client's assembly)
 - `checkX_sound`: if `checkX P Ts tree box = true` and `TabCert` holds for each table, then ∀ x ∈ box: (some plain atom holds) ∨ (some tab atom holds, §3.4 statement) ∨ (some family holds, §3.5 statement). The proof uses `argMod2_mem`, the index lemmas (monotone floor, wrap, whole axis), `GAtom.g_sound` on extended boxes, and `checkV_sound` (for the `TabCert` jobs).
-- `checkGridX_eq`: `checkGridX = checkXSpec` by definition (decoder). `checkGridVT_eq`: the prebuilt-tapes variant equals `checkGridV` (§9).
-- `campaign_soundN`: chain plus `leafOKX` on every closed leaf ⇒ the goal on every root, or on box0 in mode A.
+- **[D2.1]** `checkGridXT_eq`: the C-backed `checkGridXT D` equals the specification `checkGridX P Ts` by definition (`rfl`); `checkGridX` = table checks (`XTab.ok`), `env.length = d`, and `checkX` on `decodeX`. `proveX` / `proveXSpec`: an accepted check on a rational box plus `TabCert` for each table gives `XHolds P Ts` at every point. `checkGridVT_eq`: the prebuilt-tapes variant equals `checkGridV` (§9).
+- `campaign_soundX` **[D2.1]** (was `campaign_soundN`): chain plus `leafOKX` on every closed leaf ⇒ `XHolds` on every root; `proveCampaignX`: on box0 in mode A.
 - Trust: standard axioms plus one `native_decide` axiom per check, the same as format 4. **[D2]** The new modules are covered by a separate audit, `lake build RealFPGridN6Audit` (standard axioms only; `native_decide` only in RealFPGridN6Tests); they stay outside the default umbrella.
 
 ## 9. Tape fix (no format change)
@@ -405,3 +413,9 @@ end <jobs> <opens>
   - Table file: `L ` line prefix, `qs` defined, extra header checks (0 < hlo, finite values, num ∣ 2·den).
   - §5 commands are `grid/n6/tab.py`; the producer may write tabjobs itself.
   - E1/E2 (cut nodes) and E5 (range minima in the C checker) are pending approval; see the realfp notes e1-e5-assessment.md.
+- **Draft 2, implementation notes [D2.1] (2026-12-12, no bit-grammar or text-layout change):**
+  - `problemTextX P Ts env` implemented (E8); `XTab` (qs, hdr, L, sha) replaces the sketched `Tab`; `FamAtoms.rows` are bit patterns (`List KI`).
+  - `checkX` / `decodeX` / `checkGridX` (spec) and `checkGridXT` (C `rfg_check_x` in `c/grid_x.c`) implemented. A plain leaf, second-order leaf or monotonicity node is checked by the format-4 `checkV` (a monotonicity subtree decodes to a format-4 tree), so plain `ord 0` atoms may still use centred leaves and monotonicity nodes, even though their text block has `outs 1` (the C checker uses the full format-4 tape internally; the f register computes the same value).
+  - The C checker includes `grid_tape.c` verbatim (entry points renamed), so the format-4 leaf code is literally the existing checker's. It is serial for now (no threads).
+  - A table must pass `XTab.ok` (header §4.1, and an L literal of exactly 16·n0·n1 lower-case hex digits), else the whole check fails.
+  - Campaign side: `leafOKX D`, `campaignLeavesN`, `openRoots`, root list text (§6.2) implemented.
