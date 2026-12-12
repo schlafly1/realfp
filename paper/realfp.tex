@@ -107,7 +107,9 @@ and multithreaded CPU kernels for the trusted checks, a matrix exponential,
 and sparse CSR systems. Unreleased work adds linear-programming
 certificates, exact (rational duals, kernel-checked) and floating-point
 (binary64 Neumaier--Shcherbina duals checked in interval arithmetic), with
-interval coefficients, batches and split trees for Flyspeck-style problems;
+interval coefficients, batches and split trees for Flyspeck-style problems,
+split trees that add case-specific rows, and a faster verified conversion of
+rational coefficients;
 multi-block semidefinite bounds and Gram-matrix sum-of-squares certificates;
 and mixed-integer, convex quadratic and conic, nonlinear-minimum and
 Lyapunov-stability certificates. Further tactics prove bounds on finite
@@ -188,7 +190,7 @@ Both theorems are checked by the Lean kernel and depend only on
   kernel, and binary64 Neumaier--Shcherbina duals checked in outward-rounded
   interval arithmetic for problems with up to $5\cdot10^5$ nonzeros, with infinite bounds,
   point and ray certificates, interval coefficients, batches and
-  linear split trees (\cref{sec:lp}); multi-block semidefinite bounds and Gram-matrix
+  linear split trees, including trees with extra case-specific rows (\cref{sec:lp}); multi-block semidefinite bounds and Gram-matrix
   sum-of-squares certificates (\cref{sec:sos,sec:sdp}); and mixed-integer, convex
   quadratic and conic, nonlinear-minimum and Lyapunov-stability certificates
   (\cref{sec:opt}). These are unreleased.
@@ -369,6 +371,22 @@ $\pi$, $\operatorname{atan2}$, and user-registered unary functions. Its
 denotation \lean{e.denote xs} uses Mathlib's (total) real functions, so for
 example $\log 0=0$ and $1/0=0$ are covered by the enclosures as Mathlib
 defines them.
+
+\paragraph{Decimal output.}\label{par:decimalout}
+\lean{\#eval} and \lean{toString} print each endpoint with 17 significant digits,
+rounded to nearest, which is enough to read the double back exactly but is not
+itself an enclosure. For text that is a valid bound, \lean{decimalOfRatDir q sig up}
+rounds a rational $q$ toward $-\infty$ or $+\infty$ at \lean{sig} significant digits,
+and \lean{X.toStringOutward} prints $[\mathrm{lo}\downarrow,\mathrm{hi}\uparrow]$
+(\lean{Interval64/Display.lean}). \lean{decVal\_down\_le} and \lean{decVal\_up\_ge}
+prove, for every rational and every \lean{sig}, that the digit triple before
+formatting is on the correct side of $q$, and \lean{toSet\_subset\_outward} that the
+outward decimal interval contains \lean{X.toSet} for finite endpoints
+(\lean{RealFPMathlib/DecimalOut.lean}, standard axioms). \lean{X.toStringCommon}
+returns one string with the most digits (at most 17) on which \lean{lo} and
+\lean{hi}, each rounded to nearest, agree, and falls back to the outward form when
+they never agree; it is a rounded value, not an enclosure. The string formatting
+itself is tested, not proved: the tests read the printed strings back exactly.
 
 \subsection{The kernel fast path}\label{sec:kernel}
 
@@ -1210,8 +1228,9 @@ from Python). The result is the SOS bound of the chosen degree, which can be
 below the true minimum.
 
 \section{Linear-programming certificates}\label{sec:lp}
-% Source: docs/LP.md on main (exact, float, lp2); the "Interval data, batches and
-% split trees" part is docs/LP.md on origin/wip-kepler (68255e7), not yet on main.
+% Source: docs/LP.md on main (exact, float, lp2, interval data, batches, split trees,
+% extra-row trees, memory, running batch files), CHANGELOG Unreleased, and the notes
+% in /workspace/realfp-notes/{intfast,decout,kepler2}.
 
 Linear programs fit the search/check split exactly. An untrusted solver
 (HiGHS through \texttt{scipy}, or a built-in exact or floating-point simplex
@@ -1309,12 +1328,10 @@ optimum enclosure in 3.4\,s plus 0.9\,s.
 % TODO(check): the lp2 timings are from docs/LP.md ("Timings (box, this machine, HiGHS)"); not re-run.
 
 \subsection{Interval data, batches and split trees}\label{sec:lpkepler}
-% Source: origin/wip-kepler 68255e7 (docs/LP.md, CHANGELOG Unreleased); this work was
-% done for the Flyspeck/Kepler linear programs. TODO(update): reword "branch" once merged to main. Status 2026-12-11 13:13 PST: merged locally as febdc7d
-% (local main), but origin/main is still 8d223dd, so the wording stays "development branch" until febdc7d is pushed.
+% Source: origin/main (docs/LP.md, CHANGELOG Unreleased); this work was done for the
+% Flyspeck/Kepler linear programs. The wip-kepler work was merged as febdc7d.
 Three extensions, developed for the linear programs of the Flyspeck proof of the
-Kepler conjecture~\cite{flyspeck}, are on the development branch
-\lean{wip-kepler} at the time of writing; they handle infeasibility
+Kepler conjecture~\cite{flyspeck}, are on \lean{main}; they handle infeasibility
 certificates on box-bounded problems, and the existing certificate format
 is unchanged.
 
@@ -1341,12 +1358,82 @@ The documentation concludes that the roughly 0.16\,s per leaf of the external ch
 reported below is check work rather than elaboration overhead, and that a batch saves only
 per-theorem fixed costs.
 
+\paragraph{Fast rational conversion.} Most of the check was the conversion of rational
+coefficients to intervals by the general \lean{Interval64.ofRat}. The conversion
+\lean{civ} now used for coefficients, right-hand sides and box bounds first computes an
+untrusted hardware candidate (the binary64 quotient of numerator and denominator), decodes its
+bits and compares the float with the rational exactly by cross-multiplication of integers
+(\lean{decBits}, \lean{scaledCmp}); an exact value gives a point interval, otherwise
+\lean{civ} walks to neighbouring floats, at most four steps, until the rational is
+bracketed, and falls back to \lean{ofRat} if any check fails. The soundness proofs
+(\lean{mem\_civ}, \lean{mem\_ivQ}, \lean{RealFPMathlib/LP/Civ.lean}, standard axioms)
+do not depend on the candidate being good, and no certificate or data format changed. On the
+leaves above, \lean{checkInf} went from 51--57\,ms to 7.3\,ms per leaf and the five-leaf
+batch from 0.34--0.47\,s to 0.134\,s; on widened interval data, from 42\,ms to 11.4\,ms
+per leaf and 0.56\,s to 0.24\,s for the batch. Parsing the data text, about 15\,ms per
+leaf, now takes longer than the check.
+
+\paragraph{Memory of a batch.} About 90\% of the resident memory of a \lean{lake lean}
+process checking a batch is the mapped Lean and Mathlib \texttt{.olean} files, which
+parallel processes share. The LP modules no longer import the transcendental modules, and
+\lean{LP.Tactic} no longer imports the SOS tactic, which saves about 0.7\,GB mapped per
+process. A streaming check, \lean{checkInfAllText} (\lean{IntLP.checkInfAllText}), parses
+and checks one LP at a time; \lean{checkInfAllText\_eq} shows that it equals the array
+check, and \lean{realfp\_lp} uses it when the data is \lean{parseMany} of a literal.
+\lean{splitBlocks} is now one lazy pass. On a synthetic 200-LP batch (27\,MB of text),
+peak resident memory fell from 3.47\,GB to 2.64\,GB and private memory from 363\,MB to
+220\,MB, with the \lean{native\_decide} check unchanged (7.0\,s and 6.8\,s). Theorem
+statements and formats are unchanged. Importing chunk modules into a combining file costs
+their \texttt{.olean} size in private memory, about 164\,KB per LP, so combining many
+chunks is best done in a separate run.
+
+\paragraph{Running Lean.} \lean{lake lean File.lean} loads the compiled LP checkers
+(four \lean{--load-dynlib} and three \lean{--plugin} flags). Plain \lean{lean} or
+\lean{lake env lean} with only the two flags that earlier advice listed leaves the LP
+checkers interpreted, 3--4 times slower and with about twice the heartbeats, so large
+batches can hit a heartbeat timeout. On a synthetic batch of 150 leaves, \lean{lake lean}
+took 7.0--7.5\,s of CPU, the two old flags 28\,s, and plain \lean{lean} with the flags
+printed by the new \lean{lake exe realfp-lean-args File.lean} 5.5--5.8\,s. The tactics now
+name the right command when the native code is missing and warn when the checkers run
+interpreted, and the build prints no \realfp{} warnings. A recipe for chunk modules in a
+downstream Lake project is in \texttt{examples/downstream-chunks/}. In Python,
+\lean{certify\_inf(..., return\_info=True)} now also reports whether the certificate came
+from the caller's dual, the Farkas solver, or the Farkas fallback.
+
 \paragraph{Split trees.} A tree splits on a linear form, $a\!\cdot\!x\le t\mid a\!\cdot\!x\ge t$, and
 every leaf carries a Farkas vector for the LP extended by the rows of its path
 (\lean{realfp-lpt-cert 1}; \lean{checkTree}, \lean{not\_exists\_of\_checkTree}). The tool
 can bisect the widest variable automatically until each leaf has a certificate.
 Only linear splits are supported. For a plain LP a tree never proves more than one Farkas
 vector would, by LP duality, but it mirrors a case analysis and keeps each leaf's certificate small.
+
+\paragraph{Split trees with extra rows.}\label{par:splitrows}
+In a case analysis a split can bring in facts that hold only in that case: in Flyspeck,
+splitting an edge at 2.25 puts the edge into a model set, which adds families of
+inequalities. For interval data, a tree \lean{ITree} has a third node kind,
+\lean{splitRows a t rowsL l rowsR r}, which splits on $a\!\cdot\!x\le t\mid a\!\cdot\!x\ge t$
+and appends interval rows to the left and right child. Every leaf carries a Farkas vector for
+the LP with all rows of its path, split rows and extra rows; the checker \lean{checkITree}
+checks each leaf with \lean{IntLP.checkInf}. The certificate format is
+\lean{realfp-ilpt-cert 1}; existing formats are unchanged.
+
+The checker does not know why the extra rows hold, so the main theorem,
+\lean{IntLP.not\_exists\_of\_\allowbreak checkITree\_on}, takes a model predicate
+$S:(\mathbb N\to\R)\to\mathrm{Prop}$ and concludes
+$\neg\exists x,\ S\,x\wedge D.\mathrm{inBox}\,x\wedge D.\mathrm{feasibleWith}\,a\,b\,x$
+for all data in the enclosure, provided the user proves one obligation per
+\lean{splitRows} side: every $x$ in the parent's case on that side of the split
+satisfies the extra rows. Each obligation may use $S$, the box, the root rows and the
+split sides and extra rows above it. The predicate $S$ is essential. A linear fact that holds on the whole LP polytope
+is already implied by the LP, by duality, so extra rows help only when the points come from
+somewhere the LP does not fully describe, such as a packing or a nonlinear constraint; with
+$S$ true, the extra rows add nothing that a single certificate could not prove. There are also forms without $S$, with obligations stated
+against the root case, and a rule form for large trees, where a Boolean test on rows is
+checked by \lean{native\_decide} and one lemma proves the test sound. The proofs are in
+\lean{RealFPMathlib/LP/IntTree.lean} and use the standard axioms. With a certificate,
+\lean{realfp\_lp} checks the tree and leaves the obligations as goals. Splits that change
+the set of variables stay separate LPs in a batch. On a synthetic tree with 64 leaves and
+252 extra rows, the \lean{native\_decide} check takes 0.59\,s.
 
 \paragraph{Bounds and Python.} \lean{realfp\_lp (bound := true)} logs the bound that the checker
 accepted, for single, interval, batch and tree goals. In Python,
@@ -1357,7 +1444,7 @@ back to the solver, and writes single or batch certificates; a command-line
 \lean{--batch} mode does the same for many files in one process.
 \emph{Limitations:} interval data, batches and trees are for infeasibility on finite boxes
 only; interval coefficients are positional; there are no case nodes other than linear splits,
-and no MILP or nonlinear leaves.
+and no MILP or nonlinear leaves; extra-row trees add case rows, whose validity the user proves.
 
 \paragraph{An external check.}\label{par:flyspeckcheck}
 A user working on the Flyspeck/Kepler linear programs (not the author) has reported
@@ -1370,6 +1457,16 @@ elapsed. According to the report the run used \realfp{} commit \texttt{95ae5a2},
 the features of \cref{sec:lpkepler}, which that report requests. We did not run, and
 have not reproduced, this computation; the figures are the user's report, which is a
 private communication.
+
+The same user later reported a second run of the same 42{,}501 LPs and 19{,}715 graphs with
+\realfp{} commit \texttt{f237f42}, which includes the interval data, batches and the fast
+conversion. It used \lean{IntLP} batches, one theorem per graph, on an aarch64 machine with
+20 cores, running 10 Lean processes at a time with about 200 LPs per file. The Lean check
+took 3\,min 18\,s elapsed, against 11\,min 24\,s before, with a summed wall time of
+1{,}947\,s (0.046\,s per LP) and a CPU time of 2{,}613\,s; the maximum resident memory was
+4.6\,GB, and there were 0 failures. This is again the user's report, not reproduced by us.
+% TODO(verify): second-run figures from the Kepler team's feedback (summary in
+% /workspace/realfp-notes/kepler2/feedback-summary.md), a private communication.
 % TODO(verify): citable source for these figures. They come from the requester's file (kept privately as
 % /workspace/realfp-notes/kepler/request.txt), a private communication; there is no public log or issue.
 % Get a citable source (or the user's permission and name) or soften before release.
@@ -1895,8 +1992,7 @@ kernel-checked by default.
 certificate with the untrusted solver, re-check it in Python and have Lean prove it
 (\lean{certificate}, \lean{verify}, \lean{prove}); \lean{SOS} and \lean{sos\_lower\_bound};
 \lean{enclose\_min} and \lean{enclose\_max}; \lean{lyapunov}; and command-line
-sub-commands for them (\cref{sec:lp,sec:sdp,sec:opt}). The development branch for the
-Kepler/Flyspeck work adds an in-process LP interface (\lean{read\_data}, \lean{farkas}, \lean{check\_inf},
+sub-commands for them (\cref{sec:lp,sec:sdp,sec:opt}). The Kepler/Flyspeck work, now on \lean{main}, adds an in-process LP interface (\lean{read\_data}, \lean{farkas}, \lean{check\_inf},
 \lean{batch\_inf}, \lean{write\_certs}), described in \cref{sec:lpkepler}.
 
 \paragraph{Evidence and status.} At version~0.2.0 the package had 93 tests: 69 offline tests
@@ -1904,7 +2000,8 @@ Kepler/Flyspeck work adds an in-process LP interface (\lean{read\_data}, \lean{f
 consistency, pre-checks) that need no Lean, and 24 that run Lean.
 On the release branch all 93 passed in 279\,s (with scipy and cvxpy installed).
 The suite has since grown with the optimization wrappers; the project's notes record
-213 passed and 1 skipped on the Kepler development branch on 11~December 2026.
+213 passed and 1 skipped on the Kepler development branch on 11~December 2026, and
+218 passed and 1 skipped after the later Kepler merges on \lean{main} the same day.
 % TODO(check): 213 passed/1 skipped is from /workspace/realfp-notes/kepler/progress.md (wip-kepler 12:20 PST Dec 11);
 % the 93-test figure and its 279 s timing are v0.2.0 only. Re-count when the release is cut. Two example scripts timed on
 2~December 2026 are the finite-sum script (21.6\,s, of which a
@@ -1933,13 +2030,12 @@ axiom other than \lean{propext}, \lean{Classical.choice} and
 \lean{Quot.sound}; \lean{sorryAx} is never allowed. Only theorems in the
 \lean{RealFP.Demo} and \lean{RealFP.Examples} namespaces may use
 \lean{native\_decide}, and the audit counts them. At version~0.2.0 the
-full audit covered 2861 theorems; on the development branch it covers 4355
-(291 of them using \lean{native\_decide}, all in the Demo and Examples namespaces) as of
+full audit covered 2861 theorems; on \lean{main} after the Kepler merges it covers 4482
+(309 of them using \lean{native\_decide}, all in the Demo and Examples namespaces) as of
 11~December 2026. A script performs the same check for the
-Mathlib-free core, where the corresponding audit covers 3807 theorems (120 using
+Mathlib-free core, where the corresponding audit covers 3934 theorems (138 using
 \lean{native\_decide}).
-% TODO(check): counts from /workspace/realfp-notes/kepler/progress.md (wip-kepler 68255e7 final build, Dec 11);
-% main without that branch is smaller (opt: 4272/3724 at bd6d3a5). Re-read after the merge.
+% TODO(check): counts from /workspace/realfp-notes/kepler2/merge2 (memory merge, Dec 11); re-count when the release is cut.
 
 \paragraph{Differential testing.} The C runtime is a trust assumption only
 in native mode, but it is tested heavily because the search depends on it
@@ -2119,8 +2215,8 @@ repository.
   relative for LPs, $10^{-6}$ to $10^{-8}$ for QPs) because the duals are binary64. LP
   bounds need a finite box, or one-sided or free variables with the sign conditions of \cref{sec:lp}; derived
   bounds are not computed. Interval data, batches and split trees are for infeasibility on finite
-  boxes only, with positional coefficients and linear splits only, and are on a development
-  branch. The built-in float simplex is slow beyond a few hundred rows (42\,s at
+  boxes only, with positional coefficients and linear splits only; extra-row trees need the user to
+prove each added row. The built-in float simplex is slow beyond a few hundred rows (42\,s at
   $500\times500$), so HiGHS is needed for large problems. Multi-block SDP checks cost $\sum_kn_k^3$, but the search for a single-block problem builds a
   dense $n\times n$ variable (16\,s at $n=100$); nonlinear enclosures are for boxes only and are slow in the
   kernel beyond about three variables; Lyapunov certificates cover strict stability only.
@@ -2155,8 +2251,9 @@ of \cref{sec:lin}, the optimization certificates of
 \cref{sec:lp,sec:sdp,sec:opt}, Gram-matrix SOS certificates and the faster
 \lean{interval\_grid} closing step are on \lean{main} and unreleased, so a project that
 wants them must pin a commit of \lean{main} instead. The interval-data, batch and split-tree
-LP features of \cref{sec:lpkepler} are on the \lean{wip-kepler} branch at the time of writing.
-% TODO(update): once wip-kepler (68255e7) is merged to main, say "on main"; when the next release is tagged
+LP features of \cref{sec:lpkepler}, with the later fast conversion, memory reduction and
+extra-row split trees, are on \lean{main} too.
+% TODO(update): when the next release is tagged
 % (possibly v0.3.0), update the pin, the version sentence in the introduction, the title block, the Python
 % scaffold tag and the test counts. Not tagged here.
 The repository contains a tutorial in which every snippet
