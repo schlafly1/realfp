@@ -1,6 +1,6 @@
 # N=6 minimal build: producer-facing encodings (DRAFT)
 
-Status: **DRAFT 3, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Changes from draft 2 (cut nodes E1/E2 and range minima E5, approved by Roger on Dec 12) are listed in §11 and marked **[D3]** where they occur; changes from draft 1 are marked **[D2]**, and implementation notes for draft 2 are marked **[D2.1]**. **[D3] The format-5 tree grammar and the chunk `top` grammar change (§3.1, §6.3); the problem text, table file, tabjobs and root list do not.** The problem text still carries `draft 1`; a chunk v5 file written with the draft 3 grammar carries `# draft 2` (§6.3). Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
+Status: **DRAFT 4, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. **[D4] Changes from draft 3 (§11): the auto leaf (an optional problem-text flag line `auto 1`; with it, leaf code `0 1 0` means auto, §3.6), per-root starting depths (root list `draft 2`, §6.2), the collar constant decision (§3.5) and the rows-source sha256 in campaign metadata (§6.4). Without the flag every draft 3 problem text and tree means exactly what it meant; the default N=6 problem text is byte-identical (fnv 7f22e4c5bf7fbd96).** Changes from draft 2 (cut nodes E1/E2 and range minima E5, approved by Roger on Dec 12) are listed in §11 and marked **[D3]** where they occur; changes from draft 1 are marked **[D2]**, and implementation notes for draft 2 are marked **[D2.1]**. **[D3] The format-5 tree grammar and the chunk `top` grammar change (§3.1, §6.3); the problem text, table file, tabjobs and root list do not.** The problem text still carries `draft 1`; a chunk v5 file written with the draft 3 grammar carries `# draft 2` (§6.3). Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
 
 Audience: the producer (the search that writes certificates; "math"). Scope is the approved minimal build:
 - the tape fix (prebuilt tapes);
@@ -10,7 +10,7 @@ Audience: the producer (the search that writes certificates; "math"). Scope is t
 - the **fam** leaf;
 - the root list.
 
-**[D3]** Also in scope now: cut nodes in trees and in the chunk `top` (E1, E2; the producer's contraction and shave choices are untrusted, a cut is just a split at an explicit point), and range minima for the tab leaf in the C checker (E5). Not in scope: the checker-computed range-minimum cut point (E1(b), deferred), the auto leaf (E1(a), no code assigned yet, §10), fine table/refinement, re-search.
+**[D3]** Also in scope now: cut nodes in trees and in the chunk `top` (E1, E2; the producer's contraction and shave choices are untrusted, a cut is just a split at an explicit point), and range minima for the tab leaf in the C checker (E5). Not in scope: the checker-computed range-minimum cut point (E1(b), deferred), fine table/refinement, re-search. **[D4]** The auto leaf (E1(a)) is now in scope (§3.6).
 
 Conventions as in docs/CertificateFormats.md §2.1:
 - "bits" = a binary64 written as 16 lower-case hex digits of its IEEE pattern (big-endian, `struct.pack('>d', x).hex()`);
@@ -44,6 +44,7 @@ Conventions as in docs/CertificateFormats.md §2.1:
 realfp-grid-problem 5
 draft 1
 d <d>                                   1..32 search variables (no parameters: ds = d)
+auto 1                                  [D4] optional, right after d: the auto-leaf flag (§3.6); absent = off
 splitrule weighted                      optional; absent = cyclic (sr 0); "widest" = sr 1; "weighted" = sr 2
 weights <d>                             only with "weighted": d lines, §3.2
   c <bits>                              constant weight
@@ -125,6 +126,7 @@ tree(act) ::= 1 tree(act) tree(act)                split: variable by rule sr, p
             | 0 0 0 [j]                           natural leaf, plain atom j
             | 0 0 1 [j]                           centred leaf (needs ord ≥ 1)
             | 0 1 0 [j]                           second-order leaf (needs ord ≥ 2)
+            | 0 1 0                               [D4] with the flag `auto 1` and act = none: auto leaf (§3.6), no [j]
             | 0 1 1 0 [j] var inc tree(some j)    monotonicity node (as format 4, with one extra 0 bit)
             | 0 1 1 1 0 t                         tab leaf: t = tab atom index, wOf(m) bits      (act = none only)
             | 0 1 1 1 1 0 f r                     [D3] fam leaf: f = family index, wOf(F) bits;
@@ -258,6 +260,16 @@ c_W is a **rational ≥ cos(W_eff)**, with W_eff = W − ε_copies (§7).
 
 ---
 
+- **[D4] Collar constant (Q1), decided:** keep math's c_W bits `3feffb0278c89d3d`, i.e. W_eff = W − 1e-9 − eps with eps = 1e-9 (an extra 1e-9 margin beyond the copy budget). It is the default `Goals.collar` in `RealFPGridN6/Problem6.lean`; the theorem is about this constant, and the client's assembly uses W_eff ≤ W − eps (the extra margin only helps).
+
+### 3.6 Auto leaf [D4]
+- **Flag.** The problem text may have the line `auto 1` right after the `d` line (Lean: `XProb.auto`; `problemTextX` writes the line only when the flag is set). A problem with the flag and any plain atom of `ord ≥ 2` is **invalid**: every check fails (`XProb.autoValid`, part of `checkGridX` and of the C entry `checkGridXTImpl`).
+- **Code.** With the flag, at act = none, the code `0 1 0` is the auto leaf: 3 bits, no index. It passes iff some plain atom j passes as a natural leaf (`000 j`), j = 0, 1, …, or else some tab atom t passes as a tab leaf (`01110 t`), t = 0, 1, … (problem order; the first passing atom ends the search). Fam atoms are not tried. Inside a monotonicity subtree (act = some j) `0 1 0` keeps its old meaning (a failing leaf when no atom has ord 2).
+- **Without the flag** `0 1 0 [j]` is the second-order leaf, unchanged.
+- **Soundness.** A disjunction of the plain natural leaf and the tab leaf; `checkX_sound` has one more case (`autoOK_cases`), no new axiom. `checkGridXT_eq` is still `rfl`.
+- **C.** The flag goes into the C data (an eighth header word, internal; no file change); `walkX` tries the same atoms in the same order with the same leaf code. Tests: `RealFPGridN6Tests/XAuto.lean` (C = specification on all one-bit mutations and random strings, with and without the flag; `demoA` end to end; ord-2 atom rejected; the text line).
+- **N=6.** `n6Prob g (auto := true)` / `problemText6 g sha (auto := true)` write `grid/n6/n6.auto.problem` (the default text plus the one line; fnv 13793bbb8e0081e6). Math's `out/s200_d3_auto_*.trees` (proposal 010) are accepted by it (§12).
+
 ## 4. Table file `realfp-grid-table 1` (draft)
 
 ```
@@ -340,7 +352,7 @@ r <i> <job_0> <job_1> … <job_{n1−1}>   one line per row; job_j = format-4c h
 
 ### 6.1 Lean
 - `campaignLeavesN (passes : List (List PTree)) (roots : List (List KI))` = `chainLeaves … passes roots`. Pass 0 has one tree per root, in order; pass p+1 has one tree per open leaf of pass p, in preorder.
-- Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX D` (`D : XData P Ts`, the prebuilt C data; `checkGridXT`, format 5, on the leaf's box); and `CLeaf.opn`. **[D2.1] Implemented** in `RealFPGridN6/Roots.lean`: `campaignLeavesN passes roots` (mode B), `campaignLeaves passes box0 = campaignLeavesN passes [box0]` (mode A, `rfl`), `openRoots t box0` (the open leaves of the above tree, in preorder: the mode-A cross-check against a root list), `rootsText` / `parseRoots` (§6.2). Soundness: `campaign_soundX` (every root), `proveCampaignX` (rational box0).
+- Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX D` (`D : XData P Ts`, the prebuilt C data; `checkGridXT`, format 5, on the leaf's box); and `CLeaf.opn`. **[D2.1] Implemented** in `RealFPGridN6/Roots.lean`: `campaignLeavesN passes roots` (mode B), `campaignLeaves passes box0 = campaignLeavesN passes [box0]` (mode A, `rfl`), `openRoots t box0` (the open leaves of the above tree, in preorder: the mode-A cross-check against a root list), `rootsText` / `parseRoots` (§6.2). **[D4]** Per-root depths: `leavesD t l0 box` / `openRootsD t l0 box` (open leaves with their depths; `openRootsD_boxes`: its boxes are `openRoots`), `campaignLeavesD passes roots` over `(depth, box)` roots with `campaign_soundXD`, and the `draft 2` root list (`rootsTextD` / `parseRootsD`). The chain itself needs no depth (every `job` record carries its own); the depth of a root is the `l0` for decoding a pass-0 chunk on it (`topTreeX … l0 box`), and a cross-check. Soundness: `campaign_soundX` (every root), `proveCampaignX` (rational box0).
 - PTree splits are explicit (variable, point). Any non-NaN point is sound.
 - **Root coverage, recommended mode A:** the 143,916 roots are not trusted. They are the open leaves of an "above" tree over box0 (the 381,327 nodes down to level 20), given as pass 0 of `campaignLeavesN passes [box0]`. The chain check proves, bit for bit, that the roots are exactly those leaves, and the final theorem covers box0. In mode B (trusted root list), the theorem covers only the union of the roots, and the client proves coverage.
 - **[D2] (issue E7)** Agreed: roots20.npz (contracted, shaved and shuffled) cannot be the open leaves of a checked tree, so mode A needs roots regenerated by the producer's own above tree. realfp needs nothing more for that than pass 0 = that tree (a chunk with `top`/`open` records). The roots file stays a cross-check, and the near/bulk split is the producer's choice: any partition of the open leaves into passes works, as long as the order rule of §6.3 holds.
@@ -355,6 +367,7 @@ roots <N>
 <lo_0 hi_0 lo_1 hi_1 … lo_{d−1} hi_{d−1}>     N lines, bits (same order as a chunk's "box" line)
 # sha256 <digest>
 ```
+**[D4] Draft 2 (per-root depth).** Same layout with `draft 2` in line 2, and each root line starts with the root's starting depth (decimal): `<depth> <lo_0 hi_0 … lo_{d−1} hi_{d−1}>`. The open leaves of math's cuts top have depths 23–86. `draft 1` files are still read by `parseRoots` (unchanged); each parser rejects the other draft. Lines starting with `#` are comments (not checked).
 
 ### 6.3 Chunk file v5 (what the producer writes per shard)
 ```
@@ -384,6 +397,9 @@ end <jobs> <opens>
   - `realfp-grid verify CERT --problem P5 --tables T...` for a single format-5 certificate.
 
 ---
+
+### 6.4 Campaign metadata [D4]
+- **Rows source (Q3).** The family rows are binary64 values computed from `/workspace/n6proto/strong/global/rig/n6_best.json`, sha256 `226e6edd9d72aba2e5f2dd0f7cee6180c4c38bd7446bb6ecd687f20398c076a0`. The problem text has no comment lines, so this goes into the campaign metadata: the root list and every chunk carry the comment line `# rows n6_best.json sha256 <hex>` (ignored by the parsers; for the record), the campaign summary JSON records the same, and `RealFPGridN6/Problem6.lean` has it as `rowsSource`. The rows themselves are checked by value (`Problem6Rows.lean` = rows of `problem5.txt`); a different JSON means regenerated rows, a new problem fnv and a re-review.
 
 ## 7. What the producer must guarantee
 
@@ -415,6 +431,7 @@ end <jobs> <opens>
 - **[D2.1]** `checkGridXT_eq`: the C-backed `checkGridXT D` equals the specification `checkGridX P Ts` by definition (`rfl`); `checkGridX` = table checks (`XTab.ok`), `env.length = d`, and `checkX` on `decodeX`. `proveX` / `proveXSpec`: an accepted check on a rational box plus `TabCert` for each table gives `XHolds P Ts` at every point. `checkGridVT_eq`: the prebuilt-tapes variant equals `checkGridV` (§9).
 - `campaign_soundX` **[D2.1]** (was `campaign_soundN`): chain plus `leafOKX` on every closed leaf ⇒ `XHolds` on every root; `proveCampaignX`: on box0 in mode A.
 - **[D3]** Cuts need no new theorem and no new axiom: they decode to explicit splits, which `checkX_sound` and the chain soundness already cover. `proveX`, `proveCampaignX` apply unchanged to trees and `top` trees with cuts (tests `demoCut`, `demoTop`). Range minima are inside the C implementation of `checkGridXT` (same `implemented_by` trust as before; `checkGridXT_eq` unchanged).
+- **[D4]** Auto leaf: one more case of `checkX_sound` (`autoOK_cases`: a passing auto leaf is a passing natural leaf of some plain atom or a passing tab leaf of some tab atom); `proveX` applies unchanged (test `demoA`). Per-root depths: `campaign_soundXD` (from `campaign_soundX`), `openRootsD_boxes`.
 - Trust: standard axioms plus one `native_decide` axiom per check, the same as format 4. **[D2]** The new modules are covered by a separate audit, `lake build RealFPGridN6Audit` (standard axioms only; `native_decide` only in RealFPGridN6Tests); they stay outside the default umbrella.
 
 ## 9. Tape fix (no format change)
@@ -424,7 +441,7 @@ end <jobs> <opens>
 - Whether 2 axes with `arg`/`plain` cover all uses (the fine table will later add a refinement block to §4).
 - Family limits (K ≤ 65536, r ≤ 16), and whether rows should be degenerate binary64 points (then ε = C6) or intervals.
 - Whether the mono code's extra bit matters (N=6 uses no mono nodes).
-- **[D3]** Auto leaf (E1(a), plain and tab atoms only, first passing atom in problem order): acceptable, but it needs a bit code. Math's prototype reuses `0 0 1` (the centred-leaf code, unused when every plain atom has ord 0); that would change the meaning of an existing code, so it is not in draft 3. Proposal welcome.
+- **[D4]** Auto leaf: done (§3.6), with math's proposal 010 under the flag `auto 1`. *(Draft 3 text:)* **[D3]** Auto leaf (E1(a), plain and tab atoms only, first passing atom in problem order): acceptable, but it needs a bit code. Math's prototype reuses `0 0 1` (the centred-leaf code, unused when every plain atom has ord 0); that would change the meaning of an existing code, so it is not in draft 3. Proposal welcome.
 - **[D3]** The computed range-minimum cut point (E1(b)) is deferred.
 
 ## 11. Change log
@@ -452,3 +469,17 @@ end <jobs> <opens>
   - C checker: cut nodes, range minima (per-row sparse table), same results as the Lean specification (differential tests).
   - Lean API: `decodeX P Ts l0 hex env` (now takes the tables, for s = 11), `readCut`, `topTreeX`, `XTab.noNaN`; test hook `tabQueryC` (C range query).
   - Deferred: computed range-minimum cut (E1(b)). Not encoded: auto leaf (E1(a)), §10.
+- **Draft 4 (2026-12-12):**
+  - **Auto leaf (§3.6):** optional problem-text line `auto 1` after `d`; with it, `0 1 0` at act = none is the auto leaf (plain atoms as natural leaves, then tab atoms, problem order, first pass); a flagged problem with an `ord ≥ 2` atom is invalid. Without the flag nothing changes. Lean spec, C, soundness (`autoOK_cases`), tests (`XAuto.lean`). C data header: 8 words (internal).
+  - **Root list draft 2 (§6.2):** a starting depth per root; `openRootsD`, `campaignLeavesD`, `campaign_soundXD`; round-trip test.
+  - **Q1 (§3.5):** keep c_W = `3feffb0278c89d3d` (W − 1e-9 − eps).
+  - **Q3 (§6.4):** n6_best.json sha256 in campaign metadata (comment line in roots/chunks, summary JSON, `rowsSource`).
+  - **Real path (§12):** the Lean-backed checker on samples of math's files.
+
+## 12. Real-path check [D4]
+`RealFPGridN6/RealPath.lean`, run by `lake lean ../grid/n6/RealPath.lean` (from RealFPMathlib/; reads math's files, read-only). The real `checkGridXT` (C walker, Lean sin/cos/acos closures) on `n6Prob` with math's `tab_d2.table` (sha 9c8719bd…, header checked against `hdr6`, L = the `L ` lines):
+- load: table text 0.37 s; `XData.build` (tapes, `XTab.ok` incl. no-NaN over 1.44M entries) 0.5 s; first tab query (C range-minimum cache) 0.1 s.
+- `s200_d3_cuts_*` (first 25 trees per file, roots from `data/sample200.f64`): 100/100 accepted, 104,816 nodes, 0.29 s = 2.8 µs/node; specification `checkGridX` agrees on 10/10 sampled trees; 9/9 one-digit flips rejected.
+- `s200_d3_auto_*` with `auto 1`: 100/100 accepted, 3.0 s = 28 µs/node (failed plain-atom tries before the passing atom); specification agrees on 10/10; 9/9 flips rejected.
+- `out/top/cuts.chunk`: parsed (1,207,967 records) 0.76 s; `topTreeX` 0.72 s; `openRootsD` gives 46,572 open roots, depths 23–86, **bit for bit equal to cuts.open.f64 / cuts.open.depth**; every one of the 1,161,395 job records' depth equals the decoded depth; 400 job records (every 2903rd) accepted, 38 µs/record.
+

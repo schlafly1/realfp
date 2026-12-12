@@ -124,4 +124,12 @@ def problemText6 (g : Goals := {}) (sha : String := "9c8719bd5b785a80f3e61995750
     (auto : Bool := false) : Option String :=
   problemTextX (n6Prob g auto) [table6 sha] box6
 
+/-- **[D4] (Q3)** Where the family rows come from (campaign metadata, not checked): the file and its
+sha256. Root lists and chunks carry it as the comment line `# rows n6_best.json sha256 <hex>`. -/
+def rowsSource : String × String :=
+  ("n6_best.json", "226e6edd9d72aba2e5f2dd0f7cee6180c4c38bd7446bb6ecd687f20398c076a0")
+
+/-- The comment line of `rowsSource`. -/
+def rowsComment : String := s!"# rows {rowsSource.1} sha256 {rowsSource.2}"
+
 end RealFP.N6.P6

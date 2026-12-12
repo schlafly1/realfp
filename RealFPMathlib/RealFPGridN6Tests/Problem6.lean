@@ -1,4 +1,5 @@
 import RealFPGridN6.Problem6
+import RealFPGridN6.Roots
 import RealFPGridN6Tests.Problem6Samples
 
 /-! # Test: the N=6 problem value (DRAFT; `RealFPGridN6/Problem6.lean`)
@@ -74,5 +75,10 @@ the line `auto 1` after the `d` line. -/
 theorem auto_ok : (n6Prob {} true).autoValid = true ∧
     (problemText6 {} (auto := true)).map (·.replace "\nauto 1\n" "\n") = problemText6 {} ∧
     (problemText6 {}).map (fun s => (s.splitOn "auto 1").length) = some 1 := by native_decide
+
+/-- **[D4] (Q3)** The rows-source comment line is ignored by the draft-2 root list parser. -/
+theorem rows_comment_ok :
+    parseRootsD (rowsComment ++ "\n" ++ rootsTextD "7f22e4c5bf7fbd96" 15 [(23, box6.map bitsOf)]) =
+      some ("7f22e4c5bf7fbd96", 15, [(23, box6.map bitsOf)]) := by native_decide
 
 end RealFP.N6.P6
