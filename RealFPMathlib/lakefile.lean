@@ -176,3 +176,7 @@ lean_lib RealFPGridN6Sound where
 /-- Tests and benchmarks of the N=6 additions (`native_decide`). -/
 lean_lib RealFPGridN6Tests where
   globs := #[.andSubmodules `RealFPGridN6Tests]
+
+/-- Axiom audit of the three N=6 libraries (`RealFPGridN6Audit.lean`). -/
+lean_lib RealFPGridN6Audit where
+  roots := #[`RealFPGridN6Audit]
