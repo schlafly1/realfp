@@ -95,6 +95,7 @@ import RealFPMathlib.Examples.LPBatch
 import RealFPMathlib.Examples.LPCiv
 import RealFPMathlib.Examples.DecimalOut
 import RealFPMathlib.Examples.LPTree
+import RealFPMathlib.Examples.LPITree
 import RealFPMathlib.Examples.SDP
 import RealFPMathlib.Examples.SDPBlock
 import RealFPMathlib.Examples.SOS

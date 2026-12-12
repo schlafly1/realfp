@@ -90,6 +90,8 @@ import RealFPMathlib.LP.Interval
 import RealFPMathlib.LP.Batch
 import RealFPMathlib.LP.Tree
 import RealFPMathlib.LP.BatchTactic
+import RealFPMathlib.LP.IntTree
+import RealFPMathlib.LP.IntTreeTactic
 import RealFPMathlib.SDP.Basic
 import RealFPMathlib.SDP.Block
 import RealFPMathlib.SDP.Tactic

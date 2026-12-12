@@ -678,6 +678,122 @@ Only linear splits; there are no `cases` nodes (disjunctions of other row sets).
 a tree never proves more than one Farkas vector (LP duality); trees mirror a case analysis and
 keep leaf certificates small.
 
+### Split trees with extra rows (interval data, case facts)
+
+For case analyses where a split also brings in **facts that hold only in that case** (Flyspeck:
+splitting an edge at 2.25 puts it into a different model set, which adds inequality families).
+Interval data (`IntLP`), and a third node kind:
+
+```
+ITree := leaf y | split a t l r | splitRows a t rowsL l rowsR r
+```
+
+`splitRows` is `split` plus interval rows (`IRow`: entries `(j, aLo, aHi)`, right side
+`[lo, hi]`, `≤` or `=`) appended to the left child (`rowsL`) and the right child (`rowsR`), after
+the child's split row. A leaf vector has one multiplier per row of its LP: the root rows, then
+for each node on the path its split row followed by that child's extra rows. The checker
+(`checkITree`, native code, `RealFPLPITree`) checks every leaf with `IntLP.checkInf`; it does not
+know why the extra rows hold. That is the user's part: the theorem takes one hypothesis per
+`splitRows` side.
+
+**The model predicate.** A linear fact that holds on the whole LP polytope is already implied by
+the LP (duality), so extra rows help only when the points come from somewhere the LP does not
+fully describe. The main theorem therefore has a predicate `S : (ℕ → ℝ) → Prop` (the model:
+packings, a geometric configuration, a nonlinear constraint …):
+
+```lean
+theorem IntLP.not_exists_of_checkITree_on {D : IntLP} {T : ITree} (h : checkITree D T = true)
+    (S : (ℕ → ℝ) → Prop) :
+    ∀ (a : ℕ → ℕ → ℝ) (b : ℕ → ℝ), D.Encl a b →
+      T.Oblig (fun x => S x ∧ D.inBox x ∧ D.feasibleWith a b x) →
+      ¬ ∃ x, S x ∧ D.inBox x ∧ D.feasibleWith a b x
+```
+
+`T.Oblig P` (`RealFPMathlib/LP/IntTree.lean`) is, at each `splitRows a t rowsL l rowsR r` node,
+
+```lean
+(∀ x, P x → lin a x ≤ t → RowsHold rowsL x) ∧ (∀ x, P x → t ≤ lin a x → RowsHold rowsR x) ∧
+Oblig (fun x => P x ∧ lin a x ≤ t ∧ RowsHold rowsL x) l ∧
+Oblig (fun x => P x ∧ t ≤ lin a x ∧ RowsHold rowsR x) r
+```
+
+(`split` nodes add only the split side to the case; leaves ask nothing). So each obligation may
+use the model, the box, the root rows, every split side and every extra row above it. The rows
+are about the **true real rows**: `r.Holds x` means that `x` satisfies some real row whose
+coefficients and right side lie in `r`'s intervals, and the user proves it by naming theirs
+(`IRow.holds_of f β hEncl h₁ h₂ hle hx`, or `IRow.holds_ofRat_iff : (IRow.ofRat a t).Holds x ↔ lin a x ≤ t`
+for a point row). `IntLP.holds_irow` gives the root rows at a feasible point, `IntLP.mem_box`
+the box bounds. The tree's split form `a` and threshold `t` are rationals.
+
+Other forms: `IntLP.not_exists_of_checkITree` (no `S`), `IntLP.not_exists_of_checkITree_root`
+(`T.ObligRoot P`: each extra row valid under the root case and its own split side, ignoring the
+path), and the **rule form** for large trees, where writing obligations per node is impractical:
+
+```lean
+theorem IntLP.not_exists_of_checkITree_rules {D : IntLP} {T : ITree} (h : checkITree D T = true)
+    {V : List IRow → IRow → Bool} (hr : rulesOk V [] T = true) (S : (ℕ → ℝ) → Prop) :
+    ∀ (a : ℕ → ℕ → ℝ) (b : ℕ → ℝ), D.Encl a b →
+      (∀ ctx r, V ctx r = true → ∀ x, S x → D.inBox x → D.feasibleWith a b x →
+        RowsHold ctx x → r.Holds x) →
+      ¬ ∃ x, S x ∧ D.inBox x ∧ D.feasibleWith a b x
+```
+
+`V ctx r` is the user's Boolean test (for example "`r` is family F for edge e and `ctx` contains the
+split row of e"), `ctx` the path rows above `r` (split rows and earlier extra rows, then its own
+node's split row); `native_decide` checks `rulesOk` like the tree, and one lemma proves `V` sound.
+
+Format `realfp-ilpt-cert 1` (new; `realfp-lpt-cert 1` is unchanged), nodes in preorder:
+
+```
+realfp-ilpt-cert 1
+splitrows 1/2 0:1            # split on x0 ≤ 1/2 | x0 ≥ 1/2, followed by its extra rows
+rowL le 3/4 1:1              # left child: x1 ≤ 3/4         (numbers or [lo,hi] tokens)
+rowR le 2/5 1:1              # right child: x1 ≤ 2/5
+y 3ff0000000000000 3ff0000000000000 3ff0000000000000
+y 3ff0000000000000 0000000000000000 3ff0000000000000
+```
+
+`split T j:a …` lines (plain splits) and `y` lines are as in `realfp-lpt-cert 1`; `rowL` / `rowR`
+lines follow their `splitrows` line (`le|eq RHS j:COEF …`, the `realfp-lp-data 1` row syntax).
+`parseITree?` / `ITree.toText` read and print it.
+
+Worked example (`RealFPMathlib/Examples/LPITree.lean`): `sq` is `x₀ + x₁ ≥ 3/2` on `[0, 1]²`
+(feasible), the model `S x := x₀ x₁ ≤ 1/5 ∧ x₁ ≤ 1/2 + x₀²`. The split on `x₀ ≤ 1/2` adds
+`x₁ ≤ 3/4` on the left (`x₁ ≤ 1/2 + x₀² ≤ 3/4`) and `x₁ ≤ 2/5` on the right (`x₁/2 ≤ x₀x₁ ≤ 1/5`);
+each child is infeasible only with its row.
+
+```lean
+theorem sq_tac2 : ∀ a b, sq.Encl a b → ¬ ∃ x, S x ∧ sq.inBox x ∧ sq.feasibleWith a b x := by
+  realfp_lp (cert := "realfp-ilpt-cert 1 …")   -- or a file; checks the tree, leaves 2 goals:
+  · exact oblL fun _ hx => ⟨hx.1, hx.2.1⟩      -- ∀ x, S x ∧ … → lin [(0, 1)] x ≤ ↑(1/2) →
+  · exact oblR fun _ hx => ⟨hx.1, hx.2.1⟩      --   RowsHold [IRow.ofRat [(1, 1)] (3/4)] x, …
+```
+
+With the certificate, `realfp_lp` turns it into an explicit `ITree` term (point rows as
+`IRow.ofRat a t`), checks it by `native_decide`, introduces `a b henc` and leaves the obligations as
+goals in preorder (cases `left`, `right.left`, …). With the tree in the goal
+(`∀ a b, D.Encl a b → T.Oblig … → ¬ ∃ …`, also `ObligRoot` or without `S`), it just checks and
+applies the theorem. `(bound := true)` logs the leaf bounds (`#eval itreeBounds D T`), and a
+failing tree names its first failing leaf (preorder). The example file also proves the statement
+about reals (`no_point`) and shows rejections: a too-weak extra row, a bad dual, the plain split
+without the rows, a failing rule test.
+
+Tool: `python3 lp/realfp_ilptree.py data.lp --tree spec.json -o t.ilpt` (and `--check t.ilpt`);
+JSON spec `{"a": {"0": "1"}, "t": "1/2", "rowsL": ["le 3/4 1:1"], "rowsR": ["le 2/5 1:1"], "left":
+"leaf", "right": "leaf"}` (a node with `rowsL`/`rowsR` is a `splitrows` node). Leaves use the
+caller's dual when it checks (`clean_dual` + `check_inf`), else a Farkas vector (HiGHS on the
+midpoint data, re-checked in intervals); each leaf records which. Python API in
+[PYTHON](PYTHON.md#linear-and-semidefinite-programs-lp-sdp) (`realfp.lptree`).
+
+Timing (synthetic, `lp/gen_ilptree_bench.py` defaults: 60 variables, 201 root rows, about 3,640
+interval nonzeros, depth 6, 64 leaves, 252 extra rows): the tool takes 1.7 s; the `native_decide`
+check 0.59 s (about 9 ms per leaf, parsing included); the whole file 4.4 s against 3.7 s for the
+imports and definitions alone.
+
+Limits: splits are on linear forms over the same variables. Face splits that change the set of
+variables (Flyspeck quad/pent/hex) are not tree nodes: keep them as separate LPs in a batch
+(`IntLP.not_exists_of_checkInfAll`).
+
 ### Showing the checked bound
 
 `realfp_lp (bound := true)` logs the bound the checker accepted (single float LPs, interval,

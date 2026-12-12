@@ -34,9 +34,13 @@ _SPEC = {
                extra="sdp"),
     "sdp": dict(env="REALFP_SDP", py=("REALFP_SDP_PYTHON", "REALFP_SOS_PYTHON"), exe="realfp-sdp",
                 rel=("sdp", "realfp_sdp.py"), need="numpy, cvxpy and clarabel", extra="sdp"),
+    # interval split trees with extra rows (docs/LP.md); used in process only (realfp.lptree)
+    "ilptree": dict(env="REALFP_ILPTREE", py=("REALFP_LP_PYTHON",), exe="realfp-ilptree",
+                    rel=("lp", "realfp_ilptree.py"), need="stdlib only; scipy optional (HiGHS)",
+                    extra="lp"),
 }
 _modules: Dict[str, object] = {}
-_DOC = {"milp": "Optimization", "qp": "Optimization"}
+_DOC = {"milp": "Optimization", "qp": "Optimization", "ilptree": "LP"}
 
 
 def python_for(kind: str) -> str:
