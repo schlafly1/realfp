@@ -12,6 +12,7 @@ Each child is infeasible only thanks to its extra row (without it, `(1/2, 1)` re
 feasible). The checker verifies the leaf Farkas vectors; the two obligations are proved here.
 -/
 import RealFPMathlib.LP.IntTreeTactic
+import Mathlib.Tactic.IntervalCases   -- was imported transitively before the LP import trimming
 
 namespace RealFP.Examples.LPITree
 
