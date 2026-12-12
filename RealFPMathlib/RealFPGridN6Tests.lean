@@ -1,4 +1,5 @@
 import RealFPGridN6Tests.ArgMod2
+import RealFPGridN6Tests.ArgMod2Vec
 import RealFPGridN6Tests.Split
 import RealFPGridN6Tests.Tapes
 import RealFPGridN6Tests.Tab
