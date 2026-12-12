@@ -17,9 +17,12 @@ N=6 minimal build, docs/N6-draft.md §2, §3. Mathlib-free; soundness in
   the prebuilt data `XData`), equal by `rfl`.
 * `problemTextX`: the `realfp-grid-problem 5` text (§2).
 
-Extension points for cuts (E1/E2) and range minima (E5), not implemented: a new `XCert`
-constructor (`cut …`) with its own `checkX` case and decoder bits; range minima as a per-table
-cached array consulted by `tabScan`. -/
+DRAFT 3 (Roger's approval, Dec 12): cut nodes (E1, prop1 with lean's amendments) are decoder-only:
+`011111 v s [t i j]` decodes to an ordinary `split v p` with the point `p` stored (`readCut`), so
+`checkX` and its soundness are unchanged; they are allowed both at `act = none` and inside a
+monotonicity subtree (then a format-4 `VCert.split`). The fam leaf is `011110 f r`. Range minima
+(E5) are a C implementation detail of the tab-leaf scan; the specification only adds the table check
+`XTab.noNaN` (no entry is NaN), which makes the range-minimum answer equal the scan. -/
 
 open Interval64 Interval64.KF
 
@@ -59,9 +62,18 @@ structure XTab where
 /-- Lower-case hex digit. -/
 @[inline] def hexLower (c : Char) : Bool := ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')
 
-/-- A valid table: header (§4.1) and an L literal of exactly `16·n0·n1` lower-case hex digits. -/
+/-- Entries `k' < k` (row-major, `k' = i·n1 + j`) are not NaN (tail-recursive scan). -/
+def XTab.noNaNBelow (T : XTab) : Nat → Bool
+  | 0 => true
+  | k + 1 => if (fb (hexAcc T.L (16 * k) 16 0 % 2 ^ 64)).isNaN then false else T.noNaNBelow k
+
+/-- **[D3] (E5)** No table entry is NaN. -/
+def XTab.noNaN (T : XTab) : Bool := T.noNaNBelow (T.hdr.ax0.n * T.hdr.ax1.n)
+
+/-- A valid table: header (§4.1), an L literal of exactly `16·n0·n1` lower-case hex digits, and
+**[D3]** no NaN entry. -/
 def XTab.ok (T : XTab) : Bool :=
-  T.hdr.ok && T.L.utf8ByteSize == 16 * (T.hdr.ax0.n * T.hdr.ax1.n) && T.L.all hexLower
+  T.hdr.ok && T.L.utf8ByteSize == 16 * (T.hdr.ax0.n * T.hdr.ax1.n) && T.L.all hexLower && T.noNaN
 
 /-- Format-5 tree. -/
 inductive XCert where
@@ -115,23 +127,65 @@ def checkX [ExtTbl] (P : XProb) (Ts : List XTab) : XCert → List Interval64 →
 
 /-! ### Decoding (§3.1) -/
 
+/-- A cut point (DRAFT 3, E1): accept `q` on `X` iff `lo < q < hi` (so `q` is not NaN). -/
+@[inline] def cutChk (v : Nat) (X : Interval64) (q : Float) (p : Nat) : Option (Nat × Float) × Nat :=
+  if X.lo < q && q < X.hi then (some (v, q), p) else (none, p)
+
+/-- The fields of a cut node at `pos` (after its prefix): `v` (`wOf d` bits), `s` (2 bits), and for
+`s = 3` the table `t` (`wOf T` bits, always written), `i` (`wOf n0`), `j` (`wOf n1`). The point:
+`s = 0`: `midF lo (midF lo hi)`, `1`: `midF lo hi`, `2`: `midF (midF lo hi) hi`, `3`: `L_t[i][j]`.
+Result: the variable and the point, or `none` (bad), and the position after the fields. -/
+def readCut (P : XProb) (Ts : List XTab) (s : ByteArray) (env : Array Interval64) (pos : Nat) :
+    Option (Nat × Float) × Nat :=
+  let v := readBits s pos (wOf P.d)
+  let p := pos + wOf P.d
+  let sc := readBits s p 2
+  let p := p + 2
+  if v < P.d then
+    let X := env.getD v zeroI
+    let m := midF X.lo X.hi
+    if sc == 3 then
+      let t := readBits s p (wOf Ts.length)
+      let p := p + wOf Ts.length
+      match Ts[t]? with
+      | none => (none, p)
+      | some T =>
+        let i := readBits s p (wOf T.hdr.ax0.n)
+        let p := p + wOf T.hdr.ax0.n
+        let j := readBits s p (wOf T.hdr.ax1.n)
+        let p := p + wOf T.hdr.ax1.n
+        if i < T.hdr.ax0.n && j < T.hdr.ax1.n then cutChk v X (tabEntry T.hdr T.L i j) p
+        else (none, p)
+    else cutChk v X (if sc == 0 then midF X.lo m else if sc == 1 then m else midF m X.hi) p
+  else (none, p)
+
 /-- Inside a monotonicity node of atom `j` (`up` = its direction): a format-4 subtree with
-`act = some j`, except that a monotonicity node is `0110 var inc` and `0111…` is `bad`. -/
-partial def decXV (P : XProb) (ws : Array SrW) (s : ByteArray) (j : Nat) (up : Bool) (l : Nat)
+`act = some j`, except that a monotonicity node is `0110 var inc`, a cut is `011111 v s [t i j]`
+(DRAFT 3), and any other `0111…` is `bad`. -/
+partial def decXV (P : XProb) (Ts : List XTab) (ws : Array SrW) (s : ByteArray) (j : Nat) (up : Bool) (l : Nat)
     (env : Array Interval64) (pos : Nat) : VCert × Nat :=
   if bitAtC s pos then
     let i := splitVarX P.sr ws P.d l env
     let X := env.getD i zeroI
     let m := midF X.lo X.hi
-    let (L, p1) := decXV P ws s j up (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1)
-    let (R, p2) := decXV P ws s j up (l + 1) (env.set! i ⟨m, X.hi⟩) p1
+    let (L, p1) := decXV P Ts ws s j up (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1)
+    let (R, p2) := decXV P Ts ws s j up (l + 1) (env.set! i ⟨m, X.hi⟩) p1
     (.split i m.toBits.toNat L R, p2)
   else
     let b1 := bitAtC s (pos + 1)
     let b2 := bitAtC s (pos + 2)
     if !b1 then (.leaf j (if b2 then cenOf env.toList else .nat), pos + 3)
     else if !b2 then (.q2 j, pos + 3)
-    else if bitAtC s (pos + 3) then (.bad, pos + 4)
+    else if bitAtC s (pos + 3) then
+      if bitAtC s (pos + 4) && bitAtC s (pos + 5) then
+        match readCut P Ts s env (pos + 6) with
+        | (some (i, q), p) =>
+          let X := env.getD i zeroI
+          let (L, p1) := decXV P Ts ws s j up (l + 1) (env.set! i ⟨X.lo, q⟩) p
+          let (R, p2) := decXV P Ts ws s j up (l + 1) (env.set! i ⟨q, X.hi⟩) p1
+          (.split i q.toBits.toNat L R, p2)
+        | (none, p) => (.bad, p)
+      else (.bad, pos + 4)
     else
       let p := pos + 4
       let i := readBits s p (wOf P.d)
@@ -140,20 +194,20 @@ partial def decXV (P : XProb) (ws : Array SrW) (s : ByteArray) (j : Nat) (up : B
       if i < P.d then
         let X := env.getD i zeroI
         let pt := if inc == up then X.hi else X.lo
-        let (c, p') := decXV P ws s j up l (env.set! i ⟨pt, pt⟩) p
+        let (c, p') := decXV P Ts ws s j up l (env.set! i ⟨pt, pt⟩) p
         (.mono j i inc c, p')
       else (.bad, p)
 
 /-- Format-5 preorder decoding (`act = none`). -/
-partial def decX (P : XProb) (ws : Array SrW) (s : ByteArray) (l : Nat) (env : Array Interval64)
+partial def decX (P : XProb) (Ts : List XTab) (ws : Array SrW) (s : ByteArray) (l : Nat) (env : Array Interval64)
     (pos : Nat) : XCert × Nat :=
   let wk := wOf P.as.length
   if bitAtC s pos then
     let i := splitVarX P.sr ws P.d l env
     let X := env.getD i zeroI
     let m := midF X.lo X.hi
-    let (L, p1) := decX P ws s (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1)
-    let (R, p2) := decX P ws s (l + 1) (env.set! i ⟨m, X.hi⟩) p1
+    let (L, p1) := decX P Ts ws s (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1)
+    let (R, p2) := decX P Ts ws s (l + 1) (env.set! i ⟨m, X.hi⟩) p1
     (.split i m.toBits.toNat L R, p2)
   else
     let b1 := bitAtC s (pos + 1)
@@ -174,28 +228,36 @@ partial def decX (P : XProb) (ws : Array SrW) (s : ByteArray) (l : Nat) (env : A
         if i < P.d then
           let X := env.getD i zeroI
           let pt := if inc == a.upper then X.hi else X.lo
-          let (c, p') := decXV P ws s j a.upper l (env.set! i ⟨pt, pt⟩) p
+          let (c, p') := decXV P Ts ws s j a.upper l (env.set! i ⟨pt, pt⟩) p
           (.plain (.mono j i inc c), p')
         else (.bad, p)
       | none => (.bad, p)
     else if !bitAtC s (pos + 4) then
       let wt := wOf P.tabs.length
       (.tab (readBits s (pos + 5) wt), pos + 5 + wt)
-    else
+    else if !bitAtC s (pos + 5) then
       let wf := wOf P.fams.length
-      let f := readBits s (pos + 5) wf
+      let f := readBits s (pos + 6) wf
       let K := match P.fams[f]? with | some F => F.rows.size | none => 0
-      (.fam f (readBits s (pos + 5 + wf) (wOf K)), pos + 5 + wf + wOf K)
+      (.fam f (readBits s (pos + 6 + wf) (wOf K)), pos + 6 + wf + wOf K)
+    else
+      match readCut P Ts s env (pos + 6) with
+      | (some (i, q), p) =>
+        let X := env.getD i zeroI
+        let (L, p1) := decX P Ts ws s (l + 1) (env.set! i ⟨X.lo, q⟩) p
+        let (R, p2) := decX P Ts ws s (l + 1) (env.set! i ⟨q, X.hi⟩) p1
+        (.split i q.toBits.toNat L R, p2)
+      | (none, p) => (.bad, p)
 
 /-- The format-5 tree `hex` (root at depth `l0`) on the box `env`. -/
-def decodeX (P : XProb) (l0 : Nat) (hex : String) (env : List Interval64) : XCert :=
-  (decX P P.weights.toArray hex.toUTF8 l0 env.toArray 0).1
+def decodeX (P : XProb) (Ts : List XTab) (l0 : Nat) (hex : String) (env : List Interval64) : XCert :=
+  (decX P Ts P.weights.toArray hex.toUTF8 l0 env.toArray 0).1
 
 /-- **Format-5 check** (specification): valid tables, `d` variables, and `checkX` on the
 decoded tree. -/
 def checkGridX [ExtTbl] (P : XProb) (Ts : List XTab) (l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
-  Ts.all XTab.ok && env.length == P.d && checkX P Ts (decodeX P l0 hex env) env
+  Ts.all XTab.ok && env.length == P.d && checkX P Ts (decodeX P Ts l0 hex env) env
 
 /-! ### Data for the C checker -/
 
@@ -270,6 +332,21 @@ opaque checkTapeXExt (codes : @& Array ByteArray) (kss : @& Array FloatArray)
   (xmeta : @& ByteArray) (xf : @& FloatArray) (Ls : @& Array String) (l0 : UInt32)
   (hex : @& String) (box : @& FloatArray) (fns : @& Array (Interval64 → Interval64))
   (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
+
+/-- Test hook (E5): the C checker's tab-range query (range minima; the scan if the table has a NaN
+entry) on the table `(L, n0, n1, zlo)`. Used only to compare it with `tabScan` in tests. -/
+@[extern "rfg_x_tabq"]
+opaque tabQueryExt (L : @& String) (n0 n1 : UInt32) (zlo whi : Float) (r0 : UInt8) (a0 b0 : UInt64)
+  (r1 : UInt8) (a1 b1 : UInt64) : Bool
+
+/-- `tabQueryExt` on an index range pair as `tabScan` takes it. -/
+def tabQueryC (T : XTab) (whi : Float) (r0 r1 : Option (Int × Int)) : Bool :=
+  let enc : Option (Int × Int) → UInt8 × UInt64 × UInt64
+    | none => (0, 0, 0)
+    | some (a, b) => (1, (a % 2 ^ 64).toNat.toUInt64, (b % 2 ^ 64).toNat.toUInt64)
+  let (f0, a0, b0) := enc r0
+  let (f1, a1, b1) := enc r1
+  tabQueryExt T.L T.hdr.ax0.n.toUInt32 T.hdr.ax1.n.toUInt32 (fb T.hdr.zlo) whi f0 a0 b0 f1 a1 b1
 
 /-- Prebuilt data for `checkGridXT`: the table check and the C data, each with the proof that
 it is the value `checkGridX` / `xData` would compute. Write

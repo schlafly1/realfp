@@ -7,4 +7,5 @@ import RealFPGridN6Tests.X
 import RealFPGridN6Tests.X2
 import RealFPGridN6Tests.XSound
 import RealFPGridN6Tests.Roots
+import RealFPGridN6Tests.X3
 /-! DRAFT (wip-n6mvs): tests of the N=6 minimal build. -/

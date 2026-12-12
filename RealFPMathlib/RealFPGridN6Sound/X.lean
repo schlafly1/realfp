@@ -137,6 +137,11 @@ theorem checkX_sound (P : XProb) (Ts : List XTab)
     exact Or.inr (Or.inr (famOK_sound hw hxs h))
   | bad => intro env xs _ _ h; simp [checkX] at h
 
+/-- A valid table has a valid header. -/
+theorem XTab.ok_hdr {T : XTab} (h : T.ok = true) : T.hdr.ok = true := by
+  simp only [XTab.ok, Bool.and_eq_true] at h
+  exact h.1.1.1
+
 /-- **Format 5 on rational boxes**: an accepted `checkGridX` (the specification) and certified
 tables give `XHolds` at every point of the box. -/
 theorem proveXSpec (P : XProb) (Ts : List XTab) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
@@ -148,8 +153,7 @@ theorem proveXSpec (P : XProb) (Ts : List XTab) (hT : ∀ T ∈ Ts, TabCert T.qs
   refine checkX_sound P Ts (fun T hTm => ⟨?_, hT T hTm⟩) _ _ xs (boxes_wf bs)
     (RealFP.boxes_mem hxs) hc
   have := hok T hTm
-  simp only [XTab.ok, Bool.and_eq_true] at this
-  exact this.1.1
+  exact XTab.ok_hdr this
 
 /-- **Format 5 from the C checker** (`checkGridXT`, `native_decide`). -/
 theorem proveX {P : XProb} {Ts : List XTab} (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)

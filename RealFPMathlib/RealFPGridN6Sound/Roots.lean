@@ -26,8 +26,7 @@ theorem leafOKX_sound {P : XProb} {Ts : List XTab} (D : XData P Ts)
     obtain ⟨⟨hok, -⟩, hc⟩ := h
     refine checkX_sound P Ts (fun T hTm => ⟨?_, hT T hTm⟩) _ env xs hw hxs hc
     have := hok T hTm
-    simp only [XTab.ok, Bool.and_eq_true] at this
-    exact this.1.1
+    exact XTab.ok_hdr this
 
 /-- **Format-5 campaign over a root list** (mode B): `XHolds` on every root. -/
 theorem campaign_soundX {P : XProb} {Ts : List XTab} (D : XData P Ts)

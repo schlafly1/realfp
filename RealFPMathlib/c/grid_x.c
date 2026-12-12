@@ -13,6 +13,14 @@
    decoder (walkX / walkXV), the split rule sr = 2 (rfx_split.h), the tab leaf (argMod2 from
    rfx_iv.h, idxRange, the table scan) and the fam leaf. Serial walk (no threads yet).
 
+   DRAFT 3: cut nodes (E1, prop1 with lean's amendments; readCut in X.lean): 011111 v s [t i j], also
+   inside a monotonicity subtree; the fam leaf is 011110 f r. Range minima (E5): the tab-leaf scan
+   is answered from a per-row sparse table of K = (zlo < L ? L : -inf), built once per process per
+   table (cache keyed by the L string object, which is kept alive by an extra reference). Equal to
+   tabScan because XTab.ok (checked before rfg_check_x is called) rejects NaN entries: then
+   "every cell passes" iff whi <= zlo or whi <= min K over the range, or the range is empty. A
+   table with a NaN entry (not reachable) or an over-full cache falls back to the scan.
+
    xmeta (u32 little-endian):
      d, sr, ntab, ntbl, nfam, nfa, nw
      nw x (kind, g)                 weights (kind 0: c w, 1: sinmax g w)
@@ -45,7 +53,7 @@
 
 typedef struct { const uint32_t *code; uint32_t n; const double *k; size_t nk; } xtape_t;
 typedef struct { xtape_t t; uint32_t o[7]; uint32_t top, tab, g0, g1; } xtab_t;
-typedef struct { uint32_t n[2]; double hlo[2], hhi[2], zlo; const char *L; } xtbl_t;
+typedef struct { uint32_t n[2]; double hlo[2], hhi[2], zlo; const char *L; b_lean_obj_arg Lo; } xtbl_t;
 typedef struct { xtape_t t; uint32_t out; int upper; uint64_t c; } xfa_t;
 typedef struct { uint32_t c, K, a0, na; const double *rows; } xfam_t;
 
@@ -122,6 +130,114 @@ static inline uint32_t cell_of(int64_t a, int64_t t, uint32_t n) {
   return (uint32_t)r;
 }
 
+static inline double entry_of(const char *L, size_t k) {
+  const char *p = L + 16 * k;
+  uint64_t u = 0;
+  for (int t = 0; t < 16; t++) u = (u << 4) | hexd(p[t]);
+  return D_of(u);
+}
+
+/* E5: range minima. sp[k][i * n1 + j] = min K over row i, columns [j, j + 2^k) (valid for
+   j + 2^k <= n1); rowmin[i] = min K over row i. */
+typedef struct { const lean_object *Lo; uint32_t n0, n1, lv; double zlo; double **sp; double *rowmin; int valid; } rmq_t;
+#define RFX_RMQ_MAX 16
+static rmq_t rmq_cache[RFX_RMQ_MAX];
+static int rmq_n = 0;
+static pthread_mutex_t rmq_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static const rmq_t *rmq_get(b_lean_obj_arg Lo, uint32_t n0, uint32_t n1, double zlo) {
+  const rmq_t *r = NULL;
+  pthread_mutex_lock(&rmq_mu);
+  for (int c = 0; c < rmq_n; c++) {
+    rmq_t *e = &rmq_cache[c];
+    if (e->Lo == Lo && e->n0 == n0 && e->n1 == n1 && memcmp(&e->zlo, &zlo, 8) == 0) { r = e; break; }
+  }
+  if (!r && rmq_n < RFX_RMQ_MAX) {
+    rmq_t *e = &rmq_cache[rmq_n];
+    const char *L = lean_string_cstr(Lo);
+    size_t N = (size_t)n0 * n1;
+    uint32_t lv = 1; while ((1u << lv) <= n1) lv++;
+    double **sp = calloc(lv, sizeof(double *));
+    double *rowmin = malloc(sizeof(double) * n0);
+    int ok = sp && rowmin, valid = 1;
+    for (uint32_t k = 0; ok && k < lv; k++) { sp[k] = malloc(sizeof(double) * N); ok = sp[k] != NULL; }
+    if (ok) {
+      for (size_t q = 0; q < N; q++) {
+        double x = entry_of(L, q);
+        if (isnan(x)) valid = 0;
+        sp[0][q] = (zlo < x) ? x : -INFINITY;
+      }
+      for (uint32_t k = 1; k < lv; k++) {
+        uint32_t h = 1u << (k - 1);
+        for (uint32_t i = 0; i < n0; i++)
+          for (uint32_t j = 0; j + (1u << k) <= n1; j++) {
+            double a = sp[k - 1][(size_t)i * n1 + j], b = sp[k - 1][(size_t)i * n1 + j + h];
+            sp[k][(size_t)i * n1 + j] = a < b ? a : b;
+          }
+      }
+      for (uint32_t i = 0; i < n0; i++) {
+        double m = INFINITY;
+        for (uint32_t j = 0; j < n1; j++) { double a = sp[0][(size_t)i * n1 + j]; if (a < m) m = a; }
+        rowmin[i] = m;
+      }
+      lean_inc((lean_object *)Lo);                          /* keep the key alive: no address reuse */
+      e->Lo = Lo; e->n0 = n0; e->n1 = n1; e->lv = lv; e->zlo = zlo; e->sp = sp; e->rowmin = rowmin;
+      e->valid = valid;
+      rmq_n++;
+      r = e;
+    } else {
+      if (sp) { for (uint32_t k = 0; k < lv; k++) free(sp[k]); free(sp); }
+      free(rowmin);
+    }
+  }
+  pthread_mutex_unlock(&rmq_mu);
+  return (r && r->valid) ? r : NULL;
+}
+
+/* min K over row i, columns [x, y], 0 <= x <= y < n1 */
+static inline double rmq_row(const rmq_t *R, uint32_t i, uint32_t x, uint32_t y) {
+  uint32_t len = y - x + 1, k = 0;
+  while ((2u << k) <= len) k++;
+  double a = R->sp[k][(size_t)i * R->n1 + x], b = R->sp[k][(size_t)i * R->n1 + y + 1 - (1u << k)];
+  return a < b ? a : b;
+}
+
+/* tabScan Th L whi r0 r1 (r_e = 0: whole axis, else cells a_e .. b_e mod n_e) */
+static int tab_query(const xtbl_t *T, b_lean_obj_arg Lo, double whi, int r0, int64_t a0, int64_t b0,
+                     int r1, int64_t a1, int64_t b1) {
+  int64_t c0 = r0 ? b0 - a0 + 1 : (int64_t)T->n[0];
+  int64_t c1 = r1 ? b1 - a1 + 1 : (int64_t)T->n[1];
+  if (c0 <= 0 || c1 <= 0) return 1;                        /* no cells: List.all of [] */
+  const rmq_t *R = rmq_get(Lo, T->n[0], T->n[1], T->zlo);
+  if (!R) {                                                /* the scan (tabScan itself) */
+    for (int64_t s = 0; s < c0; s++) {
+      uint32_t i = r0 ? cell_of(a0, s, T->n[0]) : (uint32_t)s;
+      for (int64_t u = 0; u < c1; u++) {
+        uint32_t j = r1 ? cell_of(a1, u, T->n[1]) : (uint32_t)u;
+        if (!cell_ok(T, whi, i, j)) return 0;
+      }
+    }
+    return 1;
+  }
+  if (whi <= T->zlo) return 1;                             /* every cell: not NaN, w <= zlo */
+  uint32_t n0 = T->n[0], n1 = T->n[1];
+  int whole1 = c1 >= (int64_t)n1;
+  uint32_t j0 = whole1 ? 0 : cell_of(a1, 0, n1);
+  uint32_t rows = c0 >= (int64_t)n0 ? n0 : (uint32_t)c0;
+  for (uint32_t s = 0; s < rows; s++) {
+    uint32_t i = (r0 && c0 < (int64_t)n0) ? cell_of(a0, s, n0) : s;
+    double m;
+    if (whole1) m = R->rowmin[i];
+    else if ((int64_t)j0 + c1 <= (int64_t)n1) m = rmq_row(R, i, j0, (uint32_t)(j0 + c1 - 1));
+    else {
+      double a = rmq_row(R, i, j0, n1 - 1), b = rmq_row(R, i, 0, (uint32_t)(j0 + c1 - 1 - n1));
+      m = a < b ? a : b;
+    }
+    if (!(whi <= m)) return 0;
+  }
+  return 1;
+}
+
 /* tabOK P Ts t env */
 static int tab_leaf(const xctx_t *X, st_t *S, uint32_t t) {
   if (t >= X->ntab) return 0;
@@ -134,16 +250,7 @@ static int tab_leaf(const xctx_t *X, st_t *S, uint32_t t) {
   int64_t a0 = 0, b0 = 0, a1 = 0, b1 = 0;
   int r0 = axis_range(T, 0, R[A->o[1]], R[A->o[2]], R[A->o[3]], A->g0, &a0, &b0);
   int r1 = axis_range(T, 1, R[A->o[4]], R[A->o[5]], R[A->o[6]], A->g1, &a1, &b1);
-  int64_t c0 = r0 ? b0 - a0 + 1 : (int64_t)T->n[0];
-  int64_t c1 = r1 ? b1 - a1 + 1 : (int64_t)T->n[1];
-  for (int64_t s = 0; s < c0; s++) {
-    uint32_t i = r0 ? cell_of(a0, s, T->n[0]) : (uint32_t)s;
-    for (int64_t u = 0; u < c1; u++) {
-      uint32_t j = r1 ? cell_of(a1, u, T->n[1]) : (uint32_t)u;
-      if (!cell_ok(T, whi, i, j)) return 0;
-    }
-  }
-  return 1;
+  return tab_query(T, T->Lo, whi, r0, a0, b0, r1, a1, b1);
 }
 
 /* famOK P f r env (rows already checked by xData) */
@@ -164,6 +271,27 @@ static int fam_leaf(const xctx_t *X, st_t *S, uint32_t f, uint32_t r) {
   }
   S->d = d;
   return ok;
+}
+
+/* readCut (X.lean): the fields v s [t i j] at S->pos; 1 and (v, p) with lo < p < hi, or 0 = bad */
+static int read_cut(const xctx_t *X, st_t *S, uint32_t *v, double *p) {
+  uint32_t vv = read_bits(S, S->wd);
+  uint32_t sc = read_bits(S, 2);
+  if (vv >= X->d) return 0;
+  iv B = S->env[vv];
+  double m = midF(B.lo, B.hi), q;
+  if (sc == 3) {
+    uint32_t t = read_bits(S, wOf(X->ntbl));
+    if (t >= X->ntbl) return 0;
+    const xtbl_t *T = &X->tbl[t];
+    uint32_t i = read_bits(S, wOf(T->n[0]));
+    uint32_t j = read_bits(S, wOf(T->n[1]));
+    if (i >= T->n[0] || j >= T->n[1]) return 0;
+    q = entry_of(T->L, (size_t)i * T->n[1] + j);
+  } else q = sc == 0 ? midF(B.lo, m) : sc == 1 ? m : midF(m, B.hi);
+  if (!(B.lo < q && q < B.hi)) return 0;
+  *v = vv; *p = q;
+  return 1;
 }
 
 /* the subtree of a monotonicity node of atom j (decXV, checked by checkV (some j)) */
@@ -187,7 +315,18 @@ static int walkXV(const xctx_t *X, st_t *S, uint32_t l, uint32_t j) {
     if (!b1) return b2 ? leaf_cen_ok(S) : leaf_nat_ok(S);
     return S->ord >= 2 ? leaf_q2_ok(S) : 0;
   }
-  if (bit_at(S, S->pos + 3)) return 0;                     /* bad */
+  if (bit_at(S, S->pos + 3)) {                             /* 011111: cut, else bad */
+    if (!bit_at(S, S->pos + 4) || !bit_at(S, S->pos + 5)) return 0;
+    S->pos += 6;
+    uint32_t v; double q;
+    if (!read_cut(X, S, &v, &q)) return 0;
+    iv save = S->env[v];
+    S->env[v].hi = q;
+    int ok = walkXV(X, S, l + 1, j);
+    if (ok) { S->env[v].lo = q; S->env[v].hi = save.hi; ok = walkXV(X, S, l + 1, j); }
+    S->env[v] = save;
+    return ok;
+  }
   S->pos += 4;
   uint32_t i = read_bits(S, S->wd);
   int inc = bit_at(S, S->pos); S->pos++;
@@ -241,8 +380,19 @@ static int walkX(const xctx_t *X, st_t *S, uint32_t l) {
     return ok;
   }
   int b4 = bit_at(S, S->pos + 4);
-  S->pos += 5;
-  if (!b4) return tab_leaf(X, S, read_bits(S, X->wt));
+  if (!b4) { S->pos += 5; return tab_leaf(X, S, read_bits(S, X->wt)); }
+  int b5 = bit_at(S, S->pos + 5);
+  S->pos += 6;
+  if (b5) {                                                /* cut */
+    uint32_t v; double q;
+    if (!read_cut(X, S, &v, &q)) return 0;
+    iv save = S->env[v];
+    S->env[v].hi = q;
+    int ok = walkX(X, S, l + 1);
+    if (ok) { S->env[v].lo = q; S->env[v].hi = save.hi; ok = walkX(X, S, l + 1); }
+    S->env[v] = save;
+    return ok;
+  }
   uint32_t f = read_bits(S, X->wf);
   uint32_t K = f < X->nfam ? X->fam[f].K : 0;
   uint32_t r = read_bits(S, wOf(K));
@@ -325,7 +475,7 @@ LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
     b_lean_obj_arg Lo = lean_array_get_core(Ls, b);
     if (T->n[0] == 0 || T->n[1] == 0 ||
         lean_string_size(Lo) - 1 != 16 * (size_t)T->n[0] * T->n[1]) return 0;
-    T->L = lean_string_cstr(Lo);
+    T->L = lean_string_cstr(Lo); T->Lo = Lo;
   }
   for (uint32_t f = 0; f < X.nfam; f++) {
     xfam_t *Q = &X.fam[f];
@@ -403,4 +553,14 @@ LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
   int ok = walkX(&X, &S, l0);
   cen_free(A, na, nv);
   return (uint8_t)ok;
+}
+
+/* Test entry (RealFPGridN6/X.lean, tabQueryExt): tab_query on the table (L, n0, n1, zlo), the
+   same function the tab leaf uses. a_e, b_e are two's complement 64-bit. */
+LEAN_EXPORT uint8_t rfg_x_tabq(b_lean_obj_arg Lo, uint32_t n0, uint32_t n1, double zlo, double whi,
+                               uint8_t r0, uint64_t a0, uint64_t b0, uint8_t r1, uint64_t a1, uint64_t b1) {
+  if (n0 == 0 || n1 == 0 || lean_string_size(Lo) - 1 != 16 * (size_t)n0 * n1) return 0;
+  xtbl_t T; memset(&T, 0, sizeof T);
+  T.n[0] = n0; T.n[1] = n1; T.zlo = zlo; T.L = lean_string_cstr(Lo); T.Lo = Lo;
+  return (uint8_t)tab_query(&T, Lo, whi, r0, (int64_t)a0, (int64_t)b0, r1, (int64_t)a1, (int64_t)b1);
 }

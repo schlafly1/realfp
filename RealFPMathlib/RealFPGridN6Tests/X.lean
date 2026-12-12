@@ -71,7 +71,7 @@ partial def prodX (P : XProb) (Ts : List XTab) (l depth : Nat) (env : Array Inte
     let K := match P.fams[f]? with | some F => F.rows.size | none => 0
     for r in List.range K do
       if famOK P f r e then
-        return some ([false, true, true, true, true] ++ natBits (wOf P.fams.length) f ++ natBits (wOf K) r)
+        return some ([false, true, true, true, true, false] ++ natBits (wOf P.fams.length) f ++ natBits (wOf K) r)
   for j in List.range P.as.length do
     if checkV P.as none (.leaf j .nat) e then return some ([false, false, false] ++ natBits (wOf P.as.length) j)
   if depth == 0 then return none
@@ -107,7 +107,7 @@ def kinds : XCert → Nat × Nat × Nat
 theorem prod_found : bitsP ≠ [] ∧ hexP0 ≠ "" := by native_decide
 
 /-- All three leaf kinds occur. -/
-theorem prod_kinds : let k := kinds (decodeX P 0 hexP box); 0 < k.1 ∧ 0 < k.2.1 ∧ 0 < k.2.2 := by
+theorem prod_kinds : let k := kinds (decodeX P Ts 0 hexP box); 0 < k.1 ∧ 0 < k.2.1 ∧ 0 < k.2.2 := by
   native_decide
 
 

@@ -10,7 +10,11 @@ import RealFPGridN6.X
 * `openRoots t env0`: the open leaves of a pass-0 tree, in preorder: the cross-check that a root
   list is exactly the above tree's open leaves (mode A).
 * The root list file `realfp-grid-roots 1` (§6.2): `rootsText` and `parseRoots` (the
-  `# sha256` line is written and checked by the tool, ignored here). -/
+  `# sha256` line is written and checked by the tool, ignored here).
+* **[D3] (E2)** `topTreeX`: a chunk's `top` bits and records as a `PTree`: `1` = rule split
+  (variable by `sr`, point `midF`), `01 v s [t i j]` = cut (point as `readCut`), `00` = the next
+  record (`job` or `open`). Untrusted: every `PTree` split point is checked by the chain
+  (`splitOK`), and any non-NaN point is sound. -/
 
 open Interval64 Interval64.KF
 
@@ -63,5 +67,36 @@ def parseRoots (s : String) : Option (String × Nat × List (List KI)) := do
     let roots ← rest.mapM (parseRootLine d)
     return (fnv, d, roots)
   | _ => none
+
+/-- Chunk `top` decoding from bit `pos` at depth `l`, record `k` next: the tree, the next bit,
+the next record; `none` on a bad cut or too few records. -/
+partial def decTop (P : XProb) (Ts : List XTab) (ws : Array SrW) (s : ByteArray) (recs : Array CLeaf)
+    (l : Nat) (env : Array Interval64) (pos k : Nat) : Option (PTree × Nat × Nat) := do
+  if bitAtC s pos then
+    let i := splitVarX P.sr ws P.d l env
+    let X := env.getD i zeroI
+    let m := midF X.lo X.hi
+    let (L, p1, k1) ← decTop P Ts ws s recs (l + 1) (env.set! i ⟨X.lo, m⟩) (pos + 1) k
+    let (R, p2, k2) ← decTop P Ts ws s recs (l + 1) (env.set! i ⟨m, X.hi⟩) p1 k1
+    return (.split i m.toBits.toNat L R, p2, k2)
+  else if bitAtC s (pos + 1) then
+    match readCut P Ts s env (pos + 2) with
+    | (some (i, q), p) =>
+      let X := env.getD i zeroI
+      let (L, p1, k1) ← decTop P Ts ws s recs (l + 1) (env.set! i ⟨X.lo, q⟩) p k
+      let (R, p2, k2) ← decTop P Ts ws s recs (l + 1) (env.set! i ⟨q, X.hi⟩) p1 k1
+      return (.split i q.toBits.toNat L R, p2, k2)
+    | (none, _) => none
+  else
+    let c ← recs[k]?
+    return (.leaf c, pos + 2, k + 1)
+
+/-- **[D3] (E2)** The `PTree` of a chunk: `top` (hex), its records in order, the chunk root's depth
+`l0` and box `env0`; `none` unless the records are used exactly. -/
+def topTreeX (P : XProb) (Ts : List XTab) (top : String) (recs : List CLeaf) (l0 : Nat)
+    (env0 : List KI) : Option PTree :=
+  match decTop P Ts P.weights.toArray top.toUTF8 recs.toArray l0 (env0.map toIC).toArray 0 0 with
+  | some (t, _, k) => if k == recs.length then some t else none
+  | none => none
 
 end RealFP.Grid

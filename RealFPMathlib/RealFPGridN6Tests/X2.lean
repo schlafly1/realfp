@@ -49,7 +49,7 @@ partial def prodY (P : XProb) (Ts : List XTab) (l depth : Nat) (env : Array Inte
     let K := match P.fams[f]? with | some F => F.rows.size | none => 0
     for r in List.range K do
       if famOK P f r e then
-        return some ([false, true, true, true, true] ++ natBits (wOf P.fams.length) f ++ natBits (wOf K) r)
+        return some ([false, true, true, true, true, false] ++ natBits (wOf P.fams.length) f ++ natBits (wOf K) r)
   for t in List.range P.tabs.length do
     if tabOK P Ts t e then return some ([false, true, true, true, false] ++ natBits (wOf P.tabs.length) t)
   if depth == 0 then return none
@@ -68,7 +68,7 @@ def hex2 : String := toHex bits2
 
 theorem data2 : D2.tp.isSome = true ∧ T120.ok = true := by native_decide
 theorem found2 : bits2 ≠ [] := by native_decide
-theorem kinds2 : let k := kinds (decodeX P2 0 hex2 box2); 0 < k.1 ∧ 0 < k.2.1 ∧ 0 < k.2.2 := by
+theorem kinds2 : let k := kinds (decodeX P2 Ts2 0 hex2 box2); 0 < k.1 ∧ 0 < k.2.1 ∧ 0 < k.2.2 := by
   native_decide
 theorem check2 : checkGridXT D2 0 hex2 box2 = true ∧ checkGridX P2 Ts2 0 hex2 box2 = true := by
   native_decide
