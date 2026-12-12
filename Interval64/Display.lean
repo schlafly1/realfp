@@ -14,6 +14,9 @@ Decimal output with a direction:
   rounded to nearest) agree. A rounded value, **not** an enclosure.
 The numeric core (the `(neg, mantissa, exponent)` triple before formatting) is proved sound in
 `RealFPMathlib/DecimalOut.lean`; the string formatting is tested.
+
+More formats (hex, shortest round-trip, exact when short; `FloatFormat`, `formatFloat`): see
+`Interval64/FloatFormat.lean`.
 -/
 import Interval64.Interval
 

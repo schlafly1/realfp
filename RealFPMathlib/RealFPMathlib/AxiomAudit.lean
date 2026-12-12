@@ -94,6 +94,7 @@ import RealFPMathlib.Examples.LPInterval
 import RealFPMathlib.Examples.LPBatch
 import RealFPMathlib.Examples.LPCiv
 import RealFPMathlib.Examples.DecimalOut
+import RealFPMathlib.Examples.FloatFormat
 import RealFPMathlib.Examples.LPTree
 import RealFPMathlib.Examples.LPITree
 import RealFPMathlib.Examples.SDP
@@ -181,6 +182,7 @@ import RealFPMathlib.Tests.SOSGramTest
 import RealFPMathlib.Tests.MILPTest
 import RealFPMathlib.Tests.LPKeplerTest
 import RealFPMathlib.Tests.DecimalOutTest
+import RealFPMathlib.Tests.FloatFormatTest
 import RealFPMathlib.Tests.QPTest
 import RealFPMathlib.Tests.FiniteSumTest
 import RealFPMathlib.Tests.EventualTest

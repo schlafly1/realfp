@@ -6,6 +6,22 @@ between minor versions.
 
 ## Unreleased
 
+- **Output formats for doubles: hex, shortest, exact** ([docs/REFERENCE.md](docs/REFERENCE.md),
+  "Output formats"). New `Interval64/FloatFormat.lean` beside `decimalOfFloat` (which stays the default;
+  existing output is unchanged): `hexOfFloat f (pad := false)` (C99 `%a`, `0x1.4p+0`; `pad` gives Python's
+  `float.hex`), `parseHex?`/`parseHexBits?` (both styles, rounds to nearest even when needed),
+  `shortestOfFloat` (shortest round-trip decimal, Python `repr` digits), `exactDecimal? f maxDigits` and
+  `exactOrElse f maxDigits fallback` (exact value when it has ≤ `maxDigits` digits, default 17; fallback
+  17 digits, shortest or hex), `FloatFormat` (`dec17 | shortest | exact | hex`), `formatFloat`,
+  `Interval64.toStringWith`, and a reader `parseFloat?` / `ofRatNearestBits` (round to nearest even;
+  tested). Proved in `RealFPMathlib/FloatFormat.lean` (standard axioms only): hex read-back is the
+  identity on bits for every finite double including `-0` (`parseHexBits?_hexOfBits`,
+  `parseHex?_hexOfFloat`, `parseHexBits?_inf`); the shortest decimal is nearer to the double than to any
+  other double, ties only for even significands (`shortest_nearest`); the exact form is exact
+  (`exactParts_val`, `exactDecimal?_spec`). Minimality of the shortest form and the decimal layout are
+  tested, not proved (`Tests/FloatFormatTest.lean`). Python `realfp.fpformat` gives the same strings
+  (`python/tests/test_fpformat.py`); `scripts/fpformat_crosscheck.py` compares Lean with Python (0
+  mismatches on 36,000 random doubles). Examples in `Examples/FloatFormat.lean`.
 - **LP: split trees with extra rows on interval data** ([docs/LP.md](docs/LP.md), "Split trees
   with extra rows"). New tree type `ITree` (`leaf y | split a t l r | splitRows a t rowsL l rowsR r`)
   over `IntLP` data: a `splitRows` node also appends case-specific interval rows (`IRow`) to each
