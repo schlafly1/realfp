@@ -384,6 +384,19 @@ and SDP certificates must come from elsewhere (hand-written ones still re-check 
 `realfp lp data.lp [--sense le|ge|inf] [--solver …] [-o cert] [--check cert] [--lean] [--prove]`,
 `realfp lp-batch a.lp b.lps … [-o all.certs | --out-dir DIR] [--duals FILE]`, `realfp sdp data.sdp [--exact] …`.
 
+### Double output formats ([REFERENCE](REFERENCE.md#output-formats-hex-shortest-exact-interval64floatformatlean))
+
+`realfp.fpformat` prints doubles exactly as Lean's `Interval64/FloatFormat.lean` does: `dec17(x)`,
+`shortest(x)`, `exact_decimal(x, max_digits=17)`, `exact_or(x, max_digits, fallback)`,
+`hex_of_float(x, pad=False)`, `format_float(x, fmt)`, and `parse_float(s)` to read any of them back.
+
+```python
+from realfp import fpformat as F
+F.hex_of_float(0.1)      # '0x1.999999999999ap-4'
+F.shortest(1e23)         # '1e23'
+F.exact_decimal(1.25)    # '1.25'
+```
+
 ### Checking any Lean file
 
 `Project.check_file(path)` / `realfp check FILE`: a copy with `#print axioms` appended for every

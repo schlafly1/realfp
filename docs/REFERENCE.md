@@ -535,6 +535,69 @@ live in the namespace `Interval64`, so dot notation works: `X.sqrt`, `X.width`,
 `X.hiLe q`, `(X * X).exact`. The old name `Interval64.Interval64` is kept as an alias
 (`export _root_ (Interval64)`), so downstream code that wrote it still compiles.
 
+## Output formats: hex, shortest, exact (`Interval64/FloatFormat.lean`)
+
+The 17-digit `decimalOfFloat` stays the default (`#eval`, `toString`, `Repr` are unchanged). Three more
+ways to write a double, and a selector:
+
+| function | what it gives |
+|---|---|
+| `hexOfFloat f (pad := false)` | C99 `%a` hex float: `0x1.4p+0`, `-0x1.999999999999ap-4`, `0x0.0000000000001p-1022` (subnormals), `0x0p+0`, `-0x0p+0`. `pad := true` gives Python's `float.hex` (`0x1.4000000000000p+0`, `0x0.0p+0`). Exact; no base-10 arithmetic |
+| `parseHex? s`, `parseHexBits? s` | reads hex floats in either style (upper or lower case, optional sign, any number of digits, optional `p` exponent; rounds to nearest even past 53 bits, overflow to `inf`), and `inf`/`infinity`/`nan` |
+| `shortestOfFloat f` | the fewest significant digits that read back (round to nearest even) as `f`, like Python `repr` / Ryu: `1.25`, `3`, `0.1`, `1e23`, `5e-324`; among the shortest, the one nearest `f` |
+| `exactDecimal? f (maxDigits := 17)` | `some` the exact value if its decimal expansion has at most `maxDigits` significant digits (`1.25`, `1e22`), else `none` (`0.1` needs 55) |
+| `exactOrElse f (maxDigits := 17) (fallback := .dec17)` | the exact decimal, or the fallback: `.dec17`, `.shortest` or `.hex` |
+| `formatFloat fmt f`, `X.toStringWith fmt` | `fmt : FloatFormat` = `.dec17`, `.shortest`, `.exact maxDigits fallback`, `.hex pad`; `toStringWith` prints `[lo, hi]` |
+| `parseFloat? s` | reads a decimal (`[-]ddd[.ddd][e[±]ddd]`) or hex float or `inf`/`nan`, round to nearest even (`ofRatNearestBits q` for a rational); reads back every format here |
+
+The decimal formats use the `decimalOfFloat` layout: fixed notation for a leading decimal exponent
+`-5 ≤ e < 17`, else `d.ddde±x`, trailing zeros dropped: `100`, `10000000000000000` (`1e16`), `1e17`,
+`0.00001`, `1e-6`. This differs from Python `repr` only in layout (`1e+16`, `1e-05`, `100.0`); the digits
+are the same (checked on 36,000 random doubles by `scripts/fpformat_crosscheck.py`). Special values as
+`decimalOfFloat`: `NaN`, `inf`, `-inf`, `0`, `-0` (hex: `0x0p+0`, `-0x0p+0`). The hex default is the C style
+(trailing zeros dropped) because it is shorter; the parser accepts both.
+
+**Intervals.** `X.toStringWith .hex` (and `.exact` when it does not fall back to a rounded form) prints
+the exact endpoints, so the text is exactly `X`. `.dec17` and `.shortest` round each endpoint to
+nearest: the text reads back to `X`, but as decimals it is **not** an enclosure (use
+`toStringOutward` for that, as above).
+
+```lean
+#eval hexOfFloat 0.1                                 -- 0x1.999999999999ap-4
+#eval hexOfFloat 1.25 (pad := true)                  -- 0x1.4000000000000p+0
+#eval shortestOfFloat (0.1 + 0.2)                    -- 0.30000000000000004
+#eval exactDecimal? 1.25                             -- some "1.25"
+#eval exactOrElse 0.1 17 .hex                        -- 0x1.999999999999ap-4
+#eval (0.1 : Interval64).toStringWith .hex           -- [0x1.9999999999999p-4, 0x1.999999999999ap-4]
+#eval (0.1 : Interval64).toStringWith .shortest      -- [0.09999999999999999, 0.1]
+```
+
+*Proved* (`RealFPMathlib/FloatFormat.lean`, standard axioms only):
+
+* `parseHexBits?_hexOfBits b hb pad : parseHexBits? (hexOfBits b pad) = some b` for every bit pattern
+  with exponent field ≠ 2047 (finite or zero: bit equality, so `-0` reads back as `-0`); the `Float`
+  form `parseHex?_hexOfFloat`; `parseHexBits?_inf` for `±inf`. This is about the strings themselves.
+* `shortest_nearest`: for a finite nonzero double `b` with value `x` and the value `d` of the digits
+  `shortestOfFloat` prints (`partsVal (shortestParts b)`), every other double `y` (value `r`) has
+  `|d - x| < |d - r|`, except for an exact tie, which needs `b`'s significand even (so round to
+  nearest even also gives `b`). Behind it: `shortestMag_inRN` (`d` lies in the round-to-nearest
+  interval, whose ends are the midpoints with the neighbouring doubles) and `near_mag`.
+* `exactParts_val`: the exact form has exactly the value of the double; `exactDecimal?_spec`: when
+  `exactDecimal?` returns a string, it is `0`/`-0` for `±0` or the formatted exact form, with at most
+  `maxDigits` digits.
+
+*Not proved*: that the digits of `shortestOfFloat` are the fewest possible (minimality; tested: one
+digit fewer, rounded down or up, never reads back), the decimal layout (`decFmt`/`fmtParts`, as for
+`decimalOfFloat`; tested by reading the strings back exactly), and `parseFloat?`/`ofRatNearestBits`
+(tested against Lean's `Float.ofScientific` and Python's `float`). Tests:
+`RealFPMathlib/Tests/FloatFormatTest.lean` (fixed strings, all powers of two, subnormals, random bit
+patterns); examples: `RealFPMathlib/Examples/FloatFormat.lean`; Python: `realfp.fpformat`.
+
+*Speed* (compiled, per double; random doubles / small multiples of 1/4): `hex` 1.7 µs / 1.2 µs,
+`dec17` 60 µs / 4 µs, `shortest` 310 µs / 50 µs, `exact` (with the 17-digit fallback) 110 µs / 20 µs.
+`shortest` tries 1, 2, … 17 digits with exact rationals; it is far slower than Ryu but fine for files of
+moderate size. Use `hex` when speed matters.
+
 ## Extended (split) division (`Interval64/Split.lean`)
 
 `divSplit a b : Interval64Pair` encloses `{x / y | x ∈ a, y ∈ b, y ≠ 0}` as a union
