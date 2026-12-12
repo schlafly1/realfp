@@ -1,0 +1,374 @@
+# N=6 minimal build: producer-facing encodings (DRAFT)
+
+Status: **DRAFT 1, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
+
+Audience: the producer (the search that writes certificates; "math"). Scope is the approved minimal build:
+- the tape fix (prebuilt tapes);
+- `sr = 2` weighted split;
+- `argMod2`;
+- `checkX` with the **tab** leaf (coarse h = 0.1° table only), `checkTabRows` and the per-cell job generator;
+- the **fam** leaf;
+- the root list.
+
+Not in scope: contraction/shave (cut nodes), fine table/refinement, re-search.
+
+Conventions as in docs/CertificateFormats.md §2.1:
+- "bits" = a binary64 written as 16 lower-case hex digits of its IEEE pattern (big-endian, `struct.pack('>d', x).hex()`);
+- RD/RU/RN = binary64 rounding down/up/nearest-even;
+- `wOf n` = 0 if n ≤ 1, else ⌈log₂ n⌉;
+- tree bit strings are written as hex, MSB of the first digit first, padded with 0 bits.
+
+---
+
+## 1. Overview: the objects and who makes them
+
+| Object | Text form | Who writes it | Who checks it |
+|---|---|---|---|
+| Problem `XProb` (plain atoms, tab atoms, families, box, split rule) | `realfp-grid-problem 5` (§2) | **Lean** emits it from the Lean `XProb` value (`problemTextX`); producer reads it | the C/Lean checker uses tapes built from the Lean value, never the producer's text |
+| Pair table (coarse) | `realfp-grid-table 1` (§4) | producer (L values from `rig_h01.npz`, possibly lowered) | `checkTabRows` with per-cell jobs |
+| Witness problem `qs` (15 atoms in a, b, z) | `realfp-grid-problem 4` with `splitrule widest` | Lean (`problemTextV qs env 3 1`), as in the Step 0 pilot | existing format-4 checker |
+| Per-cell jobs | `realfp-grid-tabjobs 1` (§5) | `realfp-grid table jobs` *(planned)* or the producer | `checkTabRows` (existing `checkGridV` per cell, sr = 1) |
+| Search trees | format 5 bit strings (§3) | **producer** | `checkX` (C `rfg_check_x`, Lean spec `checkXSpec`) |
+| Roots and passes | `realfp-grid-roots 1` plus chunk v5 (§6) | producer | Lean chain (`campaignLeavesN`, kernel `rfl`) plus `leafOKX` under `native_decide` |
+
+**Source of truth for problems.** The checker builds every tape from the Lean terms, not from the text. If the producer's problem text differs from the Lean-generated one, the trees it writes decode against the wrong problem and fail. So:
+1. Write the problem as a Lean `XProb`, or as Python that emits that Lean source, like `gen_pair_atoms.py` in Step 0.
+2. Get `problem.problem` from Lean (`#eval IO.FS.writeFile … (problemTextX P).get!`).
+3. Search against that file. Its fnv key (FNV-1a 64 of the bytes, as in format 4) appears in every downstream file.
+
+---
+
+## 2. Problem text, format 5 (draft)
+
+```
+realfp-grid-problem 5
+draft 1
+d <d>                                   1..32 search variables (no parameters: ds = d)
+splitrule weighted                      optional; absent = cyclic (sr 0); "widest" = sr 1; "weighted" = sr 2
+weights <d>                             only with "weighted": d lines, §3.2
+  c <bits>                              constant weight
+  sinmax <g> <bits>                     weight = bits × m(x_g), §3.2
+box <lo bits> <hi bits>                 d lines
+atoms <k>                               plain atoms, 0 ≤ k ≤ 256: per atom the version-4 block
+                                        (goal, ord, consts, tape, outs, econds, conds), except:
+                                        ord 0 ⇒ "outs 1" (f only, no gradient)
+tables <T>                              0 ≤ T ≤ 4: per table one line
+  table <sha256 of the table file> <n0> <n1> <num> <den> <hlo0> <hhi0> <hlo1> <hhi1> <zlo>
+tabatoms <m>                            0 ≤ m ≤ 64: per tab atom
+  tab <table index>
+  consts / tape                         as in version 4
+  outs 7                                registers  w  s0 Y0 X0  s1 Y1 X1
+  axes arg arg                          per axis "arg" (u = s − argMod2(Y, X)) or "plain" (u = s; Y, X unused)
+fams <F>                                0 ≤ F ≤ 8: per family
+  fam <c> <K> <r>                       c row constants (d + c ≤ 32), K rows (1 ≤ K ≤ 65536), r atoms (1 ≤ r ≤ 16)
+  r version-4 atom blocks               over d + c variables: x_0..x_{d-1}, then row constants y_0..y_{c-1}; ord must be 0
+  K lines of 2c bit patterns            row j: lo_0 hi_0 … lo_{c-1} hi_{c-1}
+end
+```
+
+Notes:
+- **Plain atoms** have `GAtom` semantics (CertificateFormats.md §2.2). In N=6 these are the closest-pair and order atoms: natural leaves, `ord 0`. A strict goal `f < c` is written `f ≤ c − 2^-1100`; Lean builds it from the rational, and the producer writes it the same way in the Lean `XProb`.
+- **Tab atom** (§3.4): the expressions `w`, `s0, Y0, X0, s1, Y1, X1` in the d search variables. N=6, pair (i, j):
+  - `w = d_ij`;
+  - axis 0: `s0 = σ_i`; `Y0 = sin t_j sin Δ` and `X0 = cos t_i sin t_j cos Δ − sin t_i cos t_j`, the arguments of β_ij;
+  - axis 1: the same for β_ji with `s1 = σ_j`.
+  No side conditions (`conds 0`): `acos` is clamped, and `argMod2` is handled by the leaf itself.
+- **Families** (§3.5): row constants are *intervals* (enclosures). For the geocollar, row j = copy j's `(t_k, ψ_k)` for k = 1..5, so c = 10, K = 4320, r = 5.
+- Table data is **not** inline. It is passed to the checker separately and identified by its sha256 and header fields. Lean gets it as a module literal (§4.3).
+- Limits (draft): d ≤ 32, k ≤ 256, m ≤ 64, T ≤ 4, F ≤ 8, r ≤ 16, K ≤ 65536, tape ≤ 65536 instructions per atom.
+
+### 2.1 Lean shape (for the producer's Lean emitter)
+
+```lean
+structure TabAtom where
+  tab : Nat                                   -- table index
+  w : IExpr                                   -- compared value
+  ax : List (IExpr × IExpr × IExpr × Bool)    -- per axis (s, Y, X, isArg); 2 axes
+structure FamAtoms where
+  c : Nat
+  rows : Array (Array (Float × Float))        -- K rows of c enclosures (binary64 lo, hi)
+  as : List GAtom                             -- over d + c variables, ord 0
+structure XProb where
+  d : Nat
+  sr : Nat                                    -- 0 cyclic, 1 widest, 2 weighted
+  weights : List SrW                          -- sr = 2 only: .c (w : Float) | .sinmax (g : Nat) (w : Float)
+  as : List GAtom                             -- plain atoms
+  tabs : List TabAtom
+  fams : List FamAtoms
+```
+Tables are not part of `XProb`. The check takes `(P : XProb) (Ts : List Tab)` with `Tab` = header plus the L literal (§4). Names may still change; the shape is what matters to the producer.
+
+---
+
+## 3. Format 5 certificate tree (draft)
+
+### 3.1 Grammar
+
+```
+tree(act) ::= 1 tree(act) tree(act)                split: variable by rule sr, point midF lo hi; children [lo,m] then [m,hi], depth l+1
+            | 0 0 0 [j]                           natural leaf, plain atom j
+            | 0 0 1 [j]                           centred leaf (needs ord ≥ 1)
+            | 0 1 0 [j]                           second-order leaf (needs ord ≥ 2)
+            | 0 1 1 0 [j] var inc tree(some j)    monotonicity node (as format 4, with one extra 0 bit)
+            | 0 1 1 1 0 t                         tab leaf: t = tab atom index, wOf(m) bits      (act = none only)
+            | 0 1 1 1 1 f r                       fam leaf: f = family index, wOf(F) bits;
+                                                  r = row index, wOf(K_f) bits                (act = none only)
+[j] = wOf(k) bits when act = none, else absent (j = act);   var = wOf(d) bits;   inc = 1 bit
+```
+- Indices are written MSB first. An index out of range, or a tab/fam leaf inside a monotonicity face, decodes to `bad`, which fails. Reading past the end gives 0 bits, as in format 4.
+- **N=6 costs** (k = 17 plain atoms, m = 15 tab atoms, F = 1 family with K = 4320):
+  - split: 1 bit;
+  - plain natural leaf: 3 + 5 = 8 bits;
+  - tab leaf: 5 + 4 = 9 bits;
+  - fam leaf: 5 + 0 + 13 = 18 bits.
+- Writing bits: append bits to a list, pad with 0 to a multiple of 4, emit hex (Step 0's `gen_tree.py` shows the mechanics).
+
+### 3.2 Split rule sr = 2 ("weighted")
+
+Same structure as widest (format 4c), with a weighted score. At depth l, over candidates i = (l mod d + t) mod d for t = 0…d−1 with lo_i < hi_i:
+- `width_i = RN(hi_i − lo_i)`;
+- `score_i = RN(width_i × weight_i)`;
+- pick the candidate with the **largest** score. Ties, and any later score that is not strictly larger (NaN included), go to the earlier candidate in rotation order. With no candidate, take l mod d. Point = midF lo hi.
+
+Weights, evaluated on the current box in binary64 RN:
+- `c w`: weight = w.
+- `sinmax g w`: weight = `RN(w × m(x_g))`, where `m([lo,hi])` is a cheap upper proxy for max sin on [lo, hi] ⊂ [0, π]:
+  - `m = 1` if `hi ≥ 1` and `lo ≤ PI − 1`;
+  - otherwise `m = min(max(min(lo, PI − lo), min(hi, PI − hi)), 1)`.
+  Here PI = bits `400921fb54442d18`, and every operation is RN.
+
+N=6 suggestion (mirrors rigbnb's width·s):
+- `t_k` and `σ_k`: `c 1.0`;
+- `ψ_k`: `sinmax <index of t_k> 1.0`.
+
+The rule only affects node counts; soundness never depends on it. But **the producer must implement it bit-exactly**: the tree stores no variables, so a different choice mis-decodes everything below. Reference Python:
+
+```python
+import struct
+PI = struct.unpack('>d', bytes.fromhex('400921fb54442d18'))[0]
+def m_sin(lo, hi):
+    if hi >= 1.0 and lo <= PI - 1.0: return 1.0
+    return min(max(min(lo, PI - lo), min(hi, PI - hi)), 1.0)
+def split_var_w(box, l, weights):        # box: [(lo, hi)]; weights[i] = ('c', w) or ('sinmax', g, w)
+    d = len(box); best = None; bs = None
+    for t in range(d):
+        i = (l % d + t) % d; lo, hi = box[i]
+        if not lo < hi: continue
+        wt = weights[i][1] if weights[i][0] == 'c' else weights[i][2] * m_sin(*box[weights[i][1]])
+        s = (hi - lo) * wt
+        if best is None or bs < s: best, bs = i, s      # strictly larger wins; NaN never wins
+    return l % d if best is None else best
+def midF(lo, hi): return lo * 0.5 + hi * 0.5
+```
+(CPython floats are binary64 RN. Do not use float32 or fused multiply-add.)
+
+### 3.3 Plain leaves
+Plain leaves work exactly as in format 4: the natural enclosure of atom j on the leaf box meets its goal. N=6 suggestions: closest-pair (i, j) ≠ (0, 1) as `d_ij − t_1 ≤ −2^-1100`, using `t_j − t_1` directly for pairs (0, j); order as `t_k − t_{k+1} ≥ 2^-1100`.
+
+### 3.4 Tab leaf (atom t, table T = tabs[t].tab)
+On the leaf box, from the tape's natural enclosures:
+1. W = enclosure of w; per axis e ∈ {0, 1}: S_e, Y_e, X_e.
+2. Per axis, the angle enclosure `A_e = argMod2(Y_e, X_e)` (§3.4.1). If the axis is `plain`, then `U_e = S_e`. If `argMod2` returns "full", the axis is **whole** (all n_e cells). Otherwise `U_e = S_e − A_e` (outward), with the index range from §3.4.2.
+3. Pass iff W is not NaN and `W.hi ≤ L[i][j]` for **every** i in the axis-0 range and every j in the axis-1 range. Note `≤`: cells are certified on the closed interval [zlo, L].
+
+The real statement the leaf proves at x:
+`w(x) < zlo  ∨  ∃ a b, a ≡ s0(x) − arg(X0(x) + i·Y0(x)) (mod p) ∧ b ≡ s1(x) − arg(X1(x) + i·Y1(x)) (mod p) ∧ AnyHolds qs [a, b, w(x)]`,
+where p = π·num/den and arg = Complex.arg. Any branch works, since 2π is a multiple of p = 2π/3. The client's caps lemma covers `w < zlo`.
+
+#### 3.4.1 argMod2(Y, X): charts, tried in this order
+| Case | Result (interval, outward) | Range |
+|---|---|---|
+| X.lo > 0 | atan(Y / X) | (−π/2, π/2) |
+| X.hi < 0 | atan(Y / X) + π | (π/2, 3π/2) |
+| Y.lo > 0 (X ∋ 0) | π/2 − atan(X / Y) | (0, π) |
+| Y.hi < 0 (X ∋ 0) | −π/2 − atan(X / Y) | (−π, 0) |
+| otherwise (the box meets the origin, including touching it) | **full** | whole axis |
+The result encloses a representative of arg(X + iY) mod 2π; a NaN gives "full". **Producer consequence:** a pair whose bearing box (X, Y) touches (0, 0) cannot close by a tab leaf on that axis, except through the whole-axis minimum. Split, or use another atom. This happens when two centres nearly coincide, a case the closest-pair atoms close anyway.
+
+#### 3.4.2 Index range on an axis (n, hlo, hhi)
+The real cell k (0 ≤ k < n) is `[k·p/n, (k+1)·p/n]`, and the header guarantees hlo ≤ p/n ≤ hhi (§4.1). For the query `U = [ulo, uhi]` (binary64):
+```
+qlo = RD(ulo / (ulo >= 0 ? hhi : hlo))
+qhi = RU(uhi / (uhi >= 0 ? hlo : hhi))
+if any NaN/inf, or |qlo| > 2^50, or |qhi| > 2^50: whole axis
+kmin = floor(qlo), kmax = floor(qhi)                 (exact integers)
+if kmax − kmin + 1 ≥ n: whole axis, else cells (k mod n) for k = kmin … kmax (mathematical mod, wrapping)
+```
+Every real u ∈ U lies in a real cell whose index (mod n) is in the range.
+- **Producer consequence:** σ ranges and bearings need **no** reduction mod 2π or mod p; the checker reduces. Spans of n or more cells use the whole axis.
+- The checker keeps row, column and global minima internally for whole-axis queries; no file data is needed.
+- Scan cost grows with span₀ × span₁. Wide boxes are allowed, just slower.
+
+### 3.5 Fam leaf (family f, row r)
+Let `env' = env ++ rows_f[r]`, the d box intervals followed by the c row intervals. The leaf passes iff **every** atom of the family passes its goal by **natural** enclosure on env'.
+
+Real statement: `∃ r < K, ∀ ρ ∈ rowbox_r, ∀ atoms a of f, a.Holds (x ++ ρ)`.
+
+N=6 geocollar, k = 1..5, with row constants y = (tc_1, ψc_1, …, tc_5, ψc_5):
+`e_k = cos(t_k − tc_k) − sin t_k · sin tc_k · (1 − cos(ψ_k − ψc_k))`, goal `ge c_W`.
+c_W is a **rational ≥ cos(W_eff)**, with W_eff = W − ε_copies (§7).
+
+---
+
+## 4. Table file `realfp-grid-table 1` (draft)
+
+```
+realfp-grid-table 1
+draft 1
+axes 2
+period <num> <den>                       p = π·num/den   (N=6: 2 3)
+axis <n> <hlo bits> <hhi bits>           2 lines: axis 0, then axis 1
+zlo <bits>
+qs <fnv of the witness problem, 16 hex>  the version-4 qs problem (variables a, b, z; splitrule widest)
+cells <n0·n1>
+L <n1 × 16 hex digits>                   n0 lines; line i = axis-0 index i; entry j = L[i][j] as bits, no separators
+# sha256 <digest of all bytes before this line>
+```
+- The table's sha256 (in the problem's `table` line) is the trailer digest.
+- L values must be finite.
+- A cell with `L ≤ zlo` is **vacuous**: it needs no certificate, and it still counts in lookups, where it only blocks closures.
+
+### 4.1 Header checks done by the checker
+- `P = [RD(RD(πlo·num)/den), RU(RU(πhi·num)/den)]`, with πlo = `400921fb54442d18` and πhi = `400921fb54442d19`.
+- Require `RU(hlo·n) ≤ P.lo` and `RD(hhi·n) ≥ P.hi`. Together these give hlo ≤ p/n ≤ hhi.
+- **Canonical values for N=6** (n = 1200, p = 2π/3): `hlo = 3f5c987103b761f4`, `hhi = 3f5c987103b761f6`. These are the tightest values that pass, 1 ulp either side of radians(0.1) = `3f5c987103b761f5`.
+- **zlo:** the producer guarantees zlo ≤ the true 2r(θ_t), rounded down. The client's caps lemma covers d < zlo.
+
+### 4.2 Cell boxes (what each per-cell job proves)
+Cell (i, j) has the three-variable box
+`[RD(i·hlo0), RU((i+1)·hhi0)] × [RD(j·hlo1), RU((j+1)·hhi1)] × [zlo, L[i][j]]`.
+Each product is rounded once, and RD(0·h) = 0. This box encloses the real cell × [zlo, L]. The job is a **format-4c** tree (sr = 1, act = none, l0 = 0) for qs on that box: `checkGridV qs 3 0 hex none box 1`.
+
+Reference Python (exact directed products):
+```python
+import math
+from fractions import Fraction as F
+def rd(q):                       # largest binary64 <= q
+    x = float(q)
+    while F(x) > q: x = math.nextafter(x, -math.inf)
+    while F(math.nextafter(x, math.inf)) <= q: x = math.nextafter(x, math.inf)
+    return x
+def ru(q): return -rd(-q)
+def cell_box(i, j, hlo0, hhi0, hlo1, hhi1, zlo, L):
+    return [(rd(F(i) * F(hlo0)), ru(F(i + 1) * F(hhi0))),
+            (rd(F(j) * F(hlo1)), ru(F(j + 1) * F(hhi1))), (zlo, L)]
+```
+Step 0 used ptrig's boxes (i·h ± 1e-9), which contain these, so its L values should re-certify. But the jobs must be **re-run on these exact boxes**, because the box bits are part of what a job proves. A cell that fails at the numpy L: lower L (always sound) and retry; at or below zlo the cell is vacuous.
+
+### 4.3 In Lean
+- The table is a module `TabCoarse.lean`: `def tabL : String := "…"`, the 1200 rows concatenated (23,040,000 hex characters; Step 0: about 2.5 s to build, < 1 GB, about 1 s to load).
+- The header is a Lean structure.
+- The C checker decodes the literal once per process. The Lean spec reads entry k as hex digits [16k, 16k+16).
+
+---
+
+## 5. Per-cell jobs `realfp-grid-tabjobs 1` (draft)
+
+```
+realfp-grid-tabjobs 1
+draft 1
+table <sha256>
+qs <fnv>
+sr 1
+rows <i0> <i1>                         rows i0 ≤ i < i1 of axis 0
+r <i> <job_0> <job_1> … <job_{n1−1}>   one line per row; job_j = format-4c hex for cell (i, j), or "-" if L[i][j] ≤ zlo
+# sha256 <digest>
+```
+- Step 0 measured about 10.6 hex digits per coarse cell, i.e. about 16 MB for the whole table, and about 2 core-hours of search.
+- Lean: `checkTabRows Th tabL qs sr i0 i1 jobs = true` by `native_decide`, one module per few rows. Assembly: `TabCert T qs` (every non-vacuous cell's box satisfies `AnyHolds qs`) from row ranges covering 0..n0.
+- Commands *(planned)*:
+  - `realfp-grid table jobs TABLE --qs QS.problem [--rows I0:I1] [--threads N] -o JOBS` runs the existing format-4 search per cell (as the Step 0 pilot did through `batch`).
+  - `realfp-grid table verify TABLE JOBS --qs QS.problem`.
+  - `grid/tab_lean.py TABLE JOBS... --rows-per-module R -o DIR` writes the Lean modules.
+- The producer may write JOBS itself, if it uses the same boxes (§4.2) and sr = 1.
+
+---
+
+## 6. Roots and passes (draft)
+
+### 6.1 Lean
+- `campaignLeavesN (passes : List (List PTree)) (roots : List (List KI))` = `chainLeaves … passes roots`. Pass 0 has one tree per root, in order; pass p+1 has one tree per open leaf of pass p, in preorder.
+- Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX P Ts` (`checkX`, format 5, on the leaf's box); and `CLeaf.opn`.
+- PTree splits are explicit (variable, point). Any non-NaN point is sound.
+- **Root coverage, recommended mode A:** the 143,916 roots are not trusted. They are the open leaves of an "above" tree over box0 (the 381,327 nodes down to level 20), given as pass 0 of `campaignLeavesN passes [box0]`. The chain check proves, bit for bit, that the roots are exactly those leaves, and the final theorem covers box0. In mode B (trusted root list), the theorem covers only the union of the roots, and the client proves coverage.
+
+### 6.2 Root list file (cross-check and chunk naming)
+```
+realfp-grid-roots 1
+draft 1
+problem fnv <16 hex>
+d <d>
+roots <N>
+<lo_0 hi_0 lo_1 hi_1 … lo_{d−1} hi_{d−1}>     N lines, bits (same order as a chunk's "box" line)
+# sha256 <digest>
+```
+
+### 6.3 Chunk file v5 (what the producer writes per shard)
+```
+# realfp-grid chunk v5
+# draft 1
+# problem fnv <16 hex>
+# campaign pass <p> index <k>
+root <ref>                  informational: "-" (box0), "#<k>" (root k), or "@<p'>:<k'>/<q>" (open leaf q of chunk k' of pass p')
+box <2d bits>               this chunk's root box; must equal the chain's box bit for bit
+top <hex>                   1 bit per node: 1 = split (variable and point by the problem's rule sr, midF), 0 = a record
+job <depth> <hex>           a closed subtree: a format-5 tree (§3), act = none, rooted at that depth
+open <depth>                an unclosed leaf; the next pass has one chunk for it
+end <jobs> <opens>
+# sha256 <digest>
+```
+- Records match the 0 bits of `top` in preorder.
+- Depth matters only to the cyclic and widest rules (l mod d), but always write the true depth from box0.
+- `grid/campaign_lean.py --format 5` *(planned)* turns chunks into PTrees with explicit points.
+- Ordering, N=6:
+  - pass 0 = one chunk, the above tree over box0; its `open` records in preorder are the roots;
+  - pass 1 = one chunk per root, in root order (a bulk shard is a run of consecutive chunks);
+  - pass 2 = the near roots' subroot chunks, in preorder of pass 1's open leaves.
+- Commands *(planned)*:
+  - `realfp-grid campaign init DIR --problem P5 --roots ROOTS [--above ABOVE.chunk]`;
+  - `realfp-grid campaign check DIR` (C checker over every job, plus the chain check);
+  - `realfp-grid verify CERT --problem P5 --tables T...` for a single format-5 certificate.
+
+---
+
+## 7. What the producer must guarantee
+
+1. **Problem identity.** Search against the Lean-emitted `problem.problem` (§1); never hand-edit it.
+2. **Outward boxes.** box0 endpoints enclose the real box, lo rounded down and hi rounded up (e.g. `t_1 ∈ [RD(2r), RU(π/2)]`, `ψ_k ∈ [0, RU(2π)]`, `σ ∈ [0, RU(2π/3)]`). Every other box comes from midF splits and is automatically fine.
+3. **Constants as enclosures.**
+   - Prefer exact IExpr constant subexpressions: `.pi`, `.sqrt`, `.acos`, `.tan` of rationals. For example, R(θ_t) = acos(1/(tan(π/3)·tan(θ_t/2))), with θ_t the exact rational value of its binary64. The checker encloses these outward at every leaf, so no margin argument is needed.
+   - Rationals are exact.
+   - If you use rational *approximations* of irrational constants (as Step 0 did), you owe the margin argument (review §3, obligation A).
+   - Family row constants are intervals and must contain the intended values.
+4. **Margins and strictness.**
+   - Tab test: `W.hi ≤ L`.
+   - Plain and family goals are rationals; write a strict `<` with `2^-1100`.
+   - Collar: `c_W ≥ cos(W − ε)`, where ε bounds each binary64 copy centre's distance from the exact q*(6) copy (C6).
+   - Table zlo ≤ 2r, rounded down.
+5. **Period handling.** Write raw angles; the checker takes axis values mod p = π·num/den using p/n ∈ [hlo, hhi]. Do not pre-reduce with float arithmetic: any representative is fine, but a reduction that changes the real value is not. Bearings enter only through `argMod2` (§3.4.1). realfp's `atan2` op is still available, but it gives the whole range across its branch cut.
+6. **Bit-exact split rule** (§3.2) and preorder (§3.1).
+   - The checker recomputes every leaf test with realfp's directed-rounding kernels. A leaf that passes in numpy but fails in realfp makes the whole job fail, so test leaves with realfp arithmetic.
+   - Planned: a C library entry `rfg_x_leaf(P, Ts, box, leafcode) → bool` with a Python ctypes wrapper, which gives exactly the checker's answer.
+   - Until then, run `realfp-grid verify` per shard and re-split the failures.
+7. **Tables.** The L values must re-certify on the §4.2 boxes; lower any that fail. The table file and its literal must be byte-identical to what the jobs were made against (sha256).
+8. **Ordering.** Chunk, pass and root order as in §6.3. Each chunk's box must equal the chain's box bit for bit.
+9. **Limits** as in §2. N=6 needs d = 15, k = 17, m = 15, T = 1, F = 1 (c = 10, K = 4320, r = 5).
+
+---
+
+## 8. Soundness summary (what realfp will prove, for the client's assembly)
+- `checkX_sound`: if `checkX P Ts tree box = true` and `TabCert` holds for each table, then ∀ x ∈ box: (some plain atom holds) ∨ (some tab atom holds, §3.4 statement) ∨ (some family holds, §3.5 statement). The proof uses `argMod2_mem`, the index lemmas (monotone floor, wrap, whole axis), `GAtom.g_sound` on extended boxes, and `checkV_sound` (for the `TabCert` jobs).
+- `checkGridX_eq`: `checkGridX = checkXSpec` by definition (decoder). `checkGridVT_eq`: the prebuilt-tapes variant equals `checkGridV` (§9).
+- `campaign_soundN`: chain plus `leafOKX` on every closed leaf ⇒ the goal on every root, or on box0 in mode A.
+- Trust: standard axioms plus one `native_decide` axiom per check, the same as format 4. New theorems are reported with `#print axioms`, and the new modules stay outside the default audit umbrella.
+
+## 9. Tape fix (no format change)
+`checkGridVImpl` rebuilds the tapes from the IExpr on every call (Disj.lean:227); that took 0.41 s for the 15 pair atoms in Step 0. New: `TapesV` is built once (`tapesV as d`, a closed term per module), and `checkGridVT tp as d l0 hex act env sr` is proved equal to `checkGridV` when `tp = tapesV as d`. `leafOKRT`, `checkTabRows` and `checkX` take prebuilt tapes the same way. Step 0 measured 168 µs per cell with the tapes hoisted.
+
+## 10. Open points the producer can influence
+- Whether 2 axes with `arg`/`plain` cover all uses (the fine table will later add a refinement block to §4).
+- Family limits (K ≤ 65536, r ≤ 16), and whether rows should be degenerate binary64 points (then ε = C6) or intervals.
+- Whether the mono code's extra bit matters (N=6 uses no mono nodes).
+
+## 11. Change log
+- Draft 1 (2026-12-12): first version.
