@@ -160,3 +160,19 @@ lean_lib RealFPSOSNative where
 lean_lib RealFPLPNative where
   roots := #[`RealFPLPNative, `RealFPLPFloat, `RealFPSDPFloat, `RealFPMILP, `RealFPQP, `RealFPIntLP, `RealFPLPBatch, `RealFPLPTree, `RealFPLPITree]
   precompileModules := true
+
+/-! ### DRAFT (branch wip-n6mvs): N=6 minimal build. Not default targets, outside every audit
+umbrella; formats are drafts (docs/N6-draft.md). -/
+
+/-- Native part (no Mathlib, precompiled): `argMod2`, prebuilt tapes, the format-5 checker. -/
+lean_lib RealFPGridN6 where
+  globs := #[.andSubmodules `RealFPGridN6]
+  precompileModules := true
+
+/-- Soundness of the N=6 additions (Mathlib). -/
+lean_lib RealFPGridN6Sound where
+  globs := #[.andSubmodules `RealFPGridN6Sound]
+
+/-- Tests and benchmarks of the N=6 additions (`native_decide`). -/
+lean_lib RealFPGridN6Tests where
+  globs := #[.andSubmodules `RealFPGridN6Tests]
