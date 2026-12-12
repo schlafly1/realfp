@@ -107,6 +107,58 @@ example : (infBounds (parseMany two) (certsOf twoCerts)).all (· < 0) = true := 
 theorem two_inf : ∀ D ∈ parseMany two, ¬ ∃ x, D.inBox x ∧ D.feasible x := by
   realfp_lp (cert := "y 3ff0000000000000\ny 3ff0000000000000 0000000000000000")
 
+/-! ### The lazy block splitter and the streaming batch check (wip-kepler2-mem) -/
+
+/-- The previous `splitBlocks` (kept in `experimental/lp-split-old/`): lists all lines. -/
+def splitBlocksOld (header : String) (s : String) : Array String := Id.run do
+  let mut out : Array String := #[]
+  let mut cur : Array String := #[]
+  let mut inBlock := false
+  for line in s.splitOn "\n" do
+    if line.trimAscii.toString == header then
+      if inBlock then out := out.push ("\n".intercalate cur.toList)
+      cur := #[line]
+      inBlock := true
+    else if inBlock then
+      cur := cur.push line
+  if inBlock then out := out.push ("\n".intercalate cur.toList)
+  return out
+
+def splitSamples : List String :=
+  ["", "H", "H\n", "junk\nH\nvars 2\n\n  H  \nrow x\nH\n", "H\nH\n\n", "αβ\nH\nαβγ\nH\nδ",
+   "no header here\nat all", "H\r\nrow\r\nH\r\n", two, "# c\n" ++ two ++ two]
+
+example : splitSamples.all (fun s => splitBlocks "H" s == splitBlocksOld "H" s) = true := by native_decide
+example : splitSamples.all (fun s => splitBlocks "realfp-lp-data 1" s == splitBlocksOld "realfp-lp-data 1" s) =
+    true := by native_decide
+
+/-- The streaming checks agree with the array checks (accepting and rejecting). -/
+example : checkInfAllText two (certsOf twoCerts) = true := by native_decide
+example : IntLP.checkInfAllText two (certsOf twoCerts) = true := by native_decide
+example : checkInfAllText two ((certsOf twoCerts).extract 0 1) = false := by native_decide
+example : IntLP.checkInfAllText two ((certsOf twoCerts).extract 0 1) = false := by native_decide
+example : checkInfAllText two #[parseFloats "3ff0000000000000", parseFloats "0000000000000000 3ff0000000000000"] =
+    false := by native_decide
+example : checkInfAllText "" #[] = true := by native_decide
+example : infBoundsText two (certsOf twoCerts) = infBounds (parseMany two) (certsOf twoCerts) := by native_decide
+example : IntLP.boundsAllText two (certsOf twoCerts) = IntLP.boundsAll (IntLP.parseMany two) (certsOf twoCerts) := by
+  native_decide
+
+theorem two_inf_text : ∀ D ∈ parseMany two, ¬ ∃ x, D.inBox x ∧ D.feasible x :=
+  not_exists_of_checkInfAllText (ys := certsOf twoCerts) (by native_decide)
+
+theorem two_inf_int_text : ∀ D ∈ IntLP.parseMany two, ∀ a b, D.Encl a b →
+    ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x :=
+  IntLP.not_exists_of_checkInfAllText (ys := certsOf twoCerts) (by native_decide)
+
+/-- The tactic takes the streaming path for `parseMany s` with a literal `s` (also through
+    definitions) and the array path otherwise (here: `two ++ ""` is not a literal). -/
+def twoL : Array IntLP := IntLP.parseMany two
+theorem twoL_inf : ∀ D ∈ twoL, ∀ a b, D.Encl a b → ¬ ∃ x, D.inBox x ∧ D.feasibleWith a b x := by
+  realfp_lp (bound := true) (cert := "y 3ff0000000000000\ny 3ff0000000000000 0000000000000000")
+theorem twoApp_inf : ∀ D ∈ parseMany (two ++ ""), ¬ ∃ x, D.inBox x ∧ D.feasible x := by
+  realfp_lp (bound := true) (cert := "y 3ff0000000000000\ny 3ff0000000000000 0000000000000000")
+
 end RealFP.Examples.LPKeplerTests
 
 namespace RealFP.Examples.LPKeplerTests

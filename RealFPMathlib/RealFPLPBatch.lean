@@ -14,19 +14,19 @@ import RealFPIntLP
 namespace RealFP.LP.F
 
 /-- The blocks of a concatenation: each block starts at a line equal to `header` (after
-    trimming); text before the first header is dropped. -/
+    trimming); text before the first header is dropped. One lazy pass over the text (no list of
+    all lines, no per-line copies; the old version, kept in `experimental/lp-split-old/`, gave
+    the same blocks). -/
 def splitBlocks (header : String) (s : String) : Array String := Id.run do
   let mut out : Array String := #[]
-  let mut cur : Array String := #[]
-  let mut inBlock := false
-  for line in s.splitOn "\n" do
-    if line.trimAscii.toString == header then
-      if inBlock then out := out.push ("\n".intercalate cur.toList)
-      cur := #[line]
-      inBlock := true
-    else if inBlock then
-      cur := cur.push line
-  if inBlock then out := out.push ("\n".intercalate cur.toList)
+  let mut start : Option String.Pos.Raw := none
+  let mut prevEnd : String.Pos.Raw := 0
+  for line in s.split "\n" do
+    if line.trimAscii.copy == header then
+      if let some st := start then out := out.push (String.Pos.Raw.extract s st prevEnd)
+      start := some line.startInclusive.offset
+    prevEnd := line.endExclusive.offset
+  if let some st := start then out := out.push (String.Pos.Raw.extract s st prevEnd)
   return out
 
 /-- A concatenation of `realfp-lp-data 1` blocks. -/
@@ -71,6 +71,37 @@ def firstFail (Ds : Array IntLP) (ys : Array FloatArray) : Option Nat :=
 
 def boundsAll (Ds : Array IntLP) (ys : Array FloatArray) : Array Float :=
   (List.range Ds.size).toArray.map fun i => (Ds.getD i default).boundHi (ys.getD i emptyF)
+
+end IntLP
+
+/-! ### Streaming checks (low memory)
+
+checkInfAll (parseMany s) ys builds the whole array of parsed LPs before it checks the first
+one (about 0.75 MB per Flyspeck-size LP stays alive until the end). The "Text" versions below
+parse one block, check it and drop it, so the peak is one LP. They are equal to the array
+versions (checkInfAllText_eq, RealFPMathlib/LP/Batch.lean). -/
+
+/-- checkInfAll (parseMany s) ys, one block at a time. -/
+def checkInfAllText (s : String) (ys : Array FloatArray) : Bool :=
+  let bs := splitBlocks "realfp-lp-data 1" s
+  bs.size == ys.size && (List.range bs.size).all fun i => checkInf (parse (bs.getD i "")) (ys.getD i emptyF)
+
+/-- infBounds (parseMany s) ys, one block at a time. -/
+def infBoundsText (s : String) (ys : Array FloatArray) : Array Float :=
+  let bs := splitBlocks "realfp-lp-data 1" s
+  (List.range bs.size).toArray.map fun i => infBound (parse (bs.getD i "")) (ys.getD i emptyF)
+
+namespace IntLP
+
+/-- IntLP.checkInfAll (IntLP.parseMany s) ys, one block at a time. -/
+def checkInfAllText (s : String) (ys : Array FloatArray) : Bool :=
+  let bs := splitBlocks "realfp-lp-data 1" s
+  bs.size == ys.size && (List.range bs.size).all fun i => (IntLP.parse (bs.getD i "")).checkInf (ys.getD i emptyF)
+
+/-- IntLP.boundsAll (IntLP.parseMany s) ys, one block at a time. -/
+def boundsAllText (s : String) (ys : Array FloatArray) : Array Float :=
+  let bs := splitBlocks "realfp-lp-data 1" s
+  (List.range bs.size).toArray.map fun i => (IntLP.parse (bs.getD i "")).boundHi (ys.getD i emptyF)
 
 end IntLP
 

@@ -6,10 +6,8 @@ Neumaier–Shcherbina bounds from a binary64 dual vector, evaluated in outward-r
 -/
 import RealFPLPFloat
 import RealFPMathlib.LP.Civ
-import RealFPMathlib.Conv
 import RealFPMathlib.Mem
 import RealFPMathlib.Unbounded
-import RealFPMathlib.Ops
 import RealFPMathlib.Basic
 import RealFPMathlib.Ext
 
@@ -74,7 +72,7 @@ theorem list_sum_range {M : Type*} [AddCommMonoid M] (f : ℕ → M) :
 /-! ## Interval facts -/
 
 theorem zero_mem_zI : (0 : ℝ) ∈ zI.toSet := by
-  have h := ratCoe_mem (0 : ℚ)
+  have h := RealFP.mem_toSet_ofRat (0 : ℚ)
   rw [Rat.cast_zero] at h
   exact h
 

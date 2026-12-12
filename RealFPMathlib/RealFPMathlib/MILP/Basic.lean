@@ -6,6 +6,7 @@ leaves) or `decide +kernel` (exact leaves).
 -/
 import RealFPMILP
 import RealFPMathlib.LP.Point
+import Mathlib.Data.Rat.BigOperators
 
 namespace RealFP.MILP
 

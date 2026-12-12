@@ -13,7 +13,7 @@ and its bit-neighbour) and verifies it with exact integer arithmetic on the deco
 Standard axioms only (no `native_decide`; the candidate float is never trusted).
 -/
 import RealFPLPFloat
-import RealFPMathlib.Conv
+import RealFPMathlib.Tight
 import RealFPMathlib.Mem
 import RealFPMathlib.Ext
 import RealFPMathlib.Basic
@@ -176,7 +176,7 @@ theorem mem_of_bits {lo hi : Float} {r1 r2 : ℚ} (h1 : bitsToRat? lo.toBits = s
     (by rw [show (⟨lo, hi⟩ : Interval64).hi = hi from rfl, toE_of_bitsToRat? h2]
         exact EReal.coe_le_coe_iff.2 hx2)
 
-theorem rat_mem (q : ℚ) : (q : ℝ) ∈ (q : Interval64).toSet := ratCoe_mem q
+theorem rat_mem (q : ℚ) : (q : ℝ) ∈ (q : Interval64).toSet := RealFP.mem_toSet_ofRat q
 
 theorem mem_pt {f : Float} {q : ℚ} (h : bitsToRat? f.toBits = some q) : Float.toReal f ∈ (pt f).toSet := by
   rw [toReal_of_bitsToRat? h]
