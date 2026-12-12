@@ -42,6 +42,17 @@ info: (some (7205759403792793 / 72057594037927936), some (3602879701896397 / 360
 #guard_msgs in
 #eval (0.1 : Interval64).exact
 
+-- Outward-rounded text (the printed interval encloses X), and the digits both ends share.
+/-- info: "[0.099999999999999991, 0.10000000000000001]" -/
+#guard_msgs in
+#eval (0.1 : Interval64).toStringOutward
+/-- info: "[0.0999999, 0.100001]" -/
+#guard_msgs in
+#eval (0.1 : Interval64).toStringOutward 6
+/-- info: "0.1" -/
+#guard_msgs in
+#eval (0.1 : Interval64).toStringCommon
+
 -- Arithmetic and elementary functions.
 /--
 info: [0.29999999999999993, 0.30000000000000004]

@@ -25,3 +25,5 @@ this directory: `gpu/manybox/lean/` 51 (stress inputs for very large certificate
 `bench/leancert/` 23 (the LeanCert comparison goals, which are timed). None is built by Lake or CI. They are
 left as they are on purpose: a heartbeat limit would abort the slow side of a timing run, and
 these inputs are kept as they were run.
+
+- `display-old/`: the original body of `decimalOfRat` before it was split into the shared `decExp`/`decMant`/`decFmt`/`decParts` (wip-decout). Not built.
