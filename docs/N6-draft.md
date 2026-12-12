@@ -1,6 +1,6 @@
 # N=6 minimal build: producer-facing encodings (DRAFT)
 
-Status: **DRAFT 2, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Changes from draft 1 are listed in §11 and marked **[D2]** where they occur; implementation notes since draft 2 (no change to any bit grammar or text layout) are marked **[D2.1]**. The file formats still carry the line `draft 1` (no text-format change in draft 2). Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
+Status: **DRAFT 3, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Changes from draft 2 (cut nodes E1/E2 and range minima E5, approved by Roger on Dec 12) are listed in §11 and marked **[D3]** where they occur; changes from draft 1 are marked **[D2]**, and implementation notes for draft 2 are marked **[D2.1]**. **[D3] The format-5 tree grammar and the chunk `top` grammar change (§3.1, §6.3); the problem text, table file, tabjobs and root list do not.** The problem text still carries `draft 1`; a chunk v5 file written with the draft 3 grammar carries `# draft 2` (§6.3). Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
 
 Audience: the producer (the search that writes certificates; "math"). Scope is the approved minimal build:
 - the tape fix (prebuilt tapes);
@@ -10,7 +10,7 @@ Audience: the producer (the search that writes certificates; "math"). Scope is t
 - the **fam** leaf;
 - the root list.
 
-Not in scope: contraction/shave (cut nodes), fine table/refinement, re-search.
+**[D3]** Also in scope now: cut nodes in trees and in the chunk `top` (E1, E2; the producer's contraction and shave choices are untrusted, a cut is just a split at an explicit point), and range minima for the tab leaf in the C checker (E5). Not in scope: the checker-computed range-minimum cut point (E1(b), deferred), the auto leaf (E1(a), no code assigned yet, §10), fine table/refinement, re-search.
 
 Conventions as in docs/CertificateFormats.md §2.1:
 - "bits" = a binary64 written as 16 lower-case hex digits of its IEEE pattern (big-endian, `struct.pack('>d', x).hex()`);
@@ -127,17 +127,40 @@ tree(act) ::= 1 tree(act) tree(act)                split: variable by rule sr, p
             | 0 1 0 [j]                           second-order leaf (needs ord ≥ 2)
             | 0 1 1 0 [j] var inc tree(some j)    monotonicity node (as format 4, with one extra 0 bit)
             | 0 1 1 1 0 t                         tab leaf: t = tab atom index, wOf(m) bits      (act = none only)
-            | 0 1 1 1 1 f r                       fam leaf: f = family index, wOf(F) bits;
+            | 0 1 1 1 1 0 f r                     [D3] fam leaf: f = family index, wOf(F) bits;
                                                   r = row index, wOf(K_f) bits                (act = none only)
+            | 0 1 1 1 1 1 v s [t i j] tree(act) tree(act)
+                                                  [D3] cut: split variable v at the point p (below);
+                                                  children [lo,p] then [p,hi], depth l+1   (any act)
 [j] = wOf(k) bits when act = none, else absent (j = act);   var = wOf(d) bits;   inc = 1 bit
+v = wOf(d) bits;   s = 2 bits;   [t i j] only when s = 11: t = wOf(T) bits (always written, 0 bits when T = 1),
+                                 i = wOf(n0_t) bits, j = wOf(n1_t) bits (n0_t, n1_t of table t)
 ```
+
+**[D3] Cut node (E1, math's prop1 with lean's three amendments).** With X = [lo, hi] the current interval of variable v and m = midF(lo, hi) (= lo·0.5 + hi·0.5, binary64 RN, as for a rule split):
+
+| s | point p |
+|---|---|
+| 00 | midF(lo, m) |
+| 01 | m |
+| 10 | midF(m, hi) |
+| 11 | L_t[i][j], the table entry exactly as stored (its 64-bit pattern from the L literal; no lifting to zlo) |
+
+- **Bad** (the check fails) if v ≥ d, or (s = 11) t ≥ T, i ≥ n0_t or j ≥ n1_t, or unless **lo < p < hi** (binary64 `<`; so p is not NaN, and a cut on a degenerate interval is bad).
+- **Depth:** both children are at depth l + 1, so a cut counts as one level for the rule rotation (l mod d) of sr = 0, 1, 2 (amendment 1).
+- **Table index:** for s = 11 the field t is always present, wOf(T) bits (amendment 2).
+- **Contexts:** allowed at act = none and inside a monotonicity subtree (act = some j); there its children are again tree(some j) (amendment 3). Inside a monotonicity subtree the fixed variable has lo = hi, so a cut on it is bad. A tab or fam leaf code inside a monotonicity subtree (`0 1 1 1 0`, `0 1 1 1 1 0`) is bad, as before.
+- **Lean:** the decoder turns a cut into an ordinary split at the explicit point (`XCert.split v p`, or the format-4 `VCert.split v p` inside a monotonicity subtree; `readCut` in `RealFPGridN6/X.lean`). The checker `checkX` and its soundness proof are unchanged: any non-NaN 64-bit point is a sound split point. C: `read_cut` in `c/grid_x.c`, the same bit-exact computation (two `midF` or one table read).
+- **Deferred (E1(b)):** a cut whose point the checker computes (the range-minimum cell). Not part of draft 3.
+
 - Indices are written MSB first. An index out of range, or a tab/fam leaf inside a monotonicity face, decodes to `bad`, which fails. Reading past the end gives 0 bits, as in format 4.
 - **N=6 costs** (k = 17 plain atoms, m = 15 tab atoms, F = 1 family with K = 4320):
   - split: 1 bit;
   - plain natural leaf: 3 + 5 = 8 bits;
   - tab leaf: 5 + 4 = 9 bits;
-  - fam leaf: 5 + 0 + 13 = 18 bits.
-- **[D2]** Cut nodes (math's prop1, issue E1) and the matching chunk `top` (E2) are proposed and await approval; the grammar above is unchanged until then. With prop1 the fam leaf would be 19 bits.
+  - fam leaf **[D3]**: 6 + 0 + 13 = 19 bits;
+  - **[D3]** cut, s = 00/01/10: 6 + 4 + 2 = 12 bits; s = 11 with the coarse table (T = 1, n0 = n1 = 1200): 12 + 0 + 11 + 11 = 34 bits (plus the two subtrees).
+- **[D3]** Cut nodes (E1) and the chunk `top` cut (E2, §6.3) are approved and implemented; draft 2 trees with a fam leaf (`0 1 1 1 1 f r`) are not valid draft 3 trees.
 - Writing bits: append bits to a list, pad with 0 to a multiple of 4, emit hex (Step 0's `gen_tree.py` shows the mechanics).
 
 ### 3.2 Split rule sr = 2 ("weighted")
@@ -222,8 +245,7 @@ if kmax − kmin + 1 ≥ n: whole axis, else cells (k mod n) for k = kmin … km
 ```
 Every real u ∈ U lies in a real cell whose index (mod n) is in the range (Lean: `idxRange_sound`, `axis_sound`). **[D2]** The RD/RU divisions are `Interval64` division of point intervals ([div_down, div_up]); `ulo ≥ 0` is tested on the exact value, so −0 counts as ≥ 0. The Lean function `idxRange` matches the Python reference on 360 vectors (`idx_eq_python`).
 - **Producer consequence:** σ ranges and bearings need **no** reduction mod 2π or mod p; the checker reduces. Spans of n or more cells use the whole axis.
-- The checker keeps row, column and global minima internally for whole-axis queries; no file data is needed.
-- Scan cost grows with span₀ × span₁. Wide boxes are allowed, just slower.
+- **[D3] Range minima (E5).** The pass condition of step 3 is unchanged and stays a scan in the Lean specification (`tabScan`). The C checker answers it from range minima: with K[i][j] = L[i][j] if zlo < L[i][j], else −∞, "every cell of the ranges passes" iff the ranges are empty, or W.hi ≤ zlo, or W.hi ≤ min K over the ranges. That holds because **a table with a NaN entry is invalid** (`XTab.ok` now includes `XTab.noNaN`; every check with that table fails). The C structure is a per-row sparse table over axis 1 plus row minima, built once per process per table: 8·n0·n1·(⌊log₂ n1⌋ + 1) bytes (127 MB for 1200 × 1200), a query costs O(span₀). No file data is needed and nothing changes for the producer, except that wide spans are now cheap. Tested equal to `tabScan` on random ranges (wraps, whole axes, empty ranges, vacuous cells, and a NaN table, where C falls back to the scan).
 
 ### 3.5 Fam leaf (family f, row r)
 Let `env' = env ++ rows_f[r]`, the d box intervals followed by the c row intervals. The leaf passes iff **every** atom of the family passes its goal by **natural** enclosure on env'.
@@ -337,18 +359,19 @@ roots <N>
 ### 6.3 Chunk file v5 (what the producer writes per shard)
 ```
 # realfp-grid chunk v5
-# draft 1
+# draft 2                   [D3] (draft 1 = the 1/0 top of DRAFT 2)
 # problem fnv <16 hex>
 # campaign pass <p> index <k>
 root <ref>                  informational: "-" (box0), "#<k>" (root k), or "@<p'>:<k'>/<q>" (open leaf q of chunk k' of pass p')
 box <2d bits>               this chunk's root box; must equal the chain's box bit for bit
-top <hex>                   1 bit per node: 1 = split (variable and point by the problem's rule sr, midF), 0 = a record
+top <hex>                   [D3] per node: 1 = rule split (variable by sr, point midF); 01 v s [t i j] = cut (§3.1); 00 = a record
 job <depth> <hex>           a closed subtree: a format-5 tree (§3), act = none, rooted at that depth
 open <depth>                an unclosed leaf; the next pass has one chunk for it
 end <jobs> <opens>
 # sha256 <digest>
 ```
-- Records match the 0 bits of `top` in preorder.
+- Records match the `00` nodes of `top` in preorder.
+- **[D3] (E2)** `top` grammar: `1` = rule split, as before; `01 v s [t i j]` = cut with exactly the fields, points, bad rules and depth rule of a tree cut (§3.1), children in preorder; `00` = the next record (`job` or `open`). The `top` tree is not trusted: Lean turns it into a `PTree` with explicit (variable, point) splits (`topTreeX P Ts top records l0 box` in `RealFPGridN6/Roots.lean`; `none` on a bad cut or a record count mismatch), and the chain check accepts any non-NaN point.
 - Depth matters only to the cyclic and widest rules (l mod d), but always write the true depth from box0.
 - `grid/campaign_lean.py --format 5` *(planned)* turns chunks into PTrees with explicit points.
 - Ordering, N=6:
@@ -391,6 +414,7 @@ end <jobs> <opens>
 - `checkX_sound`: if `checkX P Ts tree box = true` and `TabCert` holds for each table, then ∀ x ∈ box: (some plain atom holds) ∨ (some tab atom holds, §3.4 statement) ∨ (some family holds, §3.5 statement). The proof uses `argMod2_mem`, the index lemmas (monotone floor, wrap, whole axis), `GAtom.g_sound` on extended boxes, and `checkV_sound` (for the `TabCert` jobs).
 - **[D2.1]** `checkGridXT_eq`: the C-backed `checkGridXT D` equals the specification `checkGridX P Ts` by definition (`rfl`); `checkGridX` = table checks (`XTab.ok`), `env.length = d`, and `checkX` on `decodeX`. `proveX` / `proveXSpec`: an accepted check on a rational box plus `TabCert` for each table gives `XHolds P Ts` at every point. `checkGridVT_eq`: the prebuilt-tapes variant equals `checkGridV` (§9).
 - `campaign_soundX` **[D2.1]** (was `campaign_soundN`): chain plus `leafOKX` on every closed leaf ⇒ `XHolds` on every root; `proveCampaignX`: on box0 in mode A.
+- **[D3]** Cuts need no new theorem and no new axiom: they decode to explicit splits, which `checkX_sound` and the chain soundness already cover. `proveX`, `proveCampaignX` apply unchanged to trees and `top` trees with cuts (tests `demoCut`, `demoTop`). Range minima are inside the C implementation of `checkGridXT` (same `implemented_by` trust as before; `checkGridXT_eq` unchanged).
 - Trust: standard axioms plus one `native_decide` axiom per check, the same as format 4. **[D2]** The new modules are covered by a separate audit, `lake build RealFPGridN6Audit` (standard axioms only; `native_decide` only in RealFPGridN6Tests); they stay outside the default umbrella.
 
 ## 9. Tape fix (no format change)
@@ -400,6 +424,8 @@ end <jobs> <opens>
 - Whether 2 axes with `arg`/`plain` cover all uses (the fine table will later add a refinement block to §4).
 - Family limits (K ≤ 65536, r ≤ 16), and whether rows should be degenerate binary64 points (then ε = C6) or intervals.
 - Whether the mono code's extra bit matters (N=6 uses no mono nodes).
+- **[D3]** Auto leaf (E1(a), plain and tab atoms only, first passing atom in problem order): acceptable, but it needs a bit code. Math's prototype reuses `0 0 1` (the centred-leaf code, unused when every plain atom has ord 0); that would change the meaning of an existing code, so it is not in draft 3. Proposal welcome.
+- **[D3]** The computed range-minimum cut point (E1(b)) is deferred.
 
 ## 11. Change log
 - Draft 1 (2026-12-12): first version.
@@ -419,3 +445,10 @@ end <jobs> <opens>
   - The C checker includes `grid_tape.c` verbatim (entry points renamed), so the format-4 leaf code is literally the existing checker's. It is serial for now (no threads).
   - A table must pass `XTab.ok` (header §4.1, and an L literal of exactly 16·n0·n1 lower-case hex digits), else the whole check fails.
   - Campaign side: `leafOKX D`, `campaignLeavesN`, `openRoots`, root list text (§6.2) implemented.
+- **Draft 3 (2026-12-12, approved by Roger: "cut nodes and table range minima ... with lean's amendments"):**
+  - **Grammar change (§3.1):** fam leaf is now `0 1 1 1 1 0 f r` (19 bits in N=6); new cut node `0 1 1 1 1 1 v s [t i j] tree tree` (s = 00/01/10: quarter/half/three-quarter midF points, 11: table entry L_t[i][j]); bad unless lo < p < hi; depth l+1; t always written; allowed inside monotonicity subtrees.
+  - **Chunk `top` change (§6.3):** `1` rule split, `01 v s [t i j]` cut, `00` record (was `1` / `0`); chunk header `# draft 2`.
+  - **Table validity (§3.4):** a table with a NaN entry is invalid (`XTab.noNaN` in `XTab.ok`). The tab leaf's pass condition is unchanged.
+  - C checker: cut nodes, range minima (per-row sparse table), same results as the Lean specification (differential tests).
+  - Lean API: `decodeX P Ts l0 hex env` (now takes the tables, for s = 11), `readCut`, `topTreeX`, `XTab.noNaN`; test hook `tabQueryC` (C range query).
+  - Deferred: computed range-minimum cut (E1(b)). Not encoded: auto leaf (E1(a)), §10.
