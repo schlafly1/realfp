@@ -1,0 +1,43 @@
+/- Replaced by the shared digit/exponent/format code in Interval64/Display.lean (wip-decout): the body of
+   decimalOfRat before it was split into decExp / decMant / decFmt / decParts. Its output is unchanged
+   (RealFPMathlib/Tests/DecimalOutTest.lean checks known values; scratch comparison on 120k random cases: 0 mismatches). Kept for reference; not built. -/
+
+/-- Decimal string of a rational with `sig` significant digits (round half up), in fixed
+notation for exponents `-5 ≤ e < sig` and `d.ddde±x` otherwise; trailing zeros are dropped. -/
+def decimalOfRat (q : Rat) (sig : Nat := 17) : String := Id.run do
+  if q == 0 then return "0"
+  let sig := max sig 1
+  let neg := q < 0
+  let a := if neg then -q else q
+  let n := a.num.natAbs
+  let d := a.den
+  -- e = ⌊log₁₀ a⌋: start from the digit counts, then correct.
+  let mut e : Int := ((toString n).length : Int) - ((toString d).length : Int)
+  let ge (k : Int) : Bool :=  -- a ≥ 10^k
+    if k ≥ 0 then n ≥ d * 10 ^ k.toNat else n * 10 ^ (-k).toNat ≥ d
+  for _ in [0:4] do
+    if !ge e then e := e - 1
+  for _ in [0:4] do
+    if ge (e + 1) then e := e + 1
+  -- m = round(a · 10^(sig-1-e)), an integer with `sig` digits.
+  let k : Int := (sig : Int) - 1 - e
+  let (num, den) := if k ≥ 0 then (n * 10 ^ k.toNat, d) else (n, d * 10 ^ (-k).toNat)
+  let mut m := (2 * num + den) / (2 * den)
+  if m ≥ 10 ^ sig then
+    m := m / 10
+    e := e + 1
+  let s := toString m
+  let strip (t : String) : String := String.ofList (t.toList.reverse.dropWhile (· == '0')).reverse
+  let body :=
+    if -5 ≤ e ∧ e < sig then
+      if e ≥ 0 then
+        let ip := String.ofList (s.toList.take (e.toNat + 1))
+        let fp := strip (String.ofList (s.toList.drop (e.toNat + 1)))
+        if fp.isEmpty then ip else ip ++ "." ++ fp
+      else
+        "0." ++ "".pushn '0' ((-e).toNat - 1) ++ strip s
+    else
+      let fp := strip (String.ofList (s.toList.drop 1))
+      String.ofList (s.toList.take 1) ++ (if fp.isEmpty then "" else "." ++ fp) ++ "e" ++
+        (if e < 0 then "-" else "") ++ toString e.natAbs
+  return (if neg then "-" else "") ++ body

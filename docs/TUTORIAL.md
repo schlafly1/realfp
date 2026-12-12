@@ -131,6 +131,19 @@ open Interval64
 -- (some (7205759403792793 / 72057594037927936), some (3602879701896397 / 36028797018963968))
 ```
 
+The 17-digit print is for reading, not an enclosure. To print text that contains the interval,
+use `X.toStringOutward` (`lo` rounded down, `hi` rounded up); `X.toStringCommon` gives one
+rounded value with the digits both ends share (a rounded value, not a bound):
+
+```lean
+#eval (0.1 : Interval64).toStringOutward    -- [0.099999999999999991, 0.10000000000000001]
+#eval (0.1 : Interval64).toStringOutward 6  -- [0.0999999, 0.100001]
+#eval (0.1 : Interval64).toStringCommon     -- 0.1
+```
+
+See [REFERENCE](REFERENCE.md#display-exact-endpoints-dot-notation-interval64displaylean) and
+`RealFPMathlib/Examples/DecimalOut.lean`.
+
 Arithmetic and the elementary functions (`sqrt`, `exp`, `log`, `sin`, `cos`, `atan`, `pi`,
 `sinh`…, `tan`, `asin`, `acos`, `rpow`; correctly rounded via CORE-MATH):
 

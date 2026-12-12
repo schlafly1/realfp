@@ -467,9 +467,53 @@ Example (`RealFPMathlib/Examples/Conv.lean`):
 nearest; enough to read each double back exactly), `NaN`, `inf`, `-inf`, `-0`:
 `(0.1 : Interval64)` shows `[0.099999999999999992, 0.10000000000000001]`. Rigorous values:
 `X.exact : Option Rat × Option Rat` (exact endpoints, `none` for NaN/±∞) and
-`X.widthRat : Option Rat` (exact `hi − lo`). `decimalOfRat q (sig := 17)` and
-`decimalOfFloat f` are the formatters. Interval128 has the same (`Interval128/Display.lean`,
-34 digits).
+`X.widthRat : Option Rat` (exact `hi − lo`). `decimalOfRat q (sig := 17)` (round half up) and
+`decimalOfFloat f` are the nearest-rounding formatters. Interval128 has the same
+(`Interval128/Display.lean`, 34 digits).
+
+**Decimal output with a direction.** Nearest rounding is for reading; it is not an enclosure
+(a printed `lo` can be slightly above the true `lo`). For text that is itself a valid bound:
+
+| function | what it gives |
+|---|---|
+| `decimalOfRatDir q sig up` | `q` with `sig` significant digits rounded toward −∞ (`up = false`) or +∞; right side for negative `q` too; equal to `q` if it has ≤ `sig` digits |
+| `decimalOfFloatDown f sig`, `decimalOfFloatUp f sig` | the same for a double (`sig := 17`) |
+| `X.toStringOutward sig` | `[lo↓, hi↑]`: the printed decimal interval encloses `X` |
+| `X.toStringCommon` | one string: the most digits (≤ 17) on which `lo` and `hi`, each rounded to nearest, agree |
+| `X.commonDecimal` | the same with the digit count: `some (string, digits)`, or `none` |
+
+Same number format as `decimalOfRat` (fixed notation for exponents −5 ≤ e < digits, otherwise
+`d.ddde±x`; trailing zeros dropped). Choices for special values: `±inf` and `NaN` print as
+themselves in every direction (`lo = -inf` stays `-inf`, `hi = inf` stays `inf`, an invalid
+interval prints `[NaN, NaN]`); `-0` prints `-0` in the directed functions and `toStringOutward`
+(it equals `0`), and `0` in `toStringCommon` (±0 count as equal); `sig = 0` is treated as 1.
+
+```lean
+#eval (0.1 : Interval64).toStringOutward      -- [0.099999999999999991, 0.10000000000000001]
+#eval (0.1 : Interval64).toStringOutward 6    -- [0.0999999, 0.100001]
+#eval decimalOfFloatDown (-0.1) 5             -- -0.10001   (toward −∞: more negative)
+#eval decimalOfRatDir (1/3) 3 true            -- 0.334
+#eval (0.1 : Interval64).toStringCommon       -- 0.1        (agree at 15 digits; the endpoints are 0.1 ± 10⁻¹⁷)
+#eval (Interval64.mk 3.14159 3.1416).toStringCommon   -- 3.1416
+#eval (Interval64.mk 0.1 0.1).toStringCommon          -- 0.10000000000000001  (a point: all 17 digits)
+#eval (Interval64.mk 1 2).toStringCommon              -- [1, 2]  (never agree: outward form)
+```
+
+`toStringCommon` searches the digit count from 17 down to 1 and returns the first string on which
+the nearest-rounded `lo` and `hi` coincide. If they never agree (a wide interval, or one that
+straddles zero, e.g. `[-1e-10, 2e-10]`; or an endpoint is infinite or NaN) it falls back to
+`toStringOutward`. **It is a rounded value, not an enclosure**: the number it prints can lie
+outside `X` (`[0.9999999999999999, 1.0000000000000002]` prints `1`, and `[0.96, 1.4]` would print
+`1`); use `toStringOutward` when the text must contain `X`.
+
+*Proved* (`RealFPMathlib/DecimalOut.lean`, standard axioms only): for every rational `q` and every
+`sig`, the value of the digit triple `(neg, mantissa, exponent)` that `decimalOfRatDir` formats is
+`≤ q` (down, `decVal_down_le`) or `≥ q` (up, `decVal_up_ge`), and the outward decimal interval
+contains `X.toSet` for finite endpoints (`toSet_subset_outward`). *Tested, not proved*: that the
+string is the faithful text of that triple (`decFmt`: decimal point, zeros, exponent); the test
+reads strings back exactly and checks them on fixed cases, random rationals, random doubles
+(all bit patterns, including subnormals) and random intervals
+(`RealFPMathlib/Tests/DecimalOutTest.lean`). Examples: `RealFPMathlib/Examples/DecimalOut.lean`.
 
 The type is the root-level structure `Interval64` (fields `lo hi : Float`) and its operations
 live in the namespace `Interval64`, so dot notation works: `X.sqrt`, `X.width`,

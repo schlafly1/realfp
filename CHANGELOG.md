@@ -6,6 +6,19 @@ between minor versions.
 
 ## Unreleased
 
+- **Decimal output with a direction** ([docs/REFERENCE.md](docs/REFERENCE.md), "Display"). New in
+  `Interval64/Display.lean`: `decimalOfRatDir q sig up` (round toward −∞/+∞ at `sig` significant
+  digits, negative values too), `decimalOfFloatDown`/`decimalOfFloatUp`, `X.toStringOutward sig`
+  (`[lo↓, hi↑]`, the printed decimal interval encloses `X`; `±inf`/`NaN` print as themselves),
+  `X.toStringCommon` and `X.commonDecimal` (one string with the most digits on which `lo` and `hi`,
+  each rounded to nearest, agree; ±0 equal; falls back to the outward form; a rounded value, not an
+  enclosure). `decimalOfRat` and `toString` output unchanged (its body was split into `decExp`,
+  `decMant`, `decFmt`, `decParts`, shared by all the formatters; old body in
+  `experimental/display-old/`). Proved in `RealFPMathlib/DecimalOut.lean` (standard axioms only):
+  `decVal_down_le`, `decVal_up_ge` (the digit triple before formatting is on the right side of
+  `q`, any rational, any `sig`), `toSet_subset_outward`; the string formatting itself is tested
+  (`Tests/DecimalOutTest.lean`: exact read-back on fixed, random rational, random double and random
+  interval cases). Examples in `Examples/DecimalOut.lean`.
 - **LP: fast verified rational → binary64 conversion** ([docs/LP.md](docs/LP.md), "Timings and
   profile"). `civ` (coefficients, right-hand sides, box bounds of `RatLP`, `IntLP`, batches,
   trees, and the SDP/SOS/QP/MILP checkers that use it) first tries a hardware candidate and
