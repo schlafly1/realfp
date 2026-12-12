@@ -6,6 +6,22 @@ between minor versions.
 
 ## Unreleased
 
+- **LP: split trees with extra rows on interval data** ([docs/LP.md](docs/LP.md), "Split trees
+  with extra rows"). New tree type `ITree` (`leaf y | split a t l r | splitRows a t rowsL l rowsR r`)
+  over `IntLP` data: a `splitRows` node also appends case-specific interval rows (`IRow`) to each
+  child. Checker `checkITree` (and `rulesOk`, `itreeFail`, `itreeBounds`) in the new native module
+  `RealFPLPITree`; new certificate format `realfp-ilpt-cert 1` (existing formats unchanged). Soundness
+  in `RealFPMathlib/LP/IntTree.lean` (standard axioms only): `IntLP.not_exists_of_checkITree_on`
+  (with a model predicate `S` and user obligations `ITree.Oblig`, one per `splitRows` side, about
+  the true real rows: `IRow.Holds`, `RowsHold`), `not_exists_of_checkITree` (no `S`), `_root`
+  (`ObligRoot`), `_rules` (a Boolean row test checked by `native_decide` plus one soundness lemma);
+  helpers `IRow.holds_of`, `IRow.holds_ofRat_iff`, `IntLP.holds_irow`, `IntLP.mem_box`,
+  `ITree.obligs`. `realfp_lp` (`LP/IntTreeTactic.lean`) proves the tree-in-goal form, or takes a
+  `realfp-ilpt-cert 1` certificate on the plain interval goal and leaves the obligations as goals.
+  Tool `lp/realfp_ilptree.py` (caller duals or HiGHS/simplex Farkas per leaf, interval re-check,
+  records the path taken), `lp/gen_ilptree_bench.py`; Python `realfp.lptree`. Example
+  `Examples/LPITree.lean` (one case fact per child, obligations proved, rejections). Face splits that
+  change the variables stay separate batch LPs.
 - **Decimal output with a direction** ([docs/REFERENCE.md](docs/REFERENCE.md), "Display"). New in
   `Interval64/Display.lean`: `decimalOfRatDir q sig up` (round toward −∞/+∞ at `sig` significant
   digits, negative values too), `decimalOfFloatDown`/`decimalOfFloatUp`, `X.toStringOutward sig`

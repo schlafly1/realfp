@@ -348,6 +348,13 @@ ys, bs = rlp.batch_inf(ds, duals=my_duals)      # RealfpError names the first LP
 rlp.write_certs("leaves.certs", ys, bs)         # for one batch theorem; write_cert for one LP
 rlp.read_certs("leaves.certs"); rlp.read_cert("leaf0.cert")
 
+# split trees with extra rows (interval data, case facts per child; docs/LP.md)
+from realfp import lptree
+T = lptree.itree_certificate(d, {"a": {"0": "1"}, "t": "1/2", "rowsL": ["le 3/4 1:1"],
+                                 "rowsR": ["le [0.39,0.4] 1:[1,1.01]"]}, duals={"L": my_y})
+[lf.how for _, lf in lptree.leaf_paths(T)]      # per leaf: "dual" (yours) or "farkas"
+lptree.check_itree(d, T); lptree.write_itree("t.ilpt", T); lptree.read_itree("t.ilpt")
+
 # an SDP: max-cut / Lovász theta, or any symmetric matrices
 sdp = realfp.SDP.maxcut(5, [(i, (i + 1) % 5) for i in range(5)])
 sdp = realfp.SDP.from_matrices(C, [A1, A2], [1.0, 0.5], kinds=["eq", "ge"])   # numpy / scipy.sparse
