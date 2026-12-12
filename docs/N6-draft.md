@@ -1,6 +1,6 @@
 # N=6 minimal build: producer-facing encodings (DRAFT)
 
-Status: **DRAFT 1, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
+Status: **DRAFT 2, 2026-12-12 (PST), branch wip-n6mvs.** Nothing below is frozen. Changes from draft 1 are listed in §11 and marked **[D2]** where they occur. The file formats still carry the line `draft 1` (no text-format change in draft 2). Every new format carries the line `draft 1` and may change before freeze; the tool rejects a draft number it does not know. Formats 1–4, 4c and campaign v4 are unchanged; the new code goes in a sibling checker. Items marked *(planned)* are not implemented yet. Where the implementation turns out different, this file will be updated, and the change logged in §11.
 
 Audience: the producer (the search that writes certificates; "math"). Scope is the approved minimal build:
 - the tape fix (prebuilt tapes);
@@ -27,7 +27,7 @@ Conventions as in docs/CertificateFormats.md §2.1:
 | Problem `XProb` (plain atoms, tab atoms, families, box, split rule) | `realfp-grid-problem 5` (§2) | **Lean** emits it from the Lean `XProb` value (`problemTextX`); producer reads it | the C/Lean checker uses tapes built from the Lean value, never the producer's text |
 | Pair table (coarse) | `realfp-grid-table 1` (§4) | producer (L values from `rig_h01.npz`, possibly lowered) | `checkTabRows` with per-cell jobs |
 | Witness problem `qs` (15 atoms in a, b, z) | `realfp-grid-problem 4` with `splitrule widest` | Lean (`problemTextV qs env 3 1`), as in the Step 0 pilot | existing format-4 checker |
-| Per-cell jobs | `realfp-grid-tabjobs 1` (§5) | `realfp-grid table jobs` *(planned)* or the producer | `checkTabRows` (existing `checkGridV` per cell, sr = 1) |
+| Per-cell jobs | `realfp-grid-tabjobs 1` (§5) | `grid/n6/tab.py jobs` **[D2]** or the producer | `checkTabRows` (existing `checkGridV` per cell, sr = 1) |
 | Search trees | format 5 bit strings (§3) | **producer** | `checkX` (C `rfg_check_x`, Lean spec `checkXSpec`) |
 | Roots and passes | `realfp-grid-roots 1` plus chunk v5 (§6) | producer | Lean chain (`campaignLeavesN`, kernel `rfl`) plus `leafOKX` under `native_decide` |
 
@@ -77,6 +77,14 @@ Notes:
 - Table data is **not** inline. It is passed to the checker separately and identified by its sha256 and header fields. Lean gets it as a module literal (§4.3).
 - Limits (draft): d ≤ 32, k ≤ 256, m ≤ 64, T ≤ 4, F ≤ 8, r ≤ 16, K ≤ 65536, tape ≤ 65536 instructions per atom.
 
+**[D2] Syntax confirmations (issue E8).** As math's stand-in `data/problem5.txt` guessed:
+- `weights <d>` then d lines `c <bits>` / `sinmax <g> <bits>`, right after `splitrule weighted`, before the box lines;
+- `ord 0` atoms have `outs 1` followed by one register line (f only);
+- a tab atom is `tab <table index>`, then `consts`, `tape`, `outs 7` (one line of 7 registers: w s0 Y0 X0 s1 Y1 X1), `axes …`;
+- family rows: one line per row, 2c hex words separated by single spaces (lo_0 hi_0 … lo_{c−1} hi_{c−1});
+- a final `end` line.
+Lean's emitter `problemTextX` *(planned, first step of the checkX work)* will produce exactly this layout, so the producer can read Lean's file unchanged.
+
 ### 2.1 Lean shape (for the producer's Lean emitter)
 
 ```lean
@@ -121,6 +129,7 @@ tree(act) ::= 1 tree(act) tree(act)                split: variable by rule sr, p
   - plain natural leaf: 3 + 5 = 8 bits;
   - tab leaf: 5 + 4 = 9 bits;
   - fam leaf: 5 + 0 + 13 = 18 bits.
+- **[D2]** Cut nodes (math's prop1, issue E1) and the matching chunk `top` (E2) are proposed and await approval; the grammar above is unchanged until then. With prop1 the fam leaf would be 19 bits.
 - Writing bits: append bits to a list, pad with 0 to a multiple of 4, emit hex (Step 0's `gen_tree.py` shows the mechanics).
 
 ### 3.2 Split rule sr = 2 ("weighted")
@@ -169,21 +178,30 @@ Plain leaves work exactly as in format 4: the natural enclosure of atom j on the
 On the leaf box, from the tape's natural enclosures:
 1. W = enclosure of w; per axis e ∈ {0, 1}: S_e, Y_e, X_e.
 2. Per axis, the angle enclosure `A_e = argMod2(Y_e, X_e)` (§3.4.1). If the axis is `plain`, then `U_e = S_e`. If `argMod2` returns "full", the axis is **whole** (all n_e cells). Otherwise `U_e = S_e − A_e` (outward), with the index range from §3.4.2.
-3. Pass iff W is not NaN and `W.hi ≤ L[i][j]` for **every** i in the axis-0 range and every j in the axis-1 range. Note `≤`: cells are certified on the closed interval [zlo, L].
+3. **[D2]** Pass iff for **every** i in the axis-0 range and every j in the axis-1 range: L[i][j] is not NaN, and **W.hi ≤ zlo, or (zlo < L[i][j] and W.hi ≤ L[i][j])**. Equivalently W.hi ≤ max(L[i][j], zlo). (Draft 1: W.hi ≤ L, with vacuous cells blocking; issue E3.) Cells are certified on the closed interval [zlo, L].
 
 The real statement the leaf proves at x:
-`w(x) < zlo  ∨  ∃ a b, a ≡ s0(x) − arg(X0(x) + i·Y0(x)) (mod p) ∧ b ≡ s1(x) − arg(X1(x) + i·Y1(x)) (mod p) ∧ AnyHolds qs [a, b, w(x)]`,
-where p = π·num/den and arg = Complex.arg. Any branch works, since 2π is a multiple of p = 2π/3. The client's caps lemma covers `w < zlo`.
+`w(x) ≤ zlo  ∨  ∃ a b, a ≡ s0(x) − arg(X0(x) + i·Y0(x)) (mod p) ∧ b ≡ s1(x) − arg(X1(x) + i·Y1(x)) (mod p) ∧ AnyHolds qs [a, b, w(x)]`,
+where p = π·num/den and arg = Complex.arg. Any branch works, since 2π is a multiple of p = 2π/3 (the header requires num ∣ 2·den). **[D2]** The caps disjunct is `w ≤ zlo` (non-strict; issue E3). The client's caps lemma covers it, since zlo ≤ RD(2r) < 2r strictly (2r is irrational). Lean: `RealFP.N6.TabHolds`, proved by `tabLeafCore_sound`.
 
 #### 3.4.1 argMod2(Y, X): charts, tried in this order
 | Case | Result (interval, outward) | Range |
 |---|---|---|
-| X.lo > 0 | atan(Y / X) | (−π/2, π/2) |
-| X.hi < 0 | atan(Y / X) + π | (π/2, 3π/2) |
-| Y.lo > 0 (X ∋ 0) | π/2 − atan(X / Y) | (0, π) |
-| Y.hi < 0 (X ∋ 0) | −π/2 − atan(X / Y) | (−π, 0) |
+| X.lo > 0 | atan(Y · inv X) | (−π/2, π/2) |
+| X.hi < 0 | atan(Y · inv X) + PI | (π/2, 3π/2) |
+| Y.lo > 0 (X ∋ 0) | HALFPI − atan(X · inv Y) | (0, π) |
+| Y.hi < 0 (X ∋ 0) | (HALFPI − atan(X · inv Y)) − PI | (−π, 0) |
 | otherwise (the box meets the origin, including touching it) | **full** | whole axis |
-The result encloses a representative of arg(X + iY) mod 2π; a NaN gives "full". **Producer consequence:** a pair whose bearing box (X, Y) touches (0, 0) cannot close by a tab leaf on that axis, except through the whole-axis minimum. Split, or use another atom. This happens when two centres nearly coincide, a case the closest-pair atoms close anyway.
+The result encloses a representative of arg(X + iY) mod 2π; a NaN gives "full".
+
+**[D2] Bit-exact operation sequence (issue E4).** All operations are `Interval64`'s, exactly as in a tape (`grid_tape.c`):
+- the comparisons are binary64 `<` on the endpoints, in the order of the table;
+- the quotient is `Y * inv X` (`iv_inv`, then `iv_mul` by accCorner), the same as a tape's `.div`. Draft 1 wrote Y / X;
+- `atan` = [atan_down lo, atan_up hi] (CORE-MATH, `iv64_dir_atan_*`);
+- PI = [400921fb54442d18, 400921fb54442d19], HALFPI = [3ff921fb54442d18, 3ff921fb54442d19], added and subtracted with `Interval64.add` / `sub`;
+- `U = S − A` is `Interval64.sub`.
+
+Reference: `rfx_argmod2` in `RealFPMathlib/c/rfx_iv.h` (header-only C over realfp's kernels). It is checked equal to Lean's `argMod2` on 3000 boxes (`grid/n6/argmod2_vectors.txt`; Lean test `vectors_eq_lean`, C test `grid/n6/test_argmod2.sh`: 0 mismatches). The producer can drop its 4-ulp widening. **Producer consequence:** a pair whose bearing box (X, Y) touches (0, 0) cannot close by a tab leaf on that axis, except through the whole-axis minimum. Split, or use another atom. This happens when two centres nearly coincide, a case the closest-pair atoms close anyway.
 
 #### 3.4.2 Index range on an axis (n, hlo, hhi)
 The real cell k (0 ≤ k < n) is `[k·p/n, (k+1)·p/n]`, and the header guarantees hlo ≤ p/n ≤ hhi (§4.1). For the query `U = [ulo, uhi]` (binary64):
@@ -194,7 +212,7 @@ if any NaN/inf, or |qlo| > 2^50, or |qhi| > 2^50: whole axis
 kmin = floor(qlo), kmax = floor(qhi)                 (exact integers)
 if kmax − kmin + 1 ≥ n: whole axis, else cells (k mod n) for k = kmin … kmax (mathematical mod, wrapping)
 ```
-Every real u ∈ U lies in a real cell whose index (mod n) is in the range.
+Every real u ∈ U lies in a real cell whose index (mod n) is in the range (Lean: `idxRange_sound`, `axis_sound`). **[D2]** The RD/RU divisions are `Interval64` division of point intervals ([div_down, div_up]); `ulo ≥ 0` is tested on the exact value, so −0 counts as ≥ 0. The Lean function `idxRange` matches the Python reference on 360 vectors (`idx_eq_python`).
 - **Producer consequence:** σ ranges and bearings need **no** reduction mod 2π or mod p; the checker reduces. Spans of n or more cells use the whole axis.
 - The checker keeps row, column and global minima internally for whole-axis queries; no file data is needed.
 - Scan cost grows with span₀ × span₁. Wide boxes are allowed, just slower.
@@ -221,23 +239,25 @@ axis <n> <hlo bits> <hhi bits>           2 lines: axis 0, then axis 1
 zlo <bits>
 qs <fnv of the witness problem, 16 hex>  the version-4 qs problem (variables a, b, z; splitrule widest)
 cells <n0·n1>
-L <n1 × 16 hex digits>                   n0 lines; line i = axis-0 index i; entry j = L[i][j] as bits, no separators
+L <n1 × 16 hex digits>                   n0 lines, each starting "L " [D2]; line i = axis-0 index i; entry j = L[i][j] as bits, no separators
 # sha256 <digest of all bytes before this line>
 ```
 - The table's sha256 (in the problem's `table` line) is the trailer digest.
 - L values must be finite.
-- A cell with `L ≤ zlo` is **vacuous**: it needs no certificate, and it still counts in lookups, where it only blocks closures.
+- A cell with `L ≤ zlo` is **vacuous**: it needs no certificate. **[D2]** In a lookup it passes exactly when W.hi ≤ zlo (the caps disjunct), so it no longer blocks closures with W.hi ≤ zlo. A producer may equivalently lift L to max(L, zlo), as math's gen_table.py does (issue E3).
+- **[D2]** `qs <fnv>` is informational (the checker does not read it): the FNV-1a 64 of the Lean-emitted qs problem text (`problemTextV qs [0,0]³ 3 1`, every box line `box 0000000000000000 0000000000000000`). `grid/n6/tab.py jobs` checks it against `--qs`.
 
 ### 4.1 Header checks done by the checker
 - `P = [RD(RD(πlo·num)/den), RU(RU(πhi·num)/den)]`, with πlo = `400921fb54442d18` and πhi = `400921fb54442d19`.
 - Require `RU(hlo·n) ≤ P.lo` and `RD(hhi·n) ≥ P.hi`. Together these give hlo ≤ p/n ≤ hhi.
+- **[D2]** Also: 0 < hlo; hlo, hhi and zlo finite; num > 0, den > 0 and num ∣ 2·den (so 2π is a multiple of p). Lean: `TabHdr.ok`, `hdr_bounds`.
 - **Canonical values for N=6** (n = 1200, p = 2π/3): `hlo = 3f5c987103b761f4`, `hhi = 3f5c987103b761f6`. These are the tightest values that pass, 1 ulp either side of radians(0.1) = `3f5c987103b761f5`.
 - **zlo:** the producer guarantees zlo ≤ the true 2r(θ_t), rounded down. The client's caps lemma covers d < zlo.
 
 ### 4.2 Cell boxes (what each per-cell job proves)
 Cell (i, j) has the three-variable box
 `[RD(i·hlo0), RU((i+1)·hhi0)] × [RD(j·hlo1), RU((j+1)·hhi1)] × [zlo, L[i][j]]`.
-Each product is rounded once, and RD(0·h) = 0. This box encloses the real cell × [zlo, L]. The job is a **format-4c** tree (sr = 1, act = none, l0 = 0) for qs on that box: `checkGridV qs 3 0 hex none box 1`.
+Each product is rounded once, and RD(0·h) = 0. This box encloses the real cell × [zlo, L] (Lean: `cellI`, the kernel product `KI.mul` of point intervals, which is exactly RD/RU; `mem_cellI`). **[D2]** Confirmed bit-equal to the Python reference on 68 cells (`boxes_eq_python`), and by math on all 1201 edges per axis. The job is a **format-4c** tree (sr = 1, act = none, l0 = 0) for qs on that box: `checkGridV qs 3 0 hex none box 1`.
 
 Reference Python (exact directed products):
 ```python
@@ -276,11 +296,13 @@ r <i> <job_0> <job_1> … <job_{n1−1}>   one line per row; job_j = format-4c h
 ```
 - Step 0 measured about 10.6 hex digits per coarse cell, i.e. about 16 MB for the whole table, and about 2 core-hours of search.
 - Lean: `checkTabRows Th tabL qs sr i0 i1 jobs = true` by `native_decide`, one module per few rows. Assembly: `TabCert T qs` (every non-vacuous cell's box satisfies `AnyHolds qs`) from row ranges covering 0..n0.
-- Commands *(planned)*:
-  - `realfp-grid table jobs TABLE --qs QS.problem [--rows I0:I1] [--threads N] -o JOBS` runs the existing format-4 search per cell (as the Step 0 pilot did through `batch`).
-  - `realfp-grid table verify TABLE JOBS --qs QS.problem`.
-  - `grid/tab_lean.py TABLE JOBS... --rows-per-module R -o DIR` writes the Lean modules.
-- The producer may write JOBS itself, if it uses the same boxes (§4.2) and sr = 1.
+- **[D2] Commands (implemented, Python over the existing tool):**
+  - `grid/n6/tab.py jobs TABLE --qs QS.problem --rows I0:I1 [--threads N] --bin realfp-grid -o JOBS` runs `realfp-grid batch` per cell on the §4.2 boxes (sr = 1), writing and deleting the per-cell problem files in chunks. Measured: 3,600 coarse cells in 5.6 s on 8 threads, 10.7 hex digits per job; the whole table is about 37 min on 8 threads.
+  - `grid/n6/tab.py lean TABLE JOBS... --module-prefix P --qs-module M --qs-def T -o DIR [--rows-per-module R]` writes `P/Data.lean` (header and L literal) and `P/Rows<i0>.lean` (`checkTabRows … = true := by native_decide`).
+  - `grid/n6/tab.py check TABLE` (header check and sha256), `tab.py header N` (tightest hlo, hhi), `tab.py make-table` (test tables from an npz).
+  - Verification is the Lean check itself: 3,600 cells (three rows of the full 1200 × 1200 table) take 2.8 s of module build, including loading the 23 MB literal.
+- **[D2]** The producer may write JOBS itself, if it uses the same boxes (§4.2) and sr = 1. The `r <i> …` lines must have exactly n1 entries, and `-` exactly where L ≤ zlo.
+- Lean assembly: `rowsOK_of_check` (per module), `rowsOK_trans`, `TabCert = RowsOK 0 n0`.
 
 ---
 
@@ -291,6 +313,7 @@ r <i> <job_0> <job_1> … <job_{n1−1}>   one line per row; job_j = format-4c h
 - Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX P Ts` (`checkX`, format 5, on the leaf's box); and `CLeaf.opn`.
 - PTree splits are explicit (variable, point). Any non-NaN point is sound.
 - **Root coverage, recommended mode A:** the 143,916 roots are not trusted. They are the open leaves of an "above" tree over box0 (the 381,327 nodes down to level 20), given as pass 0 of `campaignLeavesN passes [box0]`. The chain check proves, bit for bit, that the roots are exactly those leaves, and the final theorem covers box0. In mode B (trusted root list), the theorem covers only the union of the roots, and the client proves coverage.
+- **[D2] (issue E7)** Agreed: roots20.npz (contracted, shaved and shuffled) cannot be the open leaves of a checked tree, so mode A needs roots regenerated by the producer's own above tree. realfp needs nothing more for that than pass 0 = that tree (a chunk with `top`/`open` records). The roots file stays a cross-check, and the near/bulk split is the producer's choice: any partition of the open leaves into passes works, as long as the order rule of §6.3 holds.
 
 ### 6.2 Root list file (cross-check and chunk naming)
 ```
@@ -341,8 +364,8 @@ end <jobs> <opens>
    - If you use rational *approximations* of irrational constants (as Step 0 did), you owe the margin argument (review §3, obligation A).
    - Family row constants are intervals and must contain the intended values.
 4. **Margins and strictness.**
-   - Tab test: `W.hi ≤ L`.
-   - Plain and family goals are rationals; write a strict `<` with `2^-1100`.
+   - Tab test **[D2]**: `W.hi ≤ zlo`, or `zlo < L` and `W.hi ≤ L`.
+   - Plain and family goals are rationals; write a strict `<` with `2^-1100`. **[D2]** Confirmed (issue E6): Lean rounds the goal bound outward, so `f ≤ 0 − 2^-1100` gets bits `8000000000000001` (−2^-1074) and `f ≥ 0 + 2^-1100` gets `0000000000000001` (test `strict_bits`). Both are strict, and both are what math's text has.
    - Collar: `c_W ≥ cos(W − ε)`, where ε bounds each binary64 copy centre's distance from the exact q*(6) copy (C6).
    - Table zlo ≤ 2r, rounded down.
 5. **Period handling.** Write raw angles; the checker takes axis values mod p = π·num/den using p/n ∈ [hlo, hhi]. Do not pre-reduce with float arithmetic: any representative is fine, but a reduction that changes the real value is not. Bearings enter only through `argMod2` (§3.4.1). realfp's `atan2` op is still available, but it gives the whole range across its branch cut.
@@ -360,7 +383,7 @@ end <jobs> <opens>
 - `checkX_sound`: if `checkX P Ts tree box = true` and `TabCert` holds for each table, then ∀ x ∈ box: (some plain atom holds) ∨ (some tab atom holds, §3.4 statement) ∨ (some family holds, §3.5 statement). The proof uses `argMod2_mem`, the index lemmas (monotone floor, wrap, whole axis), `GAtom.g_sound` on extended boxes, and `checkV_sound` (for the `TabCert` jobs).
 - `checkGridX_eq`: `checkGridX = checkXSpec` by definition (decoder). `checkGridVT_eq`: the prebuilt-tapes variant equals `checkGridV` (§9).
 - `campaign_soundN`: chain plus `leafOKX` on every closed leaf ⇒ the goal on every root, or on box0 in mode A.
-- Trust: standard axioms plus one `native_decide` axiom per check, the same as format 4. New theorems are reported with `#print axioms`, and the new modules stay outside the default audit umbrella.
+- Trust: standard axioms plus one `native_decide` axiom per check, the same as format 4. **[D2]** The new modules are covered by a separate audit, `lake build RealFPGridN6Audit` (standard axioms only; `native_decide` only in RealFPGridN6Tests); they stay outside the default umbrella.
 
 ## 9. Tape fix (no format change)
 `checkGridVImpl` rebuilds the tapes from the IExpr on every call (Disj.lean:227); that took 0.41 s for the 15 pair atoms in Step 0. New: `TapesV` is built once (`tapesV as d`, a closed term per module), and `checkGridVT tp as d l0 hex act env sr` is proved equal to `checkGridV` when `tp = tapesV as d`. `leafOKRT`, `checkTabRows` and `checkX` take prebuilt tapes the same way. Step 0 measured 168 µs per cell with the tapes hoisted.
@@ -372,3 +395,13 @@ end <jobs> <opens>
 
 ## 11. Change log
 - Draft 1 (2026-12-12): first version.
+- **Draft 2 (2026-12-12, after math's ISSUES_FOR_LEAN.md):**
+  - E3: the caps disjunct is `w ≤ zlo`; the tab cell test is W.hi ≤ zlo or (zlo < L and W.hi ≤ L); vacuous cells close with W.hi ≤ zlo.
+  - E4: argMod2's quotient is `Y * inv X` (was Y / X); the operation sequence is fixed; C reference `rfx_iv.h` plus vectors.
+  - E6: tiny strict constants confirmed (bits 8000000000000001 / 0000000000000001).
+  - E7: mode A with regenerated roots confirmed; nothing extra is needed from realfp.
+  - E8: v5 syntax confirmed (§2); `problemTextX` planned as the first checkX step.
+  - E9: §4.2 boxes confirmed; the fam leaf cost changes only if prop1 is adopted; a second collar width can be a second family (F ≤ 8).
+  - Table file: `L ` line prefix, `qs` defined, extra header checks (0 < hlo, finite values, num ∣ 2·den).
+  - §5 commands are `grid/n6/tab.py`; the producer may write tabjobs itself.
+  - E1/E2 (cut nodes) and E5 (range minima in the C checker) are pending approval; see the realfp notes e1-e5-assessment.md.
