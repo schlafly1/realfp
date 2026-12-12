@@ -58,4 +58,33 @@ theorem roots_roundtrip :
 /-- Mode-A cross-check: the above tree's open leaves are the root list `[lowK]`. -/
 theorem roots_are_open : openRoots above box0K = some [lowK] := by native_decide
 
+/-! [D4] Per-root depths (roots `draft 2`). -/
+
+def rootsD : List (Nat × List KI) := [(1, lowK), (1, highK)]
+def lsD : List (List KI × CLeaf) := (campaignLeavesD passesB rootsD).getD []
+
+theorem chainD : campaignLeavesD passesB rootsD = some lsD := by
+  unfold lsD; cases h : campaignLeavesD passesB rootsD with
+  | none => exact absurd h (by native_decide)
+  | some l => rfl
+
+theorem leavesD_ok : lsD.all (leafOKX D) = true := by native_decide
+
+theorem demoD : ∀ r ∈ rootsD, ∀ xs, KMem r.2 xs → XHolds P Ts xs :=
+  campaign_soundXD D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+    passesB rootsD lsD chainD leavesD_ok
+
+theorem rootsD_roundtrip :
+    parseRootsD (rootsTextD "0123456789abcdef" 2 ((23, lowK) :: (86, highK) :: rootsD)) =
+      some ("0123456789abcdef", 2, (23, lowK) :: (86, highK) :: rootsD) := by
+  native_decide
+
+/-- Draft-1 and draft-2 parsers do not accept each other's files. -/
+theorem roots_drafts_distinct :
+    parseRoots (rootsTextD "0123456789abcdef" 2 rootsD) = none ∧
+      parseRootsD (rootsText "0123456789abcdef" 2 rootsB) = none := by native_decide
+
+/-- Mode-A cross-check with depths: the open leaf of `above` (root depth 0) is `lowK` at depth 1. -/
+theorem roots_are_openD : openRootsD above 0 box0K = some [(1, lowK)] := by native_decide
+
 end RealFP.N6.XTest

@@ -101,6 +101,7 @@ def kinds : XCert → Nat × Nat × Nat
   | .tab _ => (1, 0, 0)
   | .fam _ _ => (0, 1, 0)
   | .plain _ => (0, 0, 1)
+  | .auto => (0, 0, 1)
   | .split _ _ l r => let a := kinds l; let b := kinds r; (a.1 + b.1, a.2.1 + b.2.1, a.2.2 + b.2.2)
   | .bad => (0, 0, 0)
 

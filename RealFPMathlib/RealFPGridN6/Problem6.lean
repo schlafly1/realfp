@@ -89,8 +89,10 @@ def collarFam (g : Goals) : FamAtoms where
 def weights6 : List SrW :=
   (List.range 5).flatMap fun k => [.c 1, .sinmax (3 * k) 1, .c 1]
 
-/-- **The N=6 problem** with the goal constants `g`. -/
-def n6Prob (g : Goals := {}) : XProb where
+/-- **The N=6 problem** with the goal constants `g`; **[D4]** `auto := true` sets the auto-leaf flag
+(opt-in; the default problem and its text are unchanged). -/
+def n6Prob (g : Goals := {}) (auto : Bool := false) : XProb where
+  auto := auto
   d := 15
   sr := 2
   weights := weights6
@@ -118,8 +120,8 @@ def box0Bits6 : List (Nat × Nat) :=
 def box6 : List Interval64 := box0Bits6.map fun (a, b) => ⟨toFlC a, toFlC b⟩
 
 /-- The problem text (§2) for the goal constants `g`. -/
-def problemText6 (g : Goals := {}) (sha : String := "9c8719bd5b785a80f3e619957505a1457ed91a549377a06f5d84f374f88dadaa") :
-    Option String :=
-  problemTextX (n6Prob g) [table6 sha] box6
+def problemText6 (g : Goals := {}) (sha : String := "9c8719bd5b785a80f3e619957505a1457ed91a549377a06f5d84f374f88dadaa")
+    (auto : Bool := false) : Option String :=
+  problemTextX (n6Prob g auto) [table6 sha] box6
 
 end RealFP.N6.P6

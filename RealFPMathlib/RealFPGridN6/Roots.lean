@@ -14,7 +14,11 @@ import RealFPGridN6.X
 * **[D3] (E2)** `topTreeX`: a chunk's `top` bits and records as a `PTree`: `1` = rule split
   (variable by `sr`, point `midF`), `01 v s [t i j]` = cut (point as `readCut`), `00` = the next
   record (`job` or `open`). Untrusted: every `PTree` split point is checked by the chain
-  (`splitOK`), and any non-NaN point is sound. -/
+  (`splitOK`), and any non-NaN point is sound.
+* **[D4]** Per-root depths: the root list `draft 2` writes each root's starting depth
+  (`rootsTextD` / `parseRootsD`); `openRootsD` gives the open leaves with their depths;
+  `campaignLeavesD` takes depth-annotated roots (the chain itself needs no depth: every job record
+  carries its own). -/
 
 open Interval64 Interval64.KF
 
@@ -98,5 +102,57 @@ def topTreeX (P : XProb) (Ts : List XTab) (top : String) (recs : List CLeaf) (l0
   match decTop P Ts P.weights.toArray top.toUTF8 recs.toArray l0 (env0.map toIC).toArray 0 0 with
   | some (t, _, k) => if k == recs.length then some t else none
   | none => none
+
+/-! ### [D4] Per-root depths -/
+
+/-- The leaves of a `PTree` with their depths (root at depth `l`), as `CTree.leaves`. -/
+def leavesD : PTree → Nat → List KI → Option (List (Nat × List KI × CLeaf))
+  | .leaf k, l, env => some [(l, env, k)]
+  | .split i m a b, l, env =>
+    if splitOK i m then
+      match leavesD a (l + 1) (kLower env i m), leavesD b (l + 1) (kUpper env i m) with
+      | some x, some y => some (x ++ y)
+      | _, _ => none
+    else none
+
+/-- The open leaves of a tree on `env0` (root depth `l0`) with their depths, in preorder. -/
+def openRootsD (t : PTree) (l0 : Nat) (env0 : List KI) : Option (List (Nat × List KI)) :=
+  (leavesD t l0 env0).map fun lv => (lv.filter (fun p => p.2.2.isOpen)).map fun p => (p.1, p.2.1)
+
+/-- The closed leaves of a campaign over depth-annotated roots (the depths are for decoding the
+pass-0 chunks, `topTreeX` at the root's depth; the chain does not use them). -/
+def campaignLeavesD (passes : List (List PTree)) (roots : List (Nat × List KI)) :
+    Option (List (List KI × CLeaf)) :=
+  campaignLeavesN passes (roots.map (·.2))
+
+/-- `realfp-grid-roots 1`, `draft 2` text: one line per root, `<depth> <2d hex words>`. -/
+def rootsTextD (fnv : String) (d : Nat) (roots : List (Nat × List KI)) : String :=
+  s!"realfp-grid-roots 1\ndraft 2\nproblem fnv {fnv}\nd {d}\nroots {roots.length}\n" ++
+    String.join (roots.map fun (l, r) =>
+      s!"{l} " ++ " ".intercalate (r.flatMap fun X => [hex16 X.lo, hex16 X.hi]) ++ "\n")
+
+/-- One `draft 2` root line: a depth, then `2d` hex words. -/
+def parseRootLineD (d : Nat) (l : String) : Option (Nat × List KI) := do
+  let ws := (l.splitOn " ").filter (· ≠ "")
+  match ws with
+  | w :: rest =>
+    let dep ← w.toNat?
+    let r ← parseRootLine d (" ".intercalate rest)
+    return (dep, r)
+  | [] => none
+
+/-- Parse a `draft 2` root list (problem fnv, d, depth-annotated roots). -/
+def parseRootsD (s : String) : Option (String × Nat × List (Nat × List KI)) := do
+  let ls := (s.splitOn "\n").filter fun l => l ≠ "" && !l.startsWith "#"
+  match ls with
+  | h1 :: h2 :: h3 :: h4 :: h5 :: rest =>
+    guard (h1 == "realfp-grid-roots 1" && h2 == "draft 2")
+    let fnv ← (h3.dropPrefix? "problem fnv ").map (·.toString)
+    let d ← (h4.dropPrefix? "d ").bind (·.toString.toNat?)
+    let n ← (h5.dropPrefix? "roots ").bind (·.toString.toNat?)
+    guard (rest.length == n)
+    let roots ← rest.mapM (parseRootLineD d)
+    return (fnv, d, roots)
+  | _ => none
 
 end RealFP.Grid

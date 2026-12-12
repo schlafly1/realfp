@@ -49,6 +49,9 @@ structure XProb where
   as : List GAtom := []
   tabs : List TabAtom := []
   fams : List FamAtoms := []
+  /-- **[D4]** auto leaf flag (problem text line `auto 1`): the leaf code `010` at `act = none` is
+  the auto leaf (plain atoms, then tab atoms, in problem order; the first that passes). -/
+  auto : Bool := false
 
 /-- A pair table as the checker gets it: header, L literal, the witness problem `qs` it is
 certified for (`TabCert qs hdr L`, a hypothesis of `proveX`), and its file's sha256 (only copied
@@ -82,6 +85,8 @@ inductive XCert where
   | split (i m : Nat) (l r : XCert)
   | tab (t : Nat)
   | fam (f r : Nat)
+  /-- **[D4]** auto leaf: some plain atom (natural leaf) or some tab atom passes -/
+  | auto
   | bad
   deriving Inhabited
 
@@ -114,6 +119,15 @@ def famOK [ExtTbl] (P : XProb) (f r : Nat) (env : List Interval64) : Bool :=
     | some row => row.all rowOK &&
         F.as.all fun a => a.g (bitsOf (evalFE (env ++ row.map toIC) (compile a.e)))
 
+/-- **[D4]** The auto leaf: the plain atoms (natural leaf), then the tab atoms, in problem order;
+passes iff one of them passes. -/
+def autoOK [ExtTbl] (P : XProb) (Ts : List XTab) (env : List Interval64) : Bool :=
+  (List.range P.as.length).any (fun j => checkV P.as none (.leaf j .nat) env) ||
+    (List.range P.tabs.length).any (fun t => tabOK P Ts t env)
+
+/-- **[D4]** A problem with the auto flag has no atom of `ord ≥ 2` (else the problem is invalid). -/
+def XProb.autoValid (P : XProb) : Bool := !P.auto || P.as.all (·.ord < 2)
+
 /-- The format-5 checker (specification). -/
 def checkX [ExtTbl] (P : XProb) (Ts : List XTab) : XCert → List Interval64 → Bool
   | .plain v, env => checkV P.as none v env
@@ -123,6 +137,7 @@ def checkX [ExtTbl] (P : XProb) (Ts : List XTab) : XCert → List Interval64 →
       checkX P Ts r (env.set i ⟨toFlC m, (env.getD i (toIC zeroK)).hi⟩)
   | .tab t, env => tabOK P Ts t env
   | .fam f r, env => famOK P f r env
+  | .auto, env => autoOK P Ts env
   | .bad, _ => false
 
 /-! ### Decoding (§3.1) -/
@@ -212,7 +227,8 @@ partial def decX (P : XProb) (Ts : List XTab) (ws : Array SrW) (s : ByteArray) (
   else
     let b1 := bitAtC s (pos + 1)
     let b2 := bitAtC s (pos + 2)
-    if !b1 || !b2 then
+    if P.auto && b1 && !b2 then (.auto, pos + 3)
+    else if !b1 || !b2 then
       let j := readBits s (pos + 3) wk
       let p := pos + 3 + wk
       if !b1 then (.plain (.leaf j (if b2 then cenOf env.toList else .nat)), p)
@@ -257,7 +273,7 @@ def decodeX (P : XProb) (Ts : List XTab) (l0 : Nat) (hex : String) (env : List I
 decoded tree. -/
 def checkGridX [ExtTbl] (P : XProb) (Ts : List XTab) (l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
-  Ts.all XTab.ok && env.length == P.d && checkX P Ts (decodeX P Ts l0 hex env) env
+  Ts.all XTab.ok && P.autoValid && env.length == P.d && checkX P Ts (decodeX P Ts l0 hex env) env
 
 /-! ### Data for the C checker -/
 
@@ -291,7 +307,7 @@ def xData (P : XProb) (Ts : List XTab) : Option XCData := do
   let mut cs : Array ByteArray := #[]
   let mut ks : Array FloatArray := #[]
   let mut mt := u32s ByteArray.empty [P.d, P.sr, P.tabs.length, Ts.length, P.fams.length,
-    (P.fams.map (·.as.length)).sum, ws.size]
+    (P.fams.map (·.as.length)).sum, ws.size, if P.auto then 1 else 0]
   let mut fl : Array Float := #[]
   for w in ws do
     match w with
@@ -363,7 +379,7 @@ def XData.build (P : XProb) (Ts : List XTab) : XData P Ts := ⟨_, rfl, _, rfl�
 not fit it). -/
 def checkGridXTImpl [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
-  if D.ok && env.length == P.d then
+  if D.ok && P.autoValid && env.length == P.d then
     match D.tp with
     | some ((cs, ks, os, ds, mt), xc, xk, xm, xf, Ls) =>
       if 0 < P.d && P.d ≤ gridMaxD && P.as.length ≤ gridMaxAtoms && l0 < 2 ^ 20 && P.sr ≤ 2 then
@@ -416,6 +432,7 @@ def atomBlockX (a : GAtom) (n : Nat) : Option String := do
 (docs/N6-draft.md §2); `none` if some expression has no tape. -/
 def problemTextX (P : XProb) (Ts : List XTab) (env : List Interval64) : Option String := do
   let mut s := s!"realfp-grid-problem 5\ndraft 1\nd {P.d}\n"
+  if P.auto then s := s ++ "auto 1\n"
   if P.sr == 1 then s := s ++ "splitrule widest\n"
   if P.sr == 2 then
     s := s ++ s!"splitrule weighted\nweights {P.d}\n"

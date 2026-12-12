@@ -22,7 +22,7 @@
    table with a NaN entry (not reachable) or an over-full cache falls back to the scan.
 
    xmeta (u32 little-endian):
-     d, sr, ntab, ntbl, nfam, nfa, nw
+     d, sr, ntab, ntbl, nfam, nfa, nw, auto                       ([D4] auto: the auto leaf flag)
      nw x (kind, g)                 weights (kind 0: c w, 1: sinmax g w)
      ntab x (o0..o6, table, g0, g1) tab atoms: output registers of w s0 Y0 X0 s1 Y1 X1
      ntbl x (n0, n1)
@@ -65,6 +65,7 @@ typedef struct {
   xfam_t fam[RFX_MAXFAM]; uint32_t nfam;
   xfa_t fa[RFX_MAXFA]; uint32_t nfa;
   uint32_t wt, wf;
+  uint32_t autoleaf;
 } xctx_t;
 
 /* splitVarX sr ws d l env */
@@ -356,6 +357,12 @@ static int walkX(const xctx_t *X, st_t *S, uint32_t l) {
     return ok;
   }
   int b1 = bit_at(S, S->pos + 1), b2 = bit_at(S, S->pos + 2);
+  if (X->autoleaf && b1 && !b2) {                          /* [D4] auto leaf (autoOK) */
+    S->pos += 3;
+    for (uint32_t j = 0; j < S->natoms; j++) { sel_atom(S, j); if (leaf_nat_ok(S)) return 1; }
+    for (uint32_t t = 0; t < X->ntab; t++) if (tab_leaf(X, S, t)) return 1;
+    return 0;
+  }
   if (!b1 || !b2) {
     S->pos += 3;
     uint32_t j = read_bits(S, S->wk);
@@ -437,15 +444,15 @@ LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
   if (*(const uint8_t *)&one != 1) return 0;
   /* the extra metadata */
   size_t mlen = lean_sarray_size(xmeta);
-  if (mlen % 4 != 0 || mlen < 28) return 0;
+  if (mlen % 4 != 0 || mlen < 32) return 0;
   const uint32_t *M = (const uint32_t *)lean_sarray_cptr(xmeta);
-  size_t nm = mlen / 4, mp = 7;
+  size_t nm = mlen / 4, mp = 8;
   const double *F = lean_float_array_cptr(xf);
   size_t nf = lean_sarray_size(xf), fp = 0;
   uint32_t d = M[0];
-  X.d = d; X.sr = M[1]; X.ntab = M[2]; X.ntbl = M[3]; X.nfam = M[4]; X.nfa = M[5]; X.nw = M[6];
+  X.d = d; X.sr = M[1]; X.ntab = M[2]; X.ntbl = M[3]; X.nfam = M[4]; X.nfa = M[5]; X.nw = M[6]; X.autoleaf = M[7];
   if (d == 0 || d > RFG_MAXD || X.sr > 2 || X.ntab > RFX_MAXTAB || X.ntbl > RFX_MAXTBL ||
-      X.nfam > RFX_MAXFAM || X.nfa > RFX_MAXFA || X.nw > d) return 0;
+      X.nfam > RFX_MAXFAM || X.nfa > RFX_MAXFA || X.nw > d || X.autoleaf > 1) return 0;
   if (lean_sarray_size(box) != 2 * (size_t)d || l0 >= (1u << 20)) return 0;
   if (lean_array_size(xcodes) != (size_t)X.ntab + X.nfa || lean_array_size(xks) != lean_array_size(xcodes) ||
       lean_array_size(Ls) != X.ntbl) return 0;

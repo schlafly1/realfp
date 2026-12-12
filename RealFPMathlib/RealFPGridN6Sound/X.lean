@@ -135,7 +135,23 @@ theorem checkX_sound (P : XProb) (Ts : List XTab)
   | fam f r =>
     intro env xs hw hxs h
     exact Or.inr (Or.inr (famOK_sound hw hxs h))
+  | auto =>
+    intro env xs hw hxs h
+    simp only [checkX, autoOK, Bool.or_eq_true, List.any_eq_true] at h
+    rcases h with ⟨j, -, hj⟩ | ⟨t, -, ht⟩
+    · obtain ⟨j', a, hj', -, hh⟩ := checkV_sound P.as (.leaf j .nat) none env xs hw hxs hj
+      exact Or.inl (anyHolds_of_mem hj' hh)
+    · exact Or.inr (Or.inl (tabOK_sound hT hw hxs ht))
   | bad => intro env xs _ _ h; simp [checkX] at h
+
+/-- **[D4]** The auto leaf: an accepted auto leaf means some plain atom's natural leaf or some tab
+leaf passes (so the existing leaf soundness applies). -/
+theorem autoOK_cases [ExtTbl] {P : XProb} {Ts : List XTab} {env : List Interval64}
+    (h : autoOK P Ts env = true) :
+    (∃ j < P.as.length, checkV P.as none (.leaf j .nat) env = true) ∨
+      ∃ t < P.tabs.length, tabOK P Ts t env = true := by
+  simp only [autoOK, Bool.or_eq_true, List.any_eq_true, List.mem_range] at h
+  exact h
 
 /-- A valid table has a valid header. -/
 theorem XTab.ok_hdr {T : XTab} (h : T.ok = true) : T.hdr.ok = true := by
@@ -149,7 +165,7 @@ theorem proveXSpec (P : XProb) (Ts : List XTab) (hT : ∀ T ∈ Ts, TabCert T.qs
     (h : checkGridX P Ts l0 hex ((boxes bs).map toIC) = true)
     (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : XHolds P Ts xs := by
   simp only [checkGridX, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨hok, -⟩, hc⟩ := h
+  obtain ⟨⟨⟨hok, -⟩, -⟩, hc⟩ := h
   refine checkX_sound P Ts (fun T hTm => ⟨?_, hT T hTm⟩) _ _ xs (boxes_wf bs)
     (RealFP.boxes_mem hxs) hc
   have := hok T hTm

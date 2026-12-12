@@ -69,4 +69,10 @@ def okSample (s : List Nat × List Nat × List (List Nat) × List Nat) : Bool :=
 
 theorem samples_ok : samples.length = 14 ∧ samples.all okSample = true := by native_decide
 
+/-- **[D4]** The auto problem is valid (no `ord ≥ 2` atom), and its text is the default text with
+the line `auto 1` after the `d` line. -/
+theorem auto_ok : (n6Prob {} true).autoValid = true ∧
+    (problemText6 {} (auto := true)).map (·.replace "\nauto 1\n" "\n") = problemText6 {} ∧
+    (problemText6 {}).map (fun s => (s.splitOn "auto 1").length) = some 1 := by native_decide
+
 end RealFP.N6.P6
