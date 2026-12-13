@@ -1,0 +1,1350 @@
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 668.032139 ms, tapes 0.001577 ms
+ROW 0 PASS cells 1200 vacuous 0 541.293088 ms
+ROW 1 PASS cells 1200 vacuous 0 525.659345 ms
+ROW 2 PASS cells 1200 vacuous 0 533.520808 ms
+ROW 3 PASS cells 1200 vacuous 0 524.735746 ms
+ROW 4 PASS cells 1200 vacuous 0 536.491529 ms
+ROW 5 PASS cells 1200 vacuous 0 526.690596 ms
+ROW 6 PASS cells 1200 vacuous 0 534.070138 ms
+ROW 7 PASS cells 1200 vacuous 0 519.251203 ms
+ROW 8 PASS cells 1200 vacuous 0 513.759685 ms
+ROW 9 PASS cells 1200 vacuous 0 552.751295 ms
+ROW 10 PASS cells 1200 vacuous 0 520.028684 ms
+ROW 11 PASS cells 1200 vacuous 0 524.483016 ms
+ROW 12 PASS cells 1200 vacuous 0 518.976869 ms
+ROW 13 PASS cells 1200 vacuous 0 522.729097 ms
+ROW 14 PASS cells 1200 vacuous 0 514.487576 ms
+ROW 15 PASS cells 1200 vacuous 0 513.476927 ms
+ROW 16 PASS cells 1200 vacuous 0 519.825222 ms
+ROW 17 PASS cells 1200 vacuous 0 524.924242 ms
+ROW 18 PASS cells 1200 vacuous 0 514.371653 ms
+ROW 19 PASS cells 1200 vacuous 0 529.892604 ms
+ROW 20 PASS cells 1200 vacuous 0 617.202603 ms
+ROW 21 PASS cells 1200 vacuous 0 541.605105 ms
+ROW 22 PASS cells 1200 vacuous 0 547.085067 ms
+ROW 23 PASS cells 1200 vacuous 0 546.213398 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13223.786009
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 548.526104 ms, tapes 0.002527 ms
+ROW 24 PASS cells 1200 vacuous 0 530.237396 ms
+ROW 25 PASS cells 1200 vacuous 0 502.326747 ms
+ROW 26 PASS cells 1200 vacuous 0 493.699835 ms
+ROW 27 PASS cells 1200 vacuous 0 501.290416 ms
+ROW 28 PASS cells 1200 vacuous 0 516.432575 ms
+ROW 29 PASS cells 1200 vacuous 0 505.678773 ms
+ROW 30 PASS cells 1200 vacuous 0 521.640405 ms
+ROW 31 PASS cells 1200 vacuous 0 521.796471 ms
+ROW 32 PASS cells 1200 vacuous 0 499.720522 ms
+ROW 33 PASS cells 1200 vacuous 0 502.865792 ms
+ROW 34 PASS cells 1200 vacuous 0 496.245396 ms
+ROW 35 PASS cells 1200 vacuous 0 494.016065 ms
+ROW 36 PASS cells 1200 vacuous 0 509.385109 ms
+ROW 37 PASS cells 1200 vacuous 0 503.174583 ms
+ROW 38 PASS cells 1200 vacuous 0 528.173799 ms
+ROW 39 PASS cells 1200 vacuous 0 517.818859 ms
+ROW 40 PASS cells 1200 vacuous 0 539.939021 ms
+ROW 41 PASS cells 1200 vacuous 0 509.391217 ms
+ROW 42 PASS cells 1200 vacuous 0 511.056808 ms
+ROW 43 PASS cells 1200 vacuous 0 495.809981 ms
+ROW 44 PASS cells 1200 vacuous 0 601.673950 ms
+ROW 45 PASS cells 1200 vacuous 0 501.241244 ms
+ROW 46 PASS cells 1200 vacuous 0 515.599116 ms
+ROW 47 PASS cells 1200 vacuous 0 504.925807 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12746.764241
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 660.237917 ms, tapes 0.001534 ms
+ROW 48 PASS cells 1200 vacuous 0 600.358565 ms
+ROW 49 PASS cells 1200 vacuous 0 518.005079 ms
+ROW 50 PASS cells 1200 vacuous 0 630.618867 ms
+ROW 51 PASS cells 1200 vacuous 0 520.686421 ms
+ROW 52 PASS cells 1200 vacuous 0 515.932556 ms
+ROW 53 PASS cells 1200 vacuous 0 505.236034 ms
+ROW 54 PASS cells 1200 vacuous 0 511.861837 ms
+ROW 55 PASS cells 1200 vacuous 0 543.794245 ms
+ROW 56 PASS cells 1200 vacuous 0 583.745960 ms
+ROW 57 PASS cells 1200 vacuous 0 495.264736 ms
+ROW 58 PASS cells 1200 vacuous 0 496.383360 ms
+ROW 59 PASS cells 1200 vacuous 0 494.958747 ms
+ROW 60 PASS cells 1200 vacuous 0 498.993008 ms
+ROW 61 PASS cells 1200 vacuous 0 578.461112 ms
+ROW 62 PASS cells 1200 vacuous 0 513.293861 ms
+ROW 63 PASS cells 1200 vacuous 0 500.581019 ms
+ROW 64 PASS cells 1200 vacuous 0 563.900849 ms
+ROW 65 PASS cells 1200 vacuous 0 502.291877 ms
+ROW 66 PASS cells 1200 vacuous 0 576.613897 ms
+ROW 67 PASS cells 1200 vacuous 0 502.776052 ms
+ROW 68 PASS cells 1200 vacuous 0 578.731008 ms
+ROW 69 PASS cells 1200 vacuous 0 538.164584 ms
+ROW 70 PASS cells 1200 vacuous 0 511.952697 ms
+ROW 71 PASS cells 1200 vacuous 0 602.502721 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13325.658940
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 581.542366 ms, tapes 0.001164 ms
+ROW 72 PASS cells 1200 vacuous 0 518.076606 ms
+ROW 73 PASS cells 1200 vacuous 0 504.455396 ms
+ROW 74 PASS cells 1200 vacuous 0 503.337587 ms
+ROW 75 PASS cells 1200 vacuous 0 501.053116 ms
+ROW 76 PASS cells 1200 vacuous 0 513.294811 ms
+ROW 77 PASS cells 1200 vacuous 0 511.331938 ms
+ROW 78 PASS cells 1200 vacuous 0 533.306915 ms
+ROW 79 PASS cells 1200 vacuous 0 503.879461 ms
+ROW 80 PASS cells 1200 vacuous 0 529.763955 ms
+ROW 81 PASS cells 1200 vacuous 0 504.146902 ms
+ROW 82 PASS cells 1200 vacuous 0 504.307353 ms
+ROW 83 PASS cells 1200 vacuous 0 523.891256 ms
+ROW 84 PASS cells 1200 vacuous 0 510.708563 ms
+ROW 85 PASS cells 1200 vacuous 0 507.665164 ms
+ROW 86 PASS cells 1200 vacuous 0 514.844746 ms
+ROW 87 PASS cells 1200 vacuous 0 523.651364 ms
+ROW 88 PASS cells 1200 vacuous 0 523.690760 ms
+ROW 89 PASS cells 1200 vacuous 0 519.002592 ms
+ROW 90 PASS cells 1200 vacuous 0 501.827620 ms
+ROW 91 PASS cells 1200 vacuous 0 499.587246 ms
+ROW 92 PASS cells 1200 vacuous 0 513.631581 ms
+ROW 93 PASS cells 1200 vacuous 0 551.256515 ms
+ROW 94 PASS cells 1200 vacuous 0 520.097409 ms
+ROW 95 PASS cells 1200 vacuous 0 506.247305 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12785.484273
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 553.229964 ms, tapes 0.001278 ms
+ROW 96 PASS cells 1200 vacuous 0 505.502433 ms
+ROW 97 PASS cells 1200 vacuous 0 505.050008 ms
+ROW 98 PASS cells 1200 vacuous 0 495.718150 ms
+ROW 99 PASS cells 1200 vacuous 0 498.382338 ms
+ROW 100 PASS cells 1200 vacuous 0 501.908253 ms
+ROW 101 PASS cells 1200 vacuous 0 501.275606 ms
+ROW 102 PASS cells 1200 vacuous 0 530.648947 ms
+ROW 103 PASS cells 1200 vacuous 0 507.689500 ms
+ROW 104 PASS cells 1200 vacuous 0 500.004902 ms
+ROW 105 PASS cells 1200 vacuous 0 515.656858 ms
+ROW 106 PASS cells 1200 vacuous 0 501.380630 ms
+ROW 107 PASS cells 1200 vacuous 0 502.896097 ms
+ROW 108 PASS cells 1200 vacuous 0 510.604163 ms
+ROW 109 PASS cells 1200 vacuous 0 501.098405 ms
+ROW 110 PASS cells 1200 vacuous 0 507.348809 ms
+ROW 111 PASS cells 1200 vacuous 0 502.788359 ms
+ROW 112 PASS cells 1200 vacuous 0 512.965644 ms
+ROW 113 PASS cells 1200 vacuous 0 510.322942 ms
+ROW 114 PASS cells 1200 vacuous 0 525.633525 ms
+ROW 115 PASS cells 1200 vacuous 0 497.668890 ms
+ROW 116 PASS cells 1200 vacuous 0 504.754532 ms
+ROW 117 PASS cells 1200 vacuous 0 501.040508 ms
+ROW 118 PASS cells 1200 vacuous 0 518.401511 ms
+ROW 119 PASS cells 1200 vacuous 0 494.016603 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12603.764895
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 614.466548 ms, tapes 0.000871 ms
+ROW 120 PASS cells 1200 vacuous 0 504.901064 ms
+ROW 121 PASS cells 1200 vacuous 0 499.611479 ms
+ROW 122 PASS cells 1200 vacuous 0 495.421817 ms
+ROW 123 PASS cells 1200 vacuous 0 548.534483 ms
+ROW 124 PASS cells 1200 vacuous 0 529.595197 ms
+ROW 125 PASS cells 1200 vacuous 0 543.953324 ms
+ROW 126 PASS cells 1200 vacuous 0 519.605166 ms
+ROW 127 PASS cells 1200 vacuous 0 504.236435 ms
+ROW 128 PASS cells 1200 vacuous 0 508.265580 ms
+ROW 129 PASS cells 1200 vacuous 0 541.072809 ms
+ROW 130 PASS cells 1200 vacuous 0 505.711732 ms
+ROW 131 PASS cells 1200 vacuous 0 637.503278 ms
+ROW 132 PASS cells 1200 vacuous 0 551.787962 ms
+ROW 133 PASS cells 1200 vacuous 0 504.416585 ms
+ROW 134 PASS cells 1200 vacuous 0 501.312346 ms
+ROW 135 PASS cells 1200 vacuous 0 599.572296 ms
+ROW 136 PASS cells 1200 vacuous 0 510.538596 ms
+ROW 137 PASS cells 1200 vacuous 0 496.752146 ms
+ROW 138 PASS cells 1200 vacuous 0 495.690431 ms
+ROW 139 PASS cells 1200 vacuous 0 501.274954 ms
+ROW 140 PASS cells 1200 vacuous 0 523.603905 ms
+ROW 141 PASS cells 1200 vacuous 0 514.548609 ms
+ROW 142 PASS cells 1200 vacuous 0 523.758498 ms
+ROW 143 PASS cells 1200 vacuous 0 522.463420 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13015.898011
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 581.328048 ms, tapes 0.001761 ms
+ROW 144 PASS cells 1200 vacuous 0 537.407327 ms
+ROW 145 PASS cells 1200 vacuous 0 506.893523 ms
+ROW 146 PASS cells 1200 vacuous 0 530.603667 ms
+ROW 147 PASS cells 1200 vacuous 0 554.075106 ms
+ROW 148 PASS cells 1200 vacuous 0 504.783045 ms
+ROW 149 PASS cells 1200 vacuous 0 530.407158 ms
+ROW 150 PASS cells 1200 vacuous 0 524.001901 ms
+ROW 151 PASS cells 1200 vacuous 0 519.567463 ms
+ROW 152 PASS cells 1200 vacuous 0 510.607520 ms
+ROW 153 PASS cells 1200 vacuous 0 507.414093 ms
+ROW 154 PASS cells 1200 vacuous 0 507.150873 ms
+ROW 155 PASS cells 1200 vacuous 0 524.095512 ms
+ROW 156 PASS cells 1200 vacuous 0 497.735587 ms
+ROW 157 PASS cells 1200 vacuous 0 509.180295 ms
+ROW 158 PASS cells 1200 vacuous 0 522.166359 ms
+ROW 159 PASS cells 1200 vacuous 0 528.857090 ms
+ROW 160 PASS cells 1200 vacuous 0 503.327727 ms
+ROW 161 PASS cells 1200 vacuous 0 512.752958 ms
+ROW 162 PASS cells 1200 vacuous 0 507.786752 ms
+ROW 163 PASS cells 1200 vacuous 0 498.396094 ms
+ROW 164 PASS cells 1200 vacuous 0 512.572064 ms
+ROW 165 PASS cells 1200 vacuous 0 559.205535 ms
+ROW 166 PASS cells 1200 vacuous 0 522.099777 ms
+ROW 167 PASS cells 1200 vacuous 0 501.712868 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12869.525022
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 591.554859 ms, tapes 0.001289 ms
+ROW 168 PASS cells 1200 vacuous 0 511.039933 ms
+ROW 169 PASS cells 1200 vacuous 0 500.206325 ms
+ROW 170 PASS cells 1200 vacuous 0 497.908283 ms
+ROW 171 PASS cells 1200 vacuous 0 504.244246 ms
+ROW 172 PASS cells 1200 vacuous 0 518.543755 ms
+ROW 173 PASS cells 1200 vacuous 0 533.197799 ms
+ROW 174 PASS cells 1200 vacuous 0 509.039365 ms
+ROW 175 PASS cells 1200 vacuous 0 573.024254 ms
+ROW 176 PASS cells 1200 vacuous 0 537.798914 ms
+ROW 177 PASS cells 1200 vacuous 0 504.354714 ms
+ROW 178 PASS cells 1200 vacuous 0 508.707416 ms
+ROW 179 PASS cells 1200 vacuous 0 513.845380 ms
+ROW 180 PASS cells 1200 vacuous 0 529.862553 ms
+ROW 181 PASS cells 1200 vacuous 0 534.133822 ms
+ROW 182 PASS cells 1200 vacuous 0 542.886970 ms
+ROW 183 PASS cells 1200 vacuous 0 571.461003 ms
+ROW 184 PASS cells 1200 vacuous 0 503.030814 ms
+ROW 185 PASS cells 1200 vacuous 0 501.587645 ms
+ROW 186 PASS cells 1200 vacuous 0 497.330841 ms
+ROW 187 PASS cells 1200 vacuous 0 499.771303 ms
+ROW 188 PASS cells 1200 vacuous 0 500.583194 ms
+ROW 189 PASS cells 1200 vacuous 0 496.667257 ms
+ROW 190 PASS cells 1200 vacuous 0 497.957517 ms
+ROW 191 PASS cells 1200 vacuous 0 505.253094 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12839.728519
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 631.912522 ms, tapes 0.001663 ms
+ROW 192 PASS cells 1200 vacuous 0 517.801554 ms
+ROW 193 PASS cells 1200 vacuous 0 502.819363 ms
+ROW 194 PASS cells 1200 vacuous 0 494.340978 ms
+ROW 195 PASS cells 1200 vacuous 0 538.670238 ms
+ROW 196 PASS cells 1200 vacuous 0 571.356850 ms
+ROW 197 PASS cells 1200 vacuous 0 501.870167 ms
+ROW 198 PASS cells 1200 vacuous 0 496.359353 ms
+ROW 199 PASS cells 1200 vacuous 0 512.742890 ms
+ROW 200 PASS cells 1200 vacuous 0 544.318265 ms
+ROW 201 PASS cells 1200 vacuous 0 491.966319 ms
+ROW 202 PASS cells 1200 vacuous 0 491.062911 ms
+ROW 203 PASS cells 1200 vacuous 0 516.232423 ms
+ROW 204 PASS cells 1200 vacuous 0 504.554173 ms
+ROW 205 PASS cells 1200 vacuous 0 496.933936 ms
+ROW 206 PASS cells 1200 vacuous 0 499.538374 ms
+ROW 207 PASS cells 1200 vacuous 0 503.140871 ms
+ROW 208 PASS cells 1200 vacuous 0 518.289966 ms
+ROW 209 PASS cells 1200 vacuous 0 502.982556 ms
+ROW 210 PASS cells 1200 vacuous 0 537.236852 ms
+ROW 211 PASS cells 1200 vacuous 0 497.078517 ms
+ROW 212 PASS cells 1200 vacuous 0 497.438226 ms
+ROW 213 PASS cells 1200 vacuous 0 514.750351 ms
+ROW 214 PASS cells 1200 vacuous 0 518.324078 ms
+ROW 215 PASS cells 1200 vacuous 0 576.913606 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12806.822381
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 568.999255 ms, tapes 0.001381 ms
+ROW 216 PASS cells 1200 vacuous 0 504.632854 ms
+ROW 217 PASS cells 1200 vacuous 0 505.397354 ms
+ROW 218 PASS cells 1200 vacuous 0 514.603964 ms
+ROW 219 PASS cells 1200 vacuous 0 508.463609 ms
+ROW 220 PASS cells 1200 vacuous 0 527.096906 ms
+ROW 221 PASS cells 1200 vacuous 0 502.266500 ms
+ROW 222 PASS cells 1200 vacuous 0 526.745336 ms
+ROW 223 PASS cells 1200 vacuous 0 498.205877 ms
+ROW 224 PASS cells 1200 vacuous 0 515.993795 ms
+ROW 225 PASS cells 1200 vacuous 0 506.656925 ms
+ROW 226 PASS cells 1200 vacuous 0 527.703674 ms
+ROW 227 PASS cells 1200 vacuous 0 513.720577 ms
+ROW 228 PASS cells 1200 vacuous 0 515.901234 ms
+ROW 229 PASS cells 1200 vacuous 0 512.362039 ms
+ROW 230 PASS cells 1200 vacuous 0 567.546132 ms
+ROW 231 PASS cells 1200 vacuous 0 509.618939 ms
+ROW 232 PASS cells 1200 vacuous 0 504.351951 ms
+ROW 233 PASS cells 1200 vacuous 0 548.180355 ms
+ROW 234 PASS cells 1200 vacuous 0 501.721137 ms
+ROW 235 PASS cells 1200 vacuous 0 506.268936 ms
+ROW 236 PASS cells 1200 vacuous 0 508.379712 ms
+ROW 237 PASS cells 1200 vacuous 0 503.324823 ms
+ROW 238 PASS cells 1200 vacuous 0 523.085348 ms
+ROW 239 PASS cells 1200 vacuous 0 512.450362 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12822.244171
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 591.070838 ms, tapes 0.001210 ms
+ROW 240 PASS cells 1200 vacuous 0 534.319118 ms
+ROW 241 PASS cells 1200 vacuous 0 499.702281 ms
+ROW 242 PASS cells 1200 vacuous 0 498.005202 ms
+ROW 243 PASS cells 1200 vacuous 0 504.158269 ms
+ROW 244 PASS cells 1200 vacuous 0 544.014031 ms
+ROW 245 PASS cells 1200 vacuous 0 514.186828 ms
+ROW 246 PASS cells 1200 vacuous 0 513.684792 ms
+ROW 247 PASS cells 1200 vacuous 0 510.386523 ms
+ROW 248 PASS cells 1200 vacuous 0 502.799117 ms
+ROW 249 PASS cells 1200 vacuous 0 497.450822 ms
+ROW 250 PASS cells 1200 vacuous 0 493.071626 ms
+ROW 251 PASS cells 1200 vacuous 0 514.516082 ms
+ROW 252 PASS cells 1200 vacuous 0 498.042504 ms
+ROW 253 PASS cells 1200 vacuous 0 510.351367 ms
+ROW 254 PASS cells 1200 vacuous 0 498.461982 ms
+ROW 255 PASS cells 1200 vacuous 0 514.287317 ms
+ROW 256 PASS cells 1200 vacuous 0 502.220638 ms
+ROW 257 PASS cells 1200 vacuous 0 512.888455 ms
+ROW 258 PASS cells 1200 vacuous 0 500.656286 ms
+ROW 259 PASS cells 1200 vacuous 0 499.559522 ms
+ROW 260 PASS cells 1200 vacuous 0 501.859169 ms
+ROW 261 PASS cells 1200 vacuous 0 531.639841 ms
+ROW 262 PASS cells 1200 vacuous 0 505.513151 ms
+ROW 263 PASS cells 1200 vacuous 0 515.319193 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12668.467268
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 568.602400 ms, tapes 0.002529 ms
+ROW 264 PASS cells 1200 vacuous 0 502.434502 ms
+ROW 265 PASS cells 1200 vacuous 0 513.439388 ms
+ROW 266 PASS cells 1200 vacuous 0 504.565137 ms
+ROW 267 PASS cells 1200 vacuous 0 534.395422 ms
+ROW 268 PASS cells 1200 vacuous 0 513.443377 ms
+ROW 269 PASS cells 1200 vacuous 0 508.411344 ms
+ROW 270 PASS cells 1200 vacuous 0 524.338415 ms
+ROW 271 PASS cells 1200 vacuous 0 525.355559 ms
+ROW 272 PASS cells 1200 vacuous 0 516.293459 ms
+ROW 273 PASS cells 1200 vacuous 0 501.305807 ms
+ROW 274 PASS cells 1200 vacuous 0 499.710393 ms
+ROW 275 PASS cells 1200 vacuous 0 508.617883 ms
+ROW 276 PASS cells 1200 vacuous 0 516.620230 ms
+ROW 277 PASS cells 1200 vacuous 0 494.189912 ms
+ROW 278 PASS cells 1200 vacuous 0 495.068418 ms
+ROW 279 PASS cells 1200 vacuous 0 517.255468 ms
+ROW 280 PASS cells 1200 vacuous 0 508.953702 ms
+ROW 281 PASS cells 1200 vacuous 0 514.512625 ms
+ROW 282 PASS cells 1200 vacuous 0 505.302973 ms
+ROW 283 PASS cells 1200 vacuous 0 504.632906 ms
+ROW 284 PASS cells 1200 vacuous 0 506.809123 ms
+ROW 285 PASS cells 1200 vacuous 0 514.890792 ms
+ROW 286 PASS cells 1200 vacuous 0 502.097766 ms
+ROW 287 PASS cells 1200 vacuous 0 515.169782 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12685.488144
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 578.103956 ms, tapes 0.001551 ms
+ROW 288 PASS cells 1200 vacuous 0 496.695637 ms
+ROW 289 PASS cells 1200 vacuous 0 498.896072 ms
+ROW 290 PASS cells 1200 vacuous 0 509.223915 ms
+ROW 291 PASS cells 1200 vacuous 0 502.748895 ms
+ROW 292 PASS cells 1200 vacuous 0 517.279533 ms
+ROW 293 PASS cells 1200 vacuous 0 512.566834 ms
+ROW 294 PASS cells 1200 vacuous 0 506.347954 ms
+ROW 295 PASS cells 1200 vacuous 0 655.478201 ms
+ROW 296 PASS cells 1200 vacuous 0 523.709896 ms
+ROW 297 PASS cells 1200 vacuous 0 502.441572 ms
+ROW 298 PASS cells 1200 vacuous 0 501.534329 ms
+ROW 299 PASS cells 1200 vacuous 0 526.218550 ms
+ROW 300 PASS cells 1200 vacuous 0 563.531893 ms
+ROW 301 PASS cells 1200 vacuous 0 538.029418 ms
+ROW 302 PASS cells 1200 vacuous 0 506.110111 ms
+ROW 303 PASS cells 1200 vacuous 0 519.481248 ms
+ROW 304 PASS cells 1200 vacuous 0 504.235450 ms
+ROW 305 PASS cells 1200 vacuous 0 495.249745 ms
+ROW 306 PASS cells 1200 vacuous 0 533.401711 ms
+ROW 307 PASS cells 1200 vacuous 0 601.996082 ms
+ROW 308 PASS cells 1200 vacuous 0 518.024878 ms
+ROW 309 PASS cells 1200 vacuous 0 526.979299 ms
+ROW 310 PASS cells 1200 vacuous 0 523.433990 ms
+ROW 311 PASS cells 1200 vacuous 0 528.539360 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13049.303933
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 602.791409 ms, tapes 0.001427 ms
+ROW 312 PASS cells 1200 vacuous 0 503.257534 ms
+ROW 313 PASS cells 1200 vacuous 0 507.072867 ms
+ROW 314 PASS cells 1200 vacuous 0 515.433153 ms
+ROW 315 PASS cells 1200 vacuous 0 506.567479 ms
+ROW 316 PASS cells 1200 vacuous 0 509.085906 ms
+ROW 317 PASS cells 1200 vacuous 0 532.257695 ms
+ROW 318 PASS cells 1200 vacuous 0 649.222535 ms
+ROW 319 PASS cells 1200 vacuous 0 620.828009 ms
+ROW 320 PASS cells 1200 vacuous 0 530.128376 ms
+ROW 321 PASS cells 1200 vacuous 0 520.090044 ms
+ROW 322 PASS cells 1200 vacuous 0 540.691172 ms
+ROW 323 PASS cells 1200 vacuous 0 498.975889 ms
+ROW 324 PASS cells 1200 vacuous 0 504.724477 ms
+ROW 325 PASS cells 1200 vacuous 0 523.766145 ms
+ROW 326 PASS cells 1200 vacuous 0 573.804655 ms
+ROW 327 PASS cells 1200 vacuous 0 616.103557 ms
+ROW 328 PASS cells 1200 vacuous 0 533.363564 ms
+ROW 329 PASS cells 1200 vacuous 0 542.357742 ms
+ROW 330 PASS cells 1200 vacuous 0 513.547571 ms
+ROW 331 PASS cells 1200 vacuous 0 512.832024 ms
+ROW 332 PASS cells 1200 vacuous 0 503.024754 ms
+ROW 333 PASS cells 1200 vacuous 0 515.848977 ms
+ROW 334 PASS cells 1200 vacuous 0 511.693579 ms
+ROW 335 PASS cells 1200 vacuous 0 503.097383 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13230.342191
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 617.561720 ms, tapes 0.002005 ms
+ROW 336 PASS cells 1200 vacuous 0 505.932848 ms
+ROW 337 PASS cells 1200 vacuous 0 511.054180 ms
+ROW 338 PASS cells 1200 vacuous 0 491.900774 ms
+ROW 339 PASS cells 1200 vacuous 0 501.907953 ms
+ROW 340 PASS cells 1200 vacuous 0 507.249063 ms
+ROW 341 PASS cells 1200 vacuous 0 503.652040 ms
+ROW 342 PASS cells 1200 vacuous 0 523.086568 ms
+ROW 343 PASS cells 1200 vacuous 0 533.397820 ms
+ROW 344 PASS cells 1200 vacuous 0 495.695692 ms
+ROW 345 PASS cells 1200 vacuous 0 611.177903 ms
+ROW 346 PASS cells 1200 vacuous 0 494.742666 ms
+ROW 347 PASS cells 1200 vacuous 0 494.734090 ms
+ROW 348 PASS cells 1200 vacuous 0 497.049536 ms
+ROW 349 PASS cells 1200 vacuous 0 494.400753 ms
+ROW 350 PASS cells 1200 vacuous 0 501.289136 ms
+ROW 351 PASS cells 1200 vacuous 0 543.917877 ms
+ROW 352 PASS cells 1200 vacuous 0 528.055218 ms
+ROW 353 PASS cells 1200 vacuous 0 514.770351 ms
+ROW 354 PASS cells 1200 vacuous 0 496.223272 ms
+ROW 355 PASS cells 1200 vacuous 0 497.646794 ms
+ROW 356 PASS cells 1200 vacuous 0 491.099777 ms
+ROW 357 PASS cells 1200 vacuous 0 493.255582 ms
+ROW 358 PASS cells 1200 vacuous 0 494.598659 ms
+ROW 359 PASS cells 1200 vacuous 0 495.142144 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12666.984945
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 621.815606 ms, tapes 0.001640 ms
+ROW 360 PASS cells 1200 vacuous 0 493.702356 ms
+ROW 361 PASS cells 1200 vacuous 0 500.925609 ms
+ROW 362 PASS cells 1200 vacuous 0 499.951826 ms
+ROW 363 PASS cells 1200 vacuous 0 498.525076 ms
+ROW 364 PASS cells 1200 vacuous 0 498.737198 ms
+ROW 365 PASS cells 1200 vacuous 0 510.543193 ms
+ROW 366 PASS cells 1200 vacuous 0 527.178150 ms
+ROW 367 PASS cells 1200 vacuous 0 505.932456 ms
+ROW 368 PASS cells 1200 vacuous 0 508.418353 ms
+ROW 369 PASS cells 1200 vacuous 0 520.728865 ms
+ROW 370 PASS cells 1200 vacuous 0 512.171331 ms
+ROW 371 PASS cells 1200 vacuous 0 501.519221 ms
+ROW 372 PASS cells 1200 vacuous 0 533.449660 ms
+ROW 373 PASS cells 1200 vacuous 0 553.943094 ms
+ROW 374 PASS cells 1200 vacuous 0 651.879321 ms
+ROW 375 PASS cells 1200 vacuous 0 507.145820 ms
+ROW 376 PASS cells 1200 vacuous 0 505.868371 ms
+ROW 377 PASS cells 1200 vacuous 0 508.982538 ms
+ROW 378 PASS cells 1200 vacuous 0 510.600373 ms
+ROW 379 PASS cells 1200 vacuous 0 505.523385 ms
+ROW 380 PASS cells 1200 vacuous 0 500.716943 ms
+ROW 381 PASS cells 1200 vacuous 0 516.760022 ms
+ROW 382 PASS cells 1200 vacuous 0 566.736155 ms
+ROW 383 PASS cells 1200 vacuous 0 508.205322 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12884.082694
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 593.593712 ms, tapes 0.001612 ms
+ROW 384 PASS cells 1200 vacuous 0 510.706552 ms
+ROW 385 PASS cells 1200 vacuous 0 502.184867 ms
+ROW 386 PASS cells 1200 vacuous 0 502.205790 ms
+ROW 387 PASS cells 1200 vacuous 0 526.239159 ms
+ROW 388 PASS cells 1200 vacuous 0 517.131949 ms
+ROW 389 PASS cells 1200 vacuous 0 591.611543 ms
+ROW 390 PASS cells 1200 vacuous 0 557.959331 ms
+ROW 391 PASS cells 1200 vacuous 0 528.394550 ms
+ROW 392 PASS cells 1200 vacuous 0 540.321577 ms
+ROW 393 PASS cells 1200 vacuous 0 514.463914 ms
+ROW 394 PASS cells 1200 vacuous 0 505.566364 ms
+ROW 395 PASS cells 1200 vacuous 0 504.591158 ms
+ROW 396 PASS cells 1200 vacuous 0 506.509772 ms
+ROW 397 PASS cells 1200 vacuous 0 509.964370 ms
+ROW 398 PASS cells 1200 vacuous 0 560.813559 ms
+ROW 399 PASS cells 1200 vacuous 0 505.994332 ms
+ROW 400 PASS cells 1200 vacuous 0 515.462119 ms
+ROW 401 PASS cells 1200 vacuous 0 501.992777 ms
+ROW 402 PASS cells 1200 vacuous 0 505.368602 ms
+ROW 403 PASS cells 1200 vacuous 0 505.286515 ms
+ROW 404 PASS cells 1200 vacuous 0 507.552895 ms
+ROW 405 PASS cells 1200 vacuous 0 504.122876 ms
+ROW 406 PASS cells 1200 vacuous 0 513.807572 ms
+ROW 407 PASS cells 1200 vacuous 0 505.916593 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12873.758272
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 554.472755 ms, tapes 0.001209 ms
+ROW 408 PASS cells 1200 vacuous 0 526.524105 ms
+ROW 409 PASS cells 1200 vacuous 0 508.578015 ms
+ROW 410 PASS cells 1200 vacuous 0 502.532383 ms
+ROW 411 PASS cells 1200 vacuous 0 503.940794 ms
+ROW 412 PASS cells 1200 vacuous 0 507.969867 ms
+ROW 413 PASS cells 1200 vacuous 0 496.816851 ms
+ROW 414 PASS cells 1200 vacuous 0 500.117495 ms
+ROW 415 PASS cells 1200 vacuous 0 495.838041 ms
+ROW 416 PASS cells 1200 vacuous 0 508.291746 ms
+ROW 417 PASS cells 1200 vacuous 0 495.625366 ms
+ROW 418 PASS cells 1200 vacuous 0 512.584380 ms
+ROW 419 PASS cells 1200 vacuous 0 494.871406 ms
+ROW 420 PASS cells 1200 vacuous 0 526.304489 ms
+ROW 421 PASS cells 1200 vacuous 0 503.935119 ms
+ROW 422 PASS cells 1200 vacuous 0 498.277382 ms
+ROW 423 PASS cells 1200 vacuous 0 501.966796 ms
+ROW 424 PASS cells 1200 vacuous 0 630.502731 ms
+ROW 425 PASS cells 1200 vacuous 0 520.066516 ms
+ROW 426 PASS cells 1200 vacuous 0 511.484136 ms
+ROW 427 PASS cells 1200 vacuous 0 519.895274 ms
+ROW 428 PASS cells 1200 vacuous 0 496.035554 ms
+ROW 429 PASS cells 1200 vacuous 0 519.995071 ms
+ROW 430 PASS cells 1200 vacuous 0 518.584376 ms
+ROW 431 PASS cells 1200 vacuous 0 506.286898 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12745.452603
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 621.781741 ms, tapes 0.001784 ms
+ROW 432 PASS cells 1200 vacuous 0 503.733980 ms
+ROW 433 PASS cells 1200 vacuous 0 505.231547 ms
+ROW 434 PASS cells 1200 vacuous 0 491.131727 ms
+ROW 435 PASS cells 1200 vacuous 0 505.923937 ms
+ROW 436 PASS cells 1200 vacuous 0 512.903272 ms
+ROW 437 PASS cells 1200 vacuous 0 520.263506 ms
+ROW 438 PASS cells 1200 vacuous 0 505.950178 ms
+ROW 439 PASS cells 1200 vacuous 0 498.770460 ms
+ROW 440 PASS cells 1200 vacuous 0 510.028819 ms
+ROW 441 PASS cells 1200 vacuous 0 542.910526 ms
+ROW 442 PASS cells 1200 vacuous 0 523.181376 ms
+ROW 443 PASS cells 1200 vacuous 0 543.753942 ms
+ROW 444 PASS cells 1200 vacuous 0 531.608380 ms
+ROW 445 PASS cells 1200 vacuous 0 526.741617 ms
+ROW 446 PASS cells 1200 vacuous 0 504.108430 ms
+ROW 447 PASS cells 1200 vacuous 0 495.339815 ms
+ROW 448 PASS cells 1200 vacuous 0 508.324686 ms
+ROW 449 PASS cells 1200 vacuous 0 507.522209 ms
+ROW 450 PASS cells 1200 vacuous 0 525.793711 ms
+ROW 451 PASS cells 1200 vacuous 0 517.001482 ms
+ROW 452 PASS cells 1200 vacuous 0 493.766744 ms
+ROW 453 PASS cells 1200 vacuous 0 496.887412 ms
+ROW 454 PASS cells 1200 vacuous 0 548.145364 ms
+ROW 455 PASS cells 1200 vacuous 0 499.494987 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12753.041807
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 604.841360 ms, tapes 0.001273 ms
+ROW 456 PASS cells 1200 vacuous 0 500.680994 ms
+ROW 457 PASS cells 1200 vacuous 0 492.468990 ms
+ROW 458 PASS cells 1200 vacuous 0 492.224665 ms
+ROW 459 PASS cells 1200 vacuous 0 522.504744 ms
+ROW 460 PASS cells 1200 vacuous 0 505.967792 ms
+ROW 461 PASS cells 1200 vacuous 0 505.635361 ms
+ROW 462 PASS cells 1200 vacuous 0 516.544157 ms
+ROW 463 PASS cells 1200 vacuous 0 508.892671 ms
+ROW 464 PASS cells 1200 vacuous 0 588.926769 ms
+ROW 465 PASS cells 1200 vacuous 0 608.738771 ms
+ROW 466 PASS cells 1200 vacuous 0 499.796629 ms
+ROW 467 PASS cells 1200 vacuous 0 503.428224 ms
+ROW 468 PASS cells 1200 vacuous 0 506.913189 ms
+ROW 469 PASS cells 1200 vacuous 0 503.684580 ms
+ROW 470 PASS cells 1200 vacuous 0 507.399902 ms
+ROW 471 PASS cells 1200 vacuous 0 501.474786 ms
+ROW 472 PASS cells 1200 vacuous 0 537.928462 ms
+ROW 473 PASS cells 1200 vacuous 0 515.288520 ms
+ROW 474 PASS cells 1200 vacuous 0 503.075135 ms
+ROW 475 PASS cells 1200 vacuous 0 514.345316 ms
+ROW 476 PASS cells 1200 vacuous 0 493.828651 ms
+ROW 477 PASS cells 1200 vacuous 0 553.004775 ms
+ROW 478 PASS cells 1200 vacuous 0 553.633961 ms
+ROW 479 PASS cells 1200 vacuous 0 525.587744 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12902.949646
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 607.338809 ms, tapes 0.001430 ms
+ROW 480 PASS cells 1200 vacuous 0 499.313724 ms
+ROW 481 PASS cells 1200 vacuous 0 494.238524 ms
+ROW 482 PASS cells 1200 vacuous 0 490.956852 ms
+ROW 483 PASS cells 1200 vacuous 0 500.030029 ms
+ROW 484 PASS cells 1200 vacuous 0 508.835836 ms
+ROW 485 PASS cells 1200 vacuous 0 509.714614 ms
+ROW 486 PASS cells 1200 vacuous 0 533.063139 ms
+ROW 487 PASS cells 1200 vacuous 0 508.641991 ms
+ROW 488 PASS cells 1200 vacuous 0 525.004859 ms
+ROW 489 PASS cells 1200 vacuous 0 532.645839 ms
+ROW 490 PASS cells 1200 vacuous 0 512.245506 ms
+ROW 491 PASS cells 1200 vacuous 0 492.286700 ms
+ROW 492 PASS cells 1200 vacuous 0 506.882498 ms
+ROW 493 PASS cells 1200 vacuous 0 529.757345 ms
+ROW 494 PASS cells 1200 vacuous 0 502.362909 ms
+ROW 495 PASS cells 1200 vacuous 0 532.937430 ms
+ROW 496 PASS cells 1200 vacuous 0 528.124061 ms
+ROW 497 PASS cells 1200 vacuous 0 554.901720 ms
+ROW 498 PASS cells 1200 vacuous 0 507.781975 ms
+ROW 499 PASS cells 1200 vacuous 0 499.842161 ms
+ROW 500 PASS cells 1200 vacuous 0 493.195923 ms
+ROW 501 PASS cells 1200 vacuous 0 573.811525 ms
+ROW 502 PASS cells 1200 vacuous 0 506.122755 ms
+ROW 503 PASS cells 1200 vacuous 0 541.559942 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12826.333538
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 582.182028 ms, tapes 0.001599 ms
+ROW 504 PASS cells 1200 vacuous 0 500.893366 ms
+ROW 505 PASS cells 1200 vacuous 0 497.688013 ms
+ROW 506 PASS cells 1200 vacuous 0 500.191391 ms
+ROW 507 PASS cells 1200 vacuous 0 504.235944 ms
+ROW 508 PASS cells 1200 vacuous 0 501.594263 ms
+ROW 509 PASS cells 1200 vacuous 0 500.752090 ms
+ROW 510 PASS cells 1200 vacuous 0 505.064290 ms
+ROW 511 PASS cells 1200 vacuous 0 498.571794 ms
+ROW 512 PASS cells 1200 vacuous 0 499.075873 ms
+ROW 513 PASS cells 1200 vacuous 0 500.962468 ms
+ROW 514 PASS cells 1200 vacuous 0 493.553360 ms
+ROW 515 PASS cells 1200 vacuous 0 490.950969 ms
+ROW 516 PASS cells 1200 vacuous 0 497.523398 ms
+ROW 517 PASS cells 1200 vacuous 0 515.843813 ms
+ROW 518 PASS cells 1200 vacuous 0 508.028159 ms
+ROW 519 PASS cells 1200 vacuous 0 524.286710 ms
+ROW 520 PASS cells 1200 vacuous 0 503.612967 ms
+ROW 521 PASS cells 1200 vacuous 0 494.066521 ms
+ROW 522 PASS cells 1200 vacuous 0 494.203585 ms
+ROW 523 PASS cells 1200 vacuous 0 494.986885 ms
+ROW 524 PASS cells 1200 vacuous 0 505.162408 ms
+ROW 525 PASS cells 1200 vacuous 0 499.308746 ms
+ROW 526 PASS cells 1200 vacuous 0 514.303574 ms
+ROW 527 PASS cells 1200 vacuous 0 516.931043 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12501.103277
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 687.259920 ms, tapes 0.001627 ms
+ROW 528 PASS cells 1200 vacuous 0 570.252106 ms
+ROW 529 PASS cells 1200 vacuous 0 557.287394 ms
+ROW 530 PASS cells 1200 vacuous 0 567.398262 ms
+ROW 531 PASS cells 1200 vacuous 0 510.891699 ms
+ROW 532 PASS cells 1200 vacuous 0 526.225232 ms
+ROW 533 PASS cells 1200 vacuous 0 512.878456 ms
+ROW 534 PASS cells 1200 vacuous 0 540.610961 ms
+ROW 535 PASS cells 1200 vacuous 0 508.067353 ms
+ROW 536 PASS cells 1200 vacuous 0 533.091198 ms
+ROW 537 PASS cells 1200 vacuous 0 496.326937 ms
+ROW 538 PASS cells 1200 vacuous 0 512.589806 ms
+ROW 539 PASS cells 1200 vacuous 0 517.729547 ms
+ROW 540 PASS cells 1200 vacuous 0 519.555886 ms
+ROW 541 PASS cells 1200 vacuous 0 538.347919 ms
+ROW 542 PASS cells 1200 vacuous 0 555.392777 ms
+ROW 543 PASS cells 1200 vacuous 0 506.682067 ms
+ROW 544 PASS cells 1200 vacuous 0 524.643958 ms
+ROW 545 PASS cells 1200 vacuous 0 503.447811 ms
+ROW 546 PASS cells 1200 vacuous 0 498.673759 ms
+ROW 547 PASS cells 1200 vacuous 0 501.638823 ms
+ROW 548 PASS cells 1200 vacuous 0 580.889794 ms
+ROW 549 PASS cells 1200 vacuous 0 508.291523 ms
+ROW 550 PASS cells 1200 vacuous 0 504.951062 ms
+ROW 551 PASS cells 1200 vacuous 0 500.576260 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13104.397347
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 569.949543 ms, tapes 0.001768 ms
+ROW 552 PASS cells 1200 vacuous 0 594.508553 ms
+ROW 553 PASS cells 1200 vacuous 0 521.280376 ms
+ROW 554 PASS cells 1200 vacuous 0 494.015254 ms
+ROW 555 PASS cells 1200 vacuous 0 497.766561 ms
+ROW 556 PASS cells 1200 vacuous 0 488.794039 ms
+ROW 557 PASS cells 1200 vacuous 0 488.350335 ms
+ROW 558 PASS cells 1200 vacuous 0 500.358486 ms
+ROW 559 PASS cells 1200 vacuous 0 491.113985 ms
+ROW 560 PASS cells 1200 vacuous 0 487.022436 ms
+ROW 561 PASS cells 1200 vacuous 0 486.591248 ms
+ROW 562 PASS cells 1200 vacuous 0 488.821826 ms
+ROW 563 PASS cells 1200 vacuous 0 488.435303 ms
+ROW 564 PASS cells 1200 vacuous 0 493.769330 ms
+ROW 565 PASS cells 1200 vacuous 0 509.719327 ms
+ROW 566 PASS cells 1200 vacuous 0 492.249522 ms
+ROW 567 PASS cells 1200 vacuous 0 500.097766 ms
+ROW 568 PASS cells 1200 vacuous 0 500.609082 ms
+ROW 569 PASS cells 1200 vacuous 0 491.080633 ms
+ROW 570 PASS cells 1200 vacuous 0 485.870606 ms
+ROW 571 PASS cells 1200 vacuous 0 489.936980 ms
+ROW 572 PASS cells 1200 vacuous 0 525.431082 ms
+ROW 573 PASS cells 1200 vacuous 0 490.592767 ms
+ROW 574 PASS cells 1200 vacuous 0 494.038588 ms
+ROW 575 PASS cells 1200 vacuous 0 502.484755 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12434.957770
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 601.003800 ms, tapes 0.001004 ms
+ROW 576 PASS cells 1200 vacuous 0 492.884136 ms
+ROW 577 PASS cells 1200 vacuous 0 492.010590 ms
+ROW 578 PASS cells 1200 vacuous 0 502.872468 ms
+ROW 579 PASS cells 1200 vacuous 0 502.201203 ms
+ROW 580 PASS cells 1200 vacuous 0 551.668783 ms
+ROW 581 PASS cells 1200 vacuous 0 578.429924 ms
+ROW 582 PASS cells 1200 vacuous 0 535.533419 ms
+ROW 583 PASS cells 1200 vacuous 0 501.049142 ms
+ROW 584 PASS cells 1198 vacuous 2 529.998399 ms
+ROW 585 PASS cells 1197 vacuous 3 493.979556 ms
+ROW 586 PASS cells 1197 vacuous 3 492.866927 ms
+ROW 587 PASS cells 1197 vacuous 3 492.827387 ms
+ROW 588 PASS cells 1197 vacuous 3 503.407620 ms
+ROW 589 PASS cells 1197 vacuous 3 504.130415 ms
+ROW 590 PASS cells 1197 vacuous 3 500.904582 ms
+ROW 591 PASS cells 1197 vacuous 3 512.400062 ms
+ROW 592 PASS cells 1197 vacuous 3 500.224999 ms
+ROW 593 PASS cells 1197 vacuous 3 492.188324 ms
+ROW 594 PASS cells 1197 vacuous 3 488.611926 ms
+ROW 595 PASS cells 1197 vacuous 3 489.144123 ms
+ROW 596 PASS cells 1197 vacuous 3 501.956237 ms
+ROW 597 PASS cells 1197 vacuous 3 498.017996 ms
+ROW 598 PASS cells 1197 vacuous 3 487.761109 ms
+ROW 599 PASS cells 1197 vacuous 3 486.037584 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28753 vacuous 47 check_ms 12595.114947
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 573.391747 ms, tapes 0.002368 ms
+ROW 600 PASS cells 1197 vacuous 3 495.889728 ms
+ROW 601 PASS cells 1197 vacuous 3 498.127497 ms
+ROW 602 PASS cells 1197 vacuous 3 495.125638 ms
+ROW 603 PASS cells 1197 vacuous 3 491.416116 ms
+ROW 604 PASS cells 1197 vacuous 3 500.807728 ms
+ROW 605 PASS cells 1197 vacuous 3 498.316499 ms
+ROW 606 PASS cells 1197 vacuous 3 501.880946 ms
+ROW 607 PASS cells 1197 vacuous 3 492.747581 ms
+ROW 608 PASS cells 1197 vacuous 3 502.583876 ms
+ROW 609 PASS cells 1197 vacuous 3 599.904209 ms
+ROW 610 PASS cells 1197 vacuous 3 486.927040 ms
+ROW 611 PASS cells 1197 vacuous 3 500.354241 ms
+ROW 612 PASS cells 1197 vacuous 3 499.095086 ms
+ROW 613 PASS cells 1197 vacuous 3 507.154208 ms
+ROW 614 PASS cells 1197 vacuous 3 531.583216 ms
+ROW 615 PASS cells 1198 vacuous 2 506.112821 ms
+ROW 616 PASS cells 1200 vacuous 0 567.400677 ms
+ROW 617 PASS cells 1200 vacuous 0 539.140117 ms
+ROW 618 PASS cells 1200 vacuous 0 500.397161 ms
+ROW 619 PASS cells 1200 vacuous 0 495.473148 ms
+ROW 620 PASS cells 1200 vacuous 0 501.216871 ms
+ROW 621 PASS cells 1200 vacuous 0 531.188736 ms
+ROW 622 PASS cells 1200 vacuous 0 525.915816 ms
+ROW 623 PASS cells 1200 vacuous 0 501.694270 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28753 vacuous 47 check_ms 12699.207382
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 630.798860 ms, tapes 0.001475 ms
+ROW 624 PASS cells 1200 vacuous 0 491.279700 ms
+ROW 625 PASS cells 1200 vacuous 0 490.838955 ms
+ROW 626 PASS cells 1200 vacuous 0 488.637425 ms
+ROW 627 PASS cells 1200 vacuous 0 531.369472 ms
+ROW 628 PASS cells 1200 vacuous 0 492.284751 ms
+ROW 629 PASS cells 1200 vacuous 0 545.804794 ms
+ROW 630 PASS cells 1200 vacuous 0 518.943186 ms
+ROW 631 PASS cells 1200 vacuous 0 542.091103 ms
+ROW 632 PASS cells 1200 vacuous 0 514.424409 ms
+ROW 633 PASS cells 1200 vacuous 0 495.015998 ms
+ROW 634 PASS cells 1200 vacuous 0 494.925466 ms
+ROW 635 PASS cells 1200 vacuous 0 489.762068 ms
+ROW 636 PASS cells 1200 vacuous 0 502.972341 ms
+ROW 637 PASS cells 1200 vacuous 0 534.835576 ms
+ROW 638 PASS cells 1200 vacuous 0 502.598043 ms
+ROW 639 PASS cells 1200 vacuous 0 570.657049 ms
+ROW 640 PASS cells 1200 vacuous 0 510.932785 ms
+ROW 641 PASS cells 1200 vacuous 0 506.698832 ms
+ROW 642 PASS cells 1200 vacuous 0 495.949161 ms
+ROW 643 PASS cells 1200 vacuous 0 493.305396 ms
+ROW 644 PASS cells 1200 vacuous 0 498.750621 ms
+ROW 645 PASS cells 1200 vacuous 0 501.115145 ms
+ROW 646 PASS cells 1200 vacuous 0 517.500166 ms
+ROW 647 PASS cells 1200 vacuous 0 518.143483 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12697.377489
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 630.750446 ms, tapes 0.001976 ms
+ROW 648 PASS cells 1200 vacuous 0 545.528576 ms
+ROW 649 PASS cells 1200 vacuous 0 516.114085 ms
+ROW 650 PASS cells 1200 vacuous 0 500.471687 ms
+ROW 651 PASS cells 1200 vacuous 0 497.212157 ms
+ROW 652 PASS cells 1200 vacuous 0 503.851465 ms
+ROW 653 PASS cells 1200 vacuous 0 553.306620 ms
+ROW 654 PASS cells 1200 vacuous 0 541.589331 ms
+ROW 655 PASS cells 1200 vacuous 0 520.314955 ms
+ROW 656 PASS cells 1200 vacuous 0 536.124651 ms
+ROW 657 PASS cells 1200 vacuous 0 530.462849 ms
+ROW 658 PASS cells 1200 vacuous 0 493.576771 ms
+ROW 659 PASS cells 1200 vacuous 0 562.970102 ms
+ROW 660 PASS cells 1200 vacuous 0 494.296825 ms
+ROW 661 PASS cells 1200 vacuous 0 520.669135 ms
+ROW 662 PASS cells 1200 vacuous 0 582.646885 ms
+ROW 663 PASS cells 1200 vacuous 0 516.467941 ms
+ROW 664 PASS cells 1200 vacuous 0 609.138356 ms
+ROW 665 PASS cells 1200 vacuous 0 553.149092 ms
+ROW 666 PASS cells 1200 vacuous 0 542.385248 ms
+ROW 667 PASS cells 1200 vacuous 0 490.891545 ms
+ROW 668 PASS cells 1200 vacuous 0 507.933573 ms
+ROW 669 PASS cells 1200 vacuous 0 494.797143 ms
+ROW 670 PASS cells 1200 vacuous 0 511.189387 ms
+ROW 671 PASS cells 1200 vacuous 0 533.814711 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13090.922466
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 599.729157 ms, tapes 0.001615 ms
+ROW 672 PASS cells 1200 vacuous 0 510.289065 ms
+ROW 673 PASS cells 1200 vacuous 0 497.128153 ms
+ROW 674 PASS cells 1200 vacuous 0 496.054887 ms
+ROW 675 PASS cells 1200 vacuous 0 551.375756 ms
+ROW 676 PASS cells 1200 vacuous 0 542.739279 ms
+ROW 677 PASS cells 1200 vacuous 0 497.290543 ms
+ROW 678 PASS cells 1200 vacuous 0 508.043163 ms
+ROW 679 PASS cells 1200 vacuous 0 523.086114 ms
+ROW 680 PASS cells 1200 vacuous 0 547.723899 ms
+ROW 681 PASS cells 1200 vacuous 0 564.874051 ms
+ROW 682 PASS cells 1200 vacuous 0 497.215276 ms
+ROW 683 PASS cells 1200 vacuous 0 489.996864 ms
+ROW 684 PASS cells 1200 vacuous 0 529.148523 ms
+ROW 685 PASS cells 1200 vacuous 0 627.298902 ms
+ROW 686 PASS cells 1200 vacuous 0 514.773766 ms
+ROW 687 PASS cells 1200 vacuous 0 585.621137 ms
+ROW 688 PASS cells 1200 vacuous 0 536.735801 ms
+ROW 689 PASS cells 1200 vacuous 0 567.670174 ms
+ROW 690 PASS cells 1200 vacuous 0 496.442932 ms
+ROW 691 PASS cells 1200 vacuous 0 492.633808 ms
+ROW 692 PASS cells 1200 vacuous 0 494.733449 ms
+ROW 693 PASS cells 1200 vacuous 0 553.208731 ms
+ROW 694 PASS cells 1200 vacuous 0 514.940939 ms
+ROW 695 PASS cells 1200 vacuous 0 516.674905 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13125.634134
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 661.742792 ms, tapes 0.001402 ms
+ROW 696 PASS cells 1200 vacuous 0 628.427977 ms
+ROW 697 PASS cells 1200 vacuous 0 498.611966 ms
+ROW 698 PASS cells 1200 vacuous 0 497.068746 ms
+ROW 699 PASS cells 1200 vacuous 0 596.875997 ms
+ROW 700 PASS cells 1200 vacuous 0 573.138552 ms
+ROW 701 PASS cells 1200 vacuous 0 590.340094 ms
+ROW 702 PASS cells 1200 vacuous 0 551.475054 ms
+ROW 703 PASS cells 1200 vacuous 0 527.496551 ms
+ROW 704 PASS cells 1200 vacuous 0 637.054341 ms
+ROW 705 PASS cells 1200 vacuous 0 514.814555 ms
+ROW 706 PASS cells 1200 vacuous 0 551.234724 ms
+ROW 707 PASS cells 1200 vacuous 0 570.973154 ms
+ROW 708 PASS cells 1200 vacuous 0 568.822815 ms
+ROW 709 PASS cells 1200 vacuous 0 596.217268 ms
+ROW 710 PASS cells 1200 vacuous 0 552.441583 ms
+ROW 711 PASS cells 1200 vacuous 0 524.948817 ms
+ROW 712 PASS cells 1200 vacuous 0 525.971358 ms
+ROW 713 PASS cells 1200 vacuous 0 524.087596 ms
+ROW 714 PASS cells 1200 vacuous 0 538.615800 ms
+ROW 715 PASS cells 1200 vacuous 0 502.503914 ms
+ROW 716 PASS cells 1200 vacuous 0 564.795763 ms
+ROW 717 PASS cells 1200 vacuous 0 516.114722 ms
+ROW 718 PASS cells 1200 vacuous 0 503.491031 ms
+ROW 719 PASS cells 1200 vacuous 0 500.749960 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13604.793645
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 617.836021 ms, tapes 0.002045 ms
+ROW 720 PASS cells 1200 vacuous 0 502.946192 ms
+ROW 721 PASS cells 1200 vacuous 0 490.809705 ms
+ROW 722 PASS cells 1200 vacuous 0 493.456005 ms
+ROW 723 PASS cells 1200 vacuous 0 594.039882 ms
+ROW 724 PASS cells 1200 vacuous 0 512.536496 ms
+ROW 725 PASS cells 1200 vacuous 0 547.639890 ms
+ROW 726 PASS cells 1200 vacuous 0 492.501261 ms
+ROW 727 PASS cells 1200 vacuous 0 509.234144 ms
+ROW 728 PASS cells 1200 vacuous 0 527.117164 ms
+ROW 729 PASS cells 1200 vacuous 0 522.388139 ms
+ROW 730 PASS cells 1200 vacuous 0 493.632050 ms
+ROW 731 PASS cells 1200 vacuous 0 492.258548 ms
+ROW 732 PASS cells 1200 vacuous 0 493.437509 ms
+ROW 733 PASS cells 1200 vacuous 0 510.504173 ms
+ROW 734 PASS cells 1200 vacuous 0 518.702631 ms
+ROW 735 PASS cells 1200 vacuous 0 532.935995 ms
+ROW 736 PASS cells 1200 vacuous 0 600.515111 ms
+ROW 737 PASS cells 1200 vacuous 0 507.385541 ms
+ROW 738 PASS cells 1200 vacuous 0 513.031913 ms
+ROW 739 PASS cells 1200 vacuous 0 495.374259 ms
+ROW 740 PASS cells 1200 vacuous 0 492.488262 ms
+ROW 741 PASS cells 1200 vacuous 0 495.334294 ms
+ROW 742 PASS cells 1200 vacuous 0 607.244332 ms
+ROW 743 PASS cells 1200 vacuous 0 510.903002 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12892.397318
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 636.782754 ms, tapes 0.001831 ms
+ROW 744 PASS cells 1200 vacuous 0 504.579170 ms
+ROW 745 PASS cells 1200 vacuous 0 493.912954 ms
+ROW 746 PASS cells 1200 vacuous 0 494.217195 ms
+ROW 747 PASS cells 1200 vacuous 0 597.494249 ms
+ROW 748 PASS cells 1200 vacuous 0 502.343335 ms
+ROW 749 PASS cells 1200 vacuous 0 518.624397 ms
+ROW 750 PASS cells 1200 vacuous 0 524.151868 ms
+ROW 751 PASS cells 1200 vacuous 0 508.607306 ms
+ROW 752 PASS cells 1200 vacuous 0 522.857863 ms
+ROW 753 PASS cells 1200 vacuous 0 511.101784 ms
+ROW 754 PASS cells 1200 vacuous 0 530.731240 ms
+ROW 755 PASS cells 1200 vacuous 0 505.057202 ms
+ROW 756 PASS cells 1200 vacuous 0 503.944041 ms
+ROW 757 PASS cells 1200 vacuous 0 536.674346 ms
+ROW 758 PASS cells 1200 vacuous 0 563.301374 ms
+ROW 759 PASS cells 1200 vacuous 0 661.327776 ms
+ROW 760 PASS cells 1200 vacuous 0 509.816571 ms
+ROW 761 PASS cells 1200 vacuous 0 548.181671 ms
+ROW 762 PASS cells 1200 vacuous 0 509.004730 ms
+ROW 763 PASS cells 1200 vacuous 0 497.045666 ms
+ROW 764 PASS cells 1200 vacuous 0 497.919735 ms
+ROW 765 PASS cells 1200 vacuous 0 541.192365 ms
+ROW 766 PASS cells 1200 vacuous 0 525.175742 ms
+ROW 767 PASS cells 1200 vacuous 0 520.373081 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13082.385414
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 616.594467 ms, tapes 0.001334 ms
+ROW 768 PASS cells 1200 vacuous 0 531.087510 ms
+ROW 769 PASS cells 1200 vacuous 0 494.318755 ms
+ROW 770 PASS cells 1200 vacuous 0 495.108200 ms
+ROW 771 PASS cells 1200 vacuous 0 493.453620 ms
+ROW 772 PASS cells 1200 vacuous 0 492.877400 ms
+ROW 773 PASS cells 1200 vacuous 0 570.242130 ms
+ROW 774 PASS cells 1200 vacuous 0 524.171811 ms
+ROW 775 PASS cells 1200 vacuous 0 527.473412 ms
+ROW 776 PASS cells 1200 vacuous 0 532.101288 ms
+ROW 777 PASS cells 1200 vacuous 0 515.687800 ms
+ROW 778 PASS cells 1200 vacuous 0 495.628654 ms
+ROW 779 PASS cells 1200 vacuous 0 492.652829 ms
+ROW 780 PASS cells 1200 vacuous 0 492.360605 ms
+ROW 781 PASS cells 1200 vacuous 0 511.085790 ms
+ROW 782 PASS cells 1200 vacuous 0 498.042960 ms
+ROW 783 PASS cells 1200 vacuous 0 508.515124 ms
+ROW 784 PASS cells 1200 vacuous 0 503.584823 ms
+ROW 785 PASS cells 1200 vacuous 0 508.656175 ms
+ROW 786 PASS cells 1200 vacuous 0 496.998478 ms
+ROW 787 PASS cells 1200 vacuous 0 502.550913 ms
+ROW 788 PASS cells 1200 vacuous 0 498.067368 ms
+ROW 789 PASS cells 1200 vacuous 0 499.343418 ms
+ROW 790 PASS cells 1200 vacuous 0 507.321637 ms
+ROW 791 PASS cells 1200 vacuous 0 512.985460 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12636.510608
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 594.345942 ms, tapes 0.001280 ms
+ROW 792 PASS cells 1200 vacuous 0 497.363312 ms
+ROW 793 PASS cells 1200 vacuous 0 501.017955 ms
+ROW 794 PASS cells 1200 vacuous 0 493.397216 ms
+ROW 795 PASS cells 1200 vacuous 0 539.929501 ms
+ROW 796 PASS cells 1200 vacuous 0 619.219846 ms
+ROW 797 PASS cells 1200 vacuous 0 541.186464 ms
+ROW 798 PASS cells 1200 vacuous 0 541.707979 ms
+ROW 799 PASS cells 1200 vacuous 0 536.304809 ms
+ROW 800 PASS cells 1200 vacuous 0 503.449348 ms
+ROW 801 PASS cells 1200 vacuous 0 493.657228 ms
+ROW 802 PASS cells 1200 vacuous 0 494.183075 ms
+ROW 803 PASS cells 1200 vacuous 0 497.198426 ms
+ROW 804 PASS cells 1200 vacuous 0 543.138629 ms
+ROW 805 PASS cells 1200 vacuous 0 517.893157 ms
+ROW 806 PASS cells 1200 vacuous 0 504.977288 ms
+ROW 807 PASS cells 1200 vacuous 0 497.062225 ms
+ROW 808 PASS cells 1200 vacuous 0 499.551715 ms
+ROW 809 PASS cells 1200 vacuous 0 498.611955 ms
+ROW 810 PASS cells 1200 vacuous 0 497.871572 ms
+ROW 811 PASS cells 1200 vacuous 0 503.013063 ms
+ROW 812 PASS cells 1200 vacuous 0 523.499311 ms
+ROW 813 PASS cells 1200 vacuous 0 507.081075 ms
+ROW 814 PASS cells 1200 vacuous 0 495.530375 ms
+ROW 815 PASS cells 1200 vacuous 0 495.243453 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12766.810904
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 582.562503 ms, tapes 0.001757 ms
+ROW 816 PASS cells 1200 vacuous 0 526.952681 ms
+ROW 817 PASS cells 1200 vacuous 0 506.709762 ms
+ROW 818 PASS cells 1200 vacuous 0 528.644127 ms
+ROW 819 PASS cells 1200 vacuous 0 517.562285 ms
+ROW 820 PASS cells 1200 vacuous 0 541.519606 ms
+ROW 821 PASS cells 1200 vacuous 0 615.997672 ms
+ROW 822 PASS cells 1200 vacuous 0 536.039835 ms
+ROW 823 PASS cells 1200 vacuous 0 540.456981 ms
+ROW 824 PASS cells 1200 vacuous 0 505.305439 ms
+ROW 825 PASS cells 1200 vacuous 0 521.053501 ms
+ROW 826 PASS cells 1200 vacuous 0 525.528834 ms
+ROW 827 PASS cells 1200 vacuous 0 504.247300 ms
+ROW 828 PASS cells 1200 vacuous 0 549.818441 ms
+ROW 829 PASS cells 1200 vacuous 0 521.142446 ms
+ROW 830 PASS cells 1200 vacuous 0 529.452098 ms
+ROW 831 PASS cells 1200 vacuous 0 541.871510 ms
+ROW 832 PASS cells 1200 vacuous 0 549.678197 ms
+ROW 833 PASS cells 1200 vacuous 0 516.768651 ms
+ROW 834 PASS cells 1200 vacuous 0 602.051426 ms
+ROW 835 PASS cells 1200 vacuous 0 510.916013 ms
+ROW 836 PASS cells 1200 vacuous 0 516.247889 ms
+ROW 837 PASS cells 1200 vacuous 0 532.704429 ms
+ROW 838 PASS cells 1200 vacuous 0 523.499082 ms
+ROW 839 PASS cells 1200 vacuous 0 518.432586 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13254.905875
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 674.802104 ms, tapes 0.001240 ms
+ROW 840 PASS cells 1200 vacuous 0 506.523303 ms
+ROW 841 PASS cells 1200 vacuous 0 502.504511 ms
+ROW 842 PASS cells 1200 vacuous 0 499.428954 ms
+ROW 843 PASS cells 1200 vacuous 0 516.908931 ms
+ROW 844 PASS cells 1200 vacuous 0 502.453529 ms
+ROW 845 PASS cells 1200 vacuous 0 509.812566 ms
+ROW 846 PASS cells 1200 vacuous 0 502.707028 ms
+ROW 847 PASS cells 1200 vacuous 0 518.776984 ms
+ROW 848 PASS cells 1200 vacuous 0 515.652328 ms
+ROW 849 PASS cells 1200 vacuous 0 497.859499 ms
+ROW 850 PASS cells 1200 vacuous 0 498.505540 ms
+ROW 851 PASS cells 1200 vacuous 0 504.071018 ms
+ROW 852 PASS cells 1200 vacuous 0 506.901179 ms
+ROW 853 PASS cells 1200 vacuous 0 504.884369 ms
+ROW 854 PASS cells 1200 vacuous 0 501.297091 ms
+ROW 855 PASS cells 1200 vacuous 0 507.691779 ms
+ROW 856 PASS cells 1200 vacuous 0 515.945152 ms
+ROW 857 PASS cells 1200 vacuous 0 512.252550 ms
+ROW 858 PASS cells 1200 vacuous 0 496.067180 ms
+ROW 859 PASS cells 1200 vacuous 0 510.906987 ms
+ROW 860 PASS cells 1200 vacuous 0 526.246832 ms
+ROW 861 PASS cells 1200 vacuous 0 543.822227 ms
+ROW 862 PASS cells 1200 vacuous 0 503.266231 ms
+ROW 863 PASS cells 1200 vacuous 0 502.033116 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12632.409153
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 630.690496 ms, tapes 0.001621 ms
+ROW 864 PASS cells 1200 vacuous 0 494.030346 ms
+ROW 865 PASS cells 1200 vacuous 0 548.790544 ms
+ROW 866 PASS cells 1200 vacuous 0 494.777934 ms
+ROW 867 PASS cells 1200 vacuous 0 507.644615 ms
+ROW 868 PASS cells 1200 vacuous 0 514.810841 ms
+ROW 869 PASS cells 1200 vacuous 0 517.181489 ms
+ROW 870 PASS cells 1200 vacuous 0 603.802954 ms
+ROW 871 PASS cells 1200 vacuous 0 607.156925 ms
+ROW 872 PASS cells 1200 vacuous 0 523.250413 ms
+ROW 873 PASS cells 1200 vacuous 0 491.142026 ms
+ROW 874 PASS cells 1200 vacuous 0 542.482896 ms
+ROW 875 PASS cells 1200 vacuous 0 500.161154 ms
+ROW 876 PASS cells 1200 vacuous 0 552.022094 ms
+ROW 877 PASS cells 1200 vacuous 0 576.198152 ms
+ROW 878 PASS cells 1200 vacuous 0 515.834461 ms
+ROW 879 PASS cells 1200 vacuous 0 509.573347 ms
+ROW 880 PASS cells 1200 vacuous 0 506.189532 ms
+ROW 881 PASS cells 1200 vacuous 0 492.607533 ms
+ROW 882 PASS cells 1200 vacuous 0 494.912057 ms
+ROW 883 PASS cells 1200 vacuous 0 506.874129 ms
+ROW 884 PASS cells 1200 vacuous 0 596.024839 ms
+ROW 885 PASS cells 1200 vacuous 0 557.119470 ms
+ROW 886 PASS cells 1200 vacuous 0 538.001954 ms
+ROW 887 PASS cells 1200 vacuous 0 563.622216 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13187.877807
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 668.630754 ms, tapes 0.002026 ms
+ROW 888 PASS cells 1200 vacuous 0 566.356721 ms
+ROW 889 PASS cells 1200 vacuous 0 505.647488 ms
+ROW 890 PASS cells 1200 vacuous 0 518.335186 ms
+ROW 891 PASS cells 1200 vacuous 0 516.982619 ms
+ROW 892 PASS cells 1200 vacuous 0 539.589293 ms
+ROW 893 PASS cells 1200 vacuous 0 556.908270 ms
+ROW 894 PASS cells 1200 vacuous 0 507.194954 ms
+ROW 895 PASS cells 1200 vacuous 0 521.913931 ms
+ROW 896 PASS cells 1200 vacuous 0 499.155612 ms
+ROW 897 PASS cells 1200 vacuous 0 499.542625 ms
+ROW 898 PASS cells 1200 vacuous 0 513.903530 ms
+ROW 899 PASS cells 1200 vacuous 0 753.369483 ms
+ROW 900 PASS cells 1200 vacuous 0 725.234874 ms
+ROW 901 PASS cells 1200 vacuous 0 570.971689 ms
+ROW 902 PASS cells 1200 vacuous 0 593.488496 ms
+ROW 903 PASS cells 1200 vacuous 0 611.348353 ms
+ROW 904 PASS cells 1200 vacuous 0 497.806220 ms
+ROW 905 PASS cells 1200 vacuous 0 488.700460 ms
+ROW 906 PASS cells 1200 vacuous 0 515.453889 ms
+ROW 907 PASS cells 1200 vacuous 0 531.295274 ms
+ROW 908 PASS cells 1200 vacuous 0 567.391144 ms
+ROW 909 PASS cells 1200 vacuous 0 521.322122 ms
+ROW 910 PASS cells 1200 vacuous 0 523.898192 ms
+ROW 911 PASS cells 1200 vacuous 0 553.270694 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13660.456211
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 643.962454 ms, tapes 0.001448 ms
+ROW 912 PASS cells 1200 vacuous 0 579.117496 ms
+ROW 913 PASS cells 1200 vacuous 0 499.711814 ms
+ROW 914 PASS cells 1200 vacuous 0 499.384091 ms
+ROW 915 PASS cells 1200 vacuous 0 505.970156 ms
+ROW 916 PASS cells 1200 vacuous 0 515.155970 ms
+ROW 917 PASS cells 1200 vacuous 0 546.508684 ms
+ROW 918 PASS cells 1200 vacuous 0 527.480210 ms
+ROW 919 PASS cells 1200 vacuous 0 520.598647 ms
+ROW 920 PASS cells 1200 vacuous 0 537.506146 ms
+ROW 921 PASS cells 1200 vacuous 0 562.860700 ms
+ROW 922 PASS cells 1200 vacuous 0 538.337172 ms
+ROW 923 PASS cells 1200 vacuous 0 544.401711 ms
+ROW 924 PASS cells 1200 vacuous 0 555.272561 ms
+ROW 925 PASS cells 1200 vacuous 0 553.812190 ms
+ROW 926 PASS cells 1200 vacuous 0 513.746242 ms
+ROW 927 PASS cells 1200 vacuous 0 522.482620 ms
+ROW 928 PASS cells 1200 vacuous 0 529.651625 ms
+ROW 929 PASS cells 1200 vacuous 0 511.770171 ms
+ROW 930 PASS cells 1200 vacuous 0 516.185239 ms
+ROW 931 PASS cells 1200 vacuous 0 511.590377 ms
+ROW 932 PASS cells 1200 vacuous 0 536.197522 ms
+ROW 933 PASS cells 1200 vacuous 0 510.722387 ms
+ROW 934 PASS cells 1200 vacuous 0 542.327630 ms
+ROW 935 PASS cells 1200 vacuous 0 564.558933 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13182.232380
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 592.154562 ms, tapes 0.001296 ms
+ROW 936 PASS cells 1200 vacuous 0 507.431723 ms
+ROW 937 PASS cells 1200 vacuous 0 513.269343 ms
+ROW 938 PASS cells 1200 vacuous 0 500.381207 ms
+ROW 939 PASS cells 1200 vacuous 0 516.930841 ms
+ROW 940 PASS cells 1200 vacuous 0 515.139376 ms
+ROW 941 PASS cells 1200 vacuous 0 523.905920 ms
+ROW 942 PASS cells 1200 vacuous 0 563.638832 ms
+ROW 943 PASS cells 1200 vacuous 0 513.234735 ms
+ROW 944 PASS cells 1200 vacuous 0 555.738680 ms
+ROW 945 PASS cells 1200 vacuous 0 556.668320 ms
+ROW 946 PASS cells 1200 vacuous 0 542.357598 ms
+ROW 947 PASS cells 1200 vacuous 0 581.604246 ms
+ROW 948 PASS cells 1200 vacuous 0 568.759542 ms
+ROW 949 PASS cells 1200 vacuous 0 536.180167 ms
+ROW 950 PASS cells 1200 vacuous 0 565.448766 ms
+ROW 951 PASS cells 1200 vacuous 0 511.389558 ms
+ROW 952 PASS cells 1200 vacuous 0 575.329554 ms
+ROW 953 PASS cells 1200 vacuous 0 541.309372 ms
+ROW 954 PASS cells 1200 vacuous 0 584.395216 ms
+ROW 955 PASS cells 1200 vacuous 0 532.804761 ms
+ROW 956 PASS cells 1200 vacuous 0 530.248581 ms
+ROW 957 PASS cells 1200 vacuous 0 518.734307 ms
+ROW 958 PASS cells 1200 vacuous 0 519.144490 ms
+ROW 959 PASS cells 1200 vacuous 0 541.031292 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13355.526686
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 694.656026 ms, tapes 0.000963 ms
+ROW 960 PASS cells 1200 vacuous 0 494.099942 ms
+ROW 961 PASS cells 1200 vacuous 0 498.583137 ms
+ROW 962 PASS cells 1200 vacuous 0 492.855377 ms
+ROW 963 PASS cells 1200 vacuous 0 497.564509 ms
+ROW 964 PASS cells 1200 vacuous 0 493.555144 ms
+ROW 965 PASS cells 1200 vacuous 0 520.880641 ms
+ROW 966 PASS cells 1200 vacuous 0 510.987618 ms
+ROW 967 PASS cells 1200 vacuous 0 538.281651 ms
+ROW 968 PASS cells 1200 vacuous 0 540.444402 ms
+ROW 969 PASS cells 1200 vacuous 0 514.041847 ms
+ROW 970 PASS cells 1200 vacuous 0 493.133605 ms
+ROW 971 PASS cells 1200 vacuous 0 492.886541 ms
+ROW 972 PASS cells 1200 vacuous 0 493.009870 ms
+ROW 973 PASS cells 1200 vacuous 0 572.312385 ms
+ROW 974 PASS cells 1200 vacuous 0 498.234853 ms
+ROW 975 PASS cells 1200 vacuous 0 497.044760 ms
+ROW 976 PASS cells 1200 vacuous 0 539.928831 ms
+ROW 977 PASS cells 1200 vacuous 0 539.637474 ms
+ROW 978 PASS cells 1200 vacuous 0 544.272614 ms
+ROW 979 PASS cells 1200 vacuous 0 565.625687 ms
+ROW 980 PASS cells 1200 vacuous 0 525.037936 ms
+ROW 981 PASS cells 1200 vacuous 0 525.316620 ms
+ROW 982 PASS cells 1200 vacuous 0 529.762167 ms
+ROW 983 PASS cells 1200 vacuous 0 507.083358 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12860.295105
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 787.335427 ms, tapes 0.002398 ms
+ROW 984 PASS cells 1200 vacuous 0 535.032131 ms
+ROW 985 PASS cells 1200 vacuous 0 514.968543 ms
+ROW 986 PASS cells 1200 vacuous 0 506.768751 ms
+ROW 987 PASS cells 1200 vacuous 0 499.279411 ms
+ROW 988 PASS cells 1200 vacuous 0 500.950354 ms
+ROW 989 PASS cells 1200 vacuous 0 495.611215 ms
+ROW 990 PASS cells 1200 vacuous 0 531.368563 ms
+ROW 991 PASS cells 1200 vacuous 0 527.928669 ms
+ROW 992 PASS cells 1200 vacuous 0 511.654494 ms
+ROW 993 PASS cells 1200 vacuous 0 505.114162 ms
+ROW 994 PASS cells 1200 vacuous 0 569.629097 ms
+ROW 995 PASS cells 1200 vacuous 0 582.132869 ms
+ROW 996 PASS cells 1200 vacuous 0 522.524697 ms
+ROW 997 PASS cells 1200 vacuous 0 516.911671 ms
+ROW 998 PASS cells 1200 vacuous 0 519.707898 ms
+ROW 999 PASS cells 1200 vacuous 0 542.997049 ms
+ROW 1000 PASS cells 1200 vacuous 0 507.709000 ms
+ROW 1001 PASS cells 1200 vacuous 0 505.450387 ms
+ROW 1002 PASS cells 1200 vacuous 0 502.463115 ms
+ROW 1003 PASS cells 1200 vacuous 0 665.551885 ms
+ROW 1004 PASS cells 1200 vacuous 0 559.485626 ms
+ROW 1005 PASS cells 1200 vacuous 0 515.408242 ms
+ROW 1006 PASS cells 1200 vacuous 0 571.166086 ms
+ROW 1007 PASS cells 1200 vacuous 0 607.321538 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13266.739706
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 808.756837 ms, tapes 0.001880 ms
+ROW 1008 PASS cells 1200 vacuous 0 552.167054 ms
+ROW 1009 PASS cells 1200 vacuous 0 498.081510 ms
+ROW 1010 PASS cells 1200 vacuous 0 511.789169 ms
+ROW 1011 PASS cells 1200 vacuous 0 514.769334 ms
+ROW 1012 PASS cells 1200 vacuous 0 517.828487 ms
+ROW 1013 PASS cells 1200 vacuous 0 503.869952 ms
+ROW 1014 PASS cells 1200 vacuous 0 524.334207 ms
+ROW 1015 PASS cells 1200 vacuous 0 507.103342 ms
+ROW 1016 PASS cells 1200 vacuous 0 505.271892 ms
+ROW 1017 PASS cells 1200 vacuous 0 494.173070 ms
+ROW 1018 PASS cells 1200 vacuous 0 494.846650 ms
+ROW 1019 PASS cells 1200 vacuous 0 515.484142 ms
+ROW 1020 PASS cells 1200 vacuous 0 545.057601 ms
+ROW 1021 PASS cells 1200 vacuous 0 569.028908 ms
+ROW 1022 PASS cells 1200 vacuous 0 500.357210 ms
+ROW 1023 PASS cells 1200 vacuous 0 505.824596 ms
+ROW 1024 PASS cells 1200 vacuous 0 532.117867 ms
+ROW 1025 PASS cells 1200 vacuous 0 498.970535 ms
+ROW 1026 PASS cells 1200 vacuous 0 495.859846 ms
+ROW 1027 PASS cells 1200 vacuous 0 494.700695 ms
+ROW 1028 PASS cells 1200 vacuous 0 536.694700 ms
+ROW 1029 PASS cells 1200 vacuous 0 504.860793 ms
+ROW 1030 PASS cells 1200 vacuous 0 511.750036 ms
+ROW 1031 PASS cells 1200 vacuous 0 538.949092 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12974.266115
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 595.020390 ms, tapes 0.002028 ms
+ROW 1032 PASS cells 1200 vacuous 0 501.906054 ms
+ROW 1033 PASS cells 1200 vacuous 0 496.396614 ms
+ROW 1034 PASS cells 1200 vacuous 0 493.291054 ms
+ROW 1035 PASS cells 1200 vacuous 0 503.076990 ms
+ROW 1036 PASS cells 1200 vacuous 0 508.960163 ms
+ROW 1037 PASS cells 1200 vacuous 0 495.341904 ms
+ROW 1038 PASS cells 1200 vacuous 0 508.912643 ms
+ROW 1039 PASS cells 1200 vacuous 0 508.664073 ms
+ROW 1040 PASS cells 1200 vacuous 0 523.200166 ms
+ROW 1041 PASS cells 1200 vacuous 0 511.350202 ms
+ROW 1042 PASS cells 1200 vacuous 0 498.030027 ms
+ROW 1043 PASS cells 1200 vacuous 0 534.277230 ms
+ROW 1044 PASS cells 1200 vacuous 0 498.496744 ms
+ROW 1045 PASS cells 1200 vacuous 0 501.512256 ms
+ROW 1046 PASS cells 1200 vacuous 0 505.094911 ms
+ROW 1047 PASS cells 1200 vacuous 0 499.532480 ms
+ROW 1048 PASS cells 1200 vacuous 0 532.076541 ms
+ROW 1049 PASS cells 1200 vacuous 0 510.098779 ms
+ROW 1050 PASS cells 1200 vacuous 0 511.828427 ms
+ROW 1051 PASS cells 1200 vacuous 0 496.641809 ms
+ROW 1052 PASS cells 1200 vacuous 0 525.551000 ms
+ROW 1053 PASS cells 1200 vacuous 0 505.361599 ms
+ROW 1054 PASS cells 1200 vacuous 0 507.928286 ms
+ROW 1055 PASS cells 1200 vacuous 0 601.181322 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12727.044315
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 610.955480 ms, tapes 0.002219 ms
+ROW 1056 PASS cells 1200 vacuous 0 543.006394 ms
+ROW 1057 PASS cells 1200 vacuous 0 502.605305 ms
+ROW 1058 PASS cells 1200 vacuous 0 510.376915 ms
+ROW 1059 PASS cells 1200 vacuous 0 594.898141 ms
+ROW 1060 PASS cells 1200 vacuous 0 514.733215 ms
+ROW 1061 PASS cells 1200 vacuous 0 525.273862 ms
+ROW 1062 PASS cells 1200 vacuous 0 513.666793 ms
+ROW 1063 PASS cells 1200 vacuous 0 522.495677 ms
+ROW 1064 PASS cells 1200 vacuous 0 536.044626 ms
+ROW 1065 PASS cells 1200 vacuous 0 523.657850 ms
+ROW 1066 PASS cells 1200 vacuous 0 513.045085 ms
+ROW 1067 PASS cells 1200 vacuous 0 527.848698 ms
+ROW 1068 PASS cells 1200 vacuous 0 587.781480 ms
+ROW 1069 PASS cells 1200 vacuous 0 512.473366 ms
+ROW 1070 PASS cells 1200 vacuous 0 556.985587 ms
+ROW 1071 PASS cells 1200 vacuous 0 509.472653 ms
+ROW 1072 PASS cells 1200 vacuous 0 562.630616 ms
+ROW 1073 PASS cells 1200 vacuous 0 503.131116 ms
+ROW 1074 PASS cells 1200 vacuous 0 499.168620 ms
+ROW 1075 PASS cells 1200 vacuous 0 496.363742 ms
+ROW 1076 PASS cells 1200 vacuous 0 527.593455 ms
+ROW 1077 PASS cells 1200 vacuous 0 515.540821 ms
+ROW 1078 PASS cells 1200 vacuous 0 510.516591 ms
+ROW 1079 PASS cells 1200 vacuous 0 499.459280 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13055.578452
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 558.262594 ms, tapes 0.001574 ms
+ROW 1080 PASS cells 1200 vacuous 0 506.873538 ms
+ROW 1081 PASS cells 1200 vacuous 0 523.612538 ms
+ROW 1082 PASS cells 1200 vacuous 0 624.302986 ms
+ROW 1083 PASS cells 1200 vacuous 0 581.871425 ms
+ROW 1084 PASS cells 1200 vacuous 0 536.627634 ms
+ROW 1085 PASS cells 1200 vacuous 0 541.452805 ms
+ROW 1086 PASS cells 1200 vacuous 0 517.443270 ms
+ROW 1087 PASS cells 1200 vacuous 0 507.706133 ms
+ROW 1088 PASS cells 1200 vacuous 0 531.904258 ms
+ROW 1089 PASS cells 1200 vacuous 0 504.316033 ms
+ROW 1090 PASS cells 1200 vacuous 0 528.031669 ms
+ROW 1091 PASS cells 1200 vacuous 0 516.365856 ms
+ROW 1092 PASS cells 1200 vacuous 0 532.392876 ms
+ROW 1093 PASS cells 1200 vacuous 0 522.472675 ms
+ROW 1094 PASS cells 1200 vacuous 0 517.328925 ms
+ROW 1095 PASS cells 1200 vacuous 0 507.301258 ms
+ROW 1096 PASS cells 1200 vacuous 0 520.196243 ms
+ROW 1097 PASS cells 1200 vacuous 0 503.376738 ms
+ROW 1098 PASS cells 1200 vacuous 0 495.548496 ms
+ROW 1099 PASS cells 1200 vacuous 0 501.471035 ms
+ROW 1100 PASS cells 1200 vacuous 0 512.376155 ms
+ROW 1101 PASS cells 1200 vacuous 0 527.723140 ms
+ROW 1102 PASS cells 1200 vacuous 0 527.921897 ms
+ROW 1103 PASS cells 1200 vacuous 0 522.636832 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13050.689968
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 661.612910 ms, tapes 0.001322 ms
+ROW 1104 PASS cells 1200 vacuous 0 524.960096 ms
+ROW 1105 PASS cells 1200 vacuous 0 526.519362 ms
+ROW 1106 PASS cells 1200 vacuous 0 496.752384 ms
+ROW 1107 PASS cells 1200 vacuous 0 512.071800 ms
+ROW 1108 PASS cells 1200 vacuous 0 506.791458 ms
+ROW 1109 PASS cells 1200 vacuous 0 517.178781 ms
+ROW 1110 PASS cells 1200 vacuous 0 513.776922 ms
+ROW 1111 PASS cells 1200 vacuous 0 524.885565 ms
+ROW 1112 PASS cells 1200 vacuous 0 550.399436 ms
+ROW 1113 PASS cells 1200 vacuous 0 520.189981 ms
+ROW 1114 PASS cells 1200 vacuous 0 517.018909 ms
+ROW 1115 PASS cells 1200 vacuous 0 494.777416 ms
+ROW 1116 PASS cells 1200 vacuous 0 576.288234 ms
+ROW 1117 PASS cells 1200 vacuous 0 546.680567 ms
+ROW 1118 PASS cells 1200 vacuous 0 536.335172 ms
+ROW 1119 PASS cells 1200 vacuous 0 527.100454 ms
+ROW 1120 PASS cells 1200 vacuous 0 548.012455 ms
+ROW 1121 PASS cells 1200 vacuous 0 668.513080 ms
+ROW 1122 PASS cells 1200 vacuous 0 543.605707 ms
+ROW 1123 PASS cells 1200 vacuous 0 561.489786 ms
+ROW 1124 PASS cells 1200 vacuous 0 504.028918 ms
+ROW 1125 PASS cells 1200 vacuous 0 508.741287 ms
+ROW 1126 PASS cells 1200 vacuous 0 513.987421 ms
+ROW 1127 PASS cells 1200 vacuous 0 507.384001 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13193.550503
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 630.259077 ms, tapes 0.000776 ms
+ROW 1128 PASS cells 1200 vacuous 0 501.323489 ms
+ROW 1129 PASS cells 1200 vacuous 0 506.524121 ms
+ROW 1130 PASS cells 1200 vacuous 0 509.331771 ms
+ROW 1131 PASS cells 1200 vacuous 0 531.614867 ms
+ROW 1132 PASS cells 1200 vacuous 0 501.321655 ms
+ROW 1133 PASS cells 1200 vacuous 0 515.953688 ms
+ROW 1134 PASS cells 1200 vacuous 0 513.234649 ms
+ROW 1135 PASS cells 1200 vacuous 0 518.902788 ms
+ROW 1136 PASS cells 1200 vacuous 0 527.877925 ms
+ROW 1137 PASS cells 1200 vacuous 0 503.661130 ms
+ROW 1138 PASS cells 1200 vacuous 0 500.289158 ms
+ROW 1139 PASS cells 1200 vacuous 0 520.416499 ms
+ROW 1140 PASS cells 1200 vacuous 0 509.319309 ms
+ROW 1141 PASS cells 1200 vacuous 0 512.244153 ms
+ROW 1142 PASS cells 1200 vacuous 0 509.620541 ms
+ROW 1143 PASS cells 1200 vacuous 0 506.136497 ms
+ROW 1144 PASS cells 1200 vacuous 0 506.459532 ms
+ROW 1145 PASS cells 1200 vacuous 0 508.129589 ms
+ROW 1146 PASS cells 1200 vacuous 0 504.096205 ms
+ROW 1147 PASS cells 1200 vacuous 0 514.948842 ms
+ROW 1148 PASS cells 1200 vacuous 0 512.138836 ms
+ROW 1149 PASS cells 1200 vacuous 0 510.009884 ms
+ROW 1150 PASS cells 1200 vacuous 0 503.846015 ms
+ROW 1151 PASS cells 1200 vacuous 0 511.959608 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 12686.182660
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 612.656076 ms, tapes 0.001333 ms
+ROW 1152 PASS cells 1200 vacuous 0 524.492929 ms
+ROW 1153 PASS cells 1200 vacuous 0 559.760598 ms
+ROW 1154 PASS cells 1200 vacuous 0 556.461046 ms
+ROW 1155 PASS cells 1200 vacuous 0 617.417712 ms
+ROW 1156 PASS cells 1200 vacuous 0 522.017176 ms
+ROW 1157 PASS cells 1200 vacuous 0 552.346571 ms
+ROW 1158 PASS cells 1200 vacuous 0 536.620233 ms
+ROW 1159 PASS cells 1200 vacuous 0 510.524343 ms
+ROW 1160 PASS cells 1200 vacuous 0 512.477601 ms
+ROW 1161 PASS cells 1200 vacuous 0 500.023450 ms
+ROW 1162 PASS cells 1200 vacuous 0 503.185493 ms
+ROW 1163 PASS cells 1200 vacuous 0 567.486429 ms
+ROW 1164 PASS cells 1200 vacuous 0 507.513766 ms
+ROW 1165 PASS cells 1200 vacuous 0 520.034245 ms
+ROW 1166 PASS cells 1200 vacuous 0 524.358010 ms
+ROW 1167 PASS cells 1200 vacuous 0 518.634217 ms
+ROW 1168 PASS cells 1200 vacuous 0 586.526993 ms
+ROW 1169 PASS cells 1200 vacuous 0 571.077929 ms
+ROW 1170 PASS cells 1200 vacuous 0 503.061853 ms
+ROW 1171 PASS cells 1200 vacuous 0 548.570591 ms
+ROW 1172 PASS cells 1200 vacuous 0 515.490403 ms
+ROW 1173 PASS cells 1200 vacuous 0 519.648698 ms
+ROW 1174 PASS cells 1200 vacuous 0 514.697584 ms
+ROW 1175 PASS cells 1200 vacuous 0 560.272044 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13331.039726
+HEADER file==hdr6: true  TabHdr.ok: true  cells 1440000  L chars 23040000 (expect 23040000)
+LOAD table+jobs 681.259751 ms, tapes 0.001458 ms
+ROW 1176 PASS cells 1200 vacuous 0 500.274809 ms
+ROW 1177 PASS cells 1200 vacuous 0 530.987548 ms
+ROW 1178 PASS cells 1200 vacuous 0 570.250737 ms
+ROW 1179 PASS cells 1200 vacuous 0 503.282887 ms
+ROW 1180 PASS cells 1200 vacuous 0 532.715495 ms
+ROW 1181 PASS cells 1200 vacuous 0 510.224959 ms
+ROW 1182 PASS cells 1200 vacuous 0 507.580742 ms
+ROW 1183 PASS cells 1200 vacuous 0 527.906596 ms
+ROW 1184 PASS cells 1200 vacuous 0 615.578111 ms
+ROW 1185 PASS cells 1200 vacuous 0 512.228294 ms
+ROW 1186 PASS cells 1200 vacuous 0 511.578682 ms
+ROW 1187 PASS cells 1200 vacuous 0 507.956383 ms
+ROW 1188 PASS cells 1200 vacuous 0 587.001456 ms
+ROW 1189 PASS cells 1200 vacuous 0 518.717013 ms
+ROW 1190 PASS cells 1200 vacuous 0 538.380001 ms
+ROW 1191 PASS cells 1200 vacuous 0 546.724642 ms
+ROW 1192 PASS cells 1200 vacuous 0 514.222127 ms
+ROW 1193 PASS cells 1200 vacuous 0 508.992878 ms
+ROW 1194 PASS cells 1200 vacuous 0 508.281069 ms
+ROW 1195 PASS cells 1200 vacuous 0 507.012971 ms
+ROW 1196 PASS cells 1200 vacuous 0 574.703371 ms
+ROW 1197 PASS cells 1200 vacuous 0 506.117795 ms
+ROW 1198 PASS cells 1200 vacuous 0 548.763462 ms
+ROW 1199 PASS cells 1200 vacuous 0 514.363940 ms
+BLOCK rows 24 fail 0 failcells 0 cells_checked 28800 vacuous 0 check_ms 13130.224061

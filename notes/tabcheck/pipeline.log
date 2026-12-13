@@ -1,0 +1,104 @@
+15:44:02 START wall 2026-12-12 15:44:02 PST
+15:44:02 tab.py check: sha256 9c8719bd5b785a80f3e619957505a1457ed91a549377a06f5d84f374f88dadaa  header ok  n0 1200 n1 1200 
+15:44:02 git c8d2b20
+15:44:32 jobs rows 0:24 rc 0 29.8s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_0.jobs: rows 0..24, 28800 jobs, 310695 hex digits (10.8 per job) 
+15:45:03 jobs rows 24:48 rc 0 31.4s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_24.jobs: rows 24..48, 28800 jobs, 314933 hex digits (10.9 per job) 
+15:45:03 lean block 0 rc 0 {'rows': 24, 'gen_s': 29.8, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13223.786009}
+15:45:34 jobs rows 48:72 rc 0 30.6s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_48.jobs: rows 48..72, 28800 jobs, 313364 hex digits (10.9 per job) 
+15:45:34 lean block 24 rc 0 {'rows': 24, 'gen_s': 31.4, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12746.764241}
+15:46:06 jobs rows 72:96 rc 0 31.6s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_72.jobs: rows 72..96, 28800 jobs, 310391 hex digits (10.8 per job) 
+15:46:06 lean block 48 rc 0 {'rows': 24, 'gen_s': 30.6, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13325.65894}
+15:46:37 jobs rows 96:120 rc 0 30.9s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_96.jobs: rows 96..120, 28800 jobs, 310457 hex digits (10.8 per job) 
+15:46:37 lean block 72 rc 0 {'rows': 24, 'gen_s': 31.6, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12785.484273}
+15:47:07 jobs rows 120:144 rc 0 30.6s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_120.jobs: rows 120..144, 28800 jobs, 306797 hex digits (10.7 per job) 
+15:47:07 lean block 96 rc 0 {'rows': 24, 'gen_s': 30.9, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12603.764895}
+15:47:38 jobs rows 144:168 rc 0 30.7s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_144.jobs: rows 144..168, 28800 jobs, 289109 hex digits (10.0 per job) 
+15:47:38 lean block 120 rc 0 {'rows': 24, 'gen_s': 30.6, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13015.898011}
+15:48:09 jobs rows 168:192 rc 0 31.1s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_168.jobs: rows 168..192, 28800 jobs, 281593 hex digits (9.8 per job) 
+15:48:09 lean block 144 rc 0 {'rows': 24, 'gen_s': 30.7, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12869.525022}
+15:48:41 jobs rows 192:216 rc 0 31.5s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_192.jobs: rows 192..216, 28800 jobs, 280078 hex digits (9.7 per job) 
+15:48:41 lean block 168 rc 0 {'rows': 24, 'gen_s': 31.1, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12839.728519}
+15:49:12 jobs rows 216:240 rc 0 31.6s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_216.jobs: rows 216..240, 28800 jobs, 281601 hex digits (9.8 per job) 
+15:49:12 lean block 192 rc 0 {'rows': 24, 'gen_s': 31.5, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12806.822381}
+15:49:43 jobs rows 240:264 rc 0 31.3s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_240.jobs: rows 240..264, 28800 jobs, 279808 hex digits (9.7 per job) 
+15:49:43 lean block 216 rc 0 {'rows': 24, 'gen_s': 31.6, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12822.244171}
+15:50:14 jobs rows 264:288 rc 0 30.7s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_264.jobs: rows 264..288, 28800 jobs, 272804 hex digits (9.5 per job) 
+15:50:14 lean block 240 rc 0 {'rows': 24, 'gen_s': 31.3, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12668.467268}
+15:50:46 jobs rows 288:312 rc 0 31.5s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_288.jobs: rows 288..312, 28800 jobs, 272561 hex digits (9.5 per job) 
+15:50:46 lean block 264 rc 0 {'rows': 24, 'gen_s': 30.7, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12685.488144}
+15:51:18 jobs rows 312:336 rc 0 32.2s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_312.jobs: rows 312..336, 28800 jobs, 281619 hex digits (9.8 per job) 
+15:51:18 lean block 288 rc 0 {'rows': 24, 'gen_s': 31.5, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13049.303933}
+15:51:51 jobs rows 336:360 rc 0 33.4s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_336.jobs: rows 336..360, 28800 jobs, 296324 hex digits (10.3 per job) 
+15:51:51 lean block 312 rc 0 {'rows': 24, 'gen_s': 32.2, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13230.342191}
+15:52:25 jobs rows 360:384 rc 0 34.1s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_360.jobs: rows 360..384, 28800 jobs, 307619 hex digits (10.7 per job) 
+15:52:25 lean block 336 rc 0 {'rows': 24, 'gen_s': 33.4, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12666.984945}
+15:52:59 jobs rows 384:408 rc 0 34.2s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_384.jobs: rows 384..408, 28800 jobs, 316461 hex digits (11.0 per job) 
+15:52:59 lean block 360 rc 0 {'rows': 24, 'gen_s': 34.1, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12884.082694}
+15:53:33 jobs rows 408:432 rc 0 33.5s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_408.jobs: rows 408..432, 28800 jobs, 315231 hex digits (10.9 per job) 
+15:53:33 lean block 384 rc 0 {'rows': 24, 'gen_s': 34.2, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12873.758272}
+15:54:07 jobs rows 432:456 rc 0 34.0s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_432.jobs: rows 432..456, 28800 jobs, 313211 hex digits (10.9 per job) 
+15:54:07 lean block 408 rc 0 {'rows': 24, 'gen_s': 33.5, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12745.452603}
+15:54:40 jobs rows 456:480 rc 0 33.2s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_456.jobs: rows 456..480, 28800 jobs, 314615 hex digits (10.9 per job) 
+15:54:40 lean block 432 rc 0 {'rows': 24, 'gen_s': 34.0, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12753.041807}
+15:55:13 jobs rows 480:504 rc 0 33.2s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_480.jobs: rows 480..504, 28800 jobs, 312149 hex digits (10.8 per job) 
+15:55:13 lean block 456 rc 0 {'rows': 24, 'gen_s': 33.2, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12902.949646}
+15:55:45 jobs rows 504:528 rc 0 31.5s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_504.jobs: rows 504..528, 28800 jobs, 299678 hex digits (10.4 per job) 
+15:55:45 lean block 480 rc 0 {'rows': 24, 'gen_s': 33.2, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12826.333538}
+15:56:16 jobs rows 528:552 rc 0 30.9s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_528.jobs: rows 528..552, 28800 jobs, 283128 hex digits (9.8 per job) 
+15:56:16 lean block 504 rc 0 {'rows': 24, 'gen_s': 31.5, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12501.103277}
+15:56:47 jobs rows 552:576 rc 0 31.1s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_552.jobs: rows 552..576, 28800 jobs, 272567 hex digits (9.5 per job) 
+15:56:47 lean block 528 rc 0 {'rows': 24, 'gen_s': 30.9, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13104.397347}
+15:57:18 jobs rows 576:600 rc 0 30.8s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_576.jobs: rows 576..600, 28753 jobs, 267285 hex digits (9.3 per job) 
+15:57:18 lean block 552 rc 0 {'rows': 24, 'gen_s': 31.1, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12434.95777}
+15:57:49 jobs rows 600:624 rc 0 31.3s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_600.jobs: rows 600..624, 28753 jobs, 266150 hex digits (9.3 per job) 
+15:57:49 lean block 576 rc 0 {'rows': 24, 'gen_s': 30.8, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28753, 'vac': 47, 'check_ms': 12595.114947}
+15:58:21 jobs rows 624:648 rc 0 31.8s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_624.jobs: rows 624..648, 28800 jobs, 271934 hex digits (9.4 per job) 
+15:58:21 lean block 600 rc 0 {'rows': 24, 'gen_s': 31.3, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28753, 'vac': 47, 'check_ms': 12699.207382}
+15:58:53 jobs rows 648:672 rc 0 32.5s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_648.jobs: rows 648..672, 28800 jobs, 283674 hex digits (9.8 per job) 
+15:58:53 lean block 624 rc 0 {'rows': 24, 'gen_s': 31.8, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12697.377489}
+15:59:26 jobs rows 672:696 rc 0 32.9s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_672.jobs: rows 672..696, 28800 jobs, 298524 hex digits (10.4 per job) 
+15:59:26 lean block 648 rc 0 {'rows': 24, 'gen_s': 32.5, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13090.922466}
+16:00:00 jobs rows 696:720 rc 0 34.3s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_696.jobs: rows 696..720, 28800 jobs, 311795 hex digits (10.8 per job) 
+16:00:00 lean block 672 rc 0 {'rows': 24, 'gen_s': 32.9, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13125.634134}
+16:00:35 jobs rows 720:744 rc 0 34.9s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_720.jobs: rows 720..744, 28800 jobs, 315961 hex digits (11.0 per job) 
+16:00:35 lean block 696 rc 0 {'rows': 24, 'gen_s': 34.3, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13604.793645}
+16:01:08 jobs rows 744:768 rc 0 33.1s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_744.jobs: rows 744..768, 28800 jobs, 314815 hex digits (10.9 per job) 
+16:01:08 lean block 720 rc 0 {'rows': 24, 'gen_s': 34.9, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12892.397318}
+16:01:42 jobs rows 768:792 rc 0 33.5s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_768.jobs: rows 768..792, 28800 jobs, 316848 hex digits (11.0 per job) 
+16:01:42 lean block 744 rc 0 {'rows': 24, 'gen_s': 33.1, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13082.385414}
+16:02:14 jobs rows 792:816 rc 0 32.0s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_792.jobs: rows 792..816, 28800 jobs, 318237 hex digits (11.0 per job) 
+16:02:14 lean block 768 rc 0 {'rows': 24, 'gen_s': 33.5, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12636.510608}
+16:02:46 jobs rows 816:840 rc 0 31.8s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_816.jobs: rows 816..840, 28800 jobs, 309822 hex digits (10.8 per job) 
+16:02:46 lean block 792 rc 0 {'rows': 24, 'gen_s': 32.0, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12766.810904}
+16:03:18 jobs rows 840:864 rc 0 32.2s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_840.jobs: rows 840..864, 28800 jobs, 296748 hex digits (10.3 per job) 
+16:03:18 lean block 816 rc 0 {'rows': 24, 'gen_s': 31.8, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13254.905875}
+16:03:49 jobs rows 864:888 rc 0 30.6s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_864.jobs: rows 864..888, 28800 jobs, 282294 hex digits (9.8 per job) 
+16:03:49 lean block 840 rc 0 {'rows': 24, 'gen_s': 32.2, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12632.409153}
+16:04:20 jobs rows 888:912 rc 0 31.0s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_888.jobs: rows 888..912, 28800 jobs, 271803 hex digits (9.4 per job) 
+16:04:20 lean block 864 rc 0 {'rows': 24, 'gen_s': 30.6, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13187.877807}
+16:04:51 jobs rows 912:936 rc 0 31.4s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_912.jobs: rows 912..936, 28800 jobs, 273445 hex digits (9.5 per job) 
+16:04:51 lean block 888 rc 0 {'rows': 24, 'gen_s': 31.0, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13660.456211}
+16:05:23 jobs rows 936:960 rc 0 32.0s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_936.jobs: rows 936..960, 28800 jobs, 278874 hex digits (9.7 per job) 
+16:05:23 lean block 912 rc 0 {'rows': 24, 'gen_s': 31.4, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13182.23238}
+16:05:55 jobs rows 960:984 rc 0 32.3s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_960.jobs: rows 960..984, 28800 jobs, 281521 hex digits (9.8 per job) 
+16:05:55 lean block 936 rc 0 {'rows': 24, 'gen_s': 32.0, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13355.526686}
+16:06:28 jobs rows 984:1008 rc 0 32.6s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_984.jobs: rows 984..1008, 28800 jobs, 281590 hex digits (9.8 per job) 
+16:06:28 lean block 960 rc 0 {'rows': 24, 'gen_s': 32.3, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12860.295105}
+16:07:01 jobs rows 1008:1032 rc 0 32.9s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1008.jobs: rows 1008..1032, 28800 jobs, 286795 hex digits (10.0 per job) 
+16:07:01 lean block 984 rc 0 {'rows': 24, 'gen_s': 32.6, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13266.739706}
+16:07:32 jobs rows 1032:1056 rc 0 31.5s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1032.jobs: rows 1032..1056, 28800 jobs, 292049 hex digits (10.1 per job) 
+16:07:32 lean block 1008 rc 0 {'rows': 24, 'gen_s': 32.9, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12974.266115}
+16:08:03 jobs rows 1056:1080 rc 0 30.8s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1056.jobs: rows 1056..1080, 28800 jobs, 305857 hex digits (10.6 per job) 
+16:08:03 lean block 1032 rc 0 {'rows': 24, 'gen_s': 31.5, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12727.044315}
+16:08:35 jobs rows 1080:1104 rc 0 31.7s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1080.jobs: rows 1080..1104, 28800 jobs, 310169 hex digits (10.8 per job) 
+16:08:35 lean block 1056 rc 0 {'rows': 24, 'gen_s': 30.8, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13055.578452}
+16:09:07 jobs rows 1104:1128 rc 0 32.4s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1104.jobs: rows 1104..1128, 28800 jobs, 309796 hex digits (10.8 per job) 
+16:09:07 lean block 1080 rc 0 {'rows': 24, 'gen_s': 31.7, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13050.689968}
+16:09:39 jobs rows 1128:1152 rc 0 31.8s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1128.jobs: rows 1128..1152, 28800 jobs, 313343 hex digits (10.9 per job) 
+16:09:39 lean block 1104 rc 0 {'rows': 24, 'gen_s': 32.4, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13193.550503}
+16:10:11 jobs rows 1152:1176 rc 0 31.7s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1152.jobs: rows 1152..1176, 28800 jobs, 314560 hex digits (10.9 per job) 
+16:10:11 lean block 1128 rc 0 {'rows': 24, 'gen_s': 31.8, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 12686.18266}
+16:10:44 jobs rows 1176:1200 rc 0 32.7s /workspace/realfp-notes/n6mvs/tabcheck/jobs/rows_1176.jobs: rows 1176..1200, 28800 jobs, 311797 hex digits (10.8 per job) 
+16:10:44 lean block 1152 rc 0 {'rows': 24, 'gen_s': 31.7, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13331.039726}
+16:11:00 lean block 1176 rc 0 {'rows': 24, 'gen_s': 32.7, 'gen_rc': 0, 'lean_rc': 0, 'fail': 0, 'failcells': 0, 'cells': 28800, 'vac': 0, 'check_ms': 13130.224061}
+16:11:00 DONE {'wall_s': 1618.3, 'cpu_user_s': 6039.6, 'cpu_sys_s': 958.0, 'rows': 1200, 'cells': 1439906, 'vacuous': 94, 'failed_rows': 0, 'failcells': 0, 'gen_failed_blocks': [], 'lean_error_blocks': [], 'gen_s': 1601.1, 'lean_check_s': 647.1}
