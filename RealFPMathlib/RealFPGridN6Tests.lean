@@ -10,4 +10,5 @@ import RealFPGridN6Tests.Roots
 import RealFPGridN6Tests.X3
 import RealFPGridN6Tests.Problem6
 import RealFPGridN6Tests.XAuto
+import RealFPGridN6Tests.Stages
 /-! DRAFT (wip-n6mvs): tests of the N=6 minimal build. -/

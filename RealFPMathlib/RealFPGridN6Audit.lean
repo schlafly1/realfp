@@ -1,12 +1,13 @@
 import RealFPGridN6
 import RealFPGridN6Sound
 import RealFPGridN6Tests
+import RealFPGridN6Sound.Problem6Stages
 
 /-! # Axiom audit of the N=6 additions (DRAFT, wip-n6mvs)
 
 The default audit (`RealFPMathlib/AxiomAudit.lean`) covers the Mathlib layer `RealFPMathlib/*`; the
 grid libraries are not in it. This audit covers **every theorem declared in a module of
-`RealFPGridN6`, `RealFPGridN6Sound` and `RealFPGridN6Tests`** and fails the build if one depends on an
+`RealFPGridN6`, `RealFPGridN6Sound` and `RealFPGridN6Tests`, and of the generic `RealFPGrid.Stages`** and fails the build if one depends on an
 axiom other than `propext`, `Classical.choice`, `Quot.sound`, except that theorems declared in
 `RealFPGridN6Tests.*` (tests and benchmarks) may also use `native_decide` axioms. `sorryAx` is never
 allowed. Build: `lake build RealFPGridN6Audit`. The info message lists every audited theorem. -/
@@ -51,7 +52,7 @@ def inN6 (env : Environment) (n : Name) : Option Name := do
   let idx ← env.getModuleIdxFor? n
   let m := env.header.moduleNames[idx.toNat]!
   if (`RealFPGridN6).isPrefixOf m || (`RealFPGridN6Sound).isPrefixOf m ||
-      (`RealFPGridN6Tests).isPrefixOf m then some m else none
+      (`RealFPGridN6Tests).isPrefixOf m || (`RealFPGrid.Stages).isPrefixOf m then some m else none
 
 elab "#realfp_n6_audit_axioms" : command => do
   let env ← getEnv
