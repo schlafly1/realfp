@@ -15,3 +15,6 @@ grid/pilot/sphtri/SphTriPair.lean
 
 # DRAFT wip-n6-tabcert: generated table-certificate modules (table data; grid/n6/gen_tabcert.py)
 RealFPMathlib/RealFPGridN6TabGen
+
+# DRAFT wip-n6-fine: generated refinement-certificate modules (refinement data; grid/n6/gen_finecert.py)
+RealFPMathlib/RealFPGridN6FineGen
