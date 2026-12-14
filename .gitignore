@@ -12,3 +12,6 @@ __pycache__/
 .*.recheck.lean.log
 RealFPMathlib/RealFPGridShowcase/Pilot4c*/
 grid/pilot/sphtri/SphTriPair.lean
+
+# DRAFT wip-n6-tabcert: generated table-certificate modules (table data; grid/n6/gen_tabcert.py)
+RealFPMathlib/RealFPGridN6TabGen
