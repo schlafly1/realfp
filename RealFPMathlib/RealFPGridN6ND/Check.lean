@@ -142,4 +142,21 @@ def ndChunkLeavesOK [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (r : 
     | none => false
   | .error _ => false
 
+/-- The root depth of a chunk (untrusted, for decoding): the largest `d ≤` the least record depth at which the
+decoded leaf depths equal the record depths (0 if none). -/
+def chunkRootDepth (P : XProb) (Ts : List XTab) (c : ShardIO.Chunk) : Nat :=
+  let m := c.depths.foldl min (c.depths[0]?.getD 0)
+  ((List.range (m + 1)).reverse.find? fun d =>
+    match topTreeX P Ts c.top c.recs.toList d c.box with
+    | some t => (leavesD t d c.box).map (·.map (·.1)) == some c.depths.toList
+    | none => false).getD 0
+
+/-- Per-chunk sample check (timing only, not a stage): every chunk of the blob parses and its closed leaves
+pass `leafOKX` on its own box line, at its decoded depth. -/
+def ndChunksLeavesOK [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (blob : String) : Bool :=
+  (ndChunks blob).all fun s =>
+    match ShardIO.parseChunk s.toUTF8 s.utf8ByteSize with
+    | .ok c => ndChunkLeavesOK D (chunkRootDepth P Ts c, c.box) s
+    | .error _ => false
+
 end RealFP.Grid.ND
