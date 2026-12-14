@@ -262,4 +262,53 @@ def casesP : List String :=
 theorem param_agree : (agreeOn PP [] DP boxP casesP).1 = casesP.length := by native_decide
 theorem param_text : (((problemTextW PP [] boxP).getD "").splitOn "\nsplit 1\n").length = 2 := by native_decide
 
+
+/-- Deduplicated side conditions (`wleaf 1` problems): one per distinct subexpression, in `domConds`
+order; a repeated node adds nothing, a different node with the same condition is listed again. -/
+theorem dcw_test :
+    (domConds (.add (.sqrt (.var 0)) (.sqrt (.var 0)))).length = 2 ∧
+    (domCondsW (.add (.sqrt (.var 0)) (.sqrt (.var 0)))).length = 1 ∧
+    (domCondsW (.add (.div (.var 1) (.var 0)) (.abs (.var 0)))).length = 2 := by native_decide
+
+
+/-! ### The shared-DAG tapes (`WD.tapeQD` / `WD.tapeTD`) equal the tree-walk reference -/
+
+/-- Tapes as comparable data (floats by their bits). -/
+def tapeKey (t : Option (Array UInt32 × Array Float × Array UInt32 × Array UInt32 × Nat)) :
+    Option (Array UInt32 × Array UInt64 × Array UInt32 × Array UInt32 × Nat) :=
+  t.map fun (c, k, o, cs, ne) => (c, k.map Float.toBits, o, cs, ne)
+
+def sameTapes (es : List IExpr) (ords : List Nat) (d : Nat) : Bool :=
+  es.all fun e => ords.all fun o => tapeKey (tapeVW true e o d) == tapeKey (tapeVWRef e o d)
+
+def x0 : IExpr := .var 0
+def x1 : IExpr := .var 1
+def x2 : IExpr := .var 2
+def dagEs : List IExpr :=
+  let a := .div (.sqrt (.add (.mul x0 x1) (.rat (1 / 3)))) (.pow (.add x0 (.rat 2)) 2)
+  let b := .add (.abs (.sub x0 x1)) (.abs (.sub x0 x1))
+  let c := .add (.mul (.sin x0) (.cos (.mul x1 x0))) (.add (.exp (.log (.add x0 (.rat 3)))) (.atan x1))
+  let c2 := .add (.tanh x0) (.mul (.sinh x1) (.cosh (.sub x0 x2)))
+  let dd := .add (.tan x0) (.add (.asin (.div x0 (.rat 4))) (.acos (.div x1 (.rat 4))))
+  let d2 := .add (.inv (.add x0 (.rat 5))) (.add (.log2 (.add x0 (.rat 3))) (.log10 (.add x1 (.rat 3))))
+  let n1 := .add (.div (.atan2 x0 x1) (.add x1 (.rat 2))) (.div (.atan2 x0 x1) (.add x1 (.rat 2)))
+  let n2 := .mul (.matan x0) (.sqrt (.add x2 (.rat 1)))
+  let m := .add (.mul (.rat 2) (.mul (.rat (1 / 2)) x0)) (.add (.div x0 (.rat 3)) (.pow (.rat 2) 3))
+  let m2 := .sub (.neg (.neg x0)) (.sub (.rat 0) (.mul x1 .pi))
+  let m3 := .div (.mul x0 x1) (.pow (.add (.mul x0 x0) (.rat 1)) 3)
+  let m4 := .pow (.div (.rat 1) (.add (.mul x2 x2) (.rat 1))) 0
+  let big := .mul (.add a b) (.sub c (.mul dd m3))
+  let mn := fun (p q : IExpr) => IExpr.mul (.sub (.add p q) (.abs (.sub p q))) (.rat (1 / 2))
+  let mins := mn (mn (.mul x0 x1) (.sin x2)) (mn (.cos x0) (.mul x2 x1))
+  [a, b, c, c2, dd, d2, n1, n2, m, m2, m3, m4, big, mins, .rat 0, x1, .pi]
+
+theorem dag_tapes : sameTapes dagEs [0, 1, 2] 3 = true := by native_decide
+
+/-- The atoms of the test problems (format-5 and extended), at their own ord and as ord 2. -/
+theorem dag_tapes_tests :
+    ((PW.cAtoms ++ PW2.cAtoms ++ PC.cAtoms ++ PX.cAtoms ++ PP.cAtoms).all fun a =>
+      sameTapes [a.e] [a.ord, 1, 2] 2) = true ∧
+    ((RealFP.N6.XTest.P.as ++ RealFP.N6.XAuto.PA.as).all fun a =>
+      sameTapes [a.e] [a.ord, 1, 2] RealFP.N6.XTest.P.d) = true := by native_decide
+
 end RealFP.N6.WTest

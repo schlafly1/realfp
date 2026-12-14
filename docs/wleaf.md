@@ -141,6 +141,39 @@ takes `wmeta` (u32): `ds, wleaf, xcut, nslots, natoms, zero-goal cb (2)`; then p
 per C atom `cb` twice (lo32, hi32, lo32, hi32). Limits for the C path: `d ≤ gridMaxD`, at most 1024 C atoms,
 `sr ≤ 2`, `l0 < 2^20`. Otherwise `checkGridWT` runs the specification.
 
+## 7a. Deduplicated side conditions (problems with `wleaf 1`)
+
+For a problem with `wleaf 1` the `conds` of every ordinary block (plain atoms and conjunctive components,
+in the text and in the C data) list each distinct subexpression's conditions **once**. The rule is a visited set
+per expression, by structural equality: `domCondsW e` walks e as `domConds` does (children left to right, then the
+node's own conditions) and skips a node already visited in the same walk. f and each ∂_k f get a
+fresh visited set, and `econds` is the count for f. This is the order of math's producer (`wexpr.py`,
+`domconds(e, out, seen)`). A node `atan2`, `matan` or `ext` gives `never` (once per distinct node); its arguments are not walked.
+
+Lean: `domCondsW`, `tapeTW`, `tapeQW`, `tapeVWRef` (reference), `tapeVW`, `tapesVW`, `atomBlockW` in `RealFPGridX/W.lean`; `problemTextW` and
+`wData` use them iff `P.wleaf`. Without `wleaf 1` nothing changes (`tapeVOf`), so `problemTextW (ofX P) =
+problemTextX P` still holds byte for byte and every format-5 text and fnv is unchanged (`X.lean`, `tapeQOf`,
+`tapeTOf`, `domConds` are untouched). Fam atoms (ord 0) have no conditions.
+
+**Shared-subexpression tapes.** For `wleaf 1` the tapes are built on a hash-consed DAG
+(`RealFPGridX/WTape.lean`, `WD.tapeQD` / `WD.tapeTD`): `ofI` interns the expression (equal ids ⇔ equal trees),
+`diffD` / `dsimpD` / `derivD` are `IExpr.diff` / `dsimp` / `deriv` node by node with memos, and `regD` is
+`tapeAux ∘ compile` memoized by node with keys made of the operation and the child registers (a register is
+emitted once per `tapeAux` key, so the keys correspond and the instruction order, registers and constants are
+`tapeAux`'s). The output is the same as the tree-walk reference `tapeVWRef` (`tapeQW` / `tapeTW` with
+`domCondsW`); this is tested in `RealFPGridN6Tests/W.lean` (`dag_tapes`: all constructors, repeated subtrees,
+nested min-via-abs; `dag_tapes_tests`: the atoms of the format-5 and extended test problems at ord 0, 1, 2).
+On the N=6 local problem (lean-n6 `PL`, 91 plain atoms, 280 blocks) the tree walk took about 240 s per
+conjunctive atom for slots with triangle 0 against triangles 1 and 2, and more than 25 min (8.6 GB) for the first slot
+with the C2 frame; the DAG builder takes about 37 ms per atom for the former, 7.1 s for the whole
+`problemTextW` and 7.3 s for `wData`. Its text is byte-identical to math's `local25w.problem` (17,019,952 bytes,
+sha256 847257a4…297e61b5, fnv1a64 46c49fbcddc8891d). The N=6 bulk problem text is unchanged: `problemTextX P` and
+`problemTextW (ofX P)` are byte-identical, fnv 7f22e4c5bf7fbd96 (1,476,802 bytes).
+
+Soundness is unaffected: the specification (`checkW`, `wSlackOK`, `checkV`) reads `domConds` and never these lists,
+and `checkGridWT_eq` is still `rfl`. The C checker evaluates a sub-list of `domConds e` with the same members, so
+the trust in `rfg_check_w` (that it computes `checkGridW`) is the same statement as before.
+
 ## 8. Soundness statements (`RealFPGridXSound/W.lean`)
 
 ```lean

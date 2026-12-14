@@ -1,4 +1,5 @@
 import RealFPGridX.X
+import RealFPGridX.WTape
 
 /-! # Format 5, opt-in extensions (wip-wleaf): conjunctive atoms, the weighted-combination leaf,
 the explicit-point cut, parameters
@@ -408,6 +409,151 @@ def checkGridW [ExtTbl] (P : WProb) (Ts : List XTab) (l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
   Ts.all XTab.ok && P.valid && env.length == P.d && checkW P Ts (decodeW P Ts l0 hex env) env
 
+/-! ### Deduplicated side conditions (problems with `wleaf 1` only)
+
+For a problem with the weighted leaf, the side conditions of an atom's tapes are listed once per distinct
+subexpression: a per-expression visited set (by structural equality), in the order of `domConds`
+(children left to right, then the node's own conditions). This is the order of math's producer
+(`wexpr.py`, `domconds(e, out, seen)` with a fresh `seen` for f and for each ∂_k f). A node
+`atan2`, `matan`, `ext` contributes `never` (once per distinct node; its arguments are not walked, as in `domConds`).
+The listed conditions are a sub-list of `domConds e` with the same members, so the C checker's verdict
+is unchanged; the specification (`checkW`) never reads these lists. Problems without `wleaf 1`
+(in particular every format-5 problem, `WProb.ofX P`) keep `tapeVOf` and their text unchanged. -/
+
+/-- State: the id of every subexpression already visited (key: operation and child ids), and the
+conditions listed so far. -/
+abbrev DCW := Std.HashMap String Nat × Array DCond
+
+/-- Visit a node with key `key` after its children: list `cs` the first time. -/
+def dcNode (key : String) (cs : List DCond) : StateM DCW Nat := do
+  let (m, out) ← get
+  match m[key]? with
+  | some i => return i
+  | none =>
+    let i := m.size
+    set (m.insert key i, out ++ cs.toArray)
+    return i
+
+/-- `domConds` with a visited set; returns the node's id. -/
+def dcW : IExpr → StateM DCW Nat
+  | .var i => dcNode s!"v{i}" []
+  | .rat q => dcNode s!"q{q}" []
+  | .pi => dcNode "p" []
+  | .add a b => do let x ← dcW a; let y ← dcW b; dcNode s!"(+{x} {y})" []
+  | .sub a b => do let x ← dcW a; let y ← dcW b; dcNode s!"(-{x} {y})" []
+  | .mul a b => do let x ← dcW a; let y ← dcW b; dcNode s!"(*{x} {y})" []
+  | .div a b => do let x ← dcW a; let y ← dcW b; dcNode s!"(/{x} {y})" [.nz b]
+  | .neg a => do let x ← dcW a; dcNode s!"(n{x})" []
+  | .inv a => do let x ← dcW a; dcNode s!"(i{x})" [.nz a]
+  | .sqrt a => do let x ← dcW a; dcNode s!"(r{x})" [.pos a]
+  | .abs a => do let x ← dcW a; dcNode s!"(a{x})" [.nz a]
+  | .pow a n => do let x ← dcW a; dcNode s!"(^{x} {n})" []
+  | .exp a => do let x ← dcW a; dcNode s!"(exp{x})" []
+  | .log a => do let x ← dcW a; dcNode s!"(log{x})" [.pos a]
+  | .sin a => do let x ← dcW a; dcNode s!"(sin{x})" []
+  | .cos a => do let x ← dcW a; dcNode s!"(cos{x})" []
+  | .atan a => do let x ← dcW a; dcNode s!"(atan{x})" []
+  | e@(.atan2 _ _) => dcNode s!"!{reprStr e}" [.never]
+  | .sinh a => do let x ← dcW a; dcNode s!"(sinh{x})" []
+  | .cosh a => do let x ← dcW a; dcNode s!"(cosh{x})" []
+  | .tanh a => do let x ← dcW a; dcNode s!"(tanh{x})" []
+  | .log2 a => do let x ← dcW a; dcNode s!"(log2{x})" [.pos a]
+  | .log10 a => do let x ← dcW a; dcNode s!"(log10{x})" [.pos a]
+  | .tan a => do let x ← dcW a; dcNode s!"(tan{x})" [.nz (.cos a)]
+  | .asin a => do let x ← dcW a; dcNode s!"(asin{x})" [.pos (.sub (.rat 1) (.pow a 2))]
+  | .acos a => do let x ← dcW a; dcNode s!"(acos{x})" [.pos (.sub (.rat 1) (.pow a 2))]
+  | e@(.matan _) => dcNode s!"!{reprStr e}" [.never]
+  | e@(.ext _ _ _) => dcNode s!"!{reprStr e}" [.never]
+
+/-- The side conditions of `e`, each distinct subexpression's once (fresh visited set). -/
+def domCondsW (e : IExpr) : List DCond := ((dcW e).run ({}, #[])).2.2.toList
+
+/-- `tapeTOf` with `domCondsW`. -/
+def tapeTW (e : IExpr) (d : Nat) :
+    Option (Array UInt32 × Array Float × Array UInt32 × Array UInt32) :=
+  let act : StateT TapeSt Option (Array UInt32 × Array UInt32) := do
+    let (r0, _) ← tapeAux (compile e)
+    let mut outs : Array UInt32 := #[r0.toUInt32]
+    for i in [0:d] do
+      let (r, _) ← tapeAux (compile (e.deriv i))
+      outs := outs.push r.toUInt32
+    let mut cs : Array UInt32 := #[]
+    for c in domCondsW e do
+      let (k, r) ← condTape c
+      cs := cs.push k.toUInt32 |>.push r.toUInt32
+    return (outs, cs)
+  match act.run (#[], #[], {}) with
+  | some ((outs, cs), (code, ks, _)) =>
+    if 0 < code.size && code.size ≤ 3 * maxTapeLen then some (code, ks, outs, cs) else none
+  | none => none
+
+/-- `tapeQOf` with `domCondsW` (for `e` and for each `e.deriv k`, separately). -/
+def tapeQW (e : IExpr) (d : Nat) :
+    Option (Array UInt32 × Array Float × Array UInt32 × Array UInt32 × Nat) :=
+  let act : StateT TapeSt Option (Array UInt32 × Array UInt32 × Nat) := do
+    let (r0, _) ← tapeAux (compile e)
+    let mut outs : Array UInt32 := #[r0.toUInt32]
+    for i in [0:d] do
+      let (r, _) ← tapeAux (compile (e.deriv i))
+      outs := outs.push r.toUInt32
+    for t in [0:d * d] do
+      let (r, _) ← tapeAux (compile (hessQ e (t / d) (t % d)))
+      outs := outs.push r.toUInt32
+    let mut cs : Array UInt32 := #[]
+    for c in domCondsW e do
+      let (k, r) ← condTape c
+      cs := cs.push k.toUInt32 |>.push r.toUInt32
+    let ne := cs.size / 2
+    for i in [0:d] do
+      for c in domCondsW (e.deriv i) do
+        let (k, r) ← condTape c
+        cs := cs.push k.toUInt32 |>.push r.toUInt32
+    return (outs, cs, ne)
+  match act.run (#[], #[], {}) with
+  | some ((outs, cs, ne), (code, ks, _)) =>
+    if 0 < code.size && code.size ≤ 3 * maxTapeLen then some (code, ks, outs, cs, ne) else none
+  | none => none
+
+/-- Per-atom tape, reference version: as `tapeVOf` with `domCondsW` (tree walks; used by the tests). -/
+def tapeVWRef (e : IExpr) (ord d : Nat) :
+    Option (Array UInt32 × Array Float × Array UInt32 × Array UInt32 × Nat) :=
+  if 2 ≤ ord then tapeQW e d
+  else (tapeTW e d).map fun (code, ks, outs, cs) => (code, ks, outs, cs, cs.size / 2)
+
+/-- Per-atom tape: `dd = true` (`wleaf 1`): `tapeVWRef` computed on the shared DAG (`WD.tapeQD`,
+`WD.tapeTD`, RealFPGridX/WTape.lean; same output); else `tapeVOf`. -/
+def tapeVW (dd : Bool) (e : IExpr) (ord d : Nat) :
+    Option (Array UInt32 × Array Float × Array UInt32 × Array UInt32 × Nat) :=
+  if dd then
+    if 2 ≤ ord then WD.tapeQD e d
+    else (WD.tapeTD e d).map fun (code, ks, outs, cs) => (code, ks, outs, cs, cs.size / 2)
+  else tapeVOf e ord d
+
+/-- `tapesV` with `tapeVW dd` (`dd = false`: `tapesV`). -/
+def tapesVW (dd : Bool) (as : List GAtom) (d : Nat) : Option TapesVData :=
+  if dd then
+    as.foldlM (init := (#[], #[], #[], #[], ByteArray.empty)) fun (cs, ks, os, ds, mt) a =>
+      (tapeVW true a.e a.ord d).bind fun (code, k, outs, conds, ne) =>
+        if ne < 2 ^ 32 && a.ord < 2 ^ 32 then
+          some (cs.push (u32Bytes code), ks.push ⟨k⟩, os.push (u32Bytes outs), ds.push (u32Bytes conds),
+            mt |> (u32le · (if a.upper then 1 else 0)) |> (u32le · (a.cb % 2 ^ 32).toUInt32)
+              |> (u32le · (a.cb / 2 ^ 32).toUInt32) |> (u32le · ne.toUInt32)
+              |> (u32le · a.ord.toUInt32))
+        else none
+  else tapesV as d
+
+/-- `atomBlockX` with `tapeVW dd` (`dd = false`: `atomBlockX`). -/
+def atomBlockW (dd : Bool) (a : GAtom) (n : Nat) : Option String := do
+  if !dd || a.ord == 0 then atomBlockX a n
+  else
+    let g := s!"goal {if a.upper then "le" else "ge"} {hex16 a.cb}\nord {a.ord}\n"
+    let (code, ks, outs, cs, ne) ← tapeVW true a.e a.ord n
+    let mut s := g ++ tapeBlock ks code ++ s!"outs {outs.size}\n" ++ outsLine outs
+    s := s ++ s!"econds {ne}\nconds {cs.size / 2}\n"
+    for i in [0:cs.size / 2] do
+      s := s ++ s!"{cs[2 * i]!} {cs[2 * i + 1]!}\n"
+    return s
+
 /-! ### Data for the C checker (`c/grid_w.c`) -/
 
 /-- All atoms for the C checker: the slots (`toX.as`), then the components of every conjunctive
@@ -439,8 +585,14 @@ def wMaxAtoms : Nat := 1024
 `none` if it does not fit (then `checkGridWT` runs the specification). -/
 def wData (P : WProb) (Ts : List XTab) : Option (XCData × ByteArray) := do
   guard (P.weights.all fun w => match w with | .sinmax g _ => g < P.ds | .c _ => true)
-  let x ← xData { P.toX with d := P.d, as := P.cAtoms } Ts
-  return (x, wMeta P)
+  if P.wleaf then
+    -- the plain atoms' tapes with deduplicated side conditions; the rest of `xData` does not read `as`
+    let (_, rest) ← xData { P.toX with d := P.d, as := [] } Ts
+    let plain ← tapesVW true P.cAtoms P.d
+    return ((plain, rest), wMeta P)
+  else
+    let x ← xData { P.toX with d := P.d, as := P.cAtoms } Ts
+    return (x, wMeta P)
 
 /-- The C runtime (`c/grid_w.c`). -/
 @[extern "rfg_check_w"]
@@ -506,11 +658,11 @@ def problemTextW (P : WProb) (Ts : List XTab) (env : List Interval64) : Option S
   s := s ++ s!"atoms {P.xas.length}\n"
   for xa in P.xas do
     match xa with
-    | .one a => s := s ++ (← atomBlockX a P.d)
+    | .one a => s := s ++ (← atomBlockW P.wleaf a P.d)
     | .conj cs =>
       s := s ++ s!"conj {cs.length}\n"
       for c in cs do
-        s := s ++ (← atomBlockX c P.d)
+        s := s ++ (← atomBlockW P.wleaf c P.d)
   s := s ++ s!"tables {Ts.length}\n"
   for T in Ts do
     let h := T.hdr
