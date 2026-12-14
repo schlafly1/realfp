@@ -99,6 +99,7 @@ def hexP0 : String := toHex ((prodX P0 Ts 0 40 box.toArray).getD [])
 /-- Leaf kinds of a tree written by `prodX` (tab, fam, plain), from the decoded tree. -/
 def kinds : XCert → Nat × Nat × Nat
   | .tab _ => (1, 0, 0)
+  | .fine _ => (1, 0, 0)
   | .fam _ _ => (0, 1, 0)
   | .plain _ => (0, 0, 1)
   | .auto => (0, 0, 1)

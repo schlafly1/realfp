@@ -79,7 +79,7 @@ theorem checkBA : checkGridXT DA 0 hexA ((boxes bsP).map toIC) = true := by nati
 
 /-- **End to end (auto)**: the auto tree proves the problem on `[0, 1] × [0, 3]`. -/
 theorem demoA (xs : List ℝ) (h : RealFP.InBoxes xs bsP) : XHolds PA Ts xs :=
-  proveX DA (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+  proveX DA (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert) (noRefs rfl)
     bsP 0 hexA checkBA xs h
 
 /-- The flag line is emitted only with the flag. -/

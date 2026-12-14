@@ -30,7 +30,12 @@
      nfa x (out, upper, cb lo, cb hi)
    xf (doubles): nw weights; ntbl x (hlo0, hhi0, hlo1, hhi1, zlo); then each family's K x c x (lo, hi)
    xcodes / xks: ntab tab-atom tapes, then nfa family-atom tapes
-   Ls: ntbl L literals (16 n0 n1 lower-case hex digits, checked by XTab.ok) */
+   Ls: ntbl L literals (16 n0 n1 lower-case hex digits, checked by XTab.ok) 
+   DRAFT wip-n6-fine (docs/N6-fine.md): refinements. Appended after the above:
+   xmeta: per table mt words [has, sub, n0f, n1f, nrec]; xf: per table 4 doubles (fine hlo0, hhi0, hlo1, hhi1)
+   Ls: then one D string per table with has = 1 (nrec records of 8 + 16 sub^2 hex digits: i, j as 4 hex
+       digits, then sub^2 entries, a-major), so Ls has ntbl + nref strings.
+   The fine leaf is 01110 E t (E = wOf(m) one bits, the tab-atom escape value), checked on the fine grid. */
 
 #define rfg_check rfx_unused_rfg_check
 #define rfg_check_tm rfx_unused_rfg_check_tm
@@ -53,7 +58,9 @@
 
 typedef struct { const uint32_t *code; uint32_t n; const double *k; size_t nk; } xtape_t;
 typedef struct { xtape_t t; uint32_t o[7]; uint32_t top, tab, g0, g1; } xtab_t;
-typedef struct { uint32_t n[2]; double hlo[2], hhi[2], zlo; const char *L; b_lean_obj_arg Lo; } xtbl_t;
+typedef struct { uint32_t n[2]; double hlo[2], hhi[2], zlo; const char *L; b_lean_obj_arg Lo;
+                 /* refinement (wip-n6-fine): ref = 0/1, sub, fine axes, records, D */
+                 uint32_t ref, sub, fn[2], nrec; double fhlo[2], fhhi[2]; const char *D; } xtbl_t;
 typedef struct { xtape_t t; uint32_t out; int upper; uint64_t c; } xfa_t;
 typedef struct { uint32_t c, K, a0, na; const double *rows; } xfam_t;
 
@@ -254,6 +261,63 @@ static int tab_leaf(const xctx_t *X, st_t *S, uint32_t t) {
   return tab_query(T, T->Lo, whi, r0, a0, b0, r1, a1, b1);
 }
 
+/* wip-n6-fine: XRef.find (binary search, fuel 64; a record matches only with exactly the key) */
+static inline uint32_t hex4(const char *p) {
+  uint32_t u = 0;
+  for (int t = 0; t < 4; t++) u = (u << 4) | (uint32_t)hexd(p[t]);
+  return u;
+}
+static int64_t fine_find(const xtbl_t *T, uint32_t ci, uint32_t cj) {
+  size_t rl = 8 + 16 * (size_t)T->sub * T->sub;
+  uint64_t lo = 0, hi = T->nrec;
+  for (int f = 0; f < 64; f++) {
+    if (!(lo < hi)) return -1;
+    uint64_t m = (lo + hi) / 2;
+    const char *p = T->D + rl * m;
+    uint32_t a = hex4(p), b = hex4(p + 4);
+    if (a == ci && b == cj) return (int64_t)m;
+    if (a < ci || (a == ci && b < cj)) lo = m + 1; else hi = m;
+  }
+  return -1;
+}
+/* fineBits: the refined entry, or the coarse L(I div sub, J div sub) */
+static double fine_entry(const xtbl_t *T, uint32_t I, uint32_t J) {
+  uint32_t s = T->sub, ci = I / s, cj = J / s;
+  int64_t k = fine_find(T, ci, cj);
+  if (k >= 0) return entry_of(T->D + (8 + 16 * (size_t)s * s) * (size_t)k + 8, (size_t)(I % s) * s + J % s);
+  return entry_of(T->L, (size_t)ci * T->n[1] + cj);
+}
+/* fineOK P Ts t env: tabLeafCoreF on the fine grid (a direct scan) */
+static int fine_leaf(const xctx_t *X, st_t *S, uint32_t t) {
+  if (t >= X->ntab) return 0;
+  const xtab_t *A = &X->tab[t];
+  if (A->tab >= X->ntbl) return 0;
+  const xtbl_t *T = &X->tbl[A->tab];
+  if (!T->ref) return 0;
+  if (!eval_x(S, &A->t, A->top)) return 0;
+  xtbl_t Fv = *T;
+  for (int e = 0; e < 2; e++) { Fv.n[e] = T->fn[e]; Fv.hlo[e] = T->fhlo[e]; Fv.hhi[e] = T->fhhi[e]; }
+  const iv *R = S->reg;
+  double whi = R[A->o[0]].hi;
+  int64_t a0 = 0, b0 = 0, a1 = 0, b1 = 0;
+  int r0 = axis_range(&Fv, 0, R[A->o[1]], R[A->o[2]], R[A->o[3]], A->g0, &a0, &b0);
+  int r1 = axis_range(&Fv, 1, R[A->o[4]], R[A->o[5]], R[A->o[6]], A->g1, &a1, &b1);
+  int64_t c0 = r0 ? b0 - a0 + 1 : (int64_t)Fv.n[0];
+  int64_t c1 = r1 ? b1 - a1 + 1 : (int64_t)Fv.n[1];
+  if (c0 <= 0 || c1 <= 0) return 1;
+  double zlo = T->zlo;
+  for (int64_t s = 0; s < c0; s++) {
+    uint32_t I = r0 ? cell_of(a0, s, Fv.n[0]) : (uint32_t)s;
+    for (int64_t u = 0; u < c1; u++) {
+      uint32_t J = r1 ? cell_of(a1, u, Fv.n[1]) : (uint32_t)u;
+      double x = fine_entry(T, I, J);
+      if (isnan(x)) return 0;
+      if (!(whi <= zlo || (zlo < x && whi <= x))) return 0;
+    }
+  }
+  return 1;
+}
+
 /* famOK P f r env (rows already checked by xData) */
 static int fam_leaf(const xctx_t *X, st_t *S, uint32_t f, uint32_t r) {
   if (f >= X->nfam) return 0;
@@ -387,7 +451,13 @@ static int walkX(const xctx_t *X, st_t *S, uint32_t l) {
     return ok;
   }
   int b4 = bit_at(S, S->pos + 4);
-  if (!b4) { S->pos += 5; return tab_leaf(X, S, read_bits(S, X->wt)); }
+  if (!b4) {
+    S->pos += 5;
+    uint32_t t = read_bits(S, X->wt);
+    if (t + 1 == (1u << X->wt) && X->ntab < (1u << X->wt))   /* wip-n6-fine: 01110 E t */
+      return fine_leaf(X, S, read_bits(S, X->wt));
+    return tab_leaf(X, S, t);
+  }
   int b5 = bit_at(S, S->pos + 5);
   S->pos += 6;
   if (b5) {                                                /* cut */
@@ -455,7 +525,7 @@ LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
       X.nfam > RFX_MAXFAM || X.nfa > RFX_MAXFA || X.nw > d || X.autoleaf > 1) return 0;
   if (lean_sarray_size(box) != 2 * (size_t)d || l0 >= (1u << 20)) return 0;
   if (lean_array_size(xcodes) != (size_t)X.ntab + X.nfa || lean_array_size(xks) != lean_array_size(xcodes) ||
-      lean_array_size(Ls) != X.ntbl) return 0;
+      lean_array_size(Ls) < X.ntbl) return 0;
   if (nm < mp + 2 * (size_t)X.nw + 10 * (size_t)X.ntab + 2 * (size_t)X.ntbl + 4 * (size_t)X.nfam + 4 * (size_t)X.nfa) return 0;
   if (nf < (size_t)X.nw + 5 * (size_t)X.ntbl) return 0;
   for (uint32_t i = 0; i < X.nw; i++) {
@@ -499,6 +569,25 @@ LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
     if (Q->out >= Q->t.n || M[mp + 1] > 1) return 0;
     mp += 4;
   }
+  /* wip-n6-fine: refinements (per table: has, sub, n0, n1, records; 4 floats; D strings after the L's) */
+  if (nm < mp + 5 * (size_t)X.ntbl || nf < fp + 4 * (size_t)X.ntbl) return 0;
+  size_t nref = 0;
+  for (uint32_t b = 0; b < X.ntbl; b++) {
+    xtbl_t *T = &X.tbl[b];
+    T->ref = M[mp]; T->sub = M[mp + 1]; T->fn[0] = M[mp + 2]; T->fn[1] = M[mp + 3]; T->nrec = M[mp + 4]; mp += 5;
+    T->fhlo[0] = F[fp]; T->fhhi[0] = F[fp + 1]; T->fhlo[1] = F[fp + 2]; T->fhhi[1] = F[fp + 3]; fp += 4;
+    T->D = NULL;
+    if (T->ref > 1) return 0;
+    if (T->ref) {
+      if (T->sub == 0 || T->sub > 16 || (uint64_t)T->fn[0] != (uint64_t)T->sub * T->n[0] ||
+          (uint64_t)T->fn[1] != (uint64_t)T->sub * T->n[1] || T->nrec >= (1u << 31)) return 0;
+      if ((size_t)X.ntbl + nref >= lean_array_size(Ls)) return 0;
+      b_lean_obj_arg Do = lean_array_get_core(Ls, X.ntbl + nref); nref++;
+      if (lean_string_size(Do) - 1 != (8 + 16 * (size_t)T->sub * T->sub) * (size_t)T->nrec) return 0;
+      T->D = lean_string_cstr(Do);
+    }
+  }
+  if (lean_array_size(Ls) != (size_t)X.ntbl + nref) return 0;
   X.wt = wOf(X.ntab); X.wf = wOf(X.nfam);
   /* the plain atoms, as check_v_common */
   size_t na = lean_array_size(codes);

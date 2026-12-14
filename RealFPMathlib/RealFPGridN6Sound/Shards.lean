@@ -86,7 +86,7 @@ namespace RealFP.N6
 
 variable {P : XProb} {Ts : List XTab}
 
-theorem rootChainOK_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
+theorem rootChainOK_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (r : Nat × List KI) (c : List (List PTree)) (h : rootChainOK D r c = true) :
     ∀ xs, KMem r.2 xs → XHolds P Ts xs ∨ ∃ o ∈ rootChainOpens r c, KMem o xs := by
   intro xs hx
@@ -97,9 +97,9 @@ theorem rootChainOK_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hd
   | some p =>
     obtain ⟨ls, os⟩ := p
     rw [hc] at h
-    exact campaignOpen_soundXD D hT c [r] ls os hc h r (List.mem_singleton_self _) xs hx
+    exact campaignOpen_soundXD D hT hR c [r] ls os hc h r (List.mem_singleton_self _) xs hx
 
-theorem stage_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) :
+theorem stage_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T) :
     ∀ (roots : List (Nat × List KI)) (cs : List (List (List PTree))), stageOK D roots cs = true →
       ∀ r ∈ roots, ∀ xs, KMem r.2 xs → XHolds P Ts xs ∨ ∃ o ∈ stageOpens roots cs, KMem o xs
   | [], _, _, r, hr, _, _ => by simp at hr
@@ -108,10 +108,10 @@ theorem stage_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
     simp only [stageOK, Bool.and_eq_true] at h
     simp only [stageOpens, List.mem_append]
     rcases List.mem_cons.1 hr with rfl | hr
-    · rcases rootChainOK_sound D hT r c h.1 xs hx with h1 | ⟨o, ho, hox⟩
+    · rcases rootChainOK_sound D hT hR r c h.1 xs hx with h1 | ⟨o, ho, hox⟩
       · exact Or.inl h1
       · exact Or.inr ⟨o, Or.inl ho, hox⟩
-    · rcases stage_sound D hT rs cs h.2 r hr xs hx with h1 | ⟨o, ho, hox⟩
+    · rcases stage_sound D hT hR rs cs h.2 r hr xs hx with h1 | ⟨o, ho, hox⟩
       · exact Or.inl h1
       · exact Or.inr ⟨o, Or.inr ho, hox⟩
 
@@ -128,7 +128,7 @@ theorem stageOK_iff (D : XData P Ts) :
     tauto
 
 /-- **Sharded stage**: every point of a root satisfies `XHolds` or lies in a listed open box. -/
-theorem shard_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
+theorem shard_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (roots : List (Nat × List KI)) (base ovr : List SEntry) (h : shardStageOK D roots base ovr = true) :
     ∀ r ∈ roots, ∀ xs, KMem r.2 xs → XHolds P Ts xs ∨ ∃ o ∈ shardOpens roots base ovr, KMem o xs := by
   unfold shardStageOK at h
@@ -137,11 +137,11 @@ theorem shard_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
   | none => rw [hs] at h; simp at h
   | some cs =>
     rw [hs] at h
-    exact stage_sound D hT roots cs h
+    exact stage_sound D hT hR roots cs h
 
 /-- An accepted sharded stage as a `Stage` (wip-n6-stages): domain = the roots, claim = `XHolds P Ts`,
 remainder = the open boxes `shardOpens`. -/
-def shardStage (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
+def shardStage (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (roots : List (Nat × List KI)) (base ovr : List SEntry) (h : shardStageOK D roots base ovr = true) :
     Stage (List ℝ) where
   dom := InSome kiSys (roots.map Prod.snd)
@@ -149,21 +149,21 @@ def shardStage (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
   rest := InSome kiSys (shardOpens roots base ovr)
   valid xs := fun ⟨b, hb, hx⟩ => by
     obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hb
-    rcases shard_sound D hT roots base ovr h r hr xs hx with h1 | ⟨o, ho, hox⟩
+    rcases shard_sound D hT hR roots base ovr h r hr xs hx with h1 | ⟨o, ho, hox⟩
     · exact Or.inl h1
     · exact Or.inr ⟨o, ho, hox⟩
 
 /-- **Sharded stage, then later passes** (reduces to `campaign_soundXD`). -/
-theorem shard_then_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
+theorem shard_then_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (roots : List (Nat × List KI)) (base ovr : List SEntry) (h : shardStageOK D roots base ovr = true)
     (passes : List (List PTree)) (opens' : List (Nat × List KI)) (ho : opens'.map Prod.snd = shardOpens roots base ovr)
     (ls : List (List KI × CLeaf)) (hc : campaignLeavesD passes opens' = some ls) (hl : ls.all (leafOKX D) = true) :
     ∀ r ∈ roots, ∀ xs, KMem r.2 xs → XHolds P Ts xs := by
   intro r hr xs hx
-  rcases shard_sound D hT roots base ovr h r hr xs hx with h1 | ⟨o, hom, hox⟩
+  rcases shard_sound D hT hR roots base ovr h r hr xs hx with h1 | ⟨o, hom, hox⟩
   · exact h1
   · rw [← ho] at hom
     obtain ⟨o', ho', rfl⟩ := List.mem_map.1 hom
-    exact campaign_soundXD D hT passes opens' ls hc hl o' ho' xs hox
+    exact campaign_soundXD D hT hR passes opens' ls hc hl o' ho' xs hox
 
 end RealFP.N6

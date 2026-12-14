@@ -92,7 +92,7 @@ theorem checkT : checkGridXT D 0 hexT ((boxes bsP).map toIC) = true ∧
 
 /-- **End to end with cut nodes** (a table-entry cut at `L[0][0] = 2` among them). -/
 theorem demoCut (xs : List ℝ) (h : RealFP.InBoxes xs bsP) : XHolds P Ts xs :=
-  proveX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+  proveX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert) (noRefs rfl)
     bsP 0 hexT checkT.1 xs h
 
 /-! ### The 120 × 120 problem: C against the specification -/
@@ -182,7 +182,7 @@ theorem leavesT : lsT.length = 3 ∧ lsT.all (leafOKX D) = true := by native_dec
 
 /-- **Mode A with a cut in the chunk top**: the problem on box0. -/
 theorem demoTop (xs : List ℝ) (h : RealFP.InBoxes xs bsP) : XHolds P Ts xs :=
-  proveCampaignX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+  proveCampaignX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert) (noRefs rfl)
     bsP passesT lsT chainT leavesT.2 xs h
 
 /-! ### E5: range minima against the scan -/

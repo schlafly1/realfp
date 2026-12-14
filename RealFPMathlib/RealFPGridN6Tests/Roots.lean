@@ -32,7 +32,7 @@ theorem leavesA : lsA.length = 2 ∧ lsA.all (leafOKX D) = true := by native_dec
 
 /-- Mode A: the campaign proves the problem on box0. -/
 theorem demoA (xs : List ℝ) (h : RealFP.InBoxes xs bsP) : XHolds P Ts xs :=
-  proveCampaignX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+  proveCampaignX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert) (noRefs rfl)
     bsP passesA lsA chainA leavesA.2 xs h
 
 def rootsB : List (List KI) := [lowK, highK]
@@ -47,7 +47,7 @@ theorem leavesB : lsB.all (leafOKX D) = true := by native_decide
 
 /-- Mode B: the problem on every root of the list. -/
 theorem demoB : ∀ env ∈ rootsB, ∀ xs, KMem env xs → XHolds P Ts xs :=
-  campaign_soundX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+  campaign_soundX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert) (noRefs rfl)
     passesB rootsB lsB chainB leavesB
 
 /-- Root list text round trip. -/
@@ -71,7 +71,7 @@ theorem chainD : campaignLeavesD passesB rootsD = some lsD := by
 theorem leavesD_ok : lsD.all (leafOKX D) = true := by native_decide
 
 theorem demoD : ∀ r ∈ rootsD, ∀ xs, KMem r.2 xs → XHolds P Ts xs :=
-  campaign_soundXD D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+  campaign_soundXD D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert) (noRefs rfl)
     passesB rootsD lsD chainD leavesD_ok
 
 theorem rootsD_roundtrip :
