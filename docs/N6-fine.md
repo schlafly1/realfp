@@ -62,7 +62,7 @@ Inputs (all sha256-verified by the driver; data files are not in the repository)
 - base manifest `nearroots/manifest.txt` `e273ebb7…f90e9` (5947 entries); override manifest `nearroots/fine/manifest.txt`
   `a9d7386d…b1ca` (4890 entries, 12 replace base entries)
 
-**Stage 1 (re-check of the pass-1 near-root boxes), `stage=…` with `expectopens`.** Problem fnv `7f22e4c5bf7fbd96`;
+**Stage 1 (re-check of the pass-1 near-root boxes), with `expectopens`.** Problem fnv `7f22e4c5bf7fbd96`;
 root list `pass0/cuts.roots` (46572 roots), manifest `stage1_open/manifest.txt` `e7c94c6d…c977`: 5 roots checked, 5 accepted,
 0 rejected; the 5 open boxes left equal `stage2_roots.txt` (depths, boxes, order): true. 9 s wall, 3 jobs.
 
