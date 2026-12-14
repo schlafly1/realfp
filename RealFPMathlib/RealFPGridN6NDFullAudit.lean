@@ -104,7 +104,7 @@ elab "#realfp_n6_ndfull_count" : command => do
         let m := env.header.moduleNames[idx.toNat]!
         if (`RealFPGridN6NDGen).isPrefixOf m then
           let s := m.getString!
-          if s.startsWith "C" then "NDGen C*" else if s.startsWith "L" then "NDGen L*" else s!"NDGen {s}"
+          if s.startsWith "C" then "NDGen C*" else if s == "Link" then "NDGen Link" else if s.startsWith "L" then "NDGen L*" else s!"NDGen {s}"
         else if (`RealFPGridN6TabGen).isPrefixOf m then "TabGen" else if (`RealFPGridN6FineGen).isPrefixOf m then "FineGen"
         else toString m
       | none => "builtin"
