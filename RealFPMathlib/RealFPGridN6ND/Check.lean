@@ -159,4 +159,36 @@ def ndChunksLeavesOK [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (blo
     | .ok c => ndChunkLeavesOK D (chunkRootDepth P Ts c, c.box) s
     | .error _ => false
 
+/-! ### wip-n6-ndfull: big roots split over modules, open boxes inside a list, links -/
+
+/-- Root `i`'s chain: its closed leaves and open boxes (`chainOpenN`). -/
+def ndRootLeaves (P : XProb) (Ts : List XTab) (rootsTxt blob : String) (i : Nat) :
+    Option (List (List KI × CLeaf) × List (List KI)) :=
+  match ndChain P Ts (ndRoots P.d rootsTxt) (ndGroups blob) i with
+  | some (r, ps) => chainOpenN splitOK kLower kUpper CLeaf.isOpen ps [r.2]
+  | none => none
+
+/-- **Closed leaves `a … b-1` of root `i`** pass `leafOKX` (a big root split over modules). -/
+def ndLeafRange [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (rootsTxt blob : String) (i a b : Nat) : Bool :=
+  match ndRootLeaves P Ts rootsTxt blob i with
+  | some (ls, _) => ((ls.drop a).take (b - a)).all (leafOKX D)
+  | none => false
+
+/-- Root `i`'s chain decodes and has exactly `n` closed leaves. -/
+def ndLeafCount (P : XProb) (Ts : List XTab) (rootsTxt blob : String) (i n : Nat) : Bool :=
+  match ndRootLeaves P Ts rootsTxt blob i with
+  | some (ls, _) => ls.length == n
+  | none => false
+
+/-- There are `n` roots and every open box left is a box of `expTxt` (root lines). -/
+def ndOpensSubOK (P : XProb) (Ts : List XTab) (rootsTxt blob : String) (n : Nat) (expTxt : String) : Bool :=
+  (ndRoots P.d rootsTxt).length == n &&
+    (ndOpens P Ts rootsTxt blob).all fun o => ((ndRoots P.d expTxt).map Prod.snd).contains o
+
+/-- **Links of a campaign**: stage 0's root list is the single box `box`; the root list `rootsAll` is the
+concatenation of the bulk shards' roots; the root list `stage2` is the concatenation of the last stage's roots. -/
+def ndLinkOK (d : Nat) (box : List KI) (txt0 rootsAll stage2 : String) (bulk fine : List String) : Bool :=
+  (ndRoots d txt0).map Prod.snd == [box] && ndRoots d rootsAll == bulk.flatMap (ndRoots d) &&
+    ndRoots d stage2 == fine.flatMap (ndRoots d)
+
 end RealFP.Grid.ND
