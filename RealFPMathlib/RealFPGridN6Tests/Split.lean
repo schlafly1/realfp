@@ -1,4 +1,4 @@
-import RealFPGridN6.Split
+import RealFPGridX.Split
 
 /-! # Test: split rule `sr = 2` against the Python reference (DRAFT)
 

@@ -52,7 +52,7 @@ Box stages over any split system (`SplitSys`):
   of stage k is literally a root of stage k + 1**. Stage k + 1 may have extra roots (its root set
   contains stage k's open set); it does not need the same order. `rest_nil`: an empty open list.
 
-## Format 5 (`RealFPGridN6Sound/Stages.lean`; generic, not N=6-specific)
+## Format 5 (`RealFPGridXSound/Stages.lean`; generic, not N=6-specific)
 
 * `campaignOpenD passes roots`: a format-5 campaign over depth-annotated roots (root list `draft 2`)
   whose last pass may keep `open` records.

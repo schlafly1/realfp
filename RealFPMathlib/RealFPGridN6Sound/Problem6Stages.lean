@@ -1,4 +1,4 @@
-import RealFPGridN6Sound.Stages
+import RealFPGridXSound.Stages
 import RealFPGridN6.Problem6
 
 /-! # N=6 stages: a wider collar weakens the claim (docs/stages.md)

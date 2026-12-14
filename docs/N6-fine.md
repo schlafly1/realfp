@@ -1,5 +1,7 @@
 # N=6 fine leaf (table refinement) — branch wip-n6-fine (final, not yet merged)
 
+> **wip-generic:** the generic parts of this work moved out of the `RealFPGridN6*` names (`RealFPGridX`, `RealFPGridXSound`, `RealFPGridND`, `RealFPGridNDSound`; namespace `RealFP.Grid` instead of `RealFP.N6`); the old module names are re-export shims and the old `RealFP.N6.<name>` names are aliases. See docs/generic-grid.md.
+
 Implements math's proposal `producer/bulk/nearroots/fine/FINE_SPEC.md` for the refinement
 `data/fine/tab_fine_v2.refine` (file sha256 `0922e0aced5fdf56653326cecad86bd111122b1583b4584feb45a0ff4ff4ac7a`, body sha256 `42be4b53…a491`, base = `tab_d2`,
 sub 4, fine axes 4800 × 4800, 117,128 refined coarse cells = 1,874,048 fine cells).
@@ -7,10 +9,10 @@ No existing leaf code or file format changed: the fine leaf uses the tab-atom es
 previously always rejected, so every previously accepted tree decodes as before.
 
 ## 1. Refine file and problem line
-`RealFPGridN6/RefineIO.lean` (namespace `RealFP.Grid.RefineIO`): `parseRefine` reads
+`RealFPGridX/RefineIO.lean` (namespace `RealFP.Grid.RefineIO`): `parseRefine` reads
 `realfp-grid-refine 1` (checks the header, base, sub, axes, zlo, qs, cells, strictly increasing `C` lines,
 finite entries); `refineText` emits it; `refineTab` attaches it to a table (base sha, zlo, sub·n).
-`problemTextX` (`RealFPGridN6/X.lean`) writes `refine <body sha> 4800 4800 4` right after the `table`
+`problemTextX` (`RealFPGridX/X.lean`) writes `refine <body sha> 4800 4800 4` right after the `table`
 line when the table has a refinement. Checked by `grid/n6/ShardCheck.lean` (`stage=fine`):
 round trip `refineText = body`, problem file `n6_w25_fine.problem` byte for byte, fnv `9fce1e5e73aa4a6b`.
 
@@ -26,9 +28,9 @@ C data (`xData`): appended after the family atoms: per table `mt` words `[has, s
 4 floats (fine `hlo0 hhi0 hlo1 hhi1`); the `D` strings follow the `L` strings in `Ls`.
 
 ## 3. Soundness
-`RealFPGridN6Sound/Refine.lean`: `fineLeaf_sound` — an accepted fine scan, a certified table
+`RealFPGridXSound/Refine.lean`: `fineLeaf_sound` — an accepted fine scan, a certified table
 (`TabCert`) and a certified refinement (`RefCert`) give the tab leaf's statement `TabHolds`.
-Inherited cells: the real fine cell lies in the real coarse cell. `RealFPGridN6Sound/X.lean`:
+Inherited cells: the real fine cell lies in the real coarse cell. `RealFPGridXSound/X.lean`:
 `fineOK_sound`, and `checkX_sound` / `proveXSpec` / `proveX` take a new hypothesis
 `hR : ∀ T ∈ Ts, RefCertO T` (`RefCertO T := ∀ Rf, T.ref = some Rf → RefCert T.qs T.hdr Rf`), threaded
 through Roots, Stages, Problem6Stages and Shards; `noRefs rfl` discharges it for tables without a refinement.

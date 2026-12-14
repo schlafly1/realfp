@@ -1,4 +1,4 @@
-import RealFPGridN6.X
+import RealFPGridX.X
 
 /-! # Test: the format-5 checker (DRAFT)
 

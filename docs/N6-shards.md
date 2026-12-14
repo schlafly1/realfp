@@ -21,7 +21,7 @@ are new (they are what math's bulk producer writes).
   record; `closed-above` = has open leaves continued by the next pass; anything else (`near`, `cap`) =
   has open leaves.
 
-## Lean specification (`RealFPGridN6Sound/Shards.lean`, `RealFPGridN6/Shards.lean`)
+## Lean specification (`RealFPGridXSound/Shards.lean`, `RealFPGridX/Shards.lean`)
 
 * `resolveKeys n bk ok`: per root `k < n`, the override entry if any, else the base entry; `none`
   unless every root has exactly one base entry and at most one override (keys in range).
@@ -39,7 +39,7 @@ are new (they are what math's bulk producer writes).
 * The table hypothesis `hT` is generic: for N=6 use `Ts := [tab_d2]` and `hT := tab_d2_hT`
   (wip-n6-tabcert, `RealFP.N6.TabCertD2`).
 
-## Driver (`RealFPGridN6/ShardIO.lean`, N=6 entry `grid/n6/ShardCheck.lean`)
+## Driver (`RealFPGridX/ShardIO.lean`, N=6 entry `grid/n6/ShardCheck.lean`)
 
 Not part of a proof: it evaluates the specification with compiled code (`checkGridXT`, the C checker,
 `= checkGridX` by `rfl`), the same trust as other `checkGridXT` runs, not a kernel or `native_decide`

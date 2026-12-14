@@ -1,5 +1,5 @@
 import RealFPGridN6.Problem6
-import RealFPGridN6.Roots
+import RealFPGridX.Roots
 import RealFPGridN6Tests.Problem6Samples
 
 /-! # Test: the N=6 problem value (DRAFT; `RealFPGridN6/Problem6.lean`)

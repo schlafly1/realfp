@@ -1,5 +1,5 @@
 /* DRAFT (wip-n6mvs, N=6 minimal build): split rule sr = 2 ("weighted"), docs/N6-draft.md 3.2.
- * Bit-exact with Lean RealFP.Grid.splitVarWt (RealFPGridN6/Split.lean) and grid/n6/n6ref.py
+ * Bit-exact with Lean RealFP.Grid.splitVarWt (RealFPGridX/Split.lean) and grid/n6/n6ref.py
  * split_var_w. binary64 round to nearest; compile with -ffp-contract=off (no FMA contraction).
  * fmin(a, b) = b < a ? b : a and fmax(a, b) = a < b ? b : a (Python's min/max, also with NaN). */
 #ifndef RFX_SPLIT_H

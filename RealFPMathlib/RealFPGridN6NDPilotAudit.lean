@@ -1,10 +1,10 @@
-import RealFPGridN6ND
-import RealFPGridN6NDSound
+import RealFPGridND
+import RealFPGridNDSound
 import RealFPGridN6NDPilot
 
 /-! # Axiom audit of the native_decide pilot (DRAFT, wip-n6-ndpilot)
 
-Every theorem declared in a module of RealFPGridN6ND, RealFPGridN6NDSound, RealFPGridN6NDGen and in
+Every theorem declared in a module of RealFPGridND, RealFPGridNDSound (generic; formerly RealFPGridN6ND, RealFPGridN6NDSound), RealFPGridN6NDGen and in
 RealFPGridN6NDPilot may depend only on propext, Classical.choice, Quot.sound and native_decide axioms created in
 the generated check modules RealFPGridN6NDGen.<shard>.C* / .Opens or in the table certificate's
 RealFPGridN6TabGen.Rows* / Hdr. sorryAx is never allowed. Build: lake build RealFPGridN6NDPilot. -/
@@ -49,7 +49,8 @@ def isNative (a : Name) : Bool :=
 def inND (env : Environment) (n : Name) : Option Name := do
   let idx ← env.getModuleIdxFor? n
   let m := env.header.moduleNames[idx.toNat]!
-  if (`RealFPGridN6ND).isPrefixOf m || (`RealFPGridN6NDSound).isPrefixOf m || (`RealFPGridN6NDGen).isPrefixOf m ||
+  if (`RealFPGridND).isPrefixOf m || (`RealFPGridNDSound).isPrefixOf m ||
+      (`RealFPGridN6ND).isPrefixOf m || (`RealFPGridN6NDSound).isPrefixOf m || (`RealFPGridN6NDGen).isPrefixOf m ||
       m == `RealFPGridN6NDPilot then some m else none
 
 /-- A native_decide axiom is allowed only if it was created in a generated check module. -/

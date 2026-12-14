@@ -1,4 +1,4 @@
-import RealFPGridN6.ArgMod2
+import RealFPGridX.ArgMod2
 import RealFPGridNative.Disj
 
 /-! # Tests: the argMod2 reference vectors and tiny strict constants (DRAFT 2)

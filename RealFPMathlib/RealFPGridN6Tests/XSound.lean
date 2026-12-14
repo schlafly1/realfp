@@ -1,5 +1,5 @@
 import RealFPGridN6Tests.X
-import RealFPGridN6Sound.X
+import RealFPGridXSound.X
 
 /-! # Test: format 5 end to end (DRAFT)
 

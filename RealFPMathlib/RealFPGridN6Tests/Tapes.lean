@@ -1,4 +1,4 @@
-import RealFPGridN6.Tapes
+import RealFPGridX.Tapes
 import RealFPGridN6Tests.PairAtoms
 
 /-! # Test: prebuilt tapes (DRAFT, N=6 minimal build)

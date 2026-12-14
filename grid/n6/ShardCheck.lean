@@ -1,6 +1,6 @@
-import RealFPGridN6.ShardIO
+import RealFPGridX.ShardIO
 import RealFPGridN6.RealPath
-import RealFPGridN6.RefineIO
+import RealFPGridX.RefineIO
 import RealFPGridN6Tests.PairAtoms
 
 /-! DRAFT (wip-n6-shards, wip-n6-fine): check a sharded N=6 stage with the generic driver

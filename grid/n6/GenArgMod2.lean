@@ -1,4 +1,4 @@
-import RealFPGridN6.ArgMod2
+import RealFPGridX.ArgMod2
 /-! Adds Lean's `argMod2` results to the inputs (run: `cd RealFPMathlib && lake lean ../grid/n6/GenArgMod2.lean`). -/
 open Interval64
 
