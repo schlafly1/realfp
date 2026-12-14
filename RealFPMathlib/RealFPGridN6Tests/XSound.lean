@@ -25,7 +25,7 @@ theorem checkB : checkGridXT D 0 hexP ((boxes bsP).map toIC) = true := by native
 /-- **End to end**: at every point of `[0, 1] × [0, 3]` one of the problem's statements holds
 (a plain atom, the tab atom's `TabHolds` for the tiny table, or the family's). -/
 theorem demo (xs : List ℝ) (h : RealFP.InBoxes xs bsP) : XHolds P Ts xs :=
-  proveX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert)
+  proveX D (fun T hT => by simp only [Ts, List.mem_singleton] at hT; subst hT; exact tiny_cert) (noRefs rfl)
     bsP 0 hexP checkB xs h
 
 end RealFP.N6.XTest

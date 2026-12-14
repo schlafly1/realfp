@@ -88,6 +88,7 @@ elab "#realfp_n6_tabcert_audit" : command => do
 
 #print axioms RealFP.N6.TabCertD2.tab_d2_cert
 #print axioms RealFP.N6.TabCertD2.tab_d2_hT
+#print axioms RealFP.N6.TabCertD2.tab_d2_hR
 #print axioms RealFP.N6.TabCertD2.proveCampaignX_d2
 
 end RealFP.N6TabCertAudit

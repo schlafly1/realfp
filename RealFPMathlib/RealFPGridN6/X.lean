@@ -1,4 +1,5 @@
 import RealFPGridN6.Tab
+import RealFPGridN6.Refine
 import RealFPGridN6.Split
 
 /-! # Format 5: problems with tab and fam atoms, the tree checker `checkX` (DRAFT)
@@ -22,7 +23,14 @@ DRAFT 3 (Roger's approval, Dec 12): cut nodes (E1, prop1 with lean's amendments)
 `checkX` and its soundness are unchanged; they are allowed both at `act = none` and inside a
 monotonicity subtree (then a format-4 `VCert.split`). The fam leaf is `011110 f r`. Range minima
 (E5) are a C implementation detail of the tab-leaf scan; the specification only adds the table check
-`XTab.noNaN` (no entry is NaN), which makes the range-minimum answer equal the scan. -/
+`XTab.noNaN` (no entry is NaN), which makes the range-minimum answer equal the scan.
+
+Fine leaf (wip-n6-fine, FINE_SPEC.md, Roger's approval Dec 13): a table may carry a refinement
+`XTab.ref` (`XRef`, `RealFPGridN6/Refine.lean`; problem line `refine <sha> n0 n1 sub` after its
+`table` line). The leaf `01110 E t` with `E` = `wOf m` one bits, the tab-atom index that is unused
+when `m < 2^wOf m` (`m` = number of tab atoms), decodes to `fine t`: the tab rule on the fine grid
+(`fineOK`, `tabLeafCoreF (fineHdr …) (fineBits …)`). Before this change that code decoded to the
+tab leaf of a nonexistent atom (always rejected), so every previously accepted tree is unchanged. -/
 
 open Interval64 Interval64.KF
 
@@ -61,6 +69,8 @@ structure XTab where
   hdr : TabHdr
   L : String
   sha : String := ""
+  /-- an optional refinement (fine leaf); certified by `RefCert` (`RealFPGridN6Sound/Refine.lean`) -/
+  ref : Option XRef := none
 
 /-- Lower-case hex digit. -/
 @[inline] def hexLower (c : Char) : Bool := ('0' ≤ c && c ≤ '9') || ('a' ≤ c && c ≤ 'f')
@@ -84,6 +94,8 @@ inductive XCert where
   | plain (v : VCert)
   | split (i m : Nat) (l r : XCert)
   | tab (t : Nat)
+  /-- fine leaf (tab atom `t` on its table's refinement) -/
+  | fine (t : Nat)
   | fam (f r : Nat)
   /-- **[D4]** auto leaf: some plain atom (natural leaf) or some tab atom passes -/
   | auto
@@ -104,6 +116,25 @@ def tabOK [ExtTbl] (P : XProb) (Ts : List XTab) (t : Nat) (env : List Interval64
           (evalFE env (compile y0)) (evalFE env (compile x0)) (evalFE env (compile s1))
           (evalFE env (compile y1)) (evalFE env (compile x1)) g0 g1
       | _ => false
+
+/-- Fine leaf `t` on the box: as `tabOK`, on the refined grid of the atom's table (`false` if the
+table has no refinement). -/
+def fineOK [ExtTbl] (P : XProb) (Ts : List XTab) (t : Nat) (env : List Interval64) : Bool :=
+  match P.tabs[t]? with
+  | none => false
+  | some ta =>
+    match Ts[ta.tab]? with
+    | none => false
+    | some T =>
+      match T.ref with
+      | none => false
+      | some Rf =>
+        match ta.ax with
+        | [(s0, y0, x0, g0), (s1, y1, x1, g1)] =>
+          tabLeafCoreF (fineHdr T.hdr Rf) (fineBits T.hdr T.L Rf) (evalFE env (compile ta.w))
+            (evalFE env (compile s0)) (evalFE env (compile y0)) (evalFE env (compile x0))
+            (evalFE env (compile s1)) (evalFE env (compile y1)) (evalFE env (compile x1)) g0 g1
+        | _ => false
 
 /-- A row entry is a pair of binary64 bit patterns. -/
 @[inline] def rowOK (X : KI) : Bool := Nat.blt X.lo (2 ^ 64) && Nat.blt X.hi (2 ^ 64)
@@ -136,6 +167,7 @@ def checkX [ExtTbl] (P : XProb) (Ts : List XTab) : XCert → List Interval64 →
       checkX P Ts l (env.set i ⟨(env.getD i (toIC zeroK)).lo, toFlC m⟩) &&
       checkX P Ts r (env.set i ⟨toFlC m, (env.getD i (toIC zeroK)).hi⟩)
   | .tab t, env => tabOK P Ts t env
+  | .fine t, env => fineOK P Ts t env
   | .fam f r, env => famOK P f r env
   | .auto, env => autoOK P Ts env
   | .bad, _ => false
@@ -250,7 +282,10 @@ partial def decX (P : XProb) (Ts : List XTab) (ws : Array SrW) (s : ByteArray) (
       | none => (.bad, p)
     else if !bitAtC s (pos + 4) then
       let wt := wOf P.tabs.length
-      (.tab (readBits s (pos + 5) wt), pos + 5 + wt)
+      let t := readBits s (pos + 5) wt
+      if t + 1 == 2 ^ wt && P.tabs.length < 2 ^ wt then   -- the unused index: fine leaf `01110 E t`
+        (.fine (readBits s (pos + 5 + wt) wt), pos + 5 + 2 * wt)
+      else (.tab t, pos + 5 + wt)
     else if !bitAtC s (pos + 5) then
       let wf := wOf P.fams.length
       let f := readBits s (pos + 6) wf
@@ -297,6 +332,13 @@ abbrev XCData := TapesVData × Array ByteArray × Array FloatArray × ByteArray 
 /-- Append little-endian u32s. -/
 def u32s (b : ByteArray) (xs : List Nat) : ByteArray := xs.foldl (fun b x => u32le b x.toUInt32) b
 
+/-- A refinement the C checker can take (else `xData` is `none` and the specification runs): sizes,
+the fine axes are `sub` times the coarse ones, `D` is `recLen · n` lower-case hex digits. -/
+def XRef.okC (Rf : XRef) (Th : TabHdr) : Bool :=
+  0 < Rf.sub && Rf.sub ≤ 16 && Rf.ax0.n == Rf.sub * Th.ax0.n && Rf.ax1.n == Rf.sub * Th.ax1.n &&
+    Rf.ax0.n < 2 ^ 32 && Rf.ax1.n < 2 ^ 32 && Rf.n < 2 ^ 31 && Rf.ax0.hlo < 2 ^ 64 && Rf.ax0.hhi < 2 ^ 64 &&
+    Rf.ax1.hlo < 2 ^ 64 && Rf.ax1.hhi < 2 ^ 64 && Rf.D.utf8ByteSize == Rf.recLen * Rf.n && Rf.D.all hexLower
+
 /-- The C checker's data, or `none` (then `checkGridXT` runs the specification) if some piece
 does not fit the C checker's limits. -/
 def xData (P : XProb) (Ts : List XTab) : Option XCData := do
@@ -338,7 +380,17 @@ def xData (P : XProb) (Ts : List XTab) : Option XCData := do
       let (code, k, outs) ← tapeMulti [a.e]
       cs := cs.push (u32Bytes code); ks := ks.push ⟨k⟩
       mt := u32s mt [outs[0]!.toNat, if a.upper then 1 else 0, a.cb % 2 ^ 32, a.cb / 2 ^ 32]
-  return (plain, cs, ks, mt, ⟨fl⟩, (Ts.map (·.L)).toArray)
+  -- refinements (wip-n6-fine): per table (has, sub, n0, n1, records) and 4 floats; the D strings after the L's
+  let mut Rs : Array String := #[]
+  for T in Ts do
+    match T.ref with
+    | none => mt := u32s mt [0, 0, 0, 0, 0]; fl := fl ++ #[0, 0, 0, 0]
+    | some Rf =>
+      guard (Rf.okC T.hdr)
+      mt := u32s mt [1, Rf.sub, Rf.ax0.n, Rf.ax1.n, Rf.n]
+      fl := fl ++ #[fb Rf.ax0.hlo, fb Rf.ax0.hhi, fb Rf.ax1.hlo, fb Rf.ax1.hhi]
+      Rs := Rs.push Rf.D
+  return (plain, cs, ks, mt, ⟨fl⟩, (Ts.map (·.L)).toArray ++ Rs)
 
 /-- The C runtime for format 5 (`c/grid_x.c`). -/
 @[extern "rfg_check_x"]
@@ -449,6 +501,8 @@ def problemTextX (P : XProb) (Ts : List XTab) (env : List Interval64) : Option S
   for T in Ts do
     let h := T.hdr
     s := s ++ s!"table {T.sha} {h.ax0.n} {h.ax1.n} {h.num} {h.den} {hex16 h.ax0.hlo} {hex16 h.ax0.hhi} {hex16 h.ax1.hlo} {hex16 h.ax1.hhi} {hex16 h.zlo}\n"
+    if let some Rf := T.ref then
+      s := s ++ s!"refine {Rf.sha} {Rf.ax0.n} {Rf.ax1.n} {Rf.sub}\n"
   s := s ++ s!"tabatoms {P.tabs.length}\n"
   for ta in P.tabs do
     match ta.ax with

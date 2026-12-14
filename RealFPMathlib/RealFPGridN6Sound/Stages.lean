@@ -34,29 +34,29 @@ theorem campaignOpenD_of_campaignLeavesD (passes : List (List PTree)) (roots : L
 /-- **Soundness of a format-5 campaign with open leaves**: at every point of every root,
 `XHolds P Ts` holds or the point lies in an open box. -/
 theorem campaignOpen_soundXD {P : XProb} {Ts : List XTab} (D : XData P Ts)
-    (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (passes : List (List PTree))
+    (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T) (passes : List (List PTree))
     (roots : List (Nat × List KI)) (ls : List (List KI × CLeaf)) (opens : List (List KI))
     (hc : campaignOpenD passes roots = some (ls, opens)) (hl : ls.all (leafOKX D) = true) :
     ∀ r ∈ roots, ∀ xs, KMem r.2 xs → XHolds P Ts xs ∨ ∃ o ∈ opens, KMem o xs :=
   fun r hr xs hx => chainOpen_sound kiSys CLeaf.isOpen (XHolds P Ts) passes (roots.map Prod.snd) ls
-    opens (by exact hc) (fun p hp ys hy => leafOKX_sound D hT p (List.all_eq_true.1 hl p hp) ys hy) r.2
+    opens (by exact hc) (fun p hp ys hy => leafOKX_sound D hT hR p (List.all_eq_true.1 hl p hp) ys hy) r.2
     (List.mem_map_of_mem hr) xs hx
 
 /-- **A format-5 stage**: domain = the roots, claim = `XHolds P Ts`, remainder = the open boxes. -/
-def xStage {P : XProb} {Ts : List XTab} (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
+def xStage {P : XProb} {Ts : List XTab} (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (passes : List (List PTree)) (roots : List (Nat × List KI)) (ls : List (List KI × CLeaf))
     (opens : List (List KI)) (hc : campaignOpenD passes roots = some (ls, opens))
     (hl : ls.all (leafOKX D) = true) : Stage (List ℝ) :=
   boxStage kiSys CLeaf.isOpen (XHolds P Ts) passes (roots.map Prod.snd) ls opens (by exact hc)
-    (fun p hp ys hy => leafOKX_sound D hT p (List.all_eq_true.1 hl p hp) ys hy)
+    (fun p hp ys hy => leafOKX_sound D hT hR p (List.all_eq_true.1 hl p hp) ys hy)
 
-@[simp] theorem xStage_dom {P : XProb} {Ts : List XTab} (D : XData P Ts) hT passes roots ls opens hc
-    hl : (xStage (P := P) (Ts := Ts) D hT passes roots ls opens hc hl).dom =
+@[simp] theorem xStage_dom {P : XProb} {Ts : List XTab} (D : XData P Ts) hT hR passes roots ls opens hc
+    hl : (xStage (P := P) (Ts := Ts) D hT hR passes roots ls opens hc hl).dom =
       InSome kiSys (roots.map Prod.snd) := rfl
-@[simp] theorem xStage_claim {P : XProb} {Ts : List XTab} (D : XData P Ts) hT passes roots ls opens
-    hc hl : (xStage (P := P) (Ts := Ts) D hT passes roots ls opens hc hl).claim = XHolds P Ts := rfl
-@[simp] theorem xStage_rest {P : XProb} {Ts : List XTab} (D : XData P Ts) hT passes roots ls opens hc
-    hl : (xStage (P := P) (Ts := Ts) D hT passes roots ls opens hc hl).rest = InSome kiSys opens := rfl
+@[simp] theorem xStage_claim {P : XProb} {Ts : List XTab} (D : XData P Ts) hT hR passes roots ls opens
+    hc hl : (xStage (P := P) (Ts := Ts) D hT hR passes roots ls opens hc hl).claim = XHolds P Ts := rfl
+@[simp] theorem xStage_rest {P : XProb} {Ts : List XTab} (D : XData P Ts) hT hR passes roots ls opens hc
+    hl : (xStage (P := P) (Ts := Ts) D hT hR passes roots ls opens hc hl).rest = InSome kiSys opens := rfl
 
 /-- A point of the rational boxes `bs` is in the domain of a stage whose roots contain `boxes bs`
 (mode A: stage 0 starts on box0). -/
@@ -114,8 +114,8 @@ theorem XHolds_weaken_fams {P P' : XProb} {Ts : List XTab} (has : P'.as = P.as)
 `boxes bs` leaves the open boxes `opens1`; each of them is a root of stage 2 (problem `P2`,
 tables `Ts2`), which leaves nothing open. If both claims imply `Q`, then `Q` holds on `bs`. -/
 theorem proveTwoStagesX {P1 P2 : XProb} {Ts1 Ts2 : List XTab} (D1 : XData P1 Ts1)
-    (D2 : XData P2 Ts2) (hT1 : ∀ T ∈ Ts1, TabCert T.qs T.hdr T.L)
-    (hT2 : ∀ T ∈ Ts2, TabCert T.qs T.hdr T.L) (Q : List ℝ → Prop)
+    (D2 : XData P2 Ts2) (hT1 : ∀ T ∈ Ts1, TabCert T.qs T.hdr T.L) (hR1 : ∀ T ∈ Ts1, RefCertO T)
+    (hT2 : ∀ T ∈ Ts2, TabCert T.qs T.hdr T.L) (hR2 : ∀ T ∈ Ts2, RefCertO T) (Q : List ℝ → Prop)
     (hQ1 : ∀ xs, XHolds P1 Ts1 xs → Q xs) (hQ2 : ∀ xs, XHolds P2 Ts2 xs → Q xs)
     (passes1 : List (List PTree)) (roots1 : List (Nat × List KI)) (ls1 : List (List KI × CLeaf))
     (opens1 : List (List KI)) (hc1 : campaignOpenD passes1 roots1 = some (ls1, opens1))
@@ -125,8 +125,8 @@ theorem proveTwoStagesX {P1 P2 : XProb} {Ts1 Ts2 : List XTab} (D1 : XData P1 Ts1
     (hlink : opens1.all (fun o => (roots2.map Prod.snd).contains o) = true)
     (bs : List (ℚ × ℚ)) (h0 : boxes bs ∈ roots1.map Prod.snd)
     (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : Q xs :=
-  two_stages_sound Q (xStage D1 hT1 passes1 roots1 ls1 opens1 hc1 hl1)
-    (xStage D2 hT2 passes2 roots2 ls2 [] hc2 hl2) (rest_sub_dom_of_all kiSys hlink) (rest_nil kiSys)
+  two_stages_sound Q (xStage D1 hT1 hR1 passes1 roots1 ls1 opens1 hc1 hl1)
+    (xStage D2 hT2 hR2 passes2 roots2 ls2 [] hc2 hl2) (rest_sub_dom_of_all kiSys hlink) (rest_nil kiSys)
     (fun x _ h => hQ1 x h) (fun x _ h => hQ2 x h) xs (inSome_boxes h0 hxs)
 
 end RealFP.N6

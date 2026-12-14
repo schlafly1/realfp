@@ -41,7 +41,7 @@ containing box0 leaves `opens1`, each a root of stage 2 with collar `c2 ≤ g.co
 everything; then the collar-`c2` claim holds on all of box0. -/
 theorem n6_twoStages {g : Goals} {c2 : ℚ} (hc : c2 ≤ g.collar) {a1 a2 : Bool} {Ts : List XTab}
     (D1 : XData (n6Prob g a1) Ts) (D2 : XData (n6Prob { g with collar := c2 } a2) Ts)
-    (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
+    (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (passes1 : List (List PTree)) (roots1 : List (Nat × List KI)) (ls1 : List (List KI × CLeaf))
     (opens1 : List (List KI)) (hc1 : campaignOpenD passes1 roots1 = some (ls1, opens1))
     (hl1 : ls1.all (leafOKX D1) = true)
@@ -50,7 +50,7 @@ theorem n6_twoStages {g : Goals} {c2 : ℚ} (hc : c2 ≤ g.collar) {a1 a2 : Bool
     (hlink : opens1.all (fun o => (roots2.map Prod.snd).contains o) = true)
     (bs : List (ℚ × ℚ)) (h0 : boxes bs ∈ roots1.map Prod.snd)
     (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : XHolds (n6Prob { g with collar := c2 } a2) Ts xs :=
-  proveTwoStagesX D1 D2 hT hT _ (fun _ h => n6_claim_weaken g c2 hc a1 a2 Ts h) (fun _ h => h)
+  proveTwoStagesX D1 D2 hT hR hT hR _ (fun _ h => n6_claim_weaken g c2 hc a1 a2 Ts h) (fun _ h => h)
     passes1 roots1 ls1 opens1 hc1 hl1 passes2 roots2 ls2 hc2 hl2 hlink bs h0 xs hxs
 
 end RealFP.N6.P6

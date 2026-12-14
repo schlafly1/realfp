@@ -44,17 +44,21 @@ theorem tab_d2_hTok : ∀ T ∈ [tab_d2], T.hdr.ok = true ∧ TabCert T.qs T.hdr
 theorem tab_d2_hT : ∀ T ∈ [tab_d2], TabCert T.qs T.hdr T.L :=
   fun T hT => (tab_d2_hTok T hT).2
 
+/-- `tab_d2` has no refinement (wip-n6-fine: the refinement hypothesis of `proveX` and the
+campaign theorems). -/
+theorem tab_d2_hR : ∀ T ∈ [tab_d2], RefCertO T := noRefs rfl
+
 /-- `proveX` with the table hypothesis discharged. -/
 theorem proveX_d2 {P : XProb} (D : XData P [tab_d2]) (bs : List (ℚ × ℚ)) (l0 : Nat) (hex : String)
     (h : checkGridXT D l0 hex ((boxes bs).map toIC) = true) (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) :
     XHolds P [tab_d2] xs :=
-  proveX D tab_d2_hT bs l0 hex h xs hxs
+  proveX D tab_d2_hT tab_d2_hR bs l0 hex h xs hxs
 
 /-- `proveCampaignX` with the table hypothesis discharged. -/
 theorem proveCampaignX_d2 {P : XProb} (D : XData P [tab_d2]) (bs : List (ℚ × ℚ))
     (passes : List (List PTree)) (ls : List (List KI × CLeaf))
     (hc : campaignLeaves passes (boxes bs) = some ls) (hl : ls.all (leafOKX D) = true)
     (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : XHolds P [tab_d2] xs :=
-  proveCampaignX D tab_d2_hT bs passes ls hc hl xs hxs
+  proveCampaignX D tab_d2_hT tab_d2_hR bs passes ls hc hl xs hxs
 
 end RealFP.N6.TabCertD2

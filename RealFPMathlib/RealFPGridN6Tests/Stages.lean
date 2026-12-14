@@ -121,15 +121,15 @@ theorem weaken12 {xs : List ℝ} (h : XHolds P1 [] xs) : XHolds P2 [] xs :=
 /-- **End to end, two stages**: at every point of box0, stage 2's claim holds (the plain atom, or
 the wide-collar family atom). -/
 theorem toy_two_stages (xs : List ℝ) (h : RealFP.InBoxes xs bsT) : XHolds P2 [] xs :=
-  proveTwoStagesX D1 D2 (by simp) (by simp) _ (fun _ h => weaken12 h) (fun _ h => h)
+  proveTwoStagesX D1 D2 (by simp) (by simp) (by simp) (by simp) _ (fun _ h => weaken12 h) (fun _ h => h)
     passes1 roots1 ls1 opens1 chain1 leaves1 passes2 roots2 ls2 chain2 leaves2 link bsT
     (List.mem_singleton_self _) xs h
 
 /-- The same through the n-stage form (`stages_sound` over a list of two `xStage`s). -/
 theorem toy_stages_list (xs : List ℝ) (h : RealFP.InBoxes xs bsT) : XHolds P2 [] xs :=
   stages_sound_on (XHolds P2 []) (fun xs => RealFP.InBoxes xs bsT)
-    (xStage D1 (by simp) passes1 roots1 ls1 opens1 chain1 leaves1)
-    [xStage D2 (by simp) passes2 roots2 ls2 [] chain2 leaves2]
+    (xStage D1 (by simp) (by simp) passes1 roots1 ls1 opens1 chain1 leaves1)
+    [xStage D2 (by simp) (by simp) passes2 roots2 ls2 [] chain2 leaves2]
     (fun _ hx => inSome_boxes (List.mem_singleton_self _) hx)
     ⟨rest_sub_dom_of_all kiSys link, rest_nil kiSys⟩
     (by

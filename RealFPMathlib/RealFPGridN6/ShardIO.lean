@@ -92,6 +92,10 @@ def parseManifestTxt (dir shard : String) (s : String) : Except String (Array ME
       let some k := k.toNat? | throw s!"bad key: {l}"
       out := out.push { k, ref := s!"#{k}", file := f, sha := h, status := st, nodes := n.toNat?.getD 0,
                         bits := bt.toNat?.getD 0, dir, shard }
+    | [k, f, h, st, dep] =>   -- wip-n6-fine: `<k> <file> <sha256> <status> <depth>` (stage1_open)
+      let some k := k.toNat? | throw s!"bad key: {l}"
+      unless dep.toNat?.isSome do throw s!"bad depth: {l}"
+      out := out.push { k, ref := s!"#{k}", file := f, sha := h, status := st, nodes := 0, bits := 0, dir, shard }
     | [p, k, r, f, h, st, n, bt] =>
       let some k := k.toNat? | throw s!"bad index: {l}"
       let some p := p.toNat? | throw s!"bad pass: {l}"
@@ -158,7 +162,12 @@ def parseChunk (b : ByteArray) (bodyEnd : Nat) : Except String Chunk := do
 structure Expect where
   fnv : String
   rows : String
+  /-- wip-n6-fine: further accepted problem FNVs (chunk headers, manifest.json), e.g. the same problem
+  without the table refinement (checked by the caller to be `problemTextX` of that problem) -/
+  alt : List String := []
   deriving Inhabited
+
+def Expect.fnvOK (e : Expect) (f : String) : Bool := (e.fnv :: e.alt).contains f
 
 def chunkHeader (e : Expect) (pass k : Nat) : List String :=
   ["# realfp-grid chunk v5", "# draft 2", s!"# problem fnv {e.fnv}", s!"# campaign pass {pass} index {k}", e.rows]
@@ -170,7 +179,8 @@ def checkChunk [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (e : Expec
     (ref : String) (r : Nat × List KI) (b : ByteArray) (bodyEnd : Nat) :
     Except String (Bool × List (Nat × List KI) × Bool) := do
   let c ← parseChunk b bodyEnd
-  unless c.hdr.take 5 == chunkHeader e pass idx do throw s!"chunk header {c.hdr.take 5}"
+  unless (e.fnv :: e.alt).any (fun f => c.hdr.take 5 == chunkHeader { e with fnv := f } pass idx) do
+    throw s!"chunk header {c.hdr.take 5}"
   unless c.root == ref do throw s!"root line {c.root} ≠ {ref}"
   unless c.box == r.2 do throw "box line ≠ the chain's box"
   let nj := (c.recs.filter fun x => !x.isOpen).size
@@ -190,6 +200,10 @@ structure Config where
   manifests : Option (String × Option String) := none   -- MANIFESTS.txt (list of shard manifest.json + sha256)
   bases : List (String × String) := []           -- further base manifest.txt files (path, sha256)
   overrides : List (String × String) := []       -- override manifest.txt files (path, sha256)
+  overrideDirs : List (String × String) := []    -- wip-n6-fine: (override path, directory its file names are relative to)
+  keyMap : Option (List Nat) := none             -- wip-n6-fine: root i of the root list has manifest key keyMap[i]
+  expectOpens : Option (String × String) := none -- wip-n6-fine: the stage's opens must equal this root list (depths, boxes)
+  problemFile : Option (String × String) := none -- wip-n6-fine: problemTextX must equal this file, byte for byte
   pass0 : Option (String × String) := none       -- mode A: roots = open leaves of this chunk on box0
   roots : Option (String × String) := none       -- root list (draft 2): cross-check, or the roots if no pass0
   rootKeys : Option (List Nat) := none           -- the stage's roots are these positions of the root list
@@ -288,15 +302,17 @@ def withTrailer (s : String) : String := s ++ s!"# sha256 {Sha256.hex s.toUTF8}\
 
 def fail {α : Type} (msg : String) : ExceptT String IO α := throw msg
 
-def readManifest (e : Expect) (path sha shard : String) : ExceptT String IO (Array MEntry) := do
+def readManifest (e : Expect) (path sha shard : String) (fileDir : Option String := none) :
+    ExceptT String IO (Array MEntry) := do
   let (ob, _, _) ← readBound path (some sha)
   let dir := parentDir path
-  let es ← ExceptT.mk (pure (parseManifestTxt dir shard ((String.fromUTF8? ob).getD "")))
+  let es ← ExceptT.mk (pure (parseManifestTxt (fileDir.getD dir) shard ((String.fromUTF8? ob).getD "")))
   if ← System.FilePath.pathExists s!"{dir}/manifest.json" then
     let jb ← (IO.FS.readFile s!"{dir}/manifest.json" : IO String)
     let some j := (Json.parse jb).toOption | fail s!"{dir}/manifest.json: json"
-    unless (jstr j "problem_fnv").toOption == some e.fnv do fail s!"{dir}/manifest.json: problem_fnv"
-    unless (e.rows.endsWith ((jstr j "rows_sha256").toOption.getD "?")) do fail s!"{dir}/manifest.json: rows_sha256"
+    unless e.fnvOK ((jstr j "problem_fnv").toOption.getD "?") do fail s!"{dir}/manifest.json: problem_fnv"
+    if let some rs := (jstr j "rows_sha256").toOption then
+      unless e.rows.endsWith rs do fail s!"{dir}/manifest.json: rows_sha256"
   return es
 
 /-- Check one sharded stage; `true` iff every selected root is accepted. -/
@@ -309,6 +325,10 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
   let some ptxt := problemTextX P Ts (box0.map toIC) | fail "problemTextX: none"
   let pf := hex16 (fnv64 ptxt).toNat
   unless pf == e.fnv do fail s!"problem fnv {pf} ≠ expected {e.fnv}"
+  if let some (pp, ps) := cfg.problemFile then
+    let (pb, _, _) ← readBound s!"{cfg.bulk}/{pp}" (some ps)
+    unless pb == ptxt.toUTF8 do fail s!"problem text ≠ {pp}"
+    log s!"problem file {pp}: sha256 = expected; = problemTextX byte for byte"
   log s!"problem: fnv {pf} (= expected); D.ok {D.ok}, autoValid {P.autoValid}, d {P.d}"
   unless D.ok do fail "XData: D.ok = false (table check failed)"
   -- 2. the root list: mode A (pass-0 open leaves) and/or a root list file
@@ -343,9 +363,19 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
     else
       rootsAll := rr
       log s!"root list {rp}: sha256 = expected; {rr.length} roots"
+  -- wip-n6-fine: key map (root i of the list has manifest key keyMap[i])
+  let mut rootKeys := cfg.rootKeys
+  if let some km := cfg.keyMap then
+    unless km.length == rootsAll.length do fail s!"keymap: {km.length} keys for {rootsAll.length} roots"
+    unless km.eraseDups.length == km.length do fail "keymap: duplicate key"
+    let mut arr : Array (Nat × List KI) := Array.replicate (km.foldl max 0 + 1) (0, [])
+    for (k, r) in km.zip rootsAll do arr := arr.set! k r
+    rootsAll := arr.toList
+    rootKeys := some km
+    log s!"key map: roots {km}"
   let rootsA := rootsAll.toArray
   -- the stage's roots: all, or the positions rootKeys (keys in manifests are root-list positions)
-  let keysOf : Array Nat := match cfg.rootKeys with
+  let keysOf : Array Nat := match rootKeys with
     | some ks => ks.toArray
     | none => Array.range rootsA.size
   for k in keysOf do
@@ -364,6 +394,10 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
       if dm.contains m.ref then fail s!"duplicate chain entry {m.ref}"
       dm := dm.insert m.ref m
     return dm
+  -- wip-n6-fine: an override manifest's deeper entries replace the base entry with the same ref
+  -- (each ref overridden at most once)
+  let mut ovrRefs : Std.HashSet String := {}
+  let mut nReplaced := 0
   if let some (mp, ms) := cfg.manifests then
     let (mb, h, _) ← readBound s!"{cfg.bulk}/{mp}" ms
     mh := h
@@ -391,9 +425,16 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
     base := base ++ es.filter (·.pass == 1); deeper ← addDeeper deeper es
     log s!"base manifest {bp}: sha256 = expected; {es.size} entries ({(es.filter (·.pass == 1)).size} at pass 1)"
   for (op, os) in cfg.overrides do
-    let es ← readManifest e op os "override"
-    ovr := ovr ++ es.filter (·.pass == 1); deeper ← addDeeper deeper es
-    log s!"override {op}: sha256 = expected, {es.size} entries (roots {(es.filter (·.pass == 1)).toList.map (·.k)})"
+    let es ← readManifest e op os "override" (cfg.overrideDirs.lookup op)
+    ovr := ovr ++ es.filter (·.pass == 1)
+    let mut rep := 0
+    for m in es.filter (·.pass ≥ 2) do
+      if ovrRefs.contains m.ref then fail s!"chain entry {m.ref} overridden twice"
+      ovrRefs := ovrRefs.insert m.ref
+      if deeper.contains m.ref then rep := rep + 1
+      deeper := deeper.insert m.ref m
+    nReplaced := nReplaced + rep
+    log s!"override {op}: sha256 = expected, {es.size} entries (roots {(es.filter (·.pass == 1)).toList.map (·.k)}; {(es.filter (·.pass ≥ 2)).size} deeper, {rep} of them replace base entries)"
   -- 4. resolution (the spec's resolveKeys, on root positions)
   let pos (m : MEntry) : Nat := (posOf.get? m.k).getD n   -- n = out of range: resolveKeys fails
   let some sel := resolveKeys n (base.toList.map pos) (ovr.toList.map pos)
@@ -438,6 +479,13 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
     String.join ((bad.toList.take 20).map fun r => s!"REJECTED root {r.k}: {r.err}\n")
   IO.FS.writeFile s!"{cfg.out}/summary{tag}.txt" summ
   log summ
-  return bad.isEmpty
+  -- wip-n6-fine: the opens against an expected root list (e.g. stage 1's opens = stage 2's roots)
+  let mut expOK := true
+  if let some (xp, xs) := cfg.expectOpens then
+    let (xb, _, _) ← readBound s!"{cfg.bulk}/{xp}" (some xs)
+    let some (_, xd, xr) := parseRootsD ((String.fromUTF8? xb).getD "") | fail s!"{xp}: parse"
+    expOK := xd == P.d && xr == opens.map (·.2)
+    log s!"expected opens {xp}: sha256 = expected; {xr.length} roots; the stage's opens equal them (depths, boxes, order): {expOK}"
+  return bad.isEmpty && expOK
 
 end RealFP.Grid.ShardIO
