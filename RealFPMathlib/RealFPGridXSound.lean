@@ -5,5 +5,6 @@ import RealFPGridXSound.X
 import RealFPGridXSound.Roots
 import RealFPGridXSound.Stages
 import RealFPGridXSound.Shards
+import RealFPGridXSound.W
 
 /-! Soundness of `RealFPGridX` (Mathlib). Formerly the generic part of `RealFPGridN6Sound`; see docs/generic-grid.md. -/

@@ -188,6 +188,34 @@ extern_lib librealfpgridx pkg := do
   let o ← fetch <| pkg.target ``grid_x.o
   return (← buildStaticLib lib #[o])
 
+/-- wip-wleaf: the extended format-5 checker `rfg_check_w` (`c/grid_w.c`, which includes `c/grid_x.c`
+    with its entry points renamed; docs/wleaf.md). -/
+target grid_w.o pkg : System.FilePath := do
+  let oFile := pkg.buildDir / "c" / "grid_w.o"
+  let srcJob ← inputTextFile <| pkg.dir / "c" / "grid_w.c"
+  let weakArgs := #["-I", (← getLeanIncludeDir).toString]
+  let some cc ← cCompiler?
+    | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
+  buildO oFile srcJob weakArgs
+    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    (extraDepTrace := do
+      let t0 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_x.c"))
+      let t1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_tape.c"))
+      let t2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "rfx_iv.h"))
+      let t3 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "rfx_split.h"))
+      let t4 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h"))
+      return (((t0.mix t1).mix t2).mix t3).mix t4)
+
+/-- wip-wleaf: archive of the extended format-5 checker. -/
+extern_lib librealfpgridw pkg := do
+  let lib := pkg.staticLibDir / nameToStaticLib "realfpgridw"
+  if !(← haveCC) then
+    IO.FS.createDirAll pkg.staticLibDir
+    IO.FS.writeBinFile lib "!<arch>\n".toUTF8
+    return Job.pure lib
+  let o ← fetch <| pkg.target ``grid_w.o
+  return (← buildStaticLib lib #[o])
+
 /-! ### Generic format-5 grid (wip-generic): moved out of the `RealFPGridN6*` libraries. Not default
 targets (docs/generic-grid.md). The N=6 libraries below keep the N=6 problem, its certificates and
 re-export shims under the old module names. -/
