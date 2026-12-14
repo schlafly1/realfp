@@ -160,3 +160,50 @@ lean_lib RealFPSOSNative where
 lean_lib RealFPLPNative where
   roots := #[`RealFPLPNative, `RealFPLPFloat, `RealFPSDPFloat, `RealFPMILP, `RealFPQP, `RealFPIntLP, `RealFPLPBatch, `RealFPLPTree, `RealFPLPITree]
   precompileModules := true
+
+/-- DRAFT (wip-n6mvs): the format-5 checker `rfg_check_x` (`c/grid_x.c`, which includes
+    `c/grid_tape.c` with its entry points renamed, plus `c/rfx_iv.h`, `c/rfx_split.h`). -/
+target grid_x.o pkg : System.FilePath := do
+  let oFile := pkg.buildDir / "c" / "grid_x.o"
+  let srcJob ← inputTextFile <| pkg.dir / "c" / "grid_x.c"
+  let weakArgs := #["-I", (← getLeanIncludeDir).toString]
+  let some cc ← cCompiler?
+    | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
+  buildO oFile srcJob weakArgs
+    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    (extraDepTrace := do
+      let t1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_tape.c"))
+      let t2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "rfx_iv.h"))
+      let t3 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "rfx_split.h"))
+      let t4 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h"))
+      return ((t1.mix t2).mix t3).mix t4)
+
+/-- DRAFT (wip-n6mvs): archive of the format-5 checker. -/
+extern_lib librealfpgridx pkg := do
+  let lib := pkg.staticLibDir / nameToStaticLib "realfpgridx"
+  if !(← haveCC) then
+    IO.FS.createDirAll pkg.staticLibDir
+    IO.FS.writeBinFile lib "!<arch>\n".toUTF8
+    return Job.pure lib
+  let o ← fetch <| pkg.target ``grid_x.o
+  return (← buildStaticLib lib #[o])
+
+/-! ### DRAFT (branch wip-n6mvs): N=6 minimal build. Not default targets, outside every audit
+umbrella; formats are drafts (docs/N6-draft.md). -/
+
+/-- Native part (no Mathlib, precompiled): `argMod2`, prebuilt tapes, the format-5 checker. -/
+lean_lib RealFPGridN6 where
+  globs := #[.andSubmodules `RealFPGridN6]
+  precompileModules := true
+
+/-- Soundness of the N=6 additions (Mathlib). -/
+lean_lib RealFPGridN6Sound where
+  globs := #[.andSubmodules `RealFPGridN6Sound]
+
+/-- Tests and benchmarks of the N=6 additions (`native_decide`). -/
+lean_lib RealFPGridN6Tests where
+  globs := #[.andSubmodules `RealFPGridN6Tests]
+
+/-- Axiom audit of the three N=6 libraries (`RealFPGridN6Audit.lean`). -/
+lean_lib RealFPGridN6Audit where
+  roots := #[`RealFPGridN6Audit]
