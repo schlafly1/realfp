@@ -252,3 +252,7 @@ lean_lib RealFPGridN6NDGen where
 lean_lib RealFPGridN6NDPilot where
   roots := #[`RealFPGridN6NDPilot, `RealFPGridN6NDPilotAudit]
 
+
+/-- The full campaign theorem (imports all generated modules of grid/n6/gen_ndfull.py) and its axiom audit. -/
+lean_lib RealFPGridN6NDFull where
+  roots := #[`RealFPGridN6NDFull, `RealFPGridN6NDFullAudit]
