@@ -12,7 +12,7 @@ All 1200 row jobs pass. 1,439,906 non-vacuous cells checked (each job proved by 
 | header | equals `RealFP.N6.P6.hdr6` field for field (num 2, den 3, both axes n = 1200, hlo 3f5c987103b761f4, hhi 3f5c987103b761f6, zlo 3ff60277ac037689); `TabHdr.ok` true; L literal 23,040,000 chars = 16·1200·1200. Checked in each of the 50 Lean blocks. |
 | qs (witness problem) | data/qs.problem, fnv 4a3c710c65d40894 = the table's `qs` line (checked by `tab.py jobs`); Lean side: `RealFP.N6.PairTab.qs` (15 atoms, 2^-40 ≤ e) |
 | job generator | grid/n6/tab.py `jobs` (24-row blocks, 8 threads) with grid/build/realfp-grid (built Dec 12 13:40 from grid/src, last commit d03e61f), sr = 1; 10.4 hex digits per job on average (16,269,863 bytes of job lines) |
-| checker | `checkTabRows T Th L i [row]` (RealFPGridN6/Tab.lean), real Lean-backed path (C tape walker `checkGridVT`), one call per row, driver grid/n6/TabRun.lean, run by `lake lean` |
+| checker | `checkTabRows T Th L i [row]` (RealFPGridX/Tab.lean), real Lean-backed path (C tape walker `checkGridVT`), one call per row, driver grid/n6/TabRun.lean, run by `lake lean` |
 | repo commit of the tool | c8d2b20 (plus this notes commit; TabRun.lean and the pipeline were added after it) |
 | Lean toolchain | leanprover/lean4:v4.36.0 (commit 611c117b…, x86_64-linux) |
 | wall clock | 1618 s = 27.0 min (jobs 1601 s on 8 threads; Lean checks overlapped, 647 s in total, 0.45 ms per cell) |

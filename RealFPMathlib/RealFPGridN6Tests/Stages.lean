@@ -1,5 +1,5 @@
 import RealFPGridN6Tests.X
-import RealFPGridN6Sound.Stages
+import RealFPGridXSound.Stages
 
 /-! # Test: two format-5 stages composed into one theorem (docs/stages.md)
 

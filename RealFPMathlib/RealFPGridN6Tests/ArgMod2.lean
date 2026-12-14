@@ -1,4 +1,4 @@
-import RealFPGridN6.ArgMod2
+import RealFPGridX.ArgMod2
 
 /-! # Test: `argMod2` against `Float.atan2` (DRAFT, N=6 minimal build)
 

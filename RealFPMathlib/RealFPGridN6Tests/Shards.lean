@@ -1,5 +1,5 @@
-import RealFPGridN6.Shards
-import RealFPGridN6.Sha256
+import RealFPGridX.Shards
+import RealFPGridX.Sha256
 
 /-! Tests (DRAFT, wip-n6-shards): `resolveKeys` (exactly one base entry per root, overrides win) and
 SHA-256 test vectors (FIPS 180-4 examples). -/

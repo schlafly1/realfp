@@ -188,15 +188,31 @@ extern_lib librealfpgridx pkg := do
   let o ← fetch <| pkg.target ``grid_x.o
   return (← buildStaticLib lib #[o])
 
-/-! ### DRAFT (branch wip-n6mvs): N=6 minimal build. Not default targets, outside every audit
-umbrella; formats are drafts (docs/N6-draft.md). -/
+/-! ### Generic format-5 grid (wip-generic): moved out of the `RealFPGridN6*` libraries. Not default
+targets (docs/generic-grid.md). The N=6 libraries below keep the N=6 problem, its certificates and
+re-export shims under the old module names. -/
 
-/-- Native part (no Mathlib, precompiled): `argMod2`, prebuilt tapes, the format-5 checker. -/
+/-- Generic format-5 checker (no Mathlib, precompiled): `argMod2`, prebuilt tapes, pair tables, the
+    tree checker `checkX` (C: `rfg_check_x`), the refinement (fine leaf), root lists, shard drivers. -/
+lean_lib RealFPGridX where
+  globs := #[.andSubmodules `RealFPGridX]
+  precompileModules := true
+
+/-- Soundness of `RealFPGridX` (Mathlib): `checkX_sound`, `RefCert`, `campaign_soundXD`, stages, shards. -/
+lean_lib RealFPGridXSound where
+  globs := #[.andSubmodules `RealFPGridXSound]
+
+/-! ### DRAFT (branch wip-n6mvs): N=6 minimal build. Not default targets, outside every audit
+umbrella; formats are drafts (docs/N6-draft.md). The generic modules moved to `RealFPGridX*` (above);
+the old module names are shims. -/
+
+/-- The N=6 problem (`Problem6`, `RealPath`) and re-export shims of the generic native modules
+    (no Mathlib, precompiled). -/
 lean_lib RealFPGridN6 where
   globs := #[.andSubmodules `RealFPGridN6]
   precompileModules := true
 
-/-- Soundness of the N=6 additions (Mathlib). -/
+/-- `Problem6Stages` (N=6) and re-export shims of the generic soundness modules (Mathlib). -/
 lean_lib RealFPGridN6Sound where
   globs := #[.andSubmodules `RealFPGridN6Sound]
 
@@ -235,12 +251,22 @@ lean_lib RealFPGridN6FineCert where
 
 /-! ### DRAFT wip-n6-ndpilot: campaign data as `native_decide` theorems (docs/N6-ndpilot.md). Not default targets. -/
 
-/-- Native part (no Mathlib, precompiled): decoding embedded chunk data and the stage check. -/
+/-- Native part (no Mathlib, precompiled): decoding embedded chunk data and the stage check. Generic
+    (wip-generic: moved to `RealFPGridND`; `RealFPGridN6ND.Check` is a shim). -/
+lean_lib RealFPGridND where
+  globs := #[.andSubmodules `RealFPGridND]
+  precompileModules := true
+
+/-- Soundness of the embedded-data check (needs Mathlib). Generic (`RealFPGridNDSound.ND`). -/
+lean_lib RealFPGridNDSound where
+  globs := #[.andSubmodules `RealFPGridNDSound]
+
+/-- Shims for the old module names `RealFPGridN6ND.Check` (native, precompiled). -/
 lean_lib RealFPGridN6ND where
   globs := #[.andSubmodules `RealFPGridN6ND]
   precompileModules := true
 
-/-- Soundness of the embedded-data check (needs Mathlib). -/
+/-- Shim for the old module name `RealFPGridN6NDSound.ND`. -/
 lean_lib RealFPGridN6NDSound where
   globs := #[.andSubmodules `RealFPGridN6NDSound]
 

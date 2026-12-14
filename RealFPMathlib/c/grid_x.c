@@ -1,7 +1,7 @@
 /* DRAFT (wip-n6mvs, docs/N6-draft.md): the format-5 checker rfg_check_x.
 
    TRUSTED (under native_decide): rfg_check_x computes
-     checkX P Ts (decodeX P l0 hex env) env                    (RealFPGridN6/X.lean)
+     checkX P Ts (decodeX P l0 hex env) env                    (RealFPGridX/X.lean)
    when checkGridXTImpl calls it with the data xData P Ts (after it has checked Ts.all XTab.ok and
    env.length = P.d): the plain atoms' tapes as for rfg_check_v (tapesV P.as P.d), one tape per
    tab atom (tapeMulti [w, s0, y0, x0, s1, y1, x1]) and per family atom (tapeMulti [e]), and the
@@ -500,7 +500,7 @@ static int xtape_get(xtape_t *T, b_lean_obj_arg codes, b_lean_obj_arg kss, size_
   return tape_ok(T->code, T->n, T->nk, fns);
 }
 
-/* @[extern "rfg_check_x"] opaque checkTapeXExt (RealFPGridN6/X.lean) */
+/* @[extern "rfg_check_x"] opaque checkTapeXExt (RealFPGridX/X.lean) */
 LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj_arg outss,
                                 b_lean_obj_arg condss, b_lean_obj_arg meta, b_lean_obj_arg qk,
                                 b_lean_obj_arg xcodes, b_lean_obj_arg xks, b_lean_obj_arg xmeta,
@@ -651,7 +651,7 @@ LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
   return (uint8_t)ok;
 }
 
-/* Test entry (RealFPGridN6/X.lean, tabQueryExt): tab_query on the table (L, n0, n1, zlo), the
+/* Test entry (RealFPGridX/X.lean, tabQueryExt): tab_query on the table (L, n0, n1, zlo), the
    same function the tab leaf uses. a_e, b_e are two's complement 64-bit. */
 LEAN_EXPORT uint8_t rfg_x_tabq(b_lean_obj_arg Lo, uint32_t n0, uint32_t n1, double zlo, double whi,
                                uint8_t r0, uint64_t a0, uint64_t b0, uint8_t r1, uint64_t a1, uint64_t b1) {

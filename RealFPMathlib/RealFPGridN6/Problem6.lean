@@ -1,4 +1,4 @@
-import RealFPGridN6.X
+import RealFPGridX.X
 import RealFPGridN6.Problem6Rows
 
 /-! # The N=6 problem as a Lean value (DRAFT, wip-n6mvs; not imported by the default roots)

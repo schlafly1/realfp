@@ -1,5 +1,7 @@
 # N=6 campaign as one native_decide theorem (DRAFT, branch wip-n6-ndfull)
 
+> **wip-generic:** the generic parts of this work moved out of the `RealFPGridN6*` names (`RealFPGridX`, `RealFPGridXSound`, `RealFPGridND`, `RealFPGridNDSound`; namespace `RealFP.Grid` instead of `RealFP.N6`); the old module names are re-export shims and the old `RealFP.N6.<name>` names are aliases. See docs/generic-grid.md.
+
 Follows docs/N6-ndpilot.md (one-shard pilot). All campaign data are embedded in generated Lean modules and
 checked by `native_decide`; the generic soundness theorems compose them into one theorem.
 
@@ -19,7 +21,7 @@ No hypotheses: the table and refinement certificates are discharged by `tab_d2_h
 
 ## Structure
 
-* `grid/n6/gen_ndfull.py` writes `RealFPMathlib/RealFPGridN6NDGen/` (gitignored), after sha256 checks of every
+* `grid/n6/gen_ndfull.py` (a thin wrapper: the generator is the generic `grid/gen_nd.py`, the N=6 layout `grid/n6/n6_nd_config.py`; the output is byte for byte that of the former monolithic script) writes `RealFPMathlib/RealFPGridN6NDGen/` (gitignored), after sha256 checks of every
   manifest, root list and chunk, and cross-checks of chunk headers, roots and boxes:
   * `Roots`: `rootsAll` (pass0/cuts.roots, 46,572 roots), `stage2Txt` (5 near roots).
   * groups `Z0` (pass-0 chunk on box0), `B000…B186` (bulk shards, caproots overrides), `F7035 F7042 F7043 F8643 F8651`
@@ -29,7 +31,7 @@ No hypotheses: the table and refinement certificates are discharged by `tab_d2_h
     for bulk, `ndClosedOK` for fine; `ndLeafCount` of big roots), `Assemble` (cert; no native_decide).
   * `Link`: `ndLinkOK` (box0 = Z0's root; root list = bulk roots concatenated; stage 2 = fine roots concatenated).
   * `Final`: `ndCampaign` (no native_decide).
-* Generic parts (committed): `RealFPGridN6ND/Check.lean`, `RealFPGridN6NDSound/ND.lean`.
+* Generic parts (committed): `RealFPGridND/Check.lean`, `RealFPGridNDSound/ND.lean`.
 
 ## Build (this box, 2026-12-13, 4 vCPU / 15 GB, LEAN_NUM_THREADS=3)
 
@@ -41,6 +43,10 @@ No hypotheses: the table and refinement certificates are discharged by `tab_d2_h
 * Peak RSS per lean process 3.9 GB (audit; Final 3.6 GB; largest check module 2.7 GB);
   peak system memory in use 7.5 GB.
 * Build output: 5.6 GB oleans + 6.0 GB IR (.c) under .lake/build.
+
+## wip-generic check
+
+The generated tree is unchanged by the module renames (it still imports the shims `RealFPGridN6ND.Check`, `RealFPGridN6NDSound.ND`). The refactored generator reproduced all 1444 files of a full run (2.9 GB) byte for byte against the former script, and matches the 1450 files on disk (the 6 extra there are the pilot shard S028).
 
 ## Axioms (RealFPGridN6NDFullAudit)
 

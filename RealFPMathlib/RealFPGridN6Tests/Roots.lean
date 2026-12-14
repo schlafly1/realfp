@@ -1,5 +1,5 @@
 import RealFPGridN6Tests.XSound
-import RealFPGridN6Sound.Roots
+import RealFPGridXSound.Roots
 
 /-! # Test: format-5 campaigns and the root list (DRAFT)
 

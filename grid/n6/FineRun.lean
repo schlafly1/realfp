@@ -1,6 +1,6 @@
-import RealFPGridN6.RefineIO
+import RealFPGridX.RefineIO
 import RealFPGridN6.RealPath
-import RealFPGridN6.ShardIO
+import RealFPGridX.ShardIO
 import RealFPGridN6Tests.Tapes
 
 /-! Full fine-cell check driver (DRAFT, wip-n6-fine; IO only, not part of any proof).

@@ -6,7 +6,7 @@
  * kernels iv64_dir_* (c/interval64.c, c/iv64_transc.c with CORE-MATH). Link those, compile with
  * -ffp-contract=off -frounding-math. grid_tape.c is unchanged.
  *
- * argMod2 (Lean: Interval64.argMod2, RealFPGridN6/ArgMod2.lean):
+ * argMod2 (Lean: Interval64.argMod2, RealFPGridX/ArgMod2.lean):
  *   0 < X.lo  -> atan(Y * inv X)
  *   X.hi < 0  -> atan(Y * inv X) + PI
  *   0 < Y.lo  -> HALFPI - atan(X * inv Y)

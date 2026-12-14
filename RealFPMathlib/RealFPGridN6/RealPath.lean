@@ -1,5 +1,5 @@
 import RealFPGridN6.Problem6
-import RealFPGridN6.Roots
+import RealFPGridX.Roots
 
 /-! # DRAFT (wip-n6mvs): the real-path check (IO helpers; not part of any proof)
 

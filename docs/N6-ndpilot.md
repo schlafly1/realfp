@@ -1,19 +1,21 @@
 # N=6 campaign data as `native_decide` theorems: pilot (DRAFT, branch wip-n6-ndpilot)
 
+> **wip-generic:** the generic parts of this work moved out of the `RealFPGridN6*` names (`RealFPGridX`, `RealFPGridXSound`, `RealFPGridND`, `RealFPGridNDSound`; namespace `RealFP.Grid` instead of `RealFP.N6`); the old module names are re-export shims and the old `RealFP.N6.<name>` names are aliases. See docs/generic-grid.md.
+
 Goal: turn the compiled bulk run (docs/N6-shards.md, docs/N6-fine.md) into Lean theorems proved by `native_decide`.
 This branch has the generic check, its soundness, a generator, and a pilot on one shard. No existing format changed.
 
 ## Design
-* `RealFPGridN6ND/Check.lean` (lean_lib `RealFPGridN6ND`, Mathlib-free, **precompiled**, so the decoder and the C
+* `RealFPGridND/Check.lean` (lean_lib `RealFPGridND`, Mathlib-free, **precompiled**, so the decoder and the C
   checker run as native code inside `native_decide`). The data of a stage part is two string literals: `rootsTxt`
   (draft-2 root lines) and `blob` (the chunk files, verbatim, per root: pass-1 chunk, then pass 2 in preorder, ...).
   `ndRange D rootsTxt blob a b`: roots `a … b-1` pass `rootChainOKN` (a copy of `rootChainOK`); `ndOpens`;
   `ndClosedOK` / `ndOpensOK`: root count and the open boxes (none, or exactly an expected root list).
   Decoding is untrusted: a failure gives an empty chain, i.e. the root is reported **open**, never proved; that is
   caught by `ndClosedOK` / `ndOpensOK`.
-* `RealFPGridN6NDSound/ND.lean`: `chainOpenN_eq`, `rootChainOKN_eq`, `ndRange_trans`, **`nd_sound`**,
-  `nd_sound_opens`, `nd_sound_closed` (via `RealFP.N6.rootChainOK_sound`). Standard axioms only.
-* `grid/n6/gen_ndcert.py` (pattern of gen_tabcert.py) writes gitignored `RealFPMathlib/RealFPGridN6NDGen/`:
+* `RealFPGridNDSound/ND.lean`: `chainOpenN_eq`, `rootChainOKN_eq`, `ndRange_trans`, **`nd_sound`**,
+  `nd_sound_opens`, `nd_sound_closed` (via `RealFP.Grid.rootChainOK_sound`). Standard axioms only.
+* `grid/n6/gen_ndcert.py` (pattern of gen_tabcert.py; its Common modules come from `grid/n6/n6_nd_config.py`, shared with `gen_ndfull.py` / `grid/gen_nd.py`) writes gitignored `RealFPMathlib/RealFPGridN6NDGen/`:
   `Common` (`tabD2` = `tab_d2` by rfl, `Pb := n6Prob {}`, `Db`), per shard `Data` (literals), `C<a>` (one
   `ndRange … = true := by native_decide` per ~8 MB), `Opens` (`ndOpensOK`/`ndClosedOK` by native_decide),
   `Assemble` (no native_decide). It checks first: MANIFESTS.txt and manifest sha256s, problem fnv, root list sha256,

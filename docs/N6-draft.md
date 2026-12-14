@@ -84,7 +84,7 @@ Notes:
 - a tab atom is `tab <table index>`, then `consts`, `tape`, `outs 7` (one line of 7 registers: w s0 Y0 X0 s1 Y1 X1), `axes …`;
 - family rows: one line per row, 2c hex words separated by single spaces (lo_0 hi_0 … lo_{c−1} hi_{c−1});
 - a final `end` line.
-Lean's emitter `problemTextX` produces exactly this layout, so the producer can read Lean's file unchanged. **[D2.1] Implemented:** `problemTextX (P : XProb) (Ts : List XTab) (env : List Interval64) : Option String` (`RealFPGridN6/X.lean`); the box is an argument, the `table` lines come from `Ts` (header fields, and the sha256 string stored in `XTab.sha`). Plain `ord 0` atoms and all family atoms are written as `ord 0` blocks: the tape of f only, `outs 1`, then `econds 0` and `conds 0`. Example output: `grid/n6/demo_x.problem`.
+Lean's emitter `problemTextX` produces exactly this layout, so the producer can read Lean's file unchanged. **[D2.1] Implemented:** `problemTextX (P : XProb) (Ts : List XTab) (env : List Interval64) : Option String` (`RealFPGridX/X.lean`); the box is an argument, the `table` lines come from `Ts` (header fields, and the sha256 string stored in `XTab.sha`). Plain `ord 0` atoms and all family atoms are written as `ord 0` blocks: the tape of f only, `outs 1`, then `econds 0` and `conds 0`. Example output: `grid/n6/demo_x.problem`.
 
 ### 2.1 Lean shape (for the producer's Lean emitter)
 
@@ -152,7 +152,7 @@ v = wOf(d) bits;   s = 2 bits;   [t i j] only when s = 11: t = wOf(T) bits (alwa
 - **Depth:** both children are at depth l + 1, so a cut counts as one level for the rule rotation (l mod d) of sr = 0, 1, 2 (amendment 1).
 - **Table index:** for s = 11 the field t is always present, wOf(T) bits (amendment 2).
 - **Contexts:** allowed at act = none and inside a monotonicity subtree (act = some j); there its children are again tree(some j) (amendment 3). Inside a monotonicity subtree the fixed variable has lo = hi, so a cut on it is bad. A tab or fam leaf code inside a monotonicity subtree (`0 1 1 1 0`, `0 1 1 1 1 0`) is bad, as before.
-- **Lean:** the decoder turns a cut into an ordinary split at the explicit point (`XCert.split v p`, or the format-4 `VCert.split v p` inside a monotonicity subtree; `readCut` in `RealFPGridN6/X.lean`). The checker `checkX` and its soundness proof are unchanged: any non-NaN 64-bit point is a sound split point. C: `read_cut` in `c/grid_x.c`, the same bit-exact computation (two `midF` or one table read).
+- **Lean:** the decoder turns a cut into an ordinary split at the explicit point (`XCert.split v p`, or the format-4 `VCert.split v p` inside a monotonicity subtree; `readCut` in `RealFPGridX/X.lean`). The checker `checkX` and its soundness proof are unchanged: any non-NaN 64-bit point is a sound split point. C: `read_cut` in `c/grid_x.c`, the same bit-exact computation (two `midF` or one table read).
 - **Deferred (E1(b)):** a cut whose point the checker computes (the range-minimum cell). Not part of draft 3.
 
 - Indices are written MSB first. An index out of range, or a tab/fam leaf inside a monotonicity face, decodes to `bad`, which fails. Reading past the end gives 0 bits, as in format 4.
@@ -215,7 +215,7 @@ On the leaf box, from the tape's natural enclosures:
 
 The real statement the leaf proves at x:
 `w(x) ≤ zlo  ∨  ∃ a b, a ≡ s0(x) − arg(X0(x) + i·Y0(x)) (mod p) ∧ b ≡ s1(x) − arg(X1(x) + i·Y1(x)) (mod p) ∧ AnyHolds qs [a, b, w(x)]`,
-where p = π·num/den and arg = Complex.arg. Any branch works, since 2π is a multiple of p = 2π/3 (the header requires num ∣ 2·den). **[D2]** The caps disjunct is `w ≤ zlo` (non-strict; issue E3). The client's caps lemma covers it, since zlo ≤ RD(2r) < 2r strictly (2r is irrational). Lean: `RealFP.N6.TabHolds`, proved by `tabLeafCore_sound`.
+where p = π·num/den and arg = Complex.arg. Any branch works, since 2π is a multiple of p = 2π/3 (the header requires num ∣ 2·den). **[D2]** The caps disjunct is `w ≤ zlo` (non-strict; issue E3). The client's caps lemma covers it, since zlo ≤ RD(2r) < 2r strictly (2r is irrational). Lean: `RealFP.Grid.TabHolds`, proved by `tabLeafCore_sound`.
 
 #### 3.4.1 argMod2(Y, X): charts, tried in this order
 | Case | Result (interval, outward) | Range |
@@ -352,7 +352,7 @@ r <i> <job_0> <job_1> … <job_{n1−1}>   one line per row; job_j = format-4c h
 
 ### 6.1 Lean
 - `campaignLeavesN (passes : List (List PTree)) (roots : List (List KI))` = `chainLeaves … passes roots`. Pass 0 has one tree per root, in order; pass p+1 has one tree per open leaf of pass p, in preorder.
-- Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX D` (`D : XData P Ts`, the prebuilt C data; `checkGridXT`, format 5, on the leaf's box); and `CLeaf.opn`. **[D2.1] Implemented** in `RealFPGridN6/Roots.lean`: `campaignLeavesN passes roots` (mode B), `campaignLeaves passes box0 = campaignLeavesN passes [box0]` (mode A, `rfl`), `openRoots t box0` (the open leaves of the above tree, in preorder: the mode-A cross-check against a root list), `rootsText` / `parseRoots` (§6.2). **[D4]** Per-root depths: `leavesD t l0 box` / `openRootsD t l0 box` (open leaves with their depths; `openRootsD_boxes`: its boxes are `openRoots`), `campaignLeavesD passes roots` over `(depth, box)` roots with `campaign_soundXD`, and the `draft 2` root list (`rootsTextD` / `parseRootsD`). The chain itself needs no depth (every `job` record carries its own); the depth of a root is the `l0` for decoding a pass-0 chunk on it (`topTreeX … l0 box`), and a cross-check. Soundness: `campaign_soundX` (every root), `proveCampaignX` (rational box0).
+- Leaves: `CLeaf.job l0 hex`, now checked by `leafOKX D` (`D : XData P Ts`, the prebuilt C data; `checkGridXT`, format 5, on the leaf's box); and `CLeaf.opn`. **[D2.1] Implemented** in `RealFPGridX/Roots.lean`: `campaignLeavesN passes roots` (mode B), `campaignLeaves passes box0 = campaignLeavesN passes [box0]` (mode A, `rfl`), `openRoots t box0` (the open leaves of the above tree, in preorder: the mode-A cross-check against a root list), `rootsText` / `parseRoots` (§6.2). **[D4]** Per-root depths: `leavesD t l0 box` / `openRootsD t l0 box` (open leaves with their depths; `openRootsD_boxes`: its boxes are `openRoots`), `campaignLeavesD passes roots` over `(depth, box)` roots with `campaign_soundXD`, and the `draft 2` root list (`rootsTextD` / `parseRootsD`). The chain itself needs no depth (every `job` record carries its own); the depth of a root is the `l0` for decoding a pass-0 chunk on it (`topTreeX … l0 box`), and a cross-check. Soundness: `campaign_soundX` (every root), `proveCampaignX` (rational box0).
 - PTree splits are explicit (variable, point). Any non-NaN point is sound.
 - **Root coverage, recommended mode A:** the 143,916 roots are not trusted. They are the open leaves of an "above" tree over box0 (the 381,327 nodes down to level 20), given as pass 0 of `campaignLeavesN passes [box0]`. The chain check proves, bit for bit, that the roots are exactly those leaves, and the final theorem covers box0. In mode B (trusted root list), the theorem covers only the union of the roots, and the client proves coverage.
 - **[D2] (issue E7)** Agreed: roots20.npz (contracted, shaved and shuffled) cannot be the open leaves of a checked tree, so mode A needs roots regenerated by the producer's own above tree. realfp needs nothing more for that than pass 0 = that tree (a chunk with `top`/`open` records). The roots file stays a cross-check, and the near/bulk split is the producer's choice: any partition of the open leaves into passes works, as long as the order rule of §6.3 holds.
@@ -384,7 +384,7 @@ end <jobs> <opens>
 # sha256 <digest>
 ```
 - Records match the `00` nodes of `top` in preorder.
-- **[D3] (E2)** `top` grammar: `1` = rule split, as before; `01 v s [t i j]` = cut with exactly the fields, points, bad rules and depth rule of a tree cut (§3.1), children in preorder; `00` = the next record (`job` or `open`). The `top` tree is not trusted: Lean turns it into a `PTree` with explicit (variable, point) splits (`topTreeX P Ts top records l0 box` in `RealFPGridN6/Roots.lean`; `none` on a bad cut or a record count mismatch), and the chain check accepts any non-NaN point.
+- **[D3] (E2)** `top` grammar: `1` = rule split, as before; `01 v s [t i j]` = cut with exactly the fields, points, bad rules and depth rule of a tree cut (§3.1), children in preorder; `00` = the next record (`job` or `open`). The `top` tree is not trusted: Lean turns it into a `PTree` with explicit (variable, point) splits (`topTreeX P Ts top records l0 box` in `RealFPGridX/Roots.lean`; `none` on a bad cut or a record count mismatch), and the chain check accepts any non-NaN point.
 - Depth matters only to the cyclic and widest rules (l mod d), but always write the true depth from box0.
 - `grid/campaign_lean.py --format 5` *(planned)* turns chunks into PTrees with explicit points.
 - Ordering, N=6:

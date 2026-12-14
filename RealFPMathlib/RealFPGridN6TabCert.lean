@@ -1,6 +1,6 @@
 import RealFPGridN6TabGen.Assemble
 import RealFPGridN6.Problem6
-import RealFPGridN6Sound.Roots
+import RealFPGridXSound.Roots
 
 /-! # DRAFT (wip-n6-tabcert): the formal certificate of the N=6 pair table
 
