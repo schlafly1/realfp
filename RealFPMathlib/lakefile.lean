@@ -231,3 +231,24 @@ lean_lib RealFPGridN6FineGen where
 /-- The final theorems (`RealFP.N6.FineCertD2`) and their axiom audit. -/
 lean_lib RealFPGridN6FineCert where
   roots := #[`RealFPGridN6FineCert, `RealFPGridN6FineCertAudit]
+
+
+/-! ### DRAFT wip-n6-ndpilot: campaign data as `native_decide` theorems (docs/N6-ndpilot.md). Not default targets. -/
+
+/-- Native part (no Mathlib, precompiled): decoding embedded chunk data and the stage check. -/
+lean_lib RealFPGridN6ND where
+  globs := #[.andSubmodules `RealFPGridN6ND]
+  precompileModules := true
+
+/-- Soundness of the embedded-data check (needs Mathlib). -/
+lean_lib RealFPGridN6NDSound where
+  globs := #[.andSubmodules `RealFPGridN6NDSound]
+
+/-- **Generated, gitignored**: data and `native_decide` modules written by `grid/n6/gen_ndcert.py`. -/
+lean_lib RealFPGridN6NDGen where
+  globs := #[.andSubmodules `RealFPGridN6NDGen]
+
+/-- The pilot theorem (imports the generated modules) and its axiom audit. -/
+lean_lib RealFPGridN6NDPilot where
+  roots := #[`RealFPGridN6NDPilot, `RealFPGridN6NDPilotAudit]
+
