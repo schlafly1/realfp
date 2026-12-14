@@ -73,3 +73,11 @@ variant for N=6 (it differs from the default output only in those import lines a
   (and, for new shapes, a lemma next to `ndCampaign`). The loaders read the directory layout of the `realfp-grid` driver (`MANIFESTS.txt`, shard
   `manifest.json`/`manifest.txt`, override manifests, `nearroots/` chains).
 * Everything in a check module is chunk format v5 (`# realfp-grid chunk v5`) and root lists `realfp-grid-roots 1` `draft 2`.
+
+## Verification (wip-generic, 2026-12-14)
+
+* Generators: the output of the refactored `gen_ndfull.py` (gen_nd.py + n6_nd_config.py) and `gen_ndcert.py` is byte for byte the output of the former
+  scripts (full run: 1444 files, 2.9 GB, `diff -r` against the old script and against the 1450 files of the existing generated tree; pilot S028 identical).
+* Builds: default `lake build` (AxiomAudit 4542, AxiomAuditCore 3994), `RealFPGridN6Audit` 341, `RealFPGridN6TabCertAudit` 159, `RealFPGridN6FineCertAudit` 208,
+  `RealFPGridN6NDPilotAudit` 36, `RealFPGridN6NDFullAudit` 1365; `n6_campaign_box0`: 3 standard + 772 native_decide axioms (as before).
+* All 714 declaration names of the old modules still resolve (616 unchanged, 98 through aliases).
