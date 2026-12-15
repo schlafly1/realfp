@@ -9,6 +9,7 @@ import RealFPGridX.Roots
 import RealFPGridX.Sha256
 import RealFPGridX.Shards
 import RealFPGridX.ShardIO
+import RealFPGridX.W
 
 /-! Generic format-5 grid checker (native part, Mathlib-free, precompiled): problems with plain, pair-table and family atoms,
 the tree checker, the refinement (fine leaf), root lists, shard drivers. Soundness: `RealFPGridXSound`. Formerly the generic part of
