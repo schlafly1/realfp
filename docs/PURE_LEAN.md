@@ -90,6 +90,79 @@ and add trusted code; it has not been done. Heavy certificate searches (`#realfp
 `interval_grid`-style searches, `n ≥ 200` linear systems) can take minutes to hours in the pure
 build; prefer WSL or Linux for those.
 
+## Grid checkers: not covered by the pure backend
+
+The grid certificate checkers (`RealFP.Grid`, [GPU.md](GPU.md), [wleaf.md](wleaf.md)) are separate from the
+interval kernels above, and `IV64_BACKEND=pure` / `-Kbackend=pure` does **not** replace them.
+
+* **What runs today.** `checkGridWT` (`RealFPGridX/W.lean`, extended format 5) and `checkGridXT`
+  (`RealFPGridX/X.lean`, format 5) are attached with `@[implemented_by checkGridWTImpl]` /
+  `@[implemented_by checkGridXTImpl]`, which call hand-written C through `@[extern "rfg_check_w"]` and
+  `@[extern "rfg_check_x"]` (`c/grid_w.c`, `c/grid_x.c`, `c/grid_tape.c`). The pure-Lean specifications are
+  `checkGridW` and `checkGridX`, and `checkGridWT_eq` / `checkGridXT_eq` are `rfl`: the theorems are about
+  the specifications, and `native_decide` on the `…T` functions runs the C code.
+* **In a pure build the grid checker is skipped, not replaced.** Without a C compiler the grid package's
+  `extern_lib` archives are empty, and `RealFPGridNative` / `interval_grid` are unavailable (see the list
+  in "How it works"). There is no pure-Lean grid checker and no switch that selects one.
+* **Running the specification instead is not practical.** `native_decide` on `checkGridW` / `checkGridX`
+  is correct but far too slow for real certificates (below). The N=6 proof (`lean-n6`), whose
+  `cert_ok` and 772 campaign checks use these checkers, therefore trusts `c/grid_w.c`,
+  `c/grid_x.c`, `c/grid_tape.c` and the C library in addition to the Lean compiler
+  ([SOUNDNESS.md](SOUNDNESS.md), "Grid checkers").
+
+### Measured cost of the specification (2026-12-14, C-kernel build)
+
+Measured on the box that built the N=6 proof (8 vCPU Intel Xeon VM with AVX-512, 15 GB RAM; one thread; realfp
+`main` 5f32239 with the default C backend, so `sin`/`cos`/`acos` were CORE-MATH, not the pure-Lean
+software versions). Both columns were compiled code (`precompileModules`) run from `#eval`, on the same
+data. These are single measurements, not benchmarks; they were taken to decide whether a pure-Lean grid
+check is feasible, and the pure backend itself was **not** built or timed (it can only be slower).
+
+*wleaf certificate (`N6.LocalW.cert_ok`, 78 304 247 hex digits, C check about 29 min).* Prefixes of the tree
+were checked, so the answer is `false` at the cut and the time is that of the leaves before it plus
+decoding:
+
+| prefix (hex digits) | C `checkGridWT` |
+|---|---|
+| 300 | 155 ms |
+| 3 000 | 1.2 s |
+| 30 000 | 11.5 s |
+| 300 000 | 47 s |
+| 3 000 000 | 92 s |
+
+On the 300-digit prefix the specification (`checkW`; the tree decodes in 11 ms) had still not finished after
+more than 9 minutes and was killed: at least 3 500 times slower. Per leaf, first vin atom (one component,
+396 side conditions), specification: natural leaf 14 ms; centred leaf 1.8 s (the second-order leaf, with the
+Hessian, is slower still and was not timed separately). The full tree has millions of leaves, so a
+specification run would take years of CPU time (a rough extrapolation from these numbers).
+
+*Campaign leaf (format 5, N=6 problem).* One closed leaf of root 0 of chunk `S028.C0` (`leafOKX`): C
+(`checkGridXT`) 0.55–0.69 s (this includes per-call setup); specification (`checkGridX`) 128–130 s in two runs,
+about 200 times slower or more. Scaled to the 772 campaign `native_decide` checks (the whole campaign build took about 69 min with C) that is
+hundreds of CPU-days.
+
+### Why the specification is slow
+
+`checkGridW` and `checkGridX` are written for clarity, not speed. At every leaf they rebuild what the C path is
+given once, as prebuilt data (`WData` / `XData`: shared-graph tapes, side conditions, derivative and Hessian
+tapes): they recompute `domConds`, `deriv` and `hessQ` and compile the expressions as trees. For the nested
+`min` / `abs` expressions of the N=6 atoms the trees are huge although the shared graphs are small (building
+the tapes for one block took minutes before the wleaf-only dedup and shared-graph builder of wip-wleaf).
+`native_decide` makes no difference: it compiles the same function, so every leaf repeats this work.
+
+### Possible future work (not planned)
+
+Neither has been started.
+
+* **A Lean port of the checker.** A Lean function that runs the prebuilt tapes (the part of `c/grid_tape.c`,
+  `c/grid_x.c`, `c/grid_w.c` that evaluates them, about 2.7k lines of C), attached with an `iv64_by`-style
+  `implemented_by` only in pure builds, with differential tests against the C checker. It would remove the
+  hand-written C and libm from the trust base, but it would be unproved Lean code compiled by Lean (the same
+  status as the pure kernels above), and it needs the pure backend's software `sin`/`cos`/`acos`. A guess,
+  not a measurement: 5–20 times slower than C, hours for the wleaf certificate.
+* **An independent second checker** of the certificates (for example a separate implementation or
+  language) to cross-check the C checker's verdict. This does not shrink the Lean trust base.
+
 ## Native Windows: what was tested
 
 On one Windows 11 machine with Smart App Control **enforced**, using the Lean **v4.35.0** toolchain
