@@ -110,33 +110,33 @@ exists in v4.36):
 
 ## Prototype: a pure-Lean checker for the W grid format (branch wip-purecheck)
 
-**Status: prototype. The soundness theorem is stated and not proved (one \`sorry\`). Nothing in the library or
+**Status: prototype. The soundness theorem is stated and not proved (one `sorry`). Nothing in the library or
 in lean-n6 depends on it; no default, format or existing module was changed.**
 
-\`RealFPGridX/WPure.lean\` defines \`checkGridWPure\`, with the signature of \`checkGridWT\` and no C and no
-\`@[extern]\`/\`implemented_by\`. It is the specification (\`checkGridW\`) with two changes: the interval
+`RealFPGridX/WPure.lean` defines `checkGridWPure`, with the signature of `checkGridWT` and no C and no
+`@[extern]`/`implemented_by`. It is the specification (`checkGridW`) with two changes: the interval
 evaluations of an atom's value, gradient, Hessian and side conditions run on the prebuilt shared-graph
-tapes of \`WData\` (the data the C checker \`rfg_check_w\` is given), and decoding and checking are one
-streaming walk (\`walkW\`), so the certificate is never held as a tree. Table, fine and family leaves and
+tapes of `WData` (the data the C checker `rfg_check_w` is given), and decoding and checking are one
+streaming walk (`walkW`), so the certificate is never held as a tree. Table, fine and family leaves and
 the weighted-leaf expressions reuse the specification's own functions.
 
-\`\`\`
+```
 theorem checkGridWPure_eq (D : WData P Ts) l0 hex env :
     checkGridWPure D l0 hex env = checkGridW P Ts l0 hex env := by sorry   -- UNPROVED
 theorem checkGridWPure_sound ... (h : checkGridWPure D l0 hex env = true) : checkGridW P Ts l0 hex env = true
-\`\`\`
+```
 
-(\`_sound\` is derived from \`_eq\`, so the module has exactly one \`sorry\`.) A proved \`_sound\` would let
+(`_sound` is derived from `_eq`, so the module has exactly one `sorry`.) A proved `_sound` would let
 a certificate be accepted with a Lean-evaluated checker that has no C in the trusted base other than the
-interval kernels, instead of trusting \`rfg_check_w\`.
+interval kernels, instead of trusting `rfg_check_w`.
 
-### Differential tests (C \`checkGridWT\` vs specification vs pure)
+### Differential tests (C `checkGridWT` vs specification vs pure)
 
-* \`RealFPGridN6Tests/WPure.lean\` (\`native_decide\`, part of the build): the existing W test problems
-  (format-5 with tables, \`auto\`, conj, weighted leaf, x-cut, parameters, mono, family/fine/table leaves),
+* `RealFPGridN6Tests/WPure.lean` (`native_decide`, part of the build): the existing W test problems
+  (format-5 with tables, `auto`, conj, weighted leaf, x-cut, parameters, mono, family/fine/table leaves),
   733 + 733 + 733 + 675 + 628 + 628 + 181 + 109 candidate trees, about 4 400 in all, with 1 to 206
   accepted per problem. **C, specification and pure agree on every case** (0 mismatches).
-* lean-n6 certificate \`local25w.hex\` (scratch harness, not committed): 80 complete subtrees of the first
+* lean-n6 certificate `local25w.hex` (scratch harness, not committed): 80 complete subtrees of the first
   4 M hex digits (300 to 3 000 bits each, 131 898 bits, from tree depth 3 to 9; plain splits and cuts), all
   accepted by both, plus 3 random one-bit flips of each (240 cases; 12 still accepted, 228 rejected):
   **320 cases, 320 agree with the C checker** (all of C's accepts and rejects). The full 78 MB certificate
@@ -146,41 +146,73 @@ interval kernels, instead of trusting \`rfg_check_w\`.
 
 | | time on the same subtree (1 286 bits) | on 80 subtrees (131 898 bits) |
 |---|---|---|
-| C checker \`rfg_check_w\` | 0.18 s | 16.7 s |
-| \`checkGridWPure\`, compiled (normal C-kernel build) | 3.8 s | 389 s, **23x** the C time (per subtree 12x to 32x, median 23x) |
-| \`checkGridWPure\`, pure backend (\`IV64_BACKEND=pure\`, interpreted, no precompile) | 42.9 s | about 230x the C time (1 286 / 1 308 / 582 bits: 233x / 242x / 148x) |
+| C checker `rfg_check_w` | 0.18 s | 16.7 s |
+| `checkGridWPure`, compiled (normal C-kernel build) | 3.8 s | 389 s, **23x** the C time (per subtree 12x to 32x, median 23x) |
+| `checkGridWPure`, pure backend (`IV64_BACKEND=pure`, interpreted, no precompile) | 42.9 s | about 230x the C time (1 286 / 1 308 / 582 bits: 233x / 242x / 148x) |
 
-\`WData.build\` takes 7 to 9 s either way. The first measurement of a subtree at depth 3 (19 634 bits) was 1.93 s for C and
+`WData.build` takes 7 to 9 s either way. The first measurement of a subtree at depth 3 (19 634 bits) was 1.93 s for C and
 58 s for pure, which is 30x. Extrapolation to the whole certificate (C: about 29 min): **about 11 h**
 (range 6 to 15 h) with the pure checker in the C-kernel build; **about 3 to 5 days** (roughly 150 to 240 times
 the C time) in the pure backend (not run). The cost per bit varies a lot along the certificate (these subtrees are near the
 root, where leaves are heavy), so the extrapolation is rough. The specification route itself
-(\`checkGridW\`) is far slower still (see the timing notes of branch wip-purecheck-docs).
+(`checkGridW`) is far slower still (see the timing notes of branch wip-purecheck-docs).
 
-### Proof plan for \`checkGridWPure_eq\`
+### Proof plan for `checkGridWPure_eq`
 
-Reduce to \`D.tp = wData P Ts\` (\`D.tpEq\`) and the guard (\`D.ok\`, \`P.valid\`, length), so \`checkGridWPure\` is
-\`(walkW … 0).1\` or the fallback (trivial). Then:
+Reduce to `D.tp = wData P Ts` (`D.tpEq`) and the guard (`D.ok`, `P.valid`, length), so `checkGridWPure` is
+`(walkW … 0).1` or the fallback (trivial). Then:
 
-1. **Tape evaluation = tree evaluation** (hard, about half the work). \`evalTo\` run up to register \`r\` gives
-   \`evalFE env (compile e)\` for the expression the register was built from: this is the correctness of the shared-graph
-   tape builder (\`WD.tapeQD\`, \`tapeTD\`) with hash-consing and of \`evalTo\`'s one step per opcode (\`evalFE\`'s division
-   is \`a * inv b\`; \`.other e\` is \`evalI\`). The same for \`deriv\` and \`hessQ\` computed on the DAG instead of the tree: they must
-   be equal to the tree versions. The tests \`dag_tapes\` check this on instances; a proof needs an induction over the
+1. **Tape evaluation = tree evaluation** (hard, about half the work). `evalTo` run up to register `r` gives
+   `evalFE env (compile e)` for the expression the register was built from: this is the correctness of the shared-graph
+   tape builder (`WD.tapeQD`, `tapeTD`) with hash-consing and of `evalTo`'s one step per opcode (`evalFE`'s division
+   is `a * inv b`; `.other e` is `evalI`). The same for `deriv` and `hessQ` computed on the DAG instead of the tree: they must
+   be equal to the tree versions. The tests `dag_tapes` check this on instances; a proof needs an induction over the
    builder with a register-to-expression invariant. Difficulty: high.
-2. **Side conditions** (medium). The tape's deduplicated condition list is a sub-list of \`domConds e\` with the same members
-   (stated in W.lean as a comment, not a theorem), so \`condsOKR\` equals \`condsOK\` when each condition is evaluated to the
-   same interval (lemma 1) and \`all\` is insensitive to duplicates and order.
-3. **Leaf rules** (medium, mechanical). \`encP\`, \`q2P\`, \`monoP\`, \`compOKP\`, \`conjP\`, \`autoP\`, \`wSlackP\`, \`wFinEnvP\`, \`wCoreP\`,
-   \`wleafP\` are the spec's \`encF\`, \`q2F\`, \`monoOK\`, \`compOK\`, \`conjOK\`, \`autoOKW\`, \`wleafOK\`, \`wCore\` … with register reads
-   in place of \`evalFE (compile …)\`: one equation each, by unfolding and lemma 1/2, plus the conversion facts
-   \`toIC zeroK = zeroI\` and \`toFlC (m.toBits.toNat) = m\` (small, on the \`Float\` model).
-4. **Fused walk = decode then check** (medium to hard because of partiality). \`walkW\`/\`walkWV\` and \`decW\`/\`decWV\` are
-   \`partial def\`s, so there is no induction principle: first give both a fuel (or well-founded) version, show the
-   fuel versions agree with the \`partial\` ones on the inputs that terminate, then prove by induction on fuel that
-   \`walkW … pos = (checkW-node (decW … pos).1, (decW … pos).2)\`, branch by branch (the \`&&\` short-circuit matches because
-   \`checkW\` is the preorder \`&&\` of the leaves and the position returned is the same). Non-terminating (malformed)
-   inputs need the same \`false\` on both sides, or a bound. Difficulty: medium; long but routine.
+2. **Side conditions** (medium). The tape's deduplicated condition list is a sub-list of `domConds e` with the same members
+   (stated in W.lean as a comment, not a theorem), so `condsOKR` equals `condsOK` when each condition is evaluated to the
+   same interval (lemma 1) and `all` is insensitive to duplicates and order.
+3. **Leaf rules** (medium, mechanical). `encP`, `q2P`, `monoP`, `compOKP`, `conjP`, `autoP`, `wSlackP`, `wFinEnvP`, `wCoreP`,
+   `wleafP` are the spec's `encF`, `q2F`, `monoOK`, `compOK`, `conjOK`, `autoOKW`, `wleafOK`, `wCore` … with register reads
+   in place of `evalFE (compile …)`: one equation each, by unfolding and lemma 1/2, plus the conversion facts
+   `toIC zeroK = zeroI` and `toFlC (m.toBits.toNat) = m` (small, on the `Float` model).
+4. **Fused walk = decode then check** (medium to hard because of partiality). `walkW`/`walkWV` and `decW`/`decWV` are
+   `partial def`s, so there is no induction principle: first give both a fuel (or well-founded) version, show the
+   fuel versions agree with the `partial` ones on the inputs that terminate, then prove by induction on fuel that
+   `walkW … pos = (checkW-node (decW … pos).1, (decW … pos).2)`, branch by branch (the `&&` short-circuit matches because
+   `checkW` is the preorder `&&` of the leaves and the position returned is the same). Non-terminating (malformed)
+   inputs need the same `false` on both sides, or a bound. Difficulty: medium; long but routine.
 5. Table, fine and family leaves are shared code, so nothing to prove for them.
 
 Total: lemma 1 is the real work; 2 to 4 are routine but long. A realistic estimate is a few thousand lines.
+
+### Proof status (2026-12-15, branch wip-purecheck)
+
+**Result: soundness of the pure checker is proved except for one named obligation, the correctness of the
+prebuilt tapes (`BuilderOK`). `checkGridWPure_eq` / `checkGridWPure_sound` as stated are NOT provable and are unchanged
+(still the one `sorry` in `WPure.lean`); the sorry-free replacement is `proveWPure_builder`.**
+
+* **Why `_eq` cannot be proved.** `checkGridW` decodes with `decW`, and `decW`/`decWV`/`walkW`/`walkWV` are `partial def`s:
+  opaque constants with no equation lemmas. Nothing relates `walkW` to `decW`, so `checkGridWPure D … = checkGridW …` has no
+  proof (without an axiom). The route taken instead needs no `decW`: `checkW_sound` holds for **every** `WCert` tree, so it
+  suffices that an accepted pure run *yields* a tree that `checkW` accepts.
+* `RealFPGridX/WPureProof.lean` (sorry-free): fuel versions `decWF`/`walkWF` (structural recursion, fuel = 4 × bytes + 2, enough
+  because every node reads at least one bit), `walkWF_spec` (the fused walk's verdict is `checkW` of the decoded tree, and its
+  position is the decoder's when it accepts), `checkGridWPureF` (the checker that is proved; same guards and fall-back as
+  `checkGridWPure`, splits with the specification's shapes), `checkGridWPureF_true`, and `LeafFaith` (the pure leaf rules equal the
+  specification's). `mkCtxF` is `mkCtx` with the component index in closed form (`firstIdxF`).
+* `RealFPGridX/WPureTape.lean` (sorry-free): `TapeOK`/`TapeOK2`/`TapeFull` state what a tape must satisfy (registers named by
+  `outs` hold `evalFE` of `compile e`, `compile (e.deriv i)`, `compile (hessQ …)`; the side-condition list passes iff `domConds`
+  does). From them it proves `encP`, `monoP`, `q2P`, `compOKP`, `guardP`, `conjP`, `autoP`, `wSlackP`, `wFinEnvP`, `wCoreP`, `wleafP`
+  equal the specification's rules, the closed-form tape indices of conjunctive components, and `leafFaith_of_builder`.
+* `RealFPGridXSound/WPure.lean`: `proveWPure_builder (D) (hB : BuilderOK D) … (h : checkGridWPureF D l0 hex env = true) : WHolds P Ts xs`
+  (axioms: propext, Classical.choice, Quot.sound only).
+* `RealFPGridN6Tests/WPureF.lean`: `checkGridWPureF` agrees with C and the specification on all the W test cases (same 4 400 cases);
+  `ZScratch` cert subtrees: see the report.
+* **What is left: `BuilderOK D`.** For every atom (slot or conjunction component) of `P.cAtoms`, the tape decoded from `D` satisfies
+  `TapeFull`. This is the correctness of `WD.tapeQD`/`tapeTD` (hash-consed DAG: `diffD`, `dsimpD`, `regD`, `condsD`, string-keyed
+  `HashMap`s) and of the `u32` serialisation. **These builder functions are `partial def`s as well, so `BuilderOK` cannot be proved
+  about them as they are**; it needs either structurally recursive re-definitions of the builder (new code, with the invariants
+  "node id → expression" for `diff`/`dsimp` memos and "register → expression" for `tapeAux`, string-key injectivity for `DN.key`,
+  an `outs`/`conds` layout lemma and the `u32` round trip) with a proof that their output equals the executed builder's, or
+  validating each tape at run time by a checker that is itself proved. Estimate: 2 000 to 4 000 lines.
+
