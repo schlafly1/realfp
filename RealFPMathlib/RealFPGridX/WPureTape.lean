@@ -12,23 +12,31 @@ open Interval64 Interval64.KF
 
 namespace RealFP.Grid.WPure
 
-/-- The facts the pure leaf rules need from a tape. -/
+/-- The facts the pure leaf rules need from a tape, first-order part (every atom's tape has them). -/
 structure TapeOK [ExtTbl] (n : Nat) (T : AT) (e : IExpr) : Prop where
   ne_le : T.ne ≤ T.conds.size
   val : ∀ (env : Array Interval64), env.size = n → ∀ u, T.outs.getD 0 0 ≤ u →
     regAt T (evalTo T env u) 0 = evalFE env.toList (compile e)
   grad : ∀ (env : Array Interval64), env.size = n → ∀ i, i < n → ∀ u, T.outs.getD (1 + i) 0 ≤ u →
     regAt T (evalTo T env u) (1 + i) = evalFE env.toList (compile (e.deriv i))
-  hess : ∀ (env : Array Interval64), env.size = n → ∀ t, t < n * n → ∀ u, T.outs.getD (1 + n + t) 0 ≤ u →
-    regAt T (evalTo T env u) (1 + n + t) = evalFE env.toList (compile (hessQ e (t / n) (t % n)))
   conds0 : ∀ (env : Array Interval64), env.size = n → ∀ u, condTop T 0 T.ne ≤ u →
     condsOKR T (evalTo T env u) 0 T.ne = (domConds e).all (condF env.toList)
+
+/-- Second-order part: the Hessian registers and the derivatives' side conditions (the builder only emits them
+for atoms of `ord ≥ 2`, `WD.tapeQD`). -/
+structure TapeOK2 [ExtTbl] (n : Nat) (T : AT) (e : IExpr) : Prop where
+  hess : ∀ (env : Array Interval64), env.size = n → ∀ t, t < n * n → ∀ u, T.outs.getD (1 + n + t) 0 ≤ u →
+    regAt T (evalTo T env u) (1 + n + t) = evalFE env.toList (compile (hessQ e (t / n) (t % n)))
   conds1 : ∀ (env : Array Interval64), env.size = n → ∀ u, condTop T T.ne T.conds.size ≤ u →
     condsOKR T (evalTo T env u) T.ne T.conds.size =
       (List.range n).all (fun k => (domConds (e.deriv k)).all (condF env.toList))
   conds2 : ∀ (env : Array Interval64), env.size = n → ∀ u, condTop T 0 T.conds.size ≤ u →
     condsOKR T (evalTo T env u) 0 T.conds.size =
       ((domConds e).all (condF env.toList) && (List.range n).all (fun k => (domConds (e.deriv k)).all (condF env.toList)))
+
+/-- What the builder must deliver for the tape `T` of the atom `a` on `n` variables. -/
+abbrev TapeFull [ExtTbl] (n : Nat) (T : AT) (a : GAtom) : Prop :=
+  TapeOK n T a.e ∧ (2 ≤ a.ord → TapeOK2 n T a.e)
 
 /-! ### Conditions' top register -/
 
@@ -121,14 +129,15 @@ theorem outs_le_top (T : AT) (k : Nat) : T.outs.getD k 0 ≤ T.outs.foldl max 0 
     omega
 
 theorem q2P_eq [ExtTbl] {n : Nat} {T : AT} {e : IExpr} (hT : TapeOK n T e) (a : GAtom) (hae : a.e = e)
-    (env : Array Interval64) (hs : env.size = n) :
+    (h2 : 2 ≤ a.ord → TapeOK2 n T e) (env : Array Interval64) (hs : env.size = n) :
     q2P a T env = (Nat.ble 2 a.ord && q2F a.e a.upper a.g env.toList) := by
   subst hae hs
   unfold q2P q2F
   cases hb : Nat.ble 2 a.ord
   · simp
   · simp only [Bool.true_and, Array.length_toList]
-    have hc2 := hT.conds2 env rfl (max (Array.foldl max 0 T.outs) (condTop T 0 T.conds.size)) (Nat.le_max_right _ _)
+    have h2' := h2 (Nat.le_of_ble_eq_true hb)
+    have hc2 := h2'.conds2 env rfl (max (Array.foldl max 0 T.outs) (condTop T 0 T.conds.size)) (Nat.le_max_right _ _)
     rw [hc2]
     by_cases hA : (domConds a.e).all (condF env.toList) = true
     · have hCall : ((List.range env.size).all fun k => cenOKF env.toList a.e k ((List.map centreBits env.toList).getD k 0)) =
@@ -141,7 +150,7 @@ theorem q2P_eq [ExtTbl] {n : Nat} {T : AT} {e : IExpr} (hT : TapeOK n T e) (a : 
         apply List.map_congr_left
         intro t ht
         rw [List.mem_range] at ht
-        exact hT.hess env rfl t ht _ (Nat.le_trans (outs_le_top T _) (Nat.le_max_left _ _))
+        exact h2'.hess env rfl t ht _ (Nat.le_trans (outs_le_top T _) (Nat.le_max_left _ _))
       rw [hH]
       have htop0 : T.outs.getD 0 0 ≤ List.foldl (fun t k => max t (T.outs.getD k 0)) 0 (List.range (env.size + 1)) :=
         le_foldl_max (fun k => T.outs.getD k 0) (List.range (env.size + 1)) 0 0 (by simp)
@@ -168,7 +177,7 @@ theorem q2P_eq [ExtTbl] {n : Nat} {T : AT} {e : IExpr} (hT : TapeOK n T e) (a : 
     · simp [hA]
 
 
-theorem compOKP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e) (k : Nat)
+theorem compOKP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e) (h2 : 2 ≤ a.ord → TapeOK2 n T a.e) (k : Nat)
     (env : Array Interval64) (hs : env.size = n) :
     compOKP a T k env = compOK a k env.toList := by
   unfold compOKP compOK
@@ -185,7 +194,7 @@ theorem compOKP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e)
       simp only [checkV, actOK, List.getElem?_cons_zero, Bool.true_and]
       rw [this]
     · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-      rw [q2P_eq hT a rfl env hs]
+      rw [q2P_eq hT a rfl h2 env hs]
       simp only [checkV, actOK, List.getElem?_cons_zero, Bool.true_and]
 
 theorem all_range_getD {α : Type} [Inhabited α] (g : α → Bool) (l : List α) :
@@ -203,25 +212,6 @@ theorem all_range_getD {α : Type} [Inhabited α] (g : α → Bool) (l : List α
 
 
 /-! ### The context, with a closed form for the tape index of a component -/
-
-def convs : XAtom → List GAtom
-  | .conj cs => cs
-  | .one _ => []
-
-/-- The tape of component 0 of slot `j`: `j` for a single atom, `nslots + (components before it)` for a conjunction. -/
-def firstIdxF (P : WProb) (j : Nat) : Nat :=
-  match P.xas[j]? with
-  | some (.one _) => j
-  | some (.conj _) => P.xas.length + ((P.xas.take j).flatMap convs).length
-  | none => 0
-
-/-- `mkCtx` with the component indices in closed form (what the proof reads). -/
-def mkCtxF (P : WProb) (cs : Array ByteArray) (ks : Array FloatArray) (os ds : Array ByteArray)
-    (mt : ByteArray) : Ctx :=
-  { ats := (Array.range cs.size).map fun j => AT.ofData cs[j]! ks[j]! os[j]! ds[j]! (u32at mt (5 * j + 3)).toNat,
-    sl := (P.xas.map XAtom.slot).toArray,
-    firstIdx := (Array.range P.xas.length).map (firstIdxF P),
-    ws := P.weights.toArray }
 
 theorem cAtoms_eq (P : WProb) : P.cAtoms = P.xas.map XAtom.slot ++ P.xas.flatMap convs := rfl
 
@@ -266,7 +256,7 @@ theorem cAtoms_comp (P : WProb) (j : Nat) (xa : XAtom) (hj : P.xas[j]? = some xa
 structure CtxGood [ExtTbl] (P : WProb) (C : Ctx) : Prop where
   fi : ∀ j, j < P.xas.length → C.firstIdx.getD j 0 = firstIdxF P j
   sl : C.sl.toList = P.toX.as
-  tp : ∀ idx a, P.cAtoms[idx]? = some a → TapeOK P.d (C.ats.getD idx default) a.e
+  tp : ∀ idx a, P.cAtoms[idx]? = some a → TapeFull P.d (C.ats.getD idx default) a
 
 theorem mkCtxF_fi (P : WProb) (cs : Array ByteArray) (ks : Array FloatArray) (os ds : Array ByteArray)
     (mt : ByteArray) : ∀ j, j < P.xas.length → (mkCtxF P cs ks os ds mt).firstIdx.getD j 0 = firstIdxF P j := by
@@ -297,7 +287,7 @@ theorem conjP_eq [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) (j k : Nat)
         rw [hfi]
         have hcs : P.cAtoms[firstIdxF P j + i]? = some (cs.getD i default) := by
           rw [hc]; simp [XAtom.comps, List.getD_eq_getElem?_getD, hi']
-        exact compOKP_eq (hG.tp _ _ hcs) k env hs
+        exact compOKP_eq (hG.tp _ _ hcs).1 (hG.tp _ _ hcs).2 k env hs
       have : (List.range cs.length).all (fun i => compOKP (cs.getD i default) (C.ats.getD (C.firstIdx.getD j 0 + i) default) k env)
           = (List.range cs.length).all (fun i => compOK (cs.getD i default) k env.toList) := by
         apply Bool.eq_iff_iff.2
@@ -348,7 +338,7 @@ theorem autoP_eq [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hG : CtxGood P
           have hca : P.cAtoms[j]? = some a := by
             rw [cAtoms_eq, List.getElem?_append_left (by simpa using hj)]
             simpa [List.getElem?_map, hxj, XAtom.slot]
-          have hT := hG.tp j a hca
+          have hT := (hG.tp j a hca).1
           rw [hsl, hxs]
           have := encP_eq hT .nat env hs
           simp only [encP, encF] at this
@@ -367,7 +357,7 @@ theorem tops_ge (T : AT) (lo hi k : Nat) (h1 : lo ≤ k) (h2 : k < hi) :
   le_foldl_max (fun k => T.outs.getD k 0) (List.range' lo (hi - lo)) 0 k
     (List.mem_range'.2 ⟨k - lo, by omega, by omega⟩)
 
-theorem wSlackP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e) (o : Bool)
+theorem wSlackP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e) (h2 : 2 ≤ a.ord → TapeOK2 n T a.e) (o : Bool)
     (env : Array Interval64) (hs : env.size = n) :
     wSlackP o a T env = wSlackOK o a env.toList := by
   have hne := hT.ne_le
@@ -376,8 +366,11 @@ theorem wSlackP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e)
   · have h0 := hT.conds0 env hs (condTop T 0 T.ne) (Nat.le_refl _)
     simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.true_or, Bool.and_true]
     rw [h0]
-  · have h0 := hT.conds0 env hs (condTop T 0 T.conds.size) (condTop_mono T (Nat.le_refl 0) hne)
-    have h1 := hT.conds1 env hs (condTop T 0 T.conds.size) (condTop_mono T (Nat.zero_le _) (Nat.le_refl _))
+  · cases hb : Nat.ble 2 a.ord
+    · simp [hb]
+    have h2' := h2 (Nat.le_of_ble_eq_true hb)
+    have h0 := hT.conds0 env hs (condTop T 0 T.conds.size) (condTop_mono T (Nat.le_refl 0) hne)
+    have h1 := h2'.conds1 env hs (condTop T 0 T.conds.size) (condTop_mono T (Nat.zero_le _) (Nat.le_refl _))
     simp only [↓reduceIte, Bool.not_true, Bool.false_or, Array.length_toList, hs]
     rw [h0, h1]
     simp only [Bool.and_assoc]
@@ -390,7 +383,8 @@ theorem zip_map_self_map {α β γ : Type} (ws : List α) (f : α → β) (g : �
   | cons x l ih => simp [ih]
 
 theorem wFinEnvP_eq [ExtTbl] {n : Nat} (o : Bool) (ws : List (GAtom × Rat × AT))
-    (hws : ∀ p ∈ ws, TapeOK n p.2.2 p.1.e) (env : Array Interval64) (hs : env.size = n) :
+    (hws : ∀ p ∈ ws, TapeOK n p.2.2 p.1.e) (h2 : o = true → ∀ p ∈ ws, TapeOK2 n p.2.2 p.1.e)
+    (env : Array Interval64) (hs : env.size = n) :
     wFinEnvP o ws env = wFinEnv o (ws.map fun p => (p.1, p.2.1)) env.toList := by
   have hPtSz : (List.map (fun m => (⟨toFlC m, toFlC m⟩ : Interval64)) (List.map centreBits env.toList)).toArray.size = n := by
     simp [hs]
@@ -457,14 +451,15 @@ theorem wFinEnvP_eq [ExtTbl] {n : Nat} (o : Bool) (ws : List (GAtom × Rat × AT
         simp only [List.map_map]
         apply List.map_congr_left
         intro p hp
-        have h := (hws p hp).hess env hs t ht' _ (tops_ge _ (1+n) (1+n+n*n) (1+n+t) (by omega) (by omega))
+        have h := (h2 rfl p hp).hess env hs t ht' _ (tops_ge _ (1+n) (1+n+n*n) (1+n+t) (by omega) (by omega))
         simpa only [List.map_map, Function.comp_def] using h
         simp [List.map_map, Function.comp_def]
 
 
 
 theorem wCoreP_eq [ExtTbl] {n : Nat} (o : Bool) (ws : List (GAtom × Rat × AT))
-    (hws : ∀ p ∈ ws, TapeOK n p.2.2 p.1.e) (env : Array Interval64) (hs : env.size = n) :
+    (hws : ∀ p ∈ ws, TapeOK n p.2.2 p.1.e) (h2 : ∀ p ∈ ws, 2 ≤ p.1.ord → TapeOK2 n p.2.2 p.1.e)
+    (env : Array Interval64) (hs : env.size = n) :
     wCoreP o ws env = wCore o (ws.map fun p => (p.1, p.2.1)) env.toList := by
   have h1 : ws.all (fun p => wSlackP o p.1 p.2.2 env)
       = (ws.map fun p => (p.1, p.2.1)).all (fun p => wSlackOK o p.1 env.toList) := by
@@ -472,16 +467,28 @@ theorem wCoreP_eq [ExtTbl] {n : Nat} (o : Bool) (ws : List (GAtom × Rat × AT))
     apply Bool.eq_iff_iff.2
     simp only [List.all_eq_true, Function.comp]
     constructor
-    · intro h p hp; rw [← wSlackP_eq (hws p hp) o env hs]; exact h p hp
-    · intro h p hp; rw [wSlackP_eq (hws p hp) o env hs]; exact h p hp
+    · intro h p hp; rw [← wSlackP_eq (hws p hp) (h2 p hp) o env hs]; exact h p hp
+    · intro h p hp; rw [wSlackP_eq (hws p hp) (h2 p hp) o env hs]; exact h p hp
   unfold wCoreP wCore
-  rw [h1, wFinEnvP_eq o ws hws env hs]
-  simp only [Array.length_toList]
+  rw [h1]
+  cases hall : (ws.map fun p => (p.1, p.2.1)).all (fun p => wSlackOK o p.1 env.toList)
+  · simp
+  · have hall' : ws.all (fun p => wSlackP o p.1 p.2.2 env) = true := by rw [h1]; exact hall
+    have hord : o = true → ∀ p ∈ ws, 2 ≤ p.1.ord := by
+      intro ho p hp
+      have := List.all_eq_true.1 hall' p hp
+      unfold wSlackP at this
+      simp only [Bool.and_eq_true] at this
+      have hb := this.1.1.1
+      subst ho
+      exact Nat.le_of_ble_eq_true hb
+    rw [wFinEnvP_eq o ws hws (fun ho p hp => h2 p hp (hord ho p hp)) env hs]
+    simp only [Array.length_toList]
 
-theorem guardP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e)
+theorem guardP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e) (h2 : 2 ≤ a.ord → TapeOK2 n T a.e)
     (env : Array Interval64) (hs : env.size = n) : guardP a T env = guardOK a env.toList := by
   unfold guardP guardOK
-  rw [compOKP_eq hT 0 env hs, compOKP_eq hT 1 env hs, compOKP_eq hT 2 env hs]
+  rw [compOKP_eq hT h2 0 env hs, compOKP_eq hT h2 1 env hs, compOKP_eq hT h2 2 env hs]
 
 theorem map_getD_range {α : Type} [Inhabited α] (L : List α) :
     (List.range L.length).map (fun i => L.getD i default) = L := by
@@ -527,7 +534,7 @@ theorem termPart_data {P : WProb} {t : WTerm} {a : GAtom} {gs : List GAtom} {w :
 
 theorem tapeAt [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) {j : Nat} {xa : XAtom}
     (hj : P.xas[j]? = some xa) {c : Nat} {a : GAtom} (hc : xa.comps[c]? = some a) :
-    TapeOK P.d (C.ats.getD (C.firstIdx.getD j 0 + c) default) a.e := by
+    TapeFull P.d (C.ats.getD (C.firstIdx.getD j 0 + c) default) a := by
   have hjl : j < P.xas.length := (List.getElem?_eq_some_iff.1 hj).1
   have hclt : c < xa.comps.length := (List.getElem?_eq_some_iff.1 hc).1
   rw [hG.fi j hjl]
@@ -547,12 +554,14 @@ theorem termGuards_eq [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) (env : A
   constructor
   · intro h' i hi
     have := h' i hi
-    rw [guardP_eq (tapeAt hG hx (c := i) (a := xa.comps.getD i default)
-      (by simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi.1])) env hs] at this
+    have hta := tapeAt hG hx (c := i) (a := xa.comps.getD i default)
+      (by simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi.1])
+    rw [guardP_eq hta.1 hta.2 env hs] at this
     exact this
   · intro h' i hi
-    rw [guardP_eq (tapeAt hG hx (c := i) (a := xa.comps.getD i default)
-      (by simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi.1])) env hs]
+    have hta := tapeAt hG hx (c := i) (a := xa.comps.getD i default)
+      (by simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi.1])
+    rw [guardP_eq hta.1 hta.2 env hs]
     exact h' i hi
 
 theorem termParts_cons {P : WProb} {t : WTerm} {ts : List WTerm} {ps : List (GAtom × List GAtom × Rat)}
@@ -572,7 +581,7 @@ theorem wleafP_eq [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) (o : Bool) (
         (fun (q, gi) => (q.2.1.zip gi).all fun (g, ix) => guardP g (C.ats.getD ix default) env)
         = ps.all (fun q => q.2.1.all fun g => guardOK g env.toList)
       ∧ (∀ p ∈ (ps.zip (ts.map fun t => C.firstIdx.getD t.j 0 + t.s)).map
-            (fun (q, ix) => (q.1, q.2.2, C.ats.getD ix default)), TapeOK P.d p.2.2 p.1.e)
+            (fun (q, ix) => (q.1, q.2.2, C.ats.getD ix default)), TapeFull P.d p.2.2 p.1)
       ∧ ((ps.zip (ts.map fun t => C.firstIdx.getD t.j 0 + t.s)).map
             (fun (q, ix) => (q.1, q.2.2, C.ats.getD ix default))).map (fun p => (p.1, p.2.1))
           = ps.map (fun q => (q.1, q.2.2)) := by
@@ -607,10 +616,63 @@ theorem wleafP_eq [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) (o : Bool) (
   | none => rfl
   | some ps =>
     obtain ⟨l1, l2, l3⟩ := L ts ps hp
-    have e2 := wCoreP_eq o _ l2 env hs
+    have e2 := wCoreP_eq o _ (fun p hp => (l2 p hp).1) (fun p hp => (l2 p hp).2) env hs
     rw [l3] at e2
     simp only [] at l1 e2 ⊢
     congr 1
     congr 1
+
+
+/-! ### LeafFaith from the tape facts -/
+
+theorem leafFaith_of_good [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hG : CtxGood P C) :
+    LeafFaith P Ts C := by
+  have slotT : ∀ j a, C.sl[j]? = some a → TapeFull P.d (C.ats.getD j default) a := by
+    intro j a hja
+    have hxs : P.toX.as[j]? = some a := by
+      rw [← hG.sl]; simpa [Array.getElem?_toList] using hja
+    have hj : j < P.xas.length := by
+      have := (List.getElem?_eq_some_iff.1 hxs).1
+      simpa [WProb.toX] using this
+    apply hG.tp j a
+    rw [cAtoms_eq, List.getElem?_append_left (by simpa using hj)]
+    simpa [WProb.toX] using hxs
+  exact
+    { sl := hG.sl
+      enc := fun j a k env hs hja => by rw [encP_eq (slotT j a hja).1 k env hs]
+      q2 := fun j a env hs hja => q2P_eq (slotT j a hja).1 a rfl (slotT j a hja).2 env hs
+      mono := fun j a inc i env hs hja => monoP_eq (slotT j a hja).1 a rfl inc i env hs
+      conj := fun j k env hs => conjP_eq hG j k env hs
+      auto := fun env hs => autoP_eq hG env hs
+      wl := fun o ts env hs => wleafP_eq hG o ts env hs }
+
+theorem mkCtxF_good [ExtTbl] (P : WProb) (cs : Array ByteArray) (ks : Array FloatArray) (os ds : Array ByteArray)
+    (mt : ByteArray)
+    (htp : ∀ idx a, P.cAtoms[idx]? = some a → TapeFull P.d ((mkCtxF P cs ks os ds mt).ats.getD idx default) a) :
+    CtxGood P (mkCtxF P cs ks os ds mt) :=
+  ⟨mkCtxF_fi P cs ks os ds mt, mkCtxF_sl P cs ks os ds mt, htp⟩
+
+
+/-! ### The remaining obligation, and the theorem that uses it -/
+
+theorem ctxOf_good [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) {C : Ctx} (hc : ctxOf D = some C)
+    (htp : ∀ idx a, P.cAtoms[idx]? = some a → TapeFull P.d (C.ats.getD idx default) a) : CtxGood P C := by
+  unfold ctxOf at hc
+  split at hc
+  · split at hc
+    · cases hc
+      exact mkCtxF_good P _ _ _ _ _ htp
+    · cases hc
+  · cases hc
+
+/-- **The builder obligation** for the data `D`: every (slot or component) atom's tape, as decoded from the C
+data, has the facts `TapeFull`. This is the correctness of `WD.tapeQD`/`WD.tapeTD` (RealFPGridX/WTape.lean)
+and the serialisation; it is the one thing not proved. -/
+def BuilderOK [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) : Prop :=
+  ∀ C, ctxOf D = some C → ∀ idx a, P.cAtoms[idx]? = some a → TapeFull P.d (C.ats.getD idx default) a
+
+theorem leafFaith_of_builder [ExtTbl] {P : WProb} {Ts : List XTab} {D : WData P Ts} (hB : BuilderOK D) :
+    ∀ C, ctxOf D = some C → LeafFaith P Ts C :=
+  fun C hc => leafFaith_of_good (ctxOf_good D hc (hB C hc))
 
 end RealFP.Grid.WPure

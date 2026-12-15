@@ -521,13 +521,34 @@ theorem walkWF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFa
 
 /-! ### The checker with fuel, and what an acceptance gives -/
 
+/-! ### The context with the component indices in closed form (what the proof reads) -/
+
+def convs : XAtom → List GAtom
+  | .conj cs => cs
+  | .one _ => []
+
+/-- The tape of component 0 of slot `j`: `j` for a single atom, `nslots + (components before it)` for a conjunction. -/
+def firstIdxF (P : WProb) (j : Nat) : Nat :=
+  match P.xas[j]? with
+  | some (.one _) => j
+  | some (.conj _) => P.xas.length + ((P.xas.take j).flatMap convs).length
+  | none => 0
+
+/-- `mkCtx` with the component indices in closed form (same values; the proof reads this one). -/
+def mkCtxF (P : WProb) (cs : Array ByteArray) (ks : Array FloatArray) (os ds : Array ByteArray)
+    (mt : ByteArray) : Ctx :=
+  { ats := (Array.range cs.size).map fun j => AT.ofData cs[j]! ks[j]! os[j]! ds[j]! (u32at mt (5 * j + 3)).toNat,
+    sl := (P.xas.map XAtom.slot).toArray,
+    firstIdx := (Array.range P.xas.length).map (firstIdxF P),
+    ws := P.weights.toArray }
+
 /-- The context of the pure checker from the prebuilt data (none when the data do not fit the problem:
 the specification is then used). -/
 def ctxOf {P : WProb} {Ts : List XTab} (D : WData P Ts) : Option Ctx :=
   match D.tp with
   | some (((cs, ks, os, ds, mt), _), _) =>
     if cs.size == P.cAtoms.length && ks.size == cs.size && os.size == cs.size && ds.size == cs.size then
-      some (mkCtx P cs ks os ds mt)
+      some (mkCtxF P cs ks os ds mt)
     else none
   | none => none
 
