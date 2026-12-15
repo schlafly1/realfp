@@ -14,6 +14,7 @@ namespace RealFP.Grid.WPure
 
 /-- The facts the pure leaf rules need from a tape. -/
 structure TapeOK [ExtTbl] (n : Nat) (T : AT) (e : IExpr) : Prop where
+  ne_le : T.ne ≤ T.conds.size
   val : ∀ (env : Array Interval64), env.size = n → ∀ u, T.outs.getD 0 0 ≤ u →
     regAt T (evalTo T env u) 0 = evalFE env.toList (compile e)
   grad : ∀ (env : Array Interval64), env.size = n → ∀ i, i < n → ∀ u, T.outs.getD (1 + i) 0 ≤ u →
@@ -357,5 +358,259 @@ theorem autoP_eq [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hG : CtxGood P
     · rintro ⟨j, hj, h⟩; exact ⟨j, hj, by rw [← per j (List.mem_range.1 hj)]; exact h⟩
     · rintro ⟨j, hj, h⟩; exact ⟨j, hj, by rw [per j (List.mem_range.1 hj)]; exact h⟩
   exact congrArg (fun x => x || (List.range P.tabs.length).any fun t => tabOK P.toX Ts t env.toList) hany
+
+
+/-! ### The weighted leaf -/
+
+theorem tops_ge (T : AT) (lo hi k : Nat) (h1 : lo ≤ k) (h2 : k < hi) :
+    T.outs.getD k 0 ≤ (List.range' lo (hi - lo)).foldl (fun t k => max t (T.outs.getD k 0)) 0 :=
+  le_foldl_max (fun k => T.outs.getD k 0) (List.range' lo (hi - lo)) 0 k
+    (List.mem_range'.2 ⟨k - lo, by omega, by omega⟩)
+
+theorem wSlackP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e) (o : Bool)
+    (env : Array Interval64) (hs : env.size = n) :
+    wSlackP o a T env = wSlackOK o a env.toList := by
+  have hne := hT.ne_le
+  unfold wSlackP wSlackOK
+  cases o
+  · have h0 := hT.conds0 env hs (condTop T 0 T.ne) (Nat.le_refl _)
+    simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.true_or, Bool.and_true]
+    rw [h0]
+  · have h0 := hT.conds0 env hs (condTop T 0 T.conds.size) (condTop_mono T (Nat.le_refl 0) hne)
+    have h1 := hT.conds1 env hs (condTop T 0 T.conds.size) (condTop_mono T (Nat.zero_le _) (Nat.le_refl _))
+    simp only [↓reduceIte, Bool.not_true, Bool.false_or, Array.length_toList, hs]
+    rw [h0, h1]
+    simp only [Bool.and_assoc]
+
+
+theorem zip_map_self_map {α β γ : Type} (ws : List α) (f : α → β) (g : α × β → γ) :
+    (ws.zip (ws.map f)).map g = ws.map (fun p => g (p, f p)) := by
+  induction ws with
+  | nil => rfl
+  | cons x l ih => simp [ih]
+
+theorem wFinEnvP_eq [ExtTbl] {n : Nat} (o : Bool) (ws : List (GAtom × Rat × AT))
+    (hws : ∀ p ∈ ws, TapeOK n p.2.2 p.1.e) (env : Array Interval64) (hs : env.size = n) :
+    wFinEnvP o ws env = wFinEnv o (ws.map fun p => (p.1, p.2.1)) env.toList := by
+  have hPtSz : (List.map (fun m => (⟨toFlC m, toFlC m⟩ : Interval64)) (List.map centreBits env.toList)).toArray.size = n := by
+    simp [hs]
+  unfold wFinEnvP wFinEnv
+  cases o
+  · simp only [Array.length_toList, hs, Bool.false_eq_true, ↓reduceIte]
+    congr 1
+
+    · -- V
+      congr 2
+      · rw [zip_map_self_map]
+        simp only [List.map_map]
+        apply List.map_congr_left
+        intro p hp
+        have h := (hws p hp).val _ hPtSz _ (Nat.le_refl _)
+        simpa only [List.toList_toArray, List.map_map, Function.comp_def] using h
+      · simp [List.map_map]
+    · congr 1
+      · -- G
+        apply List.map_congr_left
+        intro k hk
+        have hk' := List.mem_range.1 hk
+        congr 1
+        rw [zip_map_self_map]
+        simp only [List.map_map]
+        apply List.map_congr_left
+        intro p hp
+        have h := (hws p hp).grad env hs k hk' _ (tops_ge _ 1 (1+n) (1+k) (by omega) (by omega))
+        simpa only [List.toList_toArray, List.map_map, Function.comp_def] using h
+        simp [List.map_map, Function.comp_def]
+
+  · simp only [Array.length_toList, hs, eq_self, ↓reduceIte]
+    congr 1
+
+    · -- V
+      congr 2
+      · rw [zip_map_self_map]
+        simp only [List.map_map]
+        apply List.map_congr_left
+        intro p hp
+        have h := (hws p hp).val _ hPtSz _ (by exact tops_ge _ 0 (n+1) 0 (Nat.le_refl _) (by omega))
+        simpa only [List.toList_toArray, List.map_map, Function.comp_def] using h
+      · simp [List.map_map]
+    · congr 1
+      · -- G
+        apply List.map_congr_left
+        intro k hk
+        have hk' := List.mem_range.1 hk
+        congr 1
+        rw [zip_map_self_map]
+        simp only [List.map_map]
+        apply List.map_congr_left
+        intro p hp
+        have h := (hws p hp).grad _ hPtSz k hk' _ (tops_ge _ 0 (n+1) (1+k) (by omega) (by omega))
+        simpa only [List.toList_toArray, List.map_map, Function.comp_def] using h
+        simp [List.map_map, Function.comp_def]
+      · -- H
+        congr 2
+        apply List.map_congr_left
+        intro t ht
+        have ht' := List.mem_range.1 ht
+        congr 1
+        rw [zip_map_self_map]
+        simp only [List.map_map]
+        apply List.map_congr_left
+        intro p hp
+        have h := (hws p hp).hess env hs t ht' _ (tops_ge _ (1+n) (1+n+n*n) (1+n+t) (by omega) (by omega))
+        simpa only [List.map_map, Function.comp_def] using h
+        simp [List.map_map, Function.comp_def]
+
+
+
+theorem wCoreP_eq [ExtTbl] {n : Nat} (o : Bool) (ws : List (GAtom × Rat × AT))
+    (hws : ∀ p ∈ ws, TapeOK n p.2.2 p.1.e) (env : Array Interval64) (hs : env.size = n) :
+    wCoreP o ws env = wCore o (ws.map fun p => (p.1, p.2.1)) env.toList := by
+  have h1 : ws.all (fun p => wSlackP o p.1 p.2.2 env)
+      = (ws.map fun p => (p.1, p.2.1)).all (fun p => wSlackOK o p.1 env.toList) := by
+    rw [List.all_map]
+    apply Bool.eq_iff_iff.2
+    simp only [List.all_eq_true, Function.comp]
+    constructor
+    · intro h p hp; rw [← wSlackP_eq (hws p hp) o env hs]; exact h p hp
+    · intro h p hp; rw [wSlackP_eq (hws p hp) o env hs]; exact h p hp
+  unfold wCoreP wCore
+  rw [h1, wFinEnvP_eq o ws hws env hs]
+  simp only [Array.length_toList]
+
+theorem guardP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e)
+    (env : Array Interval64) (hs : env.size = n) : guardP a T env = guardOK a env.toList := by
+  unfold guardP guardOK
+  rw [compOKP_eq hT 0 env hs, compOKP_eq hT 1 env hs, compOKP_eq hT 2 env hs]
+
+theorem map_getD_range {α : Type} [Inhabited α] (L : List α) :
+    (List.range L.length).map (fun i => L.getD i default) = L := by
+  apply List.ext_getElem
+  · simp
+  · intro i h1 h2
+    simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h2]
+
+theorem eraseIdx_range {α : Type} [Inhabited α] (L : List α) (s : Nat) :
+    L.eraseIdx s = ((List.range L.length).filter (· != s)).map (fun i => L.getD i default) := by
+  induction L generalizing s with
+  | nil => simp
+  | cons x L ih =>
+    cases s with
+    | zero =>
+      rw [List.length_cons, List.range_succ_eq_map, List.filter_cons, List.filter_map]
+      simp only [List.eraseIdx_cons_zero]
+      simp [Function.comp_def, List.map_map]
+      rw [List.filter_eq_self.2 (fun _ _ => rfl)]
+      simpa [List.getD_eq_getElem?_getD] using (map_getD_range L).symm
+    | succ s =>
+      rw [List.length_cons, List.range_succ_eq_map, List.filter_cons, List.filter_map]
+      simp only [List.eraseIdx_cons_succ]
+      simp [Function.comp_def, List.map_map, ih]
+
+
+theorem termPart_data {P : WProb} {t : WTerm} {a : GAtom} {gs : List GAtom} {w : Rat}
+    (h : termPart P t = some (a, gs, w)) :
+    ∃ xa, P.xas[t.j]? = some xa ∧ xa.comps[t.s]? = some a ∧ gs = xa.comps.eraseIdx t.s := by
+  unfold termPart at h
+  by_cases hm : t.m = 0
+  · simp [hm] at h
+  · simp only [hm, ↓reduceIte] at h
+    cases hx : P.xas[t.j]? with
+    | none => simp [hx] at h
+    | some xa =>
+      cases hc : xa.comps[t.s]? with
+      | none => simp [hx, hc] at h
+      | some a' =>
+        simp only [hx, hc, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl, -⟩ := h
+        exact ⟨xa, rfl, hc, rfl⟩
+
+theorem tapeAt [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) {j : Nat} {xa : XAtom}
+    (hj : P.xas[j]? = some xa) {c : Nat} {a : GAtom} (hc : xa.comps[c]? = some a) :
+    TapeOK P.d (C.ats.getD (C.firstIdx.getD j 0 + c) default) a.e := by
+  have hjl : j < P.xas.length := (List.getElem?_eq_some_iff.1 hj).1
+  have hclt : c < xa.comps.length := (List.getElem?_eq_some_iff.1 hc).1
+  rw [hG.fi j hjl]
+  exact hG.tp _ _ (by rw [cAtoms_comp P j xa hj c hclt]; exact hc)
+
+theorem termGuards_eq [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) (env : Array Interval64)
+    (hs : env.size = P.d) {t : WTerm} {a : GAtom} {gs : List GAtom} {w : Rat}
+    (h : termPart P t = some (a, gs, w)) :
+    (gs.zip (((List.range (match P.xas[t.j]? with | some xa => xa.comps.length | none => 0)).filter (· != t.s)).map
+        (C.firstIdx.getD t.j 0 + ·))).all (fun (g, ix) => guardP g (C.ats.getD ix default) env)
+      = gs.all (fun g => guardOK g env.toList) := by
+  obtain ⟨xa, hx, ha, rfl⟩ := termPart_data h
+  simp only [hx]
+  rw [eraseIdx_range xa.comps t.s, List.zip_map', List.all_map, List.all_map]
+  apply Bool.eq_iff_iff.2
+  simp only [List.all_eq_true, Function.comp, List.mem_filter, List.mem_range]
+  constructor
+  · intro h' i hi
+    have := h' i hi
+    rw [guardP_eq (tapeAt hG hx (c := i) (a := xa.comps.getD i default)
+      (by simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi.1])) env hs] at this
+    exact this
+  · intro h' i hi
+    rw [guardP_eq (tapeAt hG hx (c := i) (a := xa.comps.getD i default)
+      (by simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi.1])) env hs]
+    exact h' i hi
+
+theorem termParts_cons {P : WProb} {t : WTerm} {ts : List WTerm} {ps : List (GAtom × List GAtom × Rat)}
+    (h : termParts P (t :: ts) = some ps) :
+    ∃ q r, termPart P t = some q ∧ termParts P ts = some r ∧ ps = q :: r := by
+  simp only [termParts] at h
+  cases h1 : termPart P t <;> cases h2 : termParts P ts <;> simp [h1, h2] at h
+  exact ⟨_, _, rfl, rfl, h.symm⟩
+
+
+theorem wleafP_eq [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) (o : Bool) (ts : List WTerm)
+    (env : Array Interval64) (hs : env.size = P.d) :
+    wleafP P C o ts env = wleafOK P o ts env.toList := by
+  have L : ∀ (ts : List WTerm) (ps : List (GAtom × List GAtom × Rat)), termParts P ts = some ps →
+      (ps.zip (ts.map fun t => ((List.range (match P.xas[t.j]? with | some xa => xa.comps.length | none => 0)).filter
+          (· != t.s)).map (C.firstIdx.getD t.j 0 + ·))).all
+        (fun (q, gi) => (q.2.1.zip gi).all fun (g, ix) => guardP g (C.ats.getD ix default) env)
+        = ps.all (fun q => q.2.1.all fun g => guardOK g env.toList)
+      ∧ (∀ p ∈ (ps.zip (ts.map fun t => C.firstIdx.getD t.j 0 + t.s)).map
+            (fun (q, ix) => (q.1, q.2.2, C.ats.getD ix default)), TapeOK P.d p.2.2 p.1.e)
+      ∧ ((ps.zip (ts.map fun t => C.firstIdx.getD t.j 0 + t.s)).map
+            (fun (q, ix) => (q.1, q.2.2, C.ats.getD ix default))).map (fun p => (p.1, p.2.1))
+          = ps.map (fun q => (q.1, q.2.2)) := by
+    intro ts
+    induction ts with
+    | nil =>
+      intro ps h
+      simp only [termParts, Option.some.injEq] at h
+      subst h
+      simp
+    | cons t ts ih =>
+      intro ps h
+      obtain ⟨q, r, hq, hr, rfl⟩ := termParts_cons h
+      obtain ⟨i1, i2, i3⟩ := ih r hr
+      obtain ⟨a, gs, w⟩ := q
+      obtain ⟨xa, hx, ha, rfl⟩ := termPart_data hq
+      refine ⟨?_, ?_, ?_⟩
+      · simp only [List.map_cons, List.zip_cons_cons, List.all_cons]
+        rw [i1]
+        have := termGuards_eq hG env hs hq
+        simp only [] at this ⊢
+        rw [this]
+      · intro p hp
+        simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at hp
+        rcases hp with rfl | hp
+        · exact tapeAt hG hx ha
+        · exact i2 p hp
+      · simp only [List.map_cons, List.zip_cons_cons]
+        rw [i3]
+  unfold wleafP wleafOK
+  cases hp : termParts P ts with
+  | none => rfl
+  | some ps =>
+    obtain ⟨l1, l2, l3⟩ := L ts ps hp
+    have e2 := wCoreP_eq o _ l2 env hs
+    rw [l3] at e2
+    simp only [] at l1 e2 ⊢
+    congr 1
+    congr 1
 
 end RealFP.Grid.WPure
