@@ -24,7 +24,7 @@ functions, unchanged.
 in the library, and no theorem of lean-n6, depends on this module. It is tested differentially against the
 C checker and the specification (`RealFPGridN6Tests/WPure.lean`). Slow by design: every register
 of the needed tape prefix is recomputed at every leaf, as the C checker does, but with boxed intervals.
-See docs/PURE_LEAN.md ("Grid checkers") for the measurements and the proof plan. -/
+See docs/PURE_LEAN.md ("Prototype: a pure-Lean checker for the W grid format") for the measurements and the proof plan. -/
 
 open Interval64 Interval64.KF
 
@@ -376,7 +376,7 @@ def checkGridWPure [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (l0 : 
 /-! ### The theorem (UNPROVED) -/
 
 /-- **UNPROVED (prototype).** The pure checker computes the specification. This is the only `sorry` of the module.
-Proof plan: docs/PURE_LEAN.md, "Grid checkers", and the notes in the commit message. -/
+Proof plan: docs/PURE_LEAN.md, "Prototype: a pure-Lean checker for the W grid format". -/
 theorem checkGridWPure_eq [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (l0 : Nat) (hex : String)
     (env : List Interval64) : checkGridWPure D l0 hex env = checkGridW P Ts l0 hex env := by
   sorry -- UNPROVED: see the proof plan
