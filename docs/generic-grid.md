@@ -81,3 +81,5 @@ variant for N=6 (it differs from the default output only in those import lines a
 * Builds: default `lake build` (AxiomAudit 4542, AxiomAuditCore 3994), `RealFPGridN6Audit` 341, `RealFPGridN6TabCertAudit` 159, `RealFPGridN6FineCertAudit` 208,
   `RealFPGridN6NDPilotAudit` 36, `RealFPGridN6NDFullAudit` 1365; `n6_campaign_box0`: 3 standard + 772 native_decide axioms (as before).
 * All 714 declaration names of the old modules still resolve (616 unchanged, 98 through aliases).
+
+See also docs/n6-rebuild.md: how to regenerate and build the gitignored N=6 campaign modules (TabGen, FineGen, NDGen), their inputs, sha256 values, times and memory.
