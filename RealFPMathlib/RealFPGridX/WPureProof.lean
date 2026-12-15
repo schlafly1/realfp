@@ -240,7 +240,7 @@ theorem split_gen {α : Type} (chk : α → List Interval64 → Bool) (mk : Nat 
     (hchk : ∀ (L R : α) (e : List Interval64), chk (mk i m L R) e =
       (!isNaN m && Nat.blt m (2 ^ 64) && chk L (e.set i ⟨(e.getD i (toIC zeroK)).lo, toFlC m⟩) &&
         chk R (e.set i ⟨toFlC m, (e.getD i (toIC zeroK)).hi⟩)))
-    (hk : ∀ (env' : Array Interval64) (p : Nat), (kb env' p).1 = chk (kd env' p).1 env'.toList ∧
+    (hk : ∀ (env' : Array Interval64) (p : Nat), env'.size = env.size → (kb env' p).1 = chk (kd env' p).1 env'.toList ∧
       ((kb env' p).1 = true → (kb env' p).2 = (kd env' p).2)) :
     (splitStepF i m env pos kb).1 = chk (splitDecF i m env pos mk kd).1 env.toList ∧
       ((splitStepF i m env pos kb).1 = true → (splitStepF i m env pos kb).2 = (splitDecF i m env pos mk kd).2) := by
@@ -255,7 +255,7 @@ theorem split_gen {α : Type} (chk : α → List Interval64 → Bool) (mk : Nat 
       simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at hn
       simp [hn.1, hn.2]
     simp only [hn, hn', Bool.true_and]
-    have e1 := hk (env.set! i ⟨(env.getD i (toIC zeroK)).lo, toFlC m⟩) pos
+    have e1 := hk (env.set! i ⟨(env.getD i (toIC zeroK)).lo, toFlC m⟩) pos (by simp)
     rcases hb : kb (env.set! i ⟨(env.getD i (toIC zeroK)).lo, toFlC m⟩) pos with ⟨ok1, p1⟩
     rcases hd : kd (env.set! i ⟨(env.getD i (toIC zeroK)).lo, toFlC m⟩) pos with ⟨L, q1⟩
     rw [hb, hd] at e1
@@ -267,7 +267,7 @@ theorem split_gen {α : Type} (chk : α → List Interval64 → Bool) (mk : Nat 
     · have e1a : chk L (env.toList.set i ⟨(env.toList.getD i (toIC zeroK)).lo, toFlC m⟩) = true := e1.1.symm
       have hp : p1 = q1 := e1.2 rfl
       subst hp
-      have e2 := hk (env.set! i ⟨toFlC m, (env.getD i (toIC zeroK)).hi⟩) p1
+      have e2 := hk (env.set! i ⟨toFlC m, (env.getD i (toIC zeroK)).hi⟩) p1 (by simp)
       simp only [arr_set] at e2
       dsimp only
       simp only [e1a, Bool.true_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ite_false]
@@ -280,19 +280,19 @@ These are the obligations that remain after the structural part (the walk) is pr
 tape evaluation (tape = tree), the deduplicated conditions and the leaf rules must give. -/
 structure LeafFaith [ExtTbl] (P : WProb) (Ts : List XTab) (C : Ctx) : Prop where
   sl : C.sl.toList = P.toX.as
-  enc : ∀ (j : Nat) (a : GAtom) (k : CenF) (env : Array Interval64), C.sl[j]? = some a →
+  enc : ∀ (j : Nat) (a : GAtom) (k : CenF) (env : Array Interval64), env.size = P.d → C.sl[j]? = some a →
     a.g (bitsOf (encP (C.ats.getD j default) k env)) = a.g (bitsOf (encF a.e k env.toList))
-  q2 : ∀ (j : Nat) (a : GAtom) (env : Array Interval64), C.sl[j]? = some a →
+  q2 : ∀ (j : Nat) (a : GAtom) (env : Array Interval64), env.size = P.d → C.sl[j]? = some a →
     q2P a (C.ats.getD j default) env = (Nat.ble 2 a.ord && q2F a.e a.upper a.g env.toList)
-  mono : ∀ (j : Nat) (a : GAtom) (inc : Bool) (i : Nat) (env : Array Interval64), C.sl[j]? = some a →
+  mono : ∀ (j : Nat) (a : GAtom) (inc : Bool) (i : Nat) (env : Array Interval64), env.size = P.d → C.sl[j]? = some a →
     monoP a (C.ats.getD j default) inc i env = monoOK a.e a.upper inc i env.toList
-  conj : ∀ (j k : Nat) (env : Array Interval64), conjP P C j k env = conjOK P j k env.toList
-  auto : ∀ (env : Array Interval64), autoP P Ts C env = autoOKW P Ts env.toList
-  wl : ∀ (o : Bool) (ts : List WTerm) (env : Array Interval64), wleafP P C o ts env = wleafOK P o ts env.toList
+  conj : ∀ (j k : Nat) (env : Array Interval64), env.size = P.d → conjP P C j k env = conjOK P j k env.toList
+  auto : ∀ (env : Array Interval64), env.size = P.d → autoP P Ts C env = autoOKW P Ts env.toList
+  wl : ∀ (o : Bool) (ts : List WTerm) (env : Array Interval64), env.size = P.d → wleafP P C o ts env = wleafOK P o ts env.toList
 
 theorem walkWVF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFaith P Ts C) (s : ByteArray)
     (j : Nat) (a : GAtom) (hj : C.sl[j]? = some a) :
-    ∀ (fuel l : Nat) (env : Array Interval64) (pos : Nat),
+    ∀ (fuel l : Nat) (env : Array Interval64) (pos : Nat), env.size = P.d →
       (walkWVF P Ts C s a (C.ats.getD j default) fuel l env pos).1 =
         checkV P.toX.as (some j) (decWVF P Ts C.ws s j a.upper fuel l env pos).1 env.toList ∧
       ((walkWVF P Ts C s a (C.ats.getD j default) fuel l env pos).1 = true →
@@ -302,21 +302,21 @@ theorem walkWVF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafF
     rw [← hF.sl]; simpa [Array.getElem?_toList] using hj
   intro fuel
   induction fuel with
-  | zero => intro l env pos; simp [walkWVF, decWVF, checkV]
+  | zero => intro l env pos _; simp [walkWVF, decWVF, checkV]
   | succ fuel ih =>
-    intro l env pos
+    intro l env pos hs
     simp only [walkWVF, decWVF]
     cases h0 : bitAtC s pos
     · cases h1 : bitAtC s (pos + 1)
       · simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, ite_true]
         refine ⟨?_, fun _ => trivial⟩
         simp only [checkV, actOK, beq_self_eq_true, Bool.true_and, hj']
-        exact hF.enc j a _ env hj
+        exact hF.enc j a _ env hs hj
       · cases h2 : bitAtC s (pos + 2)
         · simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true, ite_true, ite_false]
           refine ⟨?_, fun _ => trivial⟩
           simp only [checkV, actOK, beq_self_eq_true, Bool.true_and, hj']
-          exact hF.q2 j a env hj
+          exact hF.q2 j a env hs hj
         · cases h3 : bitAtC s (pos + 3)
           · simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.not_true, ite_true, ite_false]
             generalize readBits s (pos + 4) (wOf P.ds) = i
@@ -326,12 +326,12 @@ theorem walkWVF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafF
               by_cases hm : monoP a (C.ats.getD j default) inc i env = true
               · simp only [hm, ↓reduceIte]
                 have ihh := ih l (env.set! i ⟨(if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo),
-                  (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo)⟩) (pos + 4 + wOf P.ds + 1)
+                  (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo)⟩) (pos + 4 + wOf P.ds + 1) (by simp [hs])
                 rcases hd : decWVF P Ts C.ws s j a.upper fuel l
                   (env.set! i ⟨(if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo),
                     (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo)⟩) (pos + 4 + wOf P.ds + 1) with ⟨c, p'⟩
                 rw [hd] at ihh
-                have hmo : monoOK a.e a.upper inc i env.toList = true := by rw [← hF.mono j a inc i env hj]; exact hm
+                have hmo : monoOK a.e a.upper inc i env.toList = true := by rw [← hF.mono j a inc i env hs hj]; exact hm
                 have hpt : monoPt a.upper inc env.toList i = (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo) := by
                   simp [monoPt, arr_getD]
                 simp only [checkV, actOK, beq_self_eq_true, Bool.true_and, hj', hmo, hpt]
@@ -343,7 +343,7 @@ theorem walkWVF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafF
                 rcases hd : decWVF P Ts C.ws s j a.upper fuel l
                   (env.set! i ⟨(if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo),
                     (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo)⟩) (pos + 4 + wOf P.ds + 1) with ⟨c, p'⟩
-                have hmo : monoOK a.e a.upper inc i env.toList = false := by rw [← hF.mono j a inc i env hj]; exact hm'
+                have hmo : monoOK a.e a.upper inc i env.toList = false := by rw [← hF.mono j a inc i env hs hj]; exact hm'
                 simp only [checkV, actOK, beq_self_eq_true, Bool.true_and, hj', hmo, Bool.false_and]
             · simp only [hi, Bool.false_eq_true, ↓reduceIte]
               refine ⟨?_, fun h => absurd h (by simp)⟩
@@ -363,10 +363,10 @@ theorem walkWVF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafF
                 obtain ⟨i, q⟩ := ip
                 simp only [hc]
                 exact split_gen (checkV P.toX.as (some j)) VCert.split _ _ env p _ _
-                  (fun L R e => by simp only [checkV]) (fun env' p' => ih (l + 1) env' p')
+                  (fun L R e => by simp only [checkV]) (fun env' p' he => ih (l + 1) env' p' (he.trans hs))
     · simp only [↓reduceIte]
       exact split_gen (checkV P.toX.as (some j)) VCert.split _ _ env (pos + 1) _ _
-        (fun L R e => by simp only [checkV]) (fun env' p => ih (l + 1) env' p)
+        (fun L R e => by simp only [checkV]) (fun env' p he => ih (l + 1) env' p (he.trans hs))
 
 
 /-- The walk agrees with the decoded tree's check: the verdict always, the position when it passes. -/
@@ -406,7 +406,7 @@ theorem Rel_other [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFait
     exact hl a hy
 
 theorem Rel_leaf3 [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFaith P Ts C) (j p k : Nat)
-    (lf : GAtom → Bool) (v : VCert) (env : Array Interval64)
+    (lf : GAtom → Bool) (v : VCert) (env : Array Interval64) (hs : env.size = P.d)
     (hl : ∀ a, C.sl[j]? = some a → lf a = checkV P.toX.as none v env.toList)
     (hn : P.toX.as[j]? = none → checkV P.toX.as none v env.toList = false) :
     Rel P Ts env.toList
@@ -423,18 +423,18 @@ theorem Rel_leaf3 [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFait
     | conj cs =>
       refine ⟨?_, fun _ => rfl⟩
       simp only [checkW]
-      exact hF.conj j k env
+      exact hF.conj j k env hs
 
 theorem walkWF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFaith P Ts C) (s : ByteArray) :
-    ∀ (fuel l : Nat) (env : Array Interval64) (pos : Nat),
+    ∀ (fuel l : Nat) (env : Array Interval64) (pos : Nat), env.size = P.d →
       Rel P Ts env.toList (walkWF P Ts C s fuel l env pos) (decWF P Ts C.ws s fuel l env pos) := by
   have hsl : ∀ j : Nat, C.sl[j]? = P.toX.as[j]? := by
     intro j; rw [← hF.sl]; simp [Array.getElem?_toList]
   intro fuel
   induction fuel with
-  | zero => intro l env pos; exact ⟨by simp [walkWF, decWF, checkW], fun h => absurd h (by simp [walkWF])⟩
+  | zero => intro l env pos _; exact ⟨by simp [walkWF, decWF, checkW], fun h => absurd h (by simp [walkWF])⟩
   | succ fuel ih =>
-    intro l env pos
+    intro l env pos hs
     simp only [walkWF, decWF]
     cases h0 : bitAtC s pos
     · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -442,29 +442,29 @@ theorem walkWF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFa
       all_goals simp only [Bool.not_true, Bool.not_false, Bool.and_true, Bool.true_and, Bool.and_false, Bool.false_and, Bool.or_true, Bool.true_or, Bool.or_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte, ite_true, ite_false]
       · generalize readBits s (pos + 3) (wOf P.xas.length) = j
         generalize pos + 3 + wOf P.xas.length = p
-        refine Rel_leaf3 hF j p 0 (fun a => a.g (bitsOf (encP (C.ats.getD j default) CenF.nat env))) (.leaf j .nat) env ?_ ?_
+        refine Rel_leaf3 hF j p 0 (fun a => a.g (bitsOf (encP (C.ats.getD j default) CenF.nat env))) (.leaf j .nat) env hs ?_ ?_
         · intro a ha
           have h := (hsl j).symm.trans ha
           simp only [checkV, actOK, Bool.true_and, h]
-          exact hF.enc j a _ env ha
+          exact hF.enc j a _ env hs ha
         · intro h; simp [checkV, actOK, h]
       · generalize readBits s (pos + 3) (wOf P.xas.length) = j
         generalize pos + 3 + wOf P.xas.length = p
-        refine Rel_leaf3 hF j p 1 (fun a => a.g (bitsOf (encP (C.ats.getD j default) (cenOf env.toList) env))) (.leaf j (cenOf env.toList)) env ?_ ?_
+        refine Rel_leaf3 hF j p 1 (fun a => a.g (bitsOf (encP (C.ats.getD j default) (cenOf env.toList) env))) (.leaf j (cenOf env.toList)) env hs ?_ ?_
         · intro a ha
           have h := (hsl j).symm.trans ha
           simp only [checkV, actOK, Bool.true_and, h]
-          exact hF.enc j a _ env ha
+          exact hF.enc j a _ env hs ha
         · intro h; simp [checkV, actOK, h]
       · refine Rel_ite (fun _ => ?_) (fun _ => ?_)
-        · exact ⟨by simp only [checkW]; exact hF.auto env, fun _ => rfl⟩
+        · exact ⟨by simp only [checkW]; exact hF.auto env hs, fun _ => rfl⟩
         · generalize readBits s (pos + 3) (wOf P.xas.length) = j
           generalize pos + 3 + wOf P.xas.length = p
-          refine Rel_leaf3 hF j p 2 (fun a => q2P a (C.ats.getD j default) env) (.q2 j) env ?_ ?_
+          refine Rel_leaf3 hF j p 2 (fun a => q2P a (C.ats.getD j default) env) (.q2 j) env hs ?_ ?_
           · intro a ha
             have h := (hsl j).symm.trans ha
             simp only [checkV, actOK, Bool.true_and, h]
-            exact hF.q2 j a env ha
+            exact hF.q2 j a env hs ha
           · intro h; simp [checkV, actOK, h]
       · refine Rel_ite (fun h3 => ?_) (fun h3 => ?_)
         · generalize readBits s (pos + 4) (wOf P.xas.length) = j
@@ -483,8 +483,8 @@ theorem walkWF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFa
               refine Rel_ite_w (fun hm => ?_) (fun hm => ?_)
               · have ihh := walkWVF_spec hF s j a hja fuel l
                   (env.set! i ⟨(if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo),
-                    (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo)⟩) p
-                have hmo : monoOK a.e a.upper inc i env.toList = true := by rw [← hF.mono j a inc i env hja]; exact hm
+                    (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo)⟩) p (by simp [hs])
+                have hmo : monoOK a.e a.upper inc i env.toList = true := by rw [← hF.mono j a inc i env hs hja]; exact hm
                 have hpt : monoPt a.upper inc env.toList i = (if (inc == a.upper) = true then (env.getD i (toIC zeroK)).hi else (env.getD i (toIC zeroK)).lo) := by
                   simp [monoPt, arr_getD]
                 simp only [arr_set] at ihh
@@ -492,7 +492,7 @@ theorem walkWF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFa
                 simp only [checkW, checkV, actOK, beq_self_eq_true, Bool.true_and, hy', hmo, hpt]
                 exact ihh
               · have hm' : monoP a (C.ats.getD j default) inc i env = false := by simpa using hm
-                have hmo : monoOK a.e a.upper inc i env.toList = false := by rw [← hF.mono j a inc i env hja]; exact hm'
+                have hmo : monoOK a.e a.upper inc i env.toList = false := by rw [← hF.mono j a inc i env hs hja]; exact hm'
                 refine ⟨?_, fun h => absurd h (by simp)⟩
                 simp only [checkW, checkV, actOK, beq_self_eq_true, Bool.true_and, hy', hmo, Bool.false_and]
         · refine Rel_ite (fun h4 => ?_) (fun h4 => ?_)
@@ -505,7 +505,7 @@ theorem walkWF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFa
                 cases o' with
                 | none => exact Rel_bad P Ts _ _ _
                 | some ts =>
-                  exact ⟨by simp only [checkW]; exact hF.wl _ ts env, fun _ => rfl⟩
+                  exact ⟨by simp only [checkW]; exact hF.wl _ ts env hs, fun _ => rfl⟩
               · exact ⟨by simp only [checkW], fun _ => rfl⟩
             · rcases hc : readCutW P Ts s env (pos + 6) with ⟨o, p⟩
               cases o with
@@ -513,9 +513,53 @@ theorem walkWF_spec [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hF : LeafFa
               | some ip =>
                 obtain ⟨i, q⟩ := ip
                 exact split_gen (checkW P Ts) WCert.split _ _ env p _ _
-                  (fun L R e => by simp only [checkW]) (fun env' p' => ih (l + 1) env' p')
+                  (fun L R e => by simp only [checkW]) (fun env' p' he => ih (l + 1) env' p' (he.trans hs))
     · simp only [↓reduceIte]
       exact split_gen (checkW P Ts) WCert.split _ _ env (pos + 1) _ _
-        (fun L R e => by simp only [checkW]) (fun env' p => ih (l + 1) env' p)
+        (fun L R e => by simp only [checkW]) (fun env' p he => ih (l + 1) env' p (he.trans hs))
+
+
+/-! ### The checker with fuel, and what an acceptance gives -/
+
+/-- The context of the pure checker from the prebuilt data (none when the data do not fit the problem:
+the specification is then used). -/
+def ctxOf {P : WProb} {Ts : List XTab} (D : WData P Ts) : Option Ctx :=
+  match D.tp with
+  | some (((cs, ks, os, ds, mt), _), _) =>
+    if cs.size == P.cAtoms.length && ks.size == cs.size && os.size == cs.size && ds.size == cs.size then
+      some (mkCtx P cs ks os ds mt)
+    else none
+  | none => none
+
+/-- checkGridWPure with the fuel walk (the one the proof is about): the fuel is the number of bits of the
+certificate plus 2 (every node reads at least one bit, so it never runs out on a valid certificate). -/
+def checkGridWPureF [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (l0 : Nat) (hex : String)
+    (env : List Interval64) : Bool :=
+  if D.ok && P.valid && env.length == P.d then
+    match ctxOf D with
+    | some C => (walkWF P Ts C hex.toUTF8 (4 * hex.utf8ByteSize + 2) l0 env.toArray 0).1
+    | none => checkGridW P Ts l0 hex env
+  else false
+
+/-- An accepted run gives the guards, and either an accepted specification (the fallback) or a tree that
+the specification's checkW accepts. -/
+theorem checkGridWPureF_true [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts)
+    (hF : ∀ C, ctxOf D = some C → LeafFaith P Ts C) (l0 : Nat) (hex : String) (env : List Interval64)
+    (h : checkGridWPureF D l0 hex env = true) :
+    D.ok = true ∧ P.valid = true ∧ env.length = P.d ∧
+      (checkGridW P Ts l0 hex env = true ∨ ∃ c : WCert, checkW P Ts c env = true) := by
+  unfold checkGridWPureF at h
+  by_cases hg : (D.ok && P.valid && env.length == P.d) = true
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hg
+    refine ⟨hg.1.1, hg.1.2, hg.2, ?_⟩
+    simp only [Bool.and_eq_true, beq_iff_eq, hg, and_self, ↓reduceIte] at h
+    rcases hc : ctxOf D with _ | C
+    · rw [hc] at h; exact Or.inl h
+    · rw [hc] at h
+      right
+      have hr := walkWF_spec (hF C hc) hex.toUTF8 (4 * hex.utf8ByteSize + 2) l0 env.toArray 0 (by simpa using hg.2)
+      simp only [List.toList_toArray] at hr
+      exact ⟨(decWF P Ts C.ws hex.toUTF8 (4 * hex.utf8ByteSize + 2) l0 env.toArray 0).1, by rw [← hr.1]; exact h⟩
+  · simp [hg] at h
 
 end RealFP.Grid.WPure
