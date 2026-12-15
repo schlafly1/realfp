@@ -166,4 +166,196 @@ theorem q2P_eq [ExtTbl] {n : Nat} {T : AT} {e : IExpr} (hT : TapeOK n T e) (a : 
         simp [hA]
     · simp [hA]
 
+
+theorem compOKP_eq [ExtTbl] {n : Nat} {T : AT} {a : GAtom} (hT : TapeOK n T a.e) (k : Nat)
+    (env : Array Interval64) (hs : env.size = n) :
+    compOKP a T k env = compOK a k env.toList := by
+  unfold compOKP compOK
+  by_cases h0 : (k == 0) = true
+  · simp only [h0, ite_true]
+    have := encP_eq hT .nat env hs
+    simp only [encP, encF] at this
+    simp only [checkV, actOK, List.getElem?_cons_zero, Bool.true_and]
+    rw [this]; rfl
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte]
+    by_cases h1 : (k == 1) = true
+    · simp only [h1, ite_true]
+      have := encP_eq hT (cenOf env.toList) env hs
+      simp only [checkV, actOK, List.getElem?_cons_zero, Bool.true_and]
+      rw [this]
+    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      rw [q2P_eq hT a rfl env hs]
+      simp only [checkV, actOK, List.getElem?_cons_zero, Bool.true_and]
+
+theorem all_range_getD {α : Type} [Inhabited α] (g : α → Bool) (l : List α) :
+    (List.range l.length).all (fun i => g (l.getD i default)) = l.all g := by
+  apply Bool.eq_iff_iff.2
+  simp only [List.all_eq_true, List.mem_range]
+  constructor
+  · intro h x hx
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
+    have := h i hi
+    simpa [List.getD_eq_getElem?_getD, hi] using this
+  · intro h i hi
+    apply h
+    simp [List.getD_eq_getElem?_getD, hi]
+
+
+/-! ### The context, with a closed form for the tape index of a component -/
+
+def convs : XAtom → List GAtom
+  | .conj cs => cs
+  | .one _ => []
+
+/-- The tape of component 0 of slot `j`: `j` for a single atom, `nslots + (components before it)` for a conjunction. -/
+def firstIdxF (P : WProb) (j : Nat) : Nat :=
+  match P.xas[j]? with
+  | some (.one _) => j
+  | some (.conj _) => P.xas.length + ((P.xas.take j).flatMap convs).length
+  | none => 0
+
+/-- `mkCtx` with the component indices in closed form (what the proof reads). -/
+def mkCtxF (P : WProb) (cs : Array ByteArray) (ks : Array FloatArray) (os ds : Array ByteArray)
+    (mt : ByteArray) : Ctx :=
+  { ats := (Array.range cs.size).map fun j => AT.ofData cs[j]! ks[j]! os[j]! ds[j]! (u32at mt (5 * j + 3)).toNat,
+    sl := (P.xas.map XAtom.slot).toArray,
+    firstIdx := (Array.range P.xas.length).map (firstIdxF P),
+    ws := P.weights.toArray }
+
+theorem cAtoms_eq (P : WProb) : P.cAtoms = P.xas.map XAtom.slot ++ P.xas.flatMap convs := rfl
+
+/-- The tape of component `c` of slot `j` is at `firstIdxF P j + c`. -/
+theorem cAtoms_comp (P : WProb) (j : Nat) (xa : XAtom) (hj : P.xas[j]? = some xa) (c : Nat)
+    (hc : c < xa.comps.length) : P.cAtoms[firstIdxF P j + c]? = xa.comps[c]? := by
+  rw [cAtoms_eq]
+  have hjl : j < P.xas.length := (List.getElem?_eq_some_iff.1 hj).1
+  cases xa with
+  | one a =>
+    have hc0 : c = 0 := by simp [XAtom.comps] at hc; omega
+    subst hc0
+    simp only [firstIdxF, hj, Nat.add_zero]
+    rw [List.getElem?_append_left (by simpa using hjl)]
+    simp [List.getElem?_map, hj, XAtom.slot, XAtom.comps]
+  | conj cs =>
+    simp only [firstIdxF, hj]
+    have hlen : P.xas.length + ((P.xas.take j).flatMap convs).length + c ≥ (P.xas.map XAtom.slot).length := by simp; omega
+    rw [List.getElem?_append_right (by simpa using hlen)]
+    have hsplit : P.xas = P.xas.take j ++ XAtom.conj cs :: P.xas.drop (j + 1) := by
+      have h1 := List.take_append_drop j P.xas
+      have h2 : P.xas.drop j = XAtom.conj cs :: P.xas.drop (j + 1) := by
+        rw [List.drop_eq_getElem_cons hjl]
+        have : P.xas[j] = XAtom.conj cs := by simpa [List.getElem?_eq_getElem hjl] using hj
+        rw [this]
+      rw [h2] at h1; exact h1.symm
+    have e : P.xas.flatMap convs = (P.xas.take j).flatMap convs ++ (cs ++ (P.xas.drop (j+1)).flatMap convs) := by
+      have := congrArg (List.flatMap convs) hsplit
+      rw [List.flatMap_append, List.flatMap_cons] at this
+      exact this
+    have hns : (P.xas.map XAtom.slot).length = P.xas.length := by simp
+    rw [hns, Nat.add_assoc, Nat.add_sub_cancel_left, e,
+      List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+    simp only [XAtom.comps] at hc ⊢
+    rw [List.getElem?_append_left hc]
+
+
+/-! ### Conjunctive and automatic leaves -/
+
+/-- What the pure rules need of the context: the component indices, the slots, and a correct tape for every
+(slot or component) atom of `P.cAtoms`. -/
+structure CtxGood [ExtTbl] (P : WProb) (C : Ctx) : Prop where
+  fi : ∀ j, j < P.xas.length → C.firstIdx.getD j 0 = firstIdxF P j
+  sl : C.sl.toList = P.toX.as
+  tp : ∀ idx a, P.cAtoms[idx]? = some a → TapeOK P.d (C.ats.getD idx default) a.e
+
+theorem mkCtxF_fi (P : WProb) (cs : Array ByteArray) (ks : Array FloatArray) (os ds : Array ByteArray)
+    (mt : ByteArray) : ∀ j, j < P.xas.length → (mkCtxF P cs ks os ds mt).firstIdx.getD j 0 = firstIdxF P j := by
+  intro j hj
+  simp [mkCtxF, Array.getD_eq_getD_getElem?, hj]
+
+theorem mkCtxF_sl (P : WProb) (cs : Array ByteArray) (ks : Array FloatArray) (os ds : Array ByteArray)
+    (mt : ByteArray) : (mkCtxF P cs ks os ds mt).sl.toList = P.toX.as := by
+  simp [mkCtxF, WProb.toX]
+
+theorem conjP_eq [ExtTbl] {P : WProb} {C : Ctx} (hG : CtxGood P C) (j k : Nat)
+    (env : Array Interval64) (hs : env.size = P.d) : conjP P C j k env = conjOK P j k env.toList := by
+  unfold conjP conjOK
+  cases hj : P.xas[j]? with
+  | none => rfl
+  | some xa =>
+    cases xa with
+    | one a => rfl
+    | conj cs =>
+      have hjl : j < P.xas.length := (List.getElem?_eq_some_iff.1 hj).1
+      have hfi := hG.fi j hjl
+      have key : ∀ i ∈ List.range cs.length,
+          compOKP (cs.getD i default) (C.ats.getD (C.firstIdx.getD j 0 + i) default) k env
+            = compOK (cs.getD i default) k env.toList := by
+        intro i hi
+        have hi' : i < cs.length := List.mem_range.1 hi
+        have hc := cAtoms_comp P j (.conj cs) hj i hi'
+        rw [hfi]
+        have hcs : P.cAtoms[firstIdxF P j + i]? = some (cs.getD i default) := by
+          rw [hc]; simp [XAtom.comps, List.getD_eq_getElem?_getD, hi']
+        exact compOKP_eq (hG.tp _ _ hcs) k env hs
+      have : (List.range cs.length).all (fun i => compOKP (cs.getD i default) (C.ats.getD (C.firstIdx.getD j 0 + i) default) k env)
+          = (List.range cs.length).all (fun i => compOK (cs.getD i default) k env.toList) := by
+        apply Bool.eq_iff_iff.2
+        simp only [List.all_eq_true]
+        constructor
+        · intro h i hi; rw [← key i hi]; exact h i hi
+        · intro h i hi; rw [key i hi]; exact h i hi
+      dsimp only
+      rw [this]
+      exact all_range_getD (fun c => compOK c k env.toList) cs
+
+theorem autoP_eq [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx} (hG : CtxGood P C)
+    (env : Array Interval64) (hs : env.size = P.d) : autoP P Ts C env = autoOKW P Ts env.toList := by
+  unfold autoP autoOKW
+  have hany : (List.range P.xas.length).any (fun j => match P.xas[j]? with
+    | some (.conj cs) => (List.range cs.length).all fun i =>
+        compOKP (cs.getD i default) (C.ats.getD (C.firstIdx.getD j 0 + i) default) 0 env
+    | _ => match C.sl[j]? with
+      | some a => a.g (bitsOf (natVal (C.ats.getD j default) env))
+      | none => false)
+    = (List.range P.xas.length).any (fun j => match P.xas[j]? with
+    | some (.conj cs) => cs.all fun c => compOK c 0 env.toList
+    | _ => checkV P.toX.as none (.leaf j .nat) env.toList) := by
+    apply Bool.eq_iff_iff.2
+    simp only [List.any_eq_true]
+    have per : ∀ j, j < P.xas.length → (match P.xas[j]? with
+      | some (.conj cs) => (List.range cs.length).all fun i =>
+          compOKP (cs.getD i default) (C.ats.getD (C.firstIdx.getD j 0 + i) default) 0 env
+      | _ => match C.sl[j]? with
+        | some a => a.g (bitsOf (natVal (C.ats.getD j default) env))
+        | none => false)
+      = (match P.xas[j]? with
+      | some (.conj cs) => cs.all fun c => compOK c 0 env.toList
+      | _ => checkV P.toX.as none (.leaf j .nat) env.toList) := by
+      intro j hj
+      have hcj := conjP_eq hG j 0 env hs
+      unfold conjP conjOK at hcj
+      cases hxj : P.xas[j]? with
+      | none => exact absurd hxj (by simp [List.getElem?_eq_getElem hj])
+      | some xa =>
+        cases xa with
+        | conj cs => rw [hxj] at hcj; exact hcj
+        | one a =>
+          have hsl : C.sl[j]? = P.toX.as[j]? := by
+            rw [← hG.sl]; simp
+          have hxs : P.toX.as[j]? = some a := by
+            simp [WProb.toX, List.getElem?_map, hxj, XAtom.slot]
+          have hca : P.cAtoms[j]? = some a := by
+            rw [cAtoms_eq, List.getElem?_append_left (by simpa using hj)]
+            simpa [List.getElem?_map, hxj, XAtom.slot]
+          have hT := hG.tp j a hca
+          rw [hsl, hxs]
+          have := encP_eq hT .nat env hs
+          simp only [encP, encF] at this
+          simp only [checkV, actOK, List.getElem?_cons_zero, hxs, Bool.true_and]
+          rw [this]; rfl
+    constructor
+    · rintro ⟨j, hj, h⟩; exact ⟨j, hj, by rw [← per j (List.mem_range.1 hj)]; exact h⟩
+    · rintro ⟨j, hj, h⟩; exact ⟨j, hj, by rw [per j (List.mem_range.1 hj)]; exact h⟩
+  exact congrArg (fun x => x || (List.range P.tabs.length).any fun t => tabOK P.toX Ts t env.toList) hany
+
 end RealFP.Grid.WPure
