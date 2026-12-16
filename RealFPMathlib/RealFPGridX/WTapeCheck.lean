@@ -848,4 +848,537 @@ theorem D_den {c : VC} (hw : wfV c.G = true) {S D : Array (Option Nat)} {i : Nat
       simp only [Option.bind_eq_some_iff] at h
       obtain ⟨da, hda, sa, hsa, hz'⟩ := h
       exact unRule_den hw (ih a (hk _ (by simp [VN.kids])) da hda) (SD a sa hsa) hz'
+
+/-! ### Registers: each register of the tape is mapped to a node, checked locally -/
+
+theorem fl_eq {x y : Float} (h : x.toBits = y.toBits) : x = y := by
+  cases x with
+  | ofModel mx =>
+    cases y with
+    | ofModel my =>
+      cases mx; cases my
+      simp only [Float.toBits] at h
+      subst h; rfl
+
+theorem iv_eq {I : Interval64} {x y : Float} (h1 : x.toBits = I.lo.toBits) (h2 : y.toBits = I.hi.toBits) :
+    (⟨x, y⟩ : Interval64) = I := by
+  cases I; simp only at h1 h2; rw [fl_eq h1, fl_eq h2]
+
+/-- One step of `evalTo` (the value of register `k` given registers `R = 0 … k-1`). -/
+def stepV [ExtTbl] (T : AT) (env : Array Interval64) (R : Array Interval64) (k : Nat) : Interval64 :=
+  let op := (T.code.getD (3 * k) 0).toNat
+  let a := (T.code.getD (3 * k + 1) 0).toNat
+  let b := (T.code.getD (3 * k + 2) 0).toNat
+  match op with
+  | 0 => env.getD a zeroI
+  | 1 => ⟨T.ks.get! (2 * a), T.ks.get! (2 * a + 1)⟩
+  | 2 => R.getD a zeroI + R.getD b zeroI
+  | 3 => R.getD a zeroI - R.getD b zeroI
+  | 4 => R.getD a zeroI * R.getD b zeroI
+  | 5 => -R.getD a zeroI
+  | 6 => pown (R.getD a zeroI) b
+  | 7 => R.getD a zeroI * inv (R.getD b zeroI)
+  | 8 => sqrtI (R.getD a zeroI)
+  | 9 => match Tape.unaryFns[b]? with
+    | some f => f (R.getD a zeroI)
+    | none => Interval64.invalid
+  | 10 => Interval64.abs (R.getD a zeroI)
+  | 11 => inv (R.getD a zeroI)
+  | 12 => Tape.atan2Fn (R.getD a zeroI) (R.getD b zeroI)
+  | _ => Interval64.invalid
+
+def regsF [ExtTbl] (T : AT) (env : Array Interval64) (m : Nat) : Array Interval64 :=
+  (List.range m).foldl (fun R k => R.push (stepV T env R k)) #[]
+
+theorem evalTo_eq [ExtTbl] (T : AT) (env : Array Interval64) (u : Nat) : evalTo T env u = regsF T env (u + 1) := by
+  simp [evalTo, regsF, stepV, Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size, List.range_eq_range']
+  rfl
+
+theorem regsF_succ [ExtTbl] (T : AT) (env : Array Interval64) (m : Nat) :
+    regsF T env (m + 1) = (regsF T env m).push (stepV T env (regsF T env m) m) := by
+  simp [regsF, List.range_succ, List.foldl_append]
+
+theorem regsF_size [ExtTbl] (T : AT) (env : Array Interval64) (m : Nat) : (regsF T env m).size = m := by
+  induction m with
+  | zero => simp [regsF]
+  | succ m ih => rw [regsF_succ]; simp [ih]
+
+theorem regsF_get [ExtTbl] (T : AT) (env : Array Interval64) :
+    ∀ m k, k < m → (regsF T env m).getD k zeroI = stepV T env (regsF T env k) k := by
+  intro m
+  induction m with
+  | zero => intro k h; omega
+  | succ m ih =>
+    intro k hk
+    rw [regsF_succ, Array.getD_eq_getD_getElem?, Array.getElem?_push, regsF_size]
+    split
+    · rename_i h; subst h; simp
+    · rw [← Array.getD_eq_getD_getElem?]; exact ih k (by omega)
+
+theorem evalTo_getD [ExtTbl] (T : AT) (env : Array Interval64) {u k : Nat} (hk : k ≤ u) :
+    (evalTo T env u).getD k zeroI = stepV T env (regsF T env k) k := by
+  rw [evalTo_eq]; exact regsF_get T env _ _ (by omega)
+
+theorem unaryFns_ufE [ExtTbl] (f : Nat) (hf : f < 14) :
+    ∃ g, Tape.unaryFns[f]? = some g ∧ ∀ env X, evalI env (ufE f X) = g (evalI env X) := by
+  match f, hf with
+  | 0, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 1, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 2, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 3, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 4, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 5, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 6, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 7, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 8, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 9, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 10, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 11, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 12, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | 13, _ => exact ⟨_, rfl, fun _ _ => rfl⟩
+  | _ + 14, h => omega
+
+/-- A constant register (`ks[2a]`, `ks[2a+1]`) holds the bits of `ofRat q` / `pi`. -/
+def constOK (T : AT) (a : Nat) : Option VN → Bool
+  | some (.rat q) => (T.ks.get! (2 * a)).toBits == (ofRat q).lo.toBits &&
+      (T.ks.get! (2 * a + 1)).toBits == (ofRat q).hi.toBits
+  | some .pi => (T.ks.get! (2 * a)).toBits == Interval64.pi.lo.toBits &&
+      (T.ks.get! (2 * a + 1)).toBits == Interval64.pi.hi.toBits
+  | _ => false
+
+/-- Register `k` computes node `rg[k]`: its opcode and operands match the node's constructor and the nodes of
+its operand registers (which come before it); a constant's float bits are those of `ofRat q` / `pi`. -/
+def regRule (c : VC) (T : AT) (rg : Array Nat) (k : Nat) : Bool :=
+  let op := (T.code.getD (3 * k) 0).toNat
+  let a := (T.code.getD (3 * k + 1) 0).toNat
+  let b := (T.code.getD (3 * k + 2) 0).toNat
+  let z := rg.getD k 0
+  let ra := rg.getD a 0
+  let rb := rg.getD b 0
+  match op with
+  | 0 => decide (c.G[z]? = some (.var a))
+  | 1 => constOK T a c.G[z]?
+  | 2 => decide (a < k ∧ b < k ∧ c.G[z]? = some (.add ra rb))
+  | 3 => decide (a < k ∧ b < k ∧ c.G[z]? = some (.sub ra rb))
+  | 4 => decide (a < k ∧ b < k ∧ c.G[z]? = some (.mul ra rb))
+  | 7 => decide (a < k ∧ b < k ∧ c.G[z]? = some (.div ra rb))
+  | 12 => decide (a < k ∧ b < k ∧ c.G[z]? = some (.atan2 ra rb))
+  | 5 => decide (a < k ∧ c.G[z]? = some (.neg ra))
+  | 8 => decide (a < k ∧ c.G[z]? = some (.sqrt ra))
+  | 10 => decide (a < k ∧ c.G[z]? = some (.abs ra))
+  | 11 => decide (a < k ∧ c.G[z]? = some (.inv ra))
+  | 6 => decide (a < k ∧ c.G[z]? = some (.pow ra b))
+  | 9 => decide (a < k ∧ b < 14 ∧ c.G[z]? = some (.un b ra))
+  | _ => false
+
+def regsOK (c : VC) (T : AT) (rg : Array Nat) : Bool := (List.range rg.size).all (regRule c T rg)
+
+theorem regs_val [ExtTbl] {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Nat} (hR : regsOK c T rg = true)
+    (env : Array Interval64) :
+    ∀ k, k < rg.size → stepV T env (regsF T env k) k = evalI env.toList (den c.G (rg.getD k 0)) := by
+  refine strong fun k ih hk => ?_
+  have h := List.all_eq_true.1 hR k (List.mem_range.2 hk)
+  have get : ∀ a, a < k → (regsF T env k).getD a zeroI = evalI env.toList (den c.G (rg.getD a 0)) :=
+    fun a ha => by rw [regsF_get T env _ _ ha]; exact ih a ha (by omega)
+  unfold regRule at h
+  unfold stepV
+  dsimp only at h ⊢
+  generalize (T.code.getD (3 * k) 0).toNat = op at h ⊢
+  generalize (T.code.getD (3 * k + 1) 0).toNat = a at h get ⊢
+  generalize (T.code.getD (3 * k + 2) 0).toNat = b at h ⊢
+  match op, h with
+  | 0, h =>
+    rw [den_eq hw (of_decide_eq_true h)]
+    simp [VN.toE, evalI, Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD]
+  | 1, h =>
+    have h1 : constOK T a c.G[rg.getD k 0]? = true := h
+    cases hv : c.G[rg.getD k 0]? with
+    | none => rw [hv] at h1; simp [constOK] at h1
+    | some v =>
+      rw [hv] at h1
+      rw [den_eq hw hv]
+      cases v with
+      | rat q =>
+        simp only [constOK, Bool.and_eq_true, beq_iff_eq] at h1
+        exact iv_eq h1.1 h1.2
+      | pi =>
+        simp only [constOK, Bool.and_eq_true, beq_iff_eq] at h1
+        exact iv_eq h1.1 h1.2
+      | _ => simp [constOK] at h1
+  | 2, h =>
+    obtain ⟨ha, hb, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, get a ha, get b hb]
+    try rfl
+  | 3, h =>
+    obtain ⟨ha, hb, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, Tape.atan2Fn, get a ha, get b hb]
+  | 4, h =>
+    obtain ⟨ha, hb, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, Tape.atan2Fn, get a ha, get b hb]
+  | 7, h =>
+    obtain ⟨ha, hb, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, Tape.atan2Fn, get a ha, get b hb]
+  | 12, h =>
+    obtain ⟨ha, hb, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, Tape.atan2Fn, get a ha, get b hb]
+  | 5, h =>
+    obtain ⟨ha, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, get a ha]
+  | 8, h =>
+    obtain ⟨ha, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, get a ha]
+  | 10, h =>
+    obtain ⟨ha, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, get a ha]
+  | 11, h =>
+    obtain ⟨ha, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, get a ha]
+  | 6, h =>
+    obtain ⟨ha, hv⟩ := of_decide_eq_true h
+    rw [den_eq hw hv]
+    simp only [VN.toE, evalI, get a ha]
+  | 9, h =>
+    obtain ⟨ha, hb, hv⟩ := of_decide_eq_true h
+    obtain ⟨g, hg, hge⟩ := unaryFns_ufE b hb
+    rw [den_eq hw hv]
+    simp only [VN.toE, hg, get a ha]
+    exact (hge _ _).symm
+  | _ + 13, h => simp at h
+
+/-- The value of register `k` (for `k ≤ u` and `k` a checked register). -/
+theorem reg_val [ExtTbl] {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Nat} (hR : regsOK c T rg = true)
+    (env : Array Interval64) {u k : Nat} (hk : k ≤ u) (hkr : k < rg.size) :
+    (evalTo T env u).getD k zeroI = evalI env.toList (den c.G (rg.getD k 0)) := by
+  rw [evalTo_getD T env hk]; exact regs_val hw hR env k hkr
+
+/-! ### The root: the atom's expression against a node (one pass over `e` itself; derivatives are never unfolded) -/
+
+def matchE (G : Array VN) : IExpr → Nat → Bool
+  | .var i, x => decide (G[x]? = some (.var i))
+  | .rat q, x => decide (G[x]? = some (.rat q))
+  | .pi, x => decide (G[x]? = some .pi)
+  | .add a b, x => match G[x]? with
+    | some (.add p q) => matchE G a p && matchE G b q
+    | _ => false
+  | .sub a b, x => match G[x]? with
+    | some (.sub p q) => matchE G a p && matchE G b q
+    | _ => false
+  | .mul a b, x => match G[x]? with
+    | some (.mul p q) => matchE G a p && matchE G b q
+    | _ => false
+  | .div a b, x => match G[x]? with
+    | some (.div p q) => matchE G a p && matchE G b q
+    | _ => false
+  | .atan2 a b, x => match G[x]? with
+    | some (.atan2 p q) => matchE G a p && matchE G b q
+    | _ => false
+  | .neg a, x => match G[x]? with
+    | some (.neg p) => matchE G a p
+    | _ => false
+  | .inv a, x => match G[x]? with
+    | some (.inv p) => matchE G a p
+    | _ => false
+  | .sqrt a, x => match G[x]? with
+    | some (.sqrt p) => matchE G a p
+    | _ => false
+  | .abs a, x => match G[x]? with
+    | some (.abs p) => matchE G a p
+    | _ => false
+  | .pow a n, x => match G[x]? with
+    | some (.pow p m) => n == m && matchE G a p
+    | _ => false
+  | .exp a, x => match G[x]? with
+    | some (.un f p) => f == 0 && matchE G a p
+    | _ => false
+  | .log a, x => match G[x]? with
+    | some (.un f p) => f == 1 && matchE G a p
+    | _ => false
+  | .sin a, x => match G[x]? with
+    | some (.un f p) => f == 2 && matchE G a p
+    | _ => false
+  | .cos a, x => match G[x]? with
+    | some (.un f p) => f == 3 && matchE G a p
+    | _ => false
+  | .atan a, x => match G[x]? with
+    | some (.un f p) => f == 4 && matchE G a p
+    | _ => false
+  | .sinh a, x => match G[x]? with
+    | some (.un f p) => f == 5 && matchE G a p
+    | _ => false
+  | .cosh a, x => match G[x]? with
+    | some (.un f p) => f == 6 && matchE G a p
+    | _ => false
+  | .tanh a, x => match G[x]? with
+    | some (.un f p) => f == 7 && matchE G a p
+    | _ => false
+  | .log2 a, x => match G[x]? with
+    | some (.un f p) => f == 8 && matchE G a p
+    | _ => false
+  | .log10 a, x => match G[x]? with
+    | some (.un f p) => f == 9 && matchE G a p
+    | _ => false
+  | .tan a, x => match G[x]? with
+    | some (.un f p) => f == 10 && matchE G a p
+    | _ => false
+  | .asin a, x => match G[x]? with
+    | some (.un f p) => f == 11 && matchE G a p
+    | _ => false
+  | .acos a, x => match G[x]? with
+    | some (.un f p) => f == 12 && matchE G a p
+    | _ => false
+  | .matan a, x => match G[x]? with
+    | some (.un f p) => f == 13 && matchE G a p
+    | _ => false
+  | .ext _ _ _, _ => false
+
+theorem matchE_den {G : Array VN} (hw : wfV G = true) : ∀ (e : IExpr) (x : Nat), matchE G e x = true → den G x = e := by
+  intro e
+  induction e with
+  | var i => intro x h; rw [den_eq hw (of_decide_eq_true h)]; rfl
+  | rat q => intro x h; rw [den_eq hw (of_decide_eq_true h)]; rfl
+  | pi => intro x h; rw [den_eq hw (of_decide_eq_true h)]; rfl
+  | ext k f a ih => intro x h; simp [matchE] at h
+  | add a b iha ihb =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p q hv =>
+      simp only [Bool.and_eq_true] at h
+      rw [den_eq hw hv]; simp only [VN.toE]; rw [iha p h.1, ihb q h.2]
+    · simp at h
+  | sub a b iha ihb =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p q hv =>
+      simp only [Bool.and_eq_true] at h
+      rw [den_eq hw hv]; simp only [VN.toE]; rw [iha p h.1, ihb q h.2]
+    · simp at h
+  | mul a b iha ihb =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p q hv =>
+      simp only [Bool.and_eq_true] at h
+      rw [den_eq hw hv]; simp only [VN.toE]; rw [iha p h.1, ihb q h.2]
+    · simp at h
+  | div a b iha ihb =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p q hv =>
+      simp only [Bool.and_eq_true] at h
+      rw [den_eq hw hv]; simp only [VN.toE]; rw [iha p h.1, ihb q h.2]
+    · simp at h
+  | atan2 a b iha ihb =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p q hv =>
+      simp only [Bool.and_eq_true] at h
+      rw [den_eq hw hv]; simp only [VN.toE]; rw [iha p h.1, ihb q h.2]
+    · simp at h
+  | neg a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p hv => rw [den_eq hw hv]; simp only [VN.toE]; rw [ih p h]
+    · simp at h
+  | inv a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p hv => rw [den_eq hw hv]; simp only [VN.toE]; rw [ih p h]
+    · simp at h
+  | sqrt a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p hv => rw [den_eq hw hv]; simp only [VN.toE]; rw [ih p h]
+    · simp at h
+  | abs a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p hv => rw [den_eq hw hv]; simp only [VN.toE]; rw [ih p h]
+    · simp at h
+  | pow a n ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next p m hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE]; rw [ih p h2]
+    · simp at h
+  | exp a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | log a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | sin a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | cos a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | atan a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | sinh a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | cosh a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | tanh a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | log2 a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | log10 a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | tan a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | asin a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | acos a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+  | matan a ih =>
+    intro x h
+    simp only [matchE] at h
+    split at h
+    · next f p hv =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h2⟩ := h
+      rw [den_eq hw hv]; simp only [VN.toE, ufE]; rw [ih p h2]
+    · simp at h
+
+/-! ### Output registers -/
+
+/-- The derivative tables `Ds[i]` (`i < n`) are all checked. -/
+def dsOK (c : VC) (S : Array (Option Nat)) (Ds : Array (Array (Option Nat))) (n : Nat) : Bool :=
+  (List.range n).all fun i => tabOKw (Ds.getD i #[]) (derivRule c S (Ds.getD i #[]) i)
+
+theorem ds_den {c : VC} (hw : wfV c.G = true) {S : Array (Option Nat)} {Ds : Array (Array (Option Nat))} {n : Nat}
+    (hS : tabOKw S (dsimpRule c S) = true) (hD : dsOK c S Ds n = true) {i x z : Nat} (hi : i < n)
+    (hz : tab (Ds.getD i #[]) x = some z) : Res c z ((den c.G x).deriv i) :=
+  D_den hw hS (List.all_eq_true.1 hD i (List.mem_range.2 hi)) x z hz
+
+/-- Output `j` of the tape is a checked register holding node `z`. -/
+def outOK (T : AT) (rg : Array Nat) (j z : Nat) : Bool :=
+  Nat.blt (T.outs.getD j 0) rg.size && rg.getD (T.outs.getD j 0) 0 == z
+
+theorem out_val [ExtTbl] {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Nat} (hR : regsOK c T rg = true)
+    {j z : Nat} (ho : outOK T rg j z = true) (env : Array Interval64) {u : Nat} (hu : T.outs.getD j 0 ≤ u) :
+    regAt T (evalTo T env u) j = evalI env.toList (den c.G z) := by
+  simp only [outOK, Bool.and_eq_true, Nat.blt_eq, beq_iff_eq] at ho
+  unfold regAt
+  rw [reg_val hw hR env hu ho.1, ho.2]
+
+/-- Value, gradient and (for `ord ≥ 2`) Hessian outputs, from the root node `r`. -/
+def outsOK (c : VC) (T : AT) (rg : Array Nat) (Ds : Array (Array (Option Nat))) (n : Nat) (r : Nat) (two : Bool) : Bool :=
+  outOK T rg 0 r &&
+  (List.range n).all (fun i => match tab (Ds.getD i #[]) r with
+    | some z => outOK T rg (1 + i) z
+    | none => false) &&
+  (!two || (List.range (n * n)).all (fun t =>
+    match tab (Ds.getD (max (t / n) (t % n)) #[]) r with
+    | some z1 => match tab (Ds.getD (min (t / n) (t % n)) #[]) z1 with
+      | some z2 => outOK T rg (1 + n + t) z2
+      | none => false
+    | none => false))
 end RealFP.Grid.WV
