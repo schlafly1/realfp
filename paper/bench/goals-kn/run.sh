@@ -2,7 +2,7 @@
 # median of 3 wall times of `lake lean FILE` from RealFPMathlib (includes imports)
 export PATH=$HOME/.elan/bin:$PATH
 here=/workspace/scratch/paperbench; out=$here/results.txt; : > $out
-cd /workspace/interval64_avx512/RealFPMathlib
+cd "$(dirname "$0")/../../../RealFPMathlib"
 for f in $here/base.lean $here/*_kernel.lean $here/*_native.lean; do
   n=$(basename $f .lean); ts=()
   for i in 1 2 3; do
