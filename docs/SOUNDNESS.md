@@ -162,8 +162,11 @@ tested by comparing C and specification on smaller problems, `RealFPGridN6Tests`
   campaign leaf took about 0.6 s in C and about 129 s in the specification. The full wleaf certificate takes
   about 29 min in C. The specification recomputes derivative, Hessian and side-condition tapes at every leaf.
   Numbers and details: [PURE_LEAN.md](PURE_LEAN.md), "Grid checkers: not covered by the pure backend".
-* Possible future work, not started: a Lean port of the tape-running checker for pure builds, or an
-  independent second checker of the certificates.
+* Possible future work, as of 2026-12-14 not started: a Lean port of the tape-running checker for pure builds, or an
+  independent second checker of the certificates. Later, on 2026-12-15, a pure-Lean W checker
+  `checkGridWPureF` was added, with a proved tape validator; its soundness theorem `proveWPure_valid` has no
+  `sorry` and uses only the standard three axioms. It is opt-in: the `native_decide` checks through
+  `checkGridWT` / `checkGridXT` still run the C code. See [PURE_LEAN.md](PURE_LEAN.md), "Tape validator".
 
 ## The axiom audit
 

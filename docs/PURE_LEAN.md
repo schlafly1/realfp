@@ -103,7 +103,10 @@ interval kernels above, and `IV64_BACKEND=pure` / `-Kbackend=pure` does **not** 
   the specifications, and `native_decide` on the `…T` functions runs the C code.
 * **In a pure build the grid checker is skipped, not replaced.** Without a C compiler the grid package's
   `extern_lib` archives are empty, and `RealFPGridNative` / `interval_grid` are unavailable (see the list
-  in "How it works"). There is no pure-Lean grid checker and no switch that selects one.
+  in "How it works"). The pure backend has no switch that selects a pure-Lean grid checker.
+  (A separate, opt-in pure-Lean checker for the W format, `checkGridWPureF`, was written later;
+  see "Prototype: a pure-Lean checker for the W grid format" below. It is not wired into the
+  `checkGridWT` / `checkGridXT` path.)
 * **Running the specification instead is not practical.** `native_decide` on `checkGridW` / `checkGridX`
   is correct but far too slow for real certificates (below). The N=6 proof (`lean-n6`), whose
   `cert_ok` and 772 campaign checks use these checkers, therefore trusts `c/grid_w.c`,
@@ -150,9 +153,12 @@ tapes): they recompute `domConds`, `deriv` and `hessQ` and compile the expressio
 the tapes for one block took minutes before the wleaf-only dedup and shared-graph builder of wip-wleaf).
 `native_decide` makes no difference: it compiles the same function, so every leaf repeats this work.
 
-### Possible future work (not planned)
+### Possible future work (as of 2026-12-14)
 
-Neither has been started.
+At the time of writing, neither had been started. Later on 2026-12-15 the first item was done in a
+different form: `checkGridWPureF` is a pure-Lean checker that runs the prebuilt tapes for the W format,
+and with the tape validator its soundness is proved in Lean (`proveWPure_valid`, no `sorry`). It is
+opt-in and not attached to `checkGridWT`. See "Tape validator" below.
 
 * **A Lean port of the checker.** A Lean function that runs the prebuilt tapes (the part of `c/grid_tape.c`,
   `c/grid_x.c`, `c/grid_w.c` that evaluates them, about 2.7k lines of C), attached with an `iv64_by`-style
@@ -181,10 +187,11 @@ exists in v4.36):
 * Not tested: the pinned v4.36.0 toolchain on native Windows, the full Mathlib layer on native
   Windows (it was tested in the pure, no-`cc` mode on Linux).
 
-## Prototype: a pure-Lean checker for the W grid format (branch wip-purecheck)
+## Prototype: a pure-Lean checker for the W grid format (merged from wip-purecheck)
 
-**Status: prototype. The soundness theorem is stated and not proved (one `sorry`). Nothing in the library or
-in lean-n6 depends on it; no default, format or existing module was changed.**
+**Status when written: prototype, soundness theorem stated and not proved (one `sorry`). Nothing in the library or
+in lean-n6 depends on it; no default, format or existing module was changed. The later subsections give the
+finished result: `checkGridWPureF` with the proved `proveWPure_valid`.**
 
 `RealFPGridX/WPure.lean` defines `checkGridWPure`, with the signature of `checkGridWT` and no C and no
 `@[extern]`/`implemented_by`. It is the specification (`checkGridW`) with two changes: the interval
@@ -228,7 +235,7 @@ interval kernels, instead of trusting `rfg_check_w`.
 (range 6 to 15 h) with the pure checker in the C-kernel build; **about 3 to 5 days** (roughly 150 to 240 times
 the C time) in the pure backend (not run). The cost per bit varies a lot along the certificate (these subtrees are near the
 root, where leaves are heavy), so the extrapolation is rough. The specification route itself
-(`checkGridW`) is far slower still (see the timing notes of branch wip-purecheck-docs).
+(`checkGridW`) is far slower still (see "Measured cost of the specification" above).
 
 ### Proof plan for `checkGridWPure_eq`
 
@@ -258,7 +265,7 @@ Reduce to `D.tp = wData P Ts` (`D.tpEq`) and the guard (`D.ok`, `P.valid`, lengt
 
 Total: lemma 1 is the real work; 2 to 4 are routine but long. A realistic estimate is a few thousand lines.
 
-### Proof status (2026-12-15, branch wip-purecheck)
+### Proof status (2026-12-15, merged from wip-purecheck)
 
 > **Update (later on 2026-12-15):** `BuilderOK` is now discharged at run time by a proved tape validator, and the
 > soundness theorem `proveWPure_valid` has no `sorry`. See "Tape validator" below.
@@ -293,7 +300,7 @@ prebuilt tapes (`BuilderOK`). `checkGridWPure_eq` / `checkGridWPure_sound` as st
   validating each tape at run time by a checker that is itself proved. Estimate: 2 000 to 4 000 lines.
 
 
-### Tape validator: the pure checker is sound with no `sorry` (2026-12-15, branch wip-purecheck)
+### Tape validator: the pure checker is sound with no `sorry` (2026-12-15, merged from wip-purecheck)
 
 **The documented pure checker is `checkGridWPureF` (RealFPGridX/WPureProof.lean).** Its soundness theorem is
 `proveWPure_valid` (RealFPGridXSound/WPureValid.lean). It has **no `sorry`**, and `#print axioms` lists only

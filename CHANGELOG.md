@@ -6,6 +6,20 @@ between minor versions.
 
 ## Unreleased
 
+- **Pure-Lean W grid checker and proved tape validator** (merged from `wip-purecheck` and
+  `wip-purecheck-docs`; [docs/PURE_LEAN.md](docs/PURE_LEAN.md), "Tape validator"). `checkGridWPureF`
+  (`RealFPGridX/WPureProof.lean`) checks W-format (extended format 5) grid certificates in pure Lean on the
+  prebuilt shared-DAG tapes, with no C and no `@[extern]`/`implemented_by`. The tape validator
+  `tapeValid` / `builderValid` (`RealFPGridX/WTapeCheck.lean`) checks the prebuilt tapes against an untrusted
+  witness (a hash-consed node table and per-variable derivative tables); `RealFPGridX/WTapeGen.lean` generates
+  the witness. `proveWPure_valid` (`RealFPGridXSound/WPureValid.lean`) proves that an accepted pure check,
+  with validated tapes, implies `WHolds`: no `sorry`, and only the standard axioms `propext`,
+  `Classical.choice` and `Quot.sound` (a `native_decide` on the tape and certificate checks adds the usual
+  `native_decide` axioms). The earlier prototype `checkGridWPure` and its `checkGridWPure_eq`
+  (`RealFPGridX/WPure.lean`, one `sorry`, not provable as stated because of `partial def`s) are superseded and
+  kept unchanged. Opt-in: the C checkers `checkGridWT` / `checkGridXT`, defaults and certificate formats are
+  unchanged. The docs record the trust gap of the C grid checkers and the measured cost of the pure
+  specification ([docs/SOUNDNESS.md](docs/SOUNDNESS.md), "Grid checkers").
 - **Output formats for doubles: hex, shortest, exact** ([docs/REFERENCE.md](docs/REFERENCE.md),
   "Output formats"). New `Interval64/FloatFormat.lean` beside `decimalOfFloat` (which stays the default;
   existing output is unchanged): `hexOfFloat f (pad := false)` (C99 `%a`, `0x1.4p+0`; `pad` gives Python's
