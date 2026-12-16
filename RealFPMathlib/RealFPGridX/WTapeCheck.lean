@@ -1711,4 +1711,146 @@ theorem conds_eq [ExtTbl] {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Na
     have hdy : d ∈ domConds (den c.G (W.TW.getD i 0)) := by
       rw [dom_node hw hv h4]; exact List.mem_append_right _ hd
     exact hall d ⟨r, hr, hsub d hdy⟩
+
+/-! ### The validator -/
+
+instance : Inhabited VC := ⟨⟨#[], {}⟩⟩
+
+/-- Untrusted witness for one tape: the node table, the dsimp and derivative tables, the node of each register,
+the root node, and the condition witnesses (first order; derivatives). -/
+structure TWit where
+  c : VC
+  S : Array (Option Nat)
+  Ds : Array (Array (Option Nat))
+  rg : Array Nat
+  r : Nat
+  W0 : CW
+  W1 : CW
+  deriving Inhabited
+
+def rootsD (Ds : Array (Array (Option Nat))) (n r : Nat) : List Nat :=
+  (List.range n).map fun i => (tab (Ds.getD i #[]) r).getD 0
+
+/-- **The tape validator**: `true` only if the tape `T` computes `e`, its derivatives (and for `two` its
+Hessian) and their side conditions, as `TapeOK` / `TapeOK2` state (`tapeValid_ok`). Linear in the
+witness size; the derivative DAG is never unfolded into trees. -/
+def tapeValid (n : Nat) (T : AT) (e : IExpr) (two : Bool) (w : TWit) : Bool :=
+  wfV w.c.G && tabOKw w.S (dsimpRule w.c w.S) && dsOK w.c w.S w.Ds n && regsOK w.c T w.rg &&
+  matchE w.c.G e w.r && outsOK w.c T w.rg w.Ds n w.r two &&
+  Nat.ble T.ne T.conds.size &&
+  cwOK w.c T w.rg [w.r] 0 T.ne w.W0 &&
+  (!two || cwOK w.c T w.rg (rootsD w.Ds n w.r) T.ne T.conds.size w.W1)
+
+theorem condsOKR_split (T : AT) (R : Array Interval64) {lo mid hi : Nat} (h1 : lo ≤ mid) (h2 : mid ≤ hi) :
+    condsOKR T R lo hi = (condsOKR T R lo mid && condsOKR T R mid hi) := by
+  rw [condsOKR_eq, condsOKR_eq, condsOKR_eq, ← List.all_append]
+  congr 1
+  obtain ⟨a, rfl⟩ : ∃ a, mid = lo + a := ⟨mid - lo, by omega⟩
+  obtain ⟨b, rfl⟩ : ∃ b, hi = lo + a + b := ⟨hi - (lo + a), by omega⟩
+  have e1 : lo + a + b - lo = a + b := by omega
+  have e2 : lo + a - lo = a := by omega
+  have e3 : lo + a + b - (lo + a) = b := by omega
+  rw [e1, e2, e3]
+  have := @List.range'_append lo a b 1
+  simp only [Nat.one_mul] at this
+  exact this.symm
+
+theorem tapeValid_ok [ExtTbl] {n : Nat} {T : AT} {e : IExpr} {two : Bool} {w : TWit}
+    (h : tapeValid n T e two w = true) : TapeOK n T e ∧ (two = true → TapeOK2 n T e) := by
+  simp only [tapeValid, Bool.and_eq_true, Nat.ble_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hw, hS⟩, hD⟩, hR⟩, hm⟩, ho⟩, hne⟩, hc0⟩, hc1⟩ := h
+  have hr := matchE_den hw e w.r hm
+  simp only [outsOK, Bool.and_eq_true, List.all_eq_true, List.mem_range] at ho
+  obtain ⟨⟨ho0, hog⟩, hoh⟩ := ho
+  -- the derivative roots
+  have hg : ∀ i, i < n → ∃ z, tab (w.Ds.getD i #[]) w.r = some z ∧ outOK T w.rg (1 + i) z = true := by
+    intro i hi
+    have := hog i hi
+    split at this
+    · next z hz => exact ⟨z, hz, this⟩
+    · cases this
+  have hgd : ∀ i z, i < n → tab (w.Ds.getD i #[]) w.r = some z → den w.c.G z = e.deriv i := by
+    intro i z hi hz
+    have := (ds_den hw hS hD hi hz).1
+    rw [this, hr]
+  have ok1 : TapeOK n T e := by
+    refine ⟨hne, ?_, ?_, ?_⟩
+    · intro env _ u hu
+      rw [out_val hw hR ho0 env hu, hr, evalFE_compile]
+    · intro env _ i hi u hu
+      obtain ⟨z, hz, hoz⟩ := hg i hi
+      rw [out_val hw hR hoz env hu, hgd i z hi hz, evalFE_compile]
+    · intro env _ u hu
+      rw [conds_eq hw hR hc0 env hu]
+      simp [hr]
+  refine ⟨ok1, fun h2 => ?_⟩
+  subst h2
+  simp only [Bool.not_true, Bool.false_or] at hoh hc1
+  simp only [List.all_eq_true, List.mem_range] at hoh
+  have hc1' : ∀ (env : Array Interval64), env.size = n → ∀ u, condTop T T.ne T.conds.size ≤ u →
+      condsOKR T (evalTo T env u) T.ne T.conds.size =
+        (List.range n).all (fun k => (domConds (e.deriv k)).all (condF env.toList)) := by
+    intro env _ u hu
+    rw [conds_eq hw hR hc1 env hu, rootsD, List.flatMap_map, List.all_flatMap]
+    have key : ∀ i, i < n → domConds (den w.c.G ((tab (w.Ds.getD i #[]) w.r).getD 0)) = domConds (e.deriv i) := by
+      intro i hi
+      obtain ⟨z, hz, _⟩ := hg i hi
+      rw [hz, Option.getD_some, hgd i z hi hz]
+    rw [Bool.eq_iff_iff]
+    simp only [List.all_eq_true, List.mem_range]
+    constructor
+    · intro H i hi; rw [← key i hi]; exact H i hi
+    · intro H i hi; rw [key i hi]; exact H i hi
+  refine ⟨?_, hc1', ?_⟩
+  · intro env _ t ht u hu
+    have hn : 0 < n := by
+      rcases Nat.eq_zero_or_pos n with h0 | h0
+      · subst h0; simp at ht
+      · exact h0
+    have hq : t / n < n := Nat.div_lt_of_lt_mul ht
+    have hrm : t % n < n := Nat.mod_lt _ hn
+    have := hoh t ht
+    split at this
+    · next z1 hz1 =>
+      split at this
+      · next z2 hz2 =>
+        rw [out_val hw hR this env hu, evalFE_compile]
+        have hmax : max (t / n) (t % n) < n := by omega
+        have hmin : min (t / n) (t % n) < n := by omega
+        have e1 := hgd _ _ hmax hz1
+        have e2 := (ds_den hw hS hD hmin hz2).1
+        rw [e2, e1]
+        rfl
+      · cases this
+    · cases this
+  · intro env henv u hu
+    rw [condsOKR_split T _ (Nat.zero_le _) hne, ok1.conds0 env henv u
+      (Nat.le_trans (condTop_mono T (Nat.le_refl _) hne) hu),
+      hc1' env henv u (Nat.le_trans (condTop_mono T (Nat.zero_le _) (Nat.le_refl _)) hu)]
+
+/-- A tape whose validator accepts is `TapeFull`. -/
+theorem tapeFull_of_valid [ExtTbl] {n : Nat} {T : AT} {a : GAtom} {w : TWit}
+    (h : tapeValid n T a.e (Nat.ble 2 a.ord) w = true) : TapeFull n T a := by
+  obtain ⟨h1, h2⟩ := tapeValid_ok h
+  exact ⟨h1, fun ho => h2 (by simp [ho])⟩
+
+/-- **Checkable builder obligation**: every atom's prebuilt tape in `ctxOf D` is accepted by `tapeValid` with
+the witness `ws[idx]`. -/
+def builderValid [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (ws : Array TWit) : Bool :=
+  match ctxOf D with
+  | some C => (List.range P.cAtoms.length).all fun idx =>
+      match P.cAtoms[idx]? with
+      | some a => tapeValid P.d (C.ats.getD idx default) a.e (Nat.ble 2 a.ord) (ws.getD idx default)
+      | none => true
+  | none => true
+
+theorem builderOK_of_valid [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (ws : Array TWit)
+    (h : builderValid D ws = true) : BuilderOK D := by
+  intro C hC idx a ha
+  unfold builderValid at h
+  rw [hC] at h
+  have hi : idx < P.cAtoms.length := (List.getElem?_eq_some_iff.1 ha).1
+  have := List.all_eq_true.1 h idx (List.mem_range.2 hi)
+  rw [ha] at this
+  exact tapeFull_of_valid this
 end RealFP.Grid.WV
