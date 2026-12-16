@@ -27,12 +27,12 @@ def tapes {P : WProb} {Ts : List XTab} (D : WData P Ts) : List (GAtom × AT) :=
 
 def setOp (T : AT) (k op : Nat) : AT := { T with code := T.code.set! (3 * k) op.toUInt32 }
 
-/-- Corruptions: the opcode of the value register (add ↔ sub, mul → add, other → neg), a constant's low bit, the
-value output pointing to another register, a condition's kind, a condition's register, `ne` + 1. -/
+/-- Corruptions: the opcode of the value register (add ↔ sub, mul → add, neg → inv, other → neg), a constant's low bit, the
+value output pointing to another register, a condition's kind, a condition's register, `ne` - 1 (`ne` + 1 when it is 0). -/
 def corrupt (T : AT) : List (String × AT) :=
   let k := T.outs.getD 0 0
   let op := (T.code.getD (3 * k) 0).toNat
-  let op' := if op == 2 then 3 else if op == 3 then 2 else if op == 4 then 2 else 5
+  let op' := if op == 2 then 3 else if op == 3 then 2 else if op == 4 then 2 else if op == 5 then 11 else 5
   let kc := (List.range (T.code.size / 3)).find? fun j => (T.code.getD (3 * j) 0).toNat == 1
   [("op", setOp T k op')] ++
   (match kc with
@@ -46,7 +46,7 @@ def corrupt (T : AT) : List (String × AT) :=
     [("condKind", { T with conds := T.conds.set! 0 (if kk == 0 then 1 else 0, r) }),
      ("condReg", { T with conds := T.conds.set! 0 (kk, if r == 0 then 1 else r - 1) })]
    else []) ++
-  [("ne", { T with ne := T.ne + 1 })]
+  [("ne", { T with ne := if 0 < T.ne then T.ne - 1 else T.ne + 1 })]
 
 /-- Corrupted variants accepted (should be none): with the original witness and with a fresh one. -/
 def accepted {P : WProb} {Ts : List XTab} (D : WData P Ts) : List (Nat × String) :=

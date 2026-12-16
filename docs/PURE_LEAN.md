@@ -187,6 +187,9 @@ Total: lemma 1 is the real work; 2 to 4 are routine but long. A realistic estima
 
 ### Proof status (2026-12-15, branch wip-purecheck)
 
+> **Update (later on 2026-12-15):** `BuilderOK` is now discharged at run time by a proved tape validator, and the
+> soundness theorem `proveWPure_valid` has no `sorry`. See "Tape validator" below.
+
 **Result: soundness of the pure checker is proved except for one named obligation, the correctness of the
 prebuilt tapes (`BuilderOK`). `checkGridWPure_eq` / `checkGridWPure_sound` as stated are NOT provable and are unchanged
 (still the one `sorry` in `WPure.lean`); the sorry-free replacement is `proveWPure_builder`.**
@@ -216,3 +219,94 @@ prebuilt tapes (`BuilderOK`). `checkGridWPure_eq` / `checkGridWPure_sound` as st
   an `outs`/`conds` layout lemma and the `u32` round trip) with a proof that their output equals the executed builder's, or
   validating each tape at run time by a checker that is itself proved. Estimate: 2 000 to 4 000 lines.
 
+
+### Tape validator: the pure checker is sound with no `sorry` (2026-12-15, branch wip-purecheck)
+
+**The documented pure checker is `checkGridWPureF` (RealFPGridX/WPureProof.lean).** Its soundness theorem is
+`proveWPure_valid` (RealFPGridXSound/WPureValid.lean). It has **no `sorry`**, and `#print axioms` lists only
+`propext`, `Classical.choice` and `Quot.sound`:
+
+```
+theorem proveWPure_valid (D : WData P Ts) (ws : Array WV.TWit) (hV : WV.builderValid D ws = true)
+    (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T) (bs : List (ℚ × ℚ)) (l0 : Nat)
+    (hex : String) (h : checkGridWPureF D l0 hex ((boxes bs).map toIC) = true)
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : WHolds P Ts xs
+```
+
+Both `Bool` hypotheses are discharged by `native_decide` on the actual data. That adds the usual
+`…native_decide.ax…` axioms; see `pw2_holds` in RealFPGridN6Tests/WPureValidE2E.lean. `checkGridWPure` and its
+`checkGridWPure_eq` (one `sorry`, in RealFPGridX/WPure.lean) are **superseded**. They are kept unchanged, but nothing
+depends on them.
+
+**Trust story.**
+
+* `WData.build` (the shared-DAG tape builder `WD.tapeQD`/`tapeTD`, `partial def`s) stays unproved and is
+  untrusted.
+* Each tape it produced is checked by `WV.tapeValid` (RealFPGridX/WTapeCheck.lean). That is a pure, total Lean function,
+  and `tapeValid_ok` proves that acceptance implies `TapeOK` (and `TapeOK2` for `ord ≥ 2`).
+* `builderValid D ws` runs it on every atom of `ctxOf D`, and `builderOK_of_valid` turns `true` into
+  `BuilderOK D`. `proveWPure_builder` then gives `WHolds`.
+* The witnesses `ws` come from `WV.genWits` (RealFPGridX/WTapeGen.lean). That is an untrusted generator: a bad
+  witness can only make the validator answer `false`.
+* The trusted base is therefore: Lean's kernel, the compiler and `native_decide`, and the `Float` interval kernels
+  (as for every `native_decide` use in realfp). The C checker is not in it.
+
+**How the validator works.** It is certificate checking, linear in the witness, and it never unfolds the DAG into trees. The
+witness has five parts:
+
+* A hash-consed **node table** `G` (`VN`: one `IExpr` constructor per node, children by smaller id). It is
+  well formed if children come before parents. `den G i` is the tree of node `i`, and is used only in proofs.
+* A `dsimp` table `S` and one **derivative table per variable** `Ds[i]`. Each entry is checked locally
+  against its children's entries by the rules of `IExpr.dsimp` and `IExpr.diff` (`mkAdd`, `mkMul`, … decided from
+  the children's constructors). New nodes are looked up in a `HashMap` index, and every hit is re-checked against
+  `G`. By strong induction on node ids, `D_den` proves that the node in `Ds[i][x]` is `(den x).deriv i`. Hessian
+  entries are `Ds[min][Ds[max][root]]` (`hessQ`).
+* The **node of each register** `rg`. Each register's opcode and operands must match its node's constructor and its
+  operand registers' nodes, which come earlier. A constant's float bits must be those of `ofRat q` / `pi`, compared by
+  `toBits`; `fl_eq` proves `Float` equality from bits. `evalTo` is shown to be a `List.foldl`
+  (`evalTo_eq`), and `regs_val` gives every checked register the value `evalI env (den (rg k))`.
+* The **root**: `matchE` compares the atom's own `e` with the root node. This is one pass over `e`; derivatives
+  are never expanded. The outputs (value, gradient, Hessian) must be registers whose nodes are the root, `Ds[i][root]`
+  and the Hessian nodes.
+* The **side conditions**:
+  * Marks for the nodes below the roots, as `domConds` descends (not below `atan2`/`matan`). Marks must be
+    closed under children, and each marked node needs a marked parent or must be a root, so the marked set is exactly the
+    set of descendants.
+  * Each node's own condition (`ownC`: the `nz`/`pos`/`never` that `domConds` adds at that node).
+  * A tape index for each marked node's condition, and a marked node for each tape condition.
+  * `conds_eq` then proves `condsOKR` equals `(domConds …).all condF`. This holds even though the builder
+    deduplicates and reorders, because `all` only needs the same set of tests.
+
+**Tests and timings.** Run with `IV64_BACKEND` unset (C kernels), on the x86-64 test machine.
+
+* **W test problems.** RealFPGridN6Tests/WTapeValid.lean (`native_decide`, part of the build):
+  * `builderValid D (genWits D)` is `true` for all 8 problems (DW, DW0, DWA, DC, DW2, DWW, DX, DP).
+  * Corrupted tapes are rejected: 69 variants (opcode of the value register, a constant's low bit, the value output, a
+    condition's kind or register, `ne`), each with the original witness and with a fresh witness for the corrupted tape.
+  * The end-to-end `pw2_holds` (WPureValidE2E.lean) checks.
+  * Each takes milliseconds.
+* **lean-n6 N=6 wleaf problem** (`N6.LocalW.PL`, scratch harness, read-only copy of the lean-n6 data):
+  * All **371** atom tapes are accepted. The witnesses have 1 466 494 nodes and 1 466 224 registers in all; the largest
+    atom has 7 194 nodes.
+  * Under `#eval`: `ctxOf` takes 7.0 s, `genWits` 3.6 s and `builderValid` 2.1 s.
+  * `theorem … : builderValid DL (genWits DL) = true := by native_decide` takes **12.8 s** (build plus generation plus
+    validation).
+  * All **1 923** corrupted variants are rejected (49 s with both witnesses).
+* **X/campaign tapes** (format 5, the tree builder `tapeVOf`): same tape format. `tapeValid` with `genWit` accepts
+  every tape of the X test problems `P` (2), `P2` (2) and `P6` (17). This was only checked, not wired into a theorem.
+
+**Applying it to a new problem.** For `P : WProb`, `Ts`, a certificate `hex` and rational boxes `bs`:
+
+```
+def D : WData P Ts := WData.build P Ts
+theorem tapes_ok : WV.builderValid D (WV.genWits D) = true := by native_decide
+theorem cert_ok : checkGridWPureF D 0 hex ((boxes bs).map toIC) = true := by native_decide
+theorem holds (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : WHolds P Ts xs :=
+  proveWPure_valid D (WV.genWits D) tapes_ok hT hR bs 0 hex cert_ok xs hxs
+```
+
+* `hT`/`hR` are the table certificates, as for `proveWSpec`; for `Ts = []` they are `by simp`.
+* If `tapes_ok` fails, find the failing atom with `WV.tapeValid P.d T a.e (Nat.ble 2 a.ord) (WV.genWit …)` per atom
+  (RealFPGridN6Tests/WTapeValid.lean shows how to list the tapes).
+* Atoms containing `ext` have no tape (the builder rejects them), so they cannot occur.
+* `cert_ok` is the expensive part (see "Speed" above). The full 78 MB N6 certificate has not been run in the pure path.
