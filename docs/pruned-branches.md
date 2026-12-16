@@ -60,3 +60,17 @@ To restore one: `git push origin <sha>:refs/heads/<name>`.
 | wip-sphtri-fix | 6c29a346af9d460289b4af0df1174139be5e52de | 2026-12-10 | Merge remote-tracking branch 'origin/main' into wip-sphtri-fix |
 | wip-wleaf | c437938d247818013cb9f352789774e637c6beb5 | 2026-12-14 | wip-wleaf: deduplicated side conditions and shared-DAG tapes for wleaf problems |
 | wip-wsl-cuda | 0b1bb6e124695fa9da106f36a77e347598b4fbc1 | 2026-12-06 | grid/build.sh: find libcuda in /usr/lib/wsl/lib and toolkit stubs, not only $CUD |
+
+## 2026-12-15
+
+On 2026-12-15, after merging `wip-purecheck` (merge 0772dab) and `wip-purecheck-docs` (merge ebde264) into main
+and moving the `wip-pilot` and `wip-splitexp` work into `experimental/` (main 8665351), the remote `wip-*` branches below
+were deleted from github.com/schlafly1/realfp. Each tip was an ancestor of main at that time
+(`git merge-base --is-ancestor <sha> main`), so every commit is still reachable from main and no work was lost.
+Approved by Roger Schlafly on 2026-12-15. The branches fully merged on 2026-12-14 had already been deleted then (table above).
+Not deleted: `main`, `release-0.2.0`, all tags, `wip-purecheck` (kept by request), and the branches not fully merged
+(`wip-pilot`, `wip-splitexp`, both kept, with their work copied to `experimental/`).
+
+| branch | tip sha | tip date | tip subject |
+|---|---|---|---|
+| wip-purecheck-docs | fc39c104ce569a7e99aa8e14d4deca72a1583b5f | 2026-12-15 | docs: grid checkers are C (rfg_check_w/x) and not covered by the pure backend; measured cost of the pure specification; possible future work |
