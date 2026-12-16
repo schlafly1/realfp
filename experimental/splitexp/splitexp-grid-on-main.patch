@@ -1,0 +1,254 @@
+diff --git a/grid/src/cpu.cpp b/grid/src/cpu.cpp
+index 519ef4f..95b567b 100644
+--- a/grid/src/cpu.cpp
++++ b/grid/src/cpu.cpp
+@@ -269,5 +269,30 @@ struct AtomCpu : AtomEval {
+     if (isn_(D.lo) || isn_(D.hi)) return false;
+     return inc ? 0.0 <= D.lo : D.hi <= 0.0;
+   }
++  bool grad(const double *box, void *Rv, double *flo, double *fhi, double *mag) const override {
++    const Problem &P = E.P;
++    if (P.outs.size() < 1 + P.d) return false;
++    IVT<double> *R = (IVT<double> *)Rv;
++    uint32_t top = 0;
++    for (uint32_t j = 0; j <= P.d; j++) top = std::max(top, P.outs[j]);
++    IVT<double> X[RFG_MAXD];
++    for (uint32_t j = 0; j < P.d; j++) { X[j].lo = box[2 * j]; X[j].hi = box[2 * j + 1]; }
++    tape_eval<C64>(P.code.data(), top + 1, E.K.data(), X, P.d, R);
++    IVT<double> F = R[P.outs[0]];
++    *flo = F.lo; *fhi = F.hi;
++    for (uint32_t i = 0; i < P.d; i++) {
++      IVT<double> D = R[P.outs[1 + i]];
++      double m = std::max(std::fabs(D.lo), std::fabs(D.hi));
++      mag[i] = (isn_(D.lo) || isn_(D.hi) || isn_(m)) ? __builtin_huge_val() : m;
++    }
++    return true;
++  }
++  double excess(const double *box, void *Rv, int kind) const override {
++    IVT<double> F = kind ? E.cen1(box, 1, 0, (IVT<double> *)Rv) : E.eval1(box, 1, 0, (IVT<double> *)Rv);
++    if (isn_(F.lo) || isn_(F.hi)) return __builtin_huge_val();
++    double x = E.P.upper ? F.hi - E.P.c : E.P.c - F.lo;
++    return isn_(x) ? __builtin_huge_val() : x;
++  }
++  bool upper() const override { return E.P.upper; }
+ };
+ AtomEval *make_atom_cpu(const Problem &P) { return new AtomCpu(P); }
+diff --git a/grid/src/disj.cpp b/grid/src/disj.cpp
+index ada9ac6..4700c28 100644
+--- a/grid/src/disj.cpp
++++ b/grid/src/disj.cpp
+@@ -63,7 +63,92 @@ struct SearchV {
+       return gl ? gl->load(std::memory_order_relaxed) >= glMax : (nodeBudget ? st.nodes : st.boxes) >= maxBoxes;
+     }
+   };
+-  uint32_t split_var(uint32_t l, const double *env) const { return rfg_split_var(P.sr, ds, l, env); }
++  uint32_t split_var(uint32_t l, const double *env, int act = -1) const {
++    if (o.splitRule) return split_var_exp(l, env, act);
++    return rfg_split_var(P.sr, ds, l, env);   /* the checker's rule (format 4: rotate, format 4c: widest) */
++  }
++  /* EXPERIMENTAL split rules (OptsV::splitRule != 0; search statistics only, no certificate).
++     Candidates: the split variables (i < ds) with lo < hi. Ties go to the first candidate in the
++     rotation's cyclic order from l mod ds. The atom used by sens / hybrid / trial is act inside a
++     restricted subtree, else the atom whose natural enclosure is closest to passing, measured
++     as excess / enclosure width. */
++  uint32_t split_var_exp(uint32_t l, const double *env, int act) const {
++    uint32_t i0 = l % ds;
++    uint32_t cand[RFG_MAXD], nc = 0;
++    for (uint32_t t = 0; t < ds; t++) { uint32_t i = (i0 + t) % ds; if (env[2 * i] < env[2 * i + 1]) cand[nc++] = i; }
++    if (nc == 0) return i0;
++    if (nc == 1) return cand[0];
++    double sc[RFG_MAXD];
++    int r = o.splitRule;
++    if (r == 1 || r == 2) {
++      for (uint32_t t = 0; t < nc; t++) {
++        uint32_t i = cand[t]; double w = env[2 * i + 1] - env[2 * i];
++        if (r == 2) { double w0 = P.hi[i] - P.lo[i]; w = w0 > 0 ? w / w0 : 0; }
++        sc[t] = w;
++      }
++    } else {
++      static thread_local std::vector<IVT<double>> R;
++      if (R.size() < nreg) R.resize(nreg);
++      /* the atom */
++      int j = act;
++      double mag[RFG_MAXD], bestMag[RFG_MAXD]; bool have = false;
++      if (j < 0) {
++        double bestG = __builtin_huge_val();
++        for (uint32_t t = 0; t < order.size(); t++) {
++          double flo, fhi;
++          if (!A[order[t]]->grad(env, R.data(), &flo, &fhi, mag)) continue;
++          double ex = A[order[t]]->upper() ? fhi - P.atoms[order[t]].c : P.atoms[order[t]].c - flo;
++          double g = ex / (fhi - flo);
++          if (!(g == g)) g = __builtin_huge_val();
++          if (!have || g < bestG) { bestG = g; j = (int)order[t]; memcpy(bestMag, mag, sizeof mag); have = true; }
++        }
++      } else {
++        double flo, fhi;
++        have = A[j]->grad(env, R.data(), &flo, &fhi, bestMag);
++      }
++      if (!have || j < 0) return cand[0];
++      if (r == 5) {
++        /* trial splits: the worse child's excess (centred enclosure when ord >= 1) */
++        int kind = P.ord[j] >= 1 ? 1 : 0;
++        double b[2 * RFG_MAXD];
++        memcpy(b, env, 16 * d);
++        for (uint32_t t = 0; t < nc; t++) {
++          uint32_t i = cand[t]; double lo = env[2 * i], hi = env[2 * i + 1], m = midF(lo, hi);
++          b[2 * i + 1] = m; double e1 = A[j]->excess(b, R.data(), kind);
++          b[2 * i + 1] = hi; b[2 * i] = m; double e2 = A[j]->excess(b, R.data(), kind);
++          b[2 * i] = lo;
++          sc[t] = -std::max(e1, e2);   /* larger score is better */
++        }
++      } else {
++        /* r == 6 (sens2): a non-finite gradient bound (a division by an interval around 0 gives
++           +inf) must not win every time: it is replaced by the largest finite bound among the
++           candidates (1 if none), so such variables are ranked by width like the others */
++        double fm = 0; bool anyf = false;
++        if (r == 6) for (uint32_t t = 0; t < nc; t++) { double g = bestMag[cand[t]]; if (g == g && g < __builtin_huge_val()) { fm = std::max(fm, g); anyf = true; } }
++        if (r == 6 && !anyf) fm = 1;
++        for (uint32_t t = 0; t < nc; t++) {
++          uint32_t i = cand[t]; double w = env[2 * i + 1] - env[2 * i];
++          double g = bestMag[i];
++          if (r == 6 && !(g == g && g < __builtin_huge_val())) g = fm;
++          double s = g * w;
++          sc[t] = s == s ? s : __builtin_huge_val();
++        }
++        if (r == 4) {
++          double mx = sc[0];
++          for (uint32_t t = 1; t < nc; t++) mx = std::max(mx, sc[t]);
++          if (sc[0] >= 0.5 * mx) return cand[0];
++        }
++      }
++    }
++    uint32_t bt = 0;
++    for (uint32_t t = 1; t < nc; t++) if (sc[t] > sc[bt]) bt = t;
++    if (l == 150 && getenv("RFG_SPLITDBG")) {   /* debugging aid for the experiment */
++      fprintf(stderr, "splitdbg l=%u rule=%d act=%d chose %u of:", l, r, act, cand[bt]);
++      for (uint32_t t = 0; t < nc; t++) fprintf(stderr, " [v%u w=%.3g sc=%.3g]", cand[t], env[2*cand[t]+1]-env[2*cand[t]], sc[t]);
++      fprintf(stderr, "\n");
++    }
++    return cand[bt];
++  }
+   void leaf(W &w, int b1, int b2, uint32_t j, int act) {
+     w.bits.push(0); w.bits.push(b1); w.bits.push(b2);
+     if (act < 0) w.bits.num(j, wk);
+@@ -117,6 +202,7 @@ struct SearchV {
+     if (stop && stop->load(std::memory_order_relaxed)) return false;
+     w.st.boxes++;
+     if (!faceLim) w.st.nodes++;
++    if (l > w.st.maxl) w.st.maxl = l;
+     if (w.gl && (!w.nodeBudget || !faceLim)) w.gl->fetch_add(1, std::memory_order_relaxed);
+     uint32_t one = (uint32_t)act;
+     const uint32_t *js = act >= 0 ? &one : order.data();
+@@ -144,7 +230,7 @@ struct SearchV {
+       return false;
+     }
+     {
+-      uint32_t i = split_var(l, env);
++      uint32_t i = split_var(l, env, act);
+       double lo = env[2 * i], hi = env[2 * i + 1], m = midF(lo, hi);
+       if (isn_(m)) return false;
+       w.bits.push(1);
+@@ -239,7 +325,7 @@ static std::string to_hex(const Bits &b) {
+ }
+ 
+ static void add(StatsV &a, const StatsV &b) {
+-  a.boxes += b.boxes; a.nodes += b.nodes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono; a.open += b.open;
++  a.boxes += b.boxes; a.nodes += b.nodes; a.leaves += b.leaves; a.cen += b.cen; a.q2 += b.q2; a.mono += b.mono; a.open += b.open; a.maxl = std::max(a.maxl, b.maxl);
+   /* tasks never started (the search stopped early) have empty statistics */
+   for (size_t j = 0; j < a.perAtom.size() && j < b.perAtom.size(); j++) a.perAtom[j] += b.perAtom[j];
+ }
+diff --git a/grid/src/grid.hpp b/grid/src/grid.hpp
+index 21deccd..d7db28b 100644
+--- a/grid/src/grid.hpp
++++ b/grid/src/grid.hpp
+@@ -136,6 +136,17 @@ struct AtomEval {
+   virtual bool mono_ok(const double *box, uint32_t i, bool inc, void *R) const {
+     int s = mono_sign(box, i, R); return inc ? s > 0 : s < 0;
+   }
++  /* EXPERIMENTAL (--split-rule, search statistics only; never used for a certificate):
++     natural enclosure of f on the box -> flo, fhi, and mag[i] = max |d/dx_i f| over the box
++     (natural enclosure of the derivative register; +inf if NaN or unbounded), i < d.
++     false: not available (mag untouched). */
++  virtual bool grad(const double *box, void *R, double *flo, double *fhi, double *mag) const {
++    (void)box; (void)R; (void)flo; (void)fhi; (void)mag; return false;
++  }
++  /* EXPERIMENTAL: the goal excess of the natural (kind 0) or centred (kind 1) enclosure on the
++     box: fhi - c for f <= c, c - flo for c <= f (<= 0: the leaf test holds); +inf if NaN */
++  virtual double excess(const double *box, void *R, int kind) const { (void)box; (void)R; (void)kind; return __builtin_huge_val(); }
++  virtual bool upper() const { return true; }
+ };
+ AtomEval *make_atom_cpu(const Problem &P);
+ 
+@@ -150,8 +161,16 @@ struct OptsV {
+   /* nodeBudget: maxBoxes counts the depth-first tree's nodes only, so the boxes of monotonicity
+      face searches (at most faceCap each) do not use up the budget (campaign `budget nodes`) */
+   bool nodeBudget = false;
++  /* EXPERIMENTAL split-variable rule (docs/SplitExperiment.md), search statistics only:
++     0 rotate (splitVar, the only rule a certificate can use), 1 widest (absolute width),
++     2 widest relative to the root box, 3 sens (max |grad_i| * width_i), 4 hybrid (sens, but the
++     rotation's variable when its score is >= half the best), 5 trial (the variable whose
++     split gives the smallest worse-child goal excess), 6 sens2 (sens with a non-finite gradient
++     bound replaced by the largest finite one among the candidates). Rules != 0 build a tree that the format-4
++     checker cannot decode: prove refuses to write a certificate. */
++  int splitRule = 0;
+ };
+-struct StatsV { uint64_t boxes = 0, nodes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; std::vector<uint64_t> perAtom; };
++struct StatsV { uint64_t boxes = 0, nodes = 0, leaves = 0, cen = 0, q2 = 0, mono = 0, open = 0; uint32_t maxl = 0; std::vector<uint64_t> perAtom; };
+ /* 0: ok (hex set), 1: no certificate */
+ int search_v4(const Problem4 &P, const OptsV &o, std::string &hex, StatsV &st);
+ /* the same search's preorder bits: 0, 1, and 2 = open leaf (o.openLeaves; campaign.cpp) */
+diff --git a/grid/src/main.cpp b/grid/src/main.cpp
+index d2c1589..15b2d60 100644
+--- a/grid/src/main.cpp
++++ b/grid/src/main.cpp
+@@ -163,6 +163,8 @@ static void usage() {
+     "       realfp-grid prove PROBLEM -o CERT [--engine auto|fast|cpu|gpu|gpu32|gpu64|cpu-bfs] [--depth N]\n"
+     "                         [--max-boxes N] [--cap N] [--threads N] [--split K] [-v]\n"
+     "                         version-4 problems also: [--face-cap N] [--no-mono] [--par K]\n"
++    "                         [--budget boxes|nodes] [--split-rule rotate|widest|widestrel|sens|hybrid|trial|sens2] (experimental:\n"
++    "                         statistics only; any rule but rotate writes no certificate)\n"
+     "       realfp-grid split PROBLEM CERT K -o SPLITCERT\n"
+     "       realfp-grid minmax PROBLEM [--max] [--engine E] [--depth N] [--cap N] [--tol X] [--time S]\n"
+     "       realfp-grid batch LIST [prove options]   (LIST lines: PROBLEM CERT [prove options]; '#' comments)\n"
+@@ -193,6 +195,7 @@ static void print_box(const Problem &P, const double *b) {
+ static int prove_v4(int argc, char **argv) {
+   const char *pf = argv[2], *out = nullptr;
+   OptsV o; std::string eng = "auto";
++  bool statsLine = false; std::string ruleName = "rotate";
+   for (int i = 3; i < argc; i++) {
+     std::string a = argv[i];
+     auto val = [&]() -> const char * { if (i + 1 >= argc) usage(); return argv[++i]; };
+@@ -206,6 +209,16 @@ static int prove_v4(int argc, char **argv) {
+     else if (a == "--par") o.par = atoi(val());
+     else if (a == "--cap") val();
+     else if (a == "-v") o.verbose = true;
++    else if (a == "--budget") { std::string v = val(); if (v != "nodes" && v != "boxes") usage(); o.nodeBudget = v == "nodes"; }
++    else if (a == "--split-rule") {
++      /* EXPERIMENTAL (docs/SplitExperiment.md): search statistics only */
++      std::string r = val(); statsLine = true;
++      const char *names[] = {"rotate", "widest", "widestrel", "sens", "hybrid", "trial", "sens2"};
++      int k = -1;
++      for (int t = 0; t < 7; t++) if (r == names[t]) k = t;
++      if (k < 0) { fprintf(stderr, "realfp-grid: --split-rule rotate|widest|widestrel|sens|hybrid|trial|sens2\n"); return 2; }
++      o.splitRule = k; ruleName = r;
++    }
+     else usage();
+   }
+   if (!out) usage();
+@@ -259,6 +272,16 @@ static int prove_v4(int argc, char **argv) {
+   } else
+     r = bfs ? search_v4_bfs(P, o, eng != "cpu-bfs", hex, st, engName, bs) : search_v4(P, o, hex, st);
+   double t1 = now();
++  if (statsLine)
++    printf("STATS rule=%s closed=%d boxes=%llu nodes=%llu leaves=%llu cen=%llu q2=%llu mono=%llu maxdepth=%u secs=%.3f engine=%s\n",
++           ruleName.c_str(), r == 0, (unsigned long long)st.boxes, (unsigned long long)st.nodes,
++           (unsigned long long)st.leaves, (unsigned long long)st.cen, (unsigned long long)st.q2,
++           (unsigned long long)st.mono, st.maxl, t1 - t0, engName.c_str());
++  if (o.splitRule != 0) {
++    /* an experimental rule's tree is not a format-4 certificate (the checker splits by splitVar) */
++    printf("%s: experimental --split-rule %s, no certificate written\n", r == 0 ? "CLOSED" : "OPEN", ruleName.c_str());
++    return r == 0 ? 0 : 1;
++  }
+   if (r == 3) {
+     /* exit 3: a GPU failure (as a CUDA error), not "no certificate" */
+     printf("FAIL: GPU failure, no certificate (%s, %.3f s, %llu boxes evaluated); try --engine cpu or fast\n",
