@@ -1381,4 +1381,334 @@ def outsOK (c : VC) (T : AT) (rg : Array Nat) (Ds : Array (Array (Option Nat))) 
       | some z2 => outOK T rg (1 + n + t) z2
       | none => false
     | none => false))
+
+/-! ### Conditions -/
+
+def condT (T : AT) (R : Array Interval64) (j : Nat) : Bool :=
+  match T.conds[j]? with
+  | some (k, r) => if k == 0 then posK (bitsOf (R.getD r zeroI)) else if k == 1 then nzK (bitsOf (R.getD r zeroI)) else false
+  | none => false
+
+theorem forIn_all (p : Nat → Bool) (l : List Nat) (f : Nat → Option Bool × PUnit → Id (ForInStep (Option Bool × PUnit)))
+    (hf : ∀ j s, f j s = if p j then pure (ForInStep.yield (none, ())) else pure (ForInStep.done (some false, ()))) :
+    (forIn l ((none : Option Bool), ()) f).run.fst = if l.all p then none else some false := by
+  induction l with
+  | nil => rfl
+  | cons j l ih =>
+    simp only [List.forIn_cons, hf, List.all_cons]
+    by_cases hpj : p j = true
+    · rw [if_pos hpj]; simp [hpj, ih]
+    · simp [hpj]
+
+theorem condsOKR_eq (T : AT) (R : Array Interval64) (lo hi : Nat) :
+    condsOKR T R lo hi = (List.range' lo (hi - lo)).all (condT T R) := by
+  unfold condsOKR
+  simp [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size]
+  rw [forIn_all (condT T R)]
+  · cases (List.range' lo (hi - lo)).all (condT T R) <;> rfl
+  intro j s
+  unfold condT
+  rcases hc : T.conds[j]? with _ | ⟨k, r⟩
+  · rfl
+  · simp only
+    by_cases h0 : k = 0
+    · subst h0; cases hp : posK (bitsOf (R[r]?.getD zeroI)) <;> simp [hp]
+    · by_cases h1 : k = 1
+      · subst h1; cases hp : nzK (bitsOf (R[r]?.getD zeroI)) <;> simp [hp]
+      · simp [h0, h1]
+
+/-! #### Each node's own side condition -/
+
+def asinNode (c : VC) (a : Nat) : Option Nat :=
+  (c.find (.rat 1)).bind fun o => (c.find (.pow a 2)).bind fun p => c.find (.sub o p)
+
+/-- `(kind, node)`: 0 `pos`, 1 `nz` of the node, 2 `never`, 3 no condition, 4 failure (a node is missing). -/
+def unOwn (c : VC) (f a : Nat) : Nat × Nat :=
+  match f with
+  | 1 | 8 | 9 => (0, a)
+  | 10 => match c.find (.un 3 a) with
+    | some z => (1, z)
+    | none => (4, 0)
+  | 11 | 12 => match asinNode c a with
+    | some z => (0, z)
+    | none => (4, 0)
+  | 13 => (2, 0)
+  | _ => (3, 0)
+
+def ownC (c : VC) (y : Nat) : Nat × Nat :=
+  match c.G[y]? with
+  | some (.div _ b) => (1, b)
+  | some (.inv a) => (1, a)
+  | some (.abs a) => (1, a)
+  | some (.sqrt a) => (0, a)
+  | some (.atan2 _ _) => (2, 0)
+  | some (.un f a) => unOwn c f a
+  | some _ => (3, 0)
+  | none => (4, 0)
+
+def ownD (G : Array VN) (o : Nat × Nat) : List DCond :=
+  match o.1 with
+  | 0 => [.pos (den G o.2)]
+  | 1 => [.nz (den G o.2)]
+  | 2 => [.never]
+  | _ => []
+
+/-- The children `domConds` descends into (none below `atan2` / `matan`). -/
+def ckids : VN → List Nat
+  | .atan2 _ _ => []
+  | .un f a => if f == 13 then [] else [a]
+  | v => v.kids
+
+theorem ckids_sub (v : VN) : ∀ k ∈ ckids v, k ∈ v.kids := by
+  cases v <;> simp [ckids, VN.kids]
+
+theorem unOwn_dom {c : VC} (hw : wfV c.G = true) {f a : Nat} (hf : f < 14) (hp : (unOwn c f a).1 ≠ 4) :
+    domConds (ufE f (den c.G a)) = (if f == 13 then [] else domConds (den c.G a)) ++ ownD c.G (unOwn c f a) := by
+  match f, hf, hp with
+  | 0, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 1, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 2, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 3, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 4, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 5, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 6, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 7, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 8, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 9, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | 10, _, hp =>
+    cases hz : c.find (.un 3 a) with
+    | none => simp [unOwn, hz] at hp
+    | some z => simp [ufE, domConds, unOwn, ownD, hz, den_find hw hz, VN.toE]
+  | 11, _, hp =>
+    cases hz : asinNode c a with
+    | none => simp [unOwn, hz] at hp
+    | some z =>
+      simp only [asinNode, Option.bind_eq_some_iff] at hz
+      obtain ⟨o, ho, p, hp', hs⟩ := hz
+      have hz' : asinNode c a = some z := by simp only [asinNode, ho, hp', Option.bind_some, hs]
+      simp [ufE, domConds, unOwn, ownD, hz', den_find hw hs, den_find hw ho, den_find hw hp', VN.toE]
+  | 12, _, hp =>
+    cases hz : asinNode c a with
+    | none => simp [unOwn, hz] at hp
+    | some z =>
+      simp only [asinNode, Option.bind_eq_some_iff] at hz
+      obtain ⟨o, ho, p, hp', hs⟩ := hz
+      have hz' : asinNode c a = some z := by simp only [asinNode, ho, hp', Option.bind_some, hs]
+      simp [ufE, domConds, unOwn, ownD, hz', den_find hw hs, den_find hw ho, den_find hw hp', VN.toE]
+  | 13, _, _ => simp [ufE, domConds, unOwn, ownD]
+  | _ + 14, h, _ => omega
+
+theorem dom_node {c : VC} (hw : wfV c.G = true) {y : Nat} {v : VN} (hv : c.G[y]? = some v) (hp : (ownC c y).1 ≠ 4) :
+    domConds (den c.G y) = (ckids v).flatMap (fun k => domConds (den c.G k)) ++ ownD c.G (ownC c y) := by
+  rw [den_eq hw hv]
+  unfold ownC at hp ⊢
+  rw [hv] at hp ⊢
+  cases v with
+  | un f a =>
+    have hf : f < 14 := by
+      have := wfV_at hw hv
+      simp only [VN.okL, Bool.and_eq_true, decide_eq_true_eq] at this
+      exact this.2
+    simp only [VN.toE, ckids]
+    rw [unOwn_dom hw hf hp]
+    by_cases h13 : f = 13
+    · subst h13; simp
+    · simp [h13]
+  | _ => simp [VN.toE, ckids, VN.kids, domConds, ownD]
+
+/-! #### The tape's condition list against the conditions of the marked nodes -/
+
+/-- Untrusted witnesses: marks `M` (the nodes below the roots, as `domConds` descends), a marked parent for each
+marked node (or none for a root), and the tape condition of each marked node's own condition and vice versa. -/
+structure CW where
+  M : Array Bool
+  P : Array (Option Nat)
+  YW : Array Nat
+  TW : Array Nat
+  deriving Inhabited
+
+def condMatch (rg : Array Nat) (kr : Nat × Nat) (o : Nat × Nat) : Bool :=
+  if o.1 == 2 then Nat.ble 2 kr.1 else kr.1 == o.1 && Nat.blt kr.2 rg.size && rg.getD kr.2 0 == o.2
+
+theorem condMatch_ne {rg : Array Nat} {k r o1 o2 : Nat} (h : condMatch rg (k, r) (o1, o2) = true) (hne : o1 ≠ 2) :
+    k = o1 ∧ r < rg.size ∧ rg.getD r 0 = o2 := by
+  unfold condMatch at h
+  have : ((o1, o2).1 == 2) = false := by simp; exact hne
+  rw [this] at h
+  simp only [Bool.false_eq_true, ite_false, Bool.and_eq_true, beq_iff_eq, Nat.blt_eq] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
+
+theorem condMatch_two {rg : Array Nat} {k r o2 : Nat} (h : condMatch rg (k, r) (2, o2) = true) : 2 ≤ k := by
+  unfold condMatch at h
+  simpa using h
+
+def cwNode (c : VC) (T : AT) (rg : Array Nat) (roots : List Nat) (lo hi : Nat) (W : CW) (y : Nat) : Bool :=
+  Nat.blt y c.G.size &&
+  (match c.G[y]? with
+    | some v => (ckids v).all (fun k => W.M.getD k false)
+    | none => false) &&
+  (match W.P.getD y none with
+    | none => roots.contains y
+    | some p => W.M.getD p false && (match c.G[p]? with
+      | some v => (ckids v).contains y
+      | none => false)) &&
+  ((ownC c y).1 != 4 && (Nat.ble 3 (ownC c y).1 ||
+    (Nat.ble lo (W.YW.getD y 0) && Nat.blt (W.YW.getD y 0) hi &&
+      condMatch rg (T.conds.getD (W.YW.getD y 0) (0, 0)) (ownC c y))))
+
+def cwOK (c : VC) (T : AT) (rg : Array Nat) (roots : List Nat) (lo hi : Nat) (W : CW) : Bool :=
+  Nat.ble hi T.conds.size &&
+  roots.all (fun r => W.M.getD r false) &&
+  (List.range W.M.size).all (fun y => !W.M.getD y false || cwNode c T rg roots lo hi W y) &&
+  (List.range (hi - lo)).all (fun i =>
+    W.M.getD (W.TW.getD i 0) false && Nat.blt (ownC c (W.TW.getD i 0)).1 3 &&
+      condMatch rg (T.conds.getD (lo + i) (0, 0)) (ownC c (W.TW.getD i 0)))
+
+theorem cw_node {c : VC} {T : AT} {rg : Array Nat} {roots : List Nat} {lo hi : Nat} {W : CW}
+    (h : cwOK c T rg roots lo hi W = true) {y : Nat} (hy : W.M.getD y false = true) :
+    cwNode c T rg roots lo hi W y = true := by
+  simp only [cwOK, Bool.and_eq_true] at h
+  have hlt : y < W.M.size := by
+    rcases Nat.lt_or_ge y W.M.size with h1 | h1
+    · exact h1
+    · rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_none h1] at hy; cases hy
+  have := List.all_eq_true.1 h.1.2 y (List.mem_range.2 hlt)
+  simpa [hy] using this
+
+theorem ownD_lt {G : Array VN} {o : Nat × Nat} {d : DCond} (hd : d ∈ ownD G o) : o.1 < 3 := by
+  obtain ⟨o1, o2⟩ := o
+  unfold ownD at hd
+  simp only at hd ⊢
+  match o1, hd with
+  | 0, _ => omega
+  | 1, _ => omega
+  | 2, _ => omega
+  | _ + 3, hd => simp at hd
+
+theorem ownD_ne {G : Array VN} {o : Nat × Nat} (h : o.1 < 3) : ∃ d, d ∈ ownD G o := by
+  obtain ⟨o1, o2⟩ := o
+  unfold ownD
+  simp only at h ⊢
+  match o1, h with
+  | 0, _ => exact ⟨_, List.mem_singleton_self _⟩
+  | 1, _ => exact ⟨_, List.mem_singleton_self _⟩
+  | 2, _ => exact ⟨_, List.mem_singleton_self _⟩
+  | _ + 3, h => omega
+
+/-- Every condition below a marked node is some marked node's own condition. -/
+theorem cw_down {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Nat} {roots : List Nat} {lo hi : Nat} {W : CW}
+    (h : cwOK c T rg roots lo hi W = true) :
+    ∀ x, W.M.getD x false = true → ∀ d ∈ domConds (den c.G x), ∃ y, W.M.getD y false = true ∧ d ∈ ownD c.G (ownC c y) := by
+  refine strong fun x ih hx d hd => ?_
+  have hn := cw_node h hx
+  simp only [cwNode, Bool.and_eq_true, bne_iff_ne, ne_eq] at hn
+  obtain ⟨⟨⟨_, hk⟩, _⟩, h4, _⟩ := hn
+  cases hv : c.G[x]? with
+  | none => simp [hv] at hk
+  | some v =>
+    simp only [hv, List.all_eq_true] at hk
+    rw [dom_node hw hv h4] at hd
+    rcases List.mem_append.1 hd with hd | hd
+    · obtain ⟨k, hkm, hdk⟩ := List.mem_flatMap.1 hd
+      exact ih k (kids_lt hw hv k (ckids_sub v k hkm)) (hk k hkm) d hdk
+    · exact ⟨x, hx, hd⟩
+
+/-- Every marked node's conditions are among some root's conditions. -/
+theorem cw_up {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Nat} {roots : List Nat} {lo hi : Nat} {W : CW}
+    (h : cwOK c T rg roots lo hi W = true) :
+    ∀ m y, c.G.size - y = m → W.M.getD y false = true →
+      ∃ r ∈ roots, ∀ d ∈ domConds (den c.G y), d ∈ domConds (den c.G r) := by
+  refine strong fun m ih y hm hy => ?_
+  have hn := cw_node h hy
+  simp only [cwNode, Bool.and_eq_true, Nat.blt_eq] at hn
+  obtain ⟨⟨⟨hys, _⟩, hp⟩, _⟩ := hn
+  cases hP : W.P.getD y none with
+  | none =>
+    simp only [hP, List.contains_iff_mem] at hp
+    exact ⟨y, hp, fun d hd => hd⟩
+  | some p =>
+    simp only [hP, Bool.and_eq_true] at hp
+    obtain ⟨hpm, hpv⟩ := hp
+    cases hv : c.G[p]? with
+    | none => simp [hv] at hpv
+    | some v =>
+      simp only [hv, List.contains_iff_mem] at hpv
+      have hyp : y < p := kids_lt hw hv y (ckids_sub v y hpv)
+      have hps : p < c.G.size := res_lt_size hv
+      obtain ⟨r, hr, hsub⟩ := ih (c.G.size - p) (by omega) p rfl hpm
+      have hn' := cw_node h hpm
+      simp only [cwNode, Bool.and_eq_true, bne_iff_ne, ne_eq] at hn'
+      refine ⟨r, hr, fun d hd => hsub d ?_⟩
+      rw [dom_node hw hv hn'.2.1]
+      exact List.mem_append_left _ (List.mem_flatMap.2 ⟨y, hpv, hd⟩)
+
+theorem match_val [ExtTbl] {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Nat} (hR : regsOK c T rg = true)
+    {j : Nat} {o : Nat × Nat} (hj : j < T.conds.size) (hm : condMatch rg (T.conds.getD j (0, 0)) o = true)
+    (env : Array Interval64) {u : Nat} (hu : (T.conds.getD j (0, 0)).2 ≤ u) {d : DCond} (hd : d ∈ ownD c.G o) :
+    condT T (evalTo T env u) j = condF env.toList d := by
+  have hj' : T.conds[j]? = some (T.conds.getD j (0, 0)) := by
+    rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hj]; rfl
+  unfold condT
+  rw [hj']
+  generalize T.conds.getD j (0, 0) = kr at hm hu
+  obtain ⟨k, r⟩ := kr
+  obtain ⟨o1, o2⟩ := o
+  unfold ownD at hd
+  simp only at hu hd ⊢
+  match o1, hm, hd with
+  | 0, hm, hd =>
+    simp only [List.mem_singleton] at hd; subst hd
+    obtain ⟨rfl, hr, hz⟩ := condMatch_ne hm (by omega)
+    rw [reg_val hw hR env hu hr, hz]
+    simp [condF, evalFE_compile]
+  | 1, hm, hd =>
+    simp only [List.mem_singleton] at hd; subst hd
+    obtain ⟨rfl, hr, hz⟩ := condMatch_ne hm (by omega)
+    rw [reg_val hw hR env hu hr, hz]
+    simp [condF, evalFE_compile]
+  | 2, hm, hd =>
+    simp only [List.mem_singleton] at hd; subst hd
+    have hk := condMatch_two hm
+    have h0 : (k == 0) = false := by simp; omega
+    have h1 : (k == 1) = false := by simp; omega
+    simp [h0, h1, condF]
+  | _ + 3, _, hd => simp at hd
+
+/-- The tape's conditions `lo … hi-1` test exactly the side conditions below the roots. -/
+theorem conds_eq [ExtTbl] {c : VC} (hw : wfV c.G = true) {T : AT} {rg : Array Nat} (hR : regsOK c T rg = true)
+    {roots : List Nat} {lo hi : Nat} {W : CW} (h : cwOK c T rg roots lo hi W = true)
+    (env : Array Interval64) {u : Nat} (hu : condTop T lo hi ≤ u) :
+    condsOKR T (evalTo T env u) lo hi = (roots.flatMap (fun r => domConds (den c.G r))).all (condF env.toList) := by
+  have h0 := h
+  simp only [cwOK, Bool.and_eq_true, Nat.ble_eq] at h0
+  obtain ⟨⟨⟨hhi, hroots⟩, _⟩, htw⟩ := h0
+  have hcu := (condTop_le_iff T lo hi u).1 hu
+  rw [condsOKR_eq]
+  apply Bool.eq_iff_iff.2
+  simp only [List.all_eq_true, List.mem_range', List.mem_flatMap, Nat.one_mul]
+  constructor
+  · rintro hall d ⟨r, hr, hd⟩
+    obtain ⟨y, hy, hdy⟩ := cw_down hw h r (List.all_eq_true.1 hroots r hr) d hd
+    have hn := cw_node h hy
+    simp only [cwNode, Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.or_eq_true, Nat.ble_eq, Nat.blt_eq] at hn
+    obtain ⟨_, _, hj⟩ := hn
+    have h3 := ownD_lt hdy
+    rcases hj with hj | ⟨⟨hlo, hjhi⟩, hm⟩
+    · omega
+    · rw [← match_val hw hR (by omega) hm env (hcu _ hlo hjhi) hdy]
+      exact hall _ ⟨W.YW.getD y 0 - lo, by omega, by omega⟩
+  · rintro hall j ⟨i, hi, rfl⟩
+    have := List.all_eq_true.1 htw i (List.mem_range.2 hi)
+    simp only [Bool.and_eq_true, Nat.blt_eq] at this
+    obtain ⟨⟨hy, h3⟩, hm⟩ := this
+    obtain ⟨d, hd⟩ := ownD_ne (G := c.G) h3
+    rw [match_val hw hR (by omega) hm env (hcu _ (by omega) (by omega)) hd]
+    obtain ⟨r, hr, hsub⟩ := cw_up hw h _ _ rfl hy
+    have hn := cw_node h hy
+    simp only [cwNode, Bool.and_eq_true, bne_iff_ne, ne_eq, Nat.blt_eq] at hn
+    obtain ⟨⟨⟨hys, _⟩, _⟩, h4, _⟩ := hn
+    obtain ⟨v, hv⟩ : ∃ v, c.G[W.TW.getD i 0]? = some v := ⟨_, Array.getElem?_eq_getElem hys⟩
+    have hdy : d ∈ domConds (den c.G (W.TW.getD i 0)) := by
+      rw [dom_node hw hv h4]; exact List.mem_append_right _ hd
+    exact hall d ⟨r, hr, hsub d hdy⟩
 end RealFP.Grid.WV
