@@ -133,6 +133,9 @@ Lean 4.36). The proof then additionally trusts:
   `@[iv64_by]`): the scalar `+ − × ÷ √` use error-free transformations and are
   **tested**, not proved, against the specification; vector and matrix kernels
   run the Lean specification itself ([PURE_LEAN.md](PURE_LEAN.md)).
+- **The grid checkers, when a proof uses `checkGridWT` / `checkGridXT`** (`interval_grid`, the N=6 proof):
+  `c/grid_w.c`, `c/grid_x.c`, `c/grid_tape.c`, which must return what the Lean specifications
+  `checkGridW` / `checkGridX` return (not proved; see "Grid checkers" below).
 - That the shared library Lake loads is the one built from these sources.
 
 For the tactics, native mode is an opt-in for very large certificates (for
@@ -140,6 +143,27 @@ example the four-body showcase); every tactic default is kernel-checked. For
 `Interval64.Lin`, the matrix exponential, sparse systems, the GPU variants and
 `interval_grid`, native mode is the only mode (see the table above). The core
 library's own theorems (the soundness proofs) are all kernel-checked.
+
+## Grid checkers (`RealFP.Grid`, the N=6 proof)
+
+The grid checkers are the largest piece of hand-written C that a proof can trust. `checkGridWT` and
+`checkGridXT` are `@[implemented_by]` the `@[extern "rfg_check_w"]` / `@[extern "rfg_check_x"]` checkers
+(`c/grid_w.c`, `c/grid_x.c`, `c/grid_tape.c`), run on prebuilt tape data. The theorems are about the pure Lean
+specifications `checkGridW` / `checkGridX` (`checkGridWT_eq`, `checkGridXT_eq` are `rfl`); the kernel only
+sees the `native_decide` axiom "this evaluated to `true`". So a `native_decide` proof through these
+checkers trusts the Lean compiler **and** that the C code returns what the specification returns (not proved;
+tested by comparing C and specification on smaller problems, `RealFPGridN6Tests`). The soundness theorem
+(a passing check implies the mathematical statement) is kernel-checked for the specification.
+
+* The pure backend (`IV64_BACKEND=pure`) skips this C checker rather than replacing it: grid checks are
+  unavailable there.
+* Running the specification instead is not practical. Measured in the C-kernel build: on a 300-digit prefix
+  of the N=6 wleaf certificate C took 155 ms and the specification had not finished after 9 minutes; one
+  campaign leaf took about 0.6 s in C and about 129 s in the specification. The full wleaf certificate takes
+  about 29 min in C. The specification recomputes derivative, Hessian and side-condition tapes at every leaf.
+  Numbers and details: [PURE_LEAN.md](PURE_LEAN.md), "Grid checkers: not covered by the pure backend".
+* Possible future work, not started: a Lean port of the tape-running checker for pure builds, or an
+  independent second checker of the certificates.
 
 ## The axiom audit
 
