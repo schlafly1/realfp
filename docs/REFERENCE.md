@@ -1,6 +1,6 @@
 # realfp reference
 
-Full reference for [realfp](../README.md) (core package name: `interval64`).
+Full reference for [realfp](../README.md) (core package name: `realfp_core`).
 For a short introduction and install instructions, see the [README](../README.md).
 For a hands-on guide, start with the [tutorial](TUTORIAL.md).
 
@@ -70,7 +70,7 @@ of them (`lake env` only sets `LEAN_PATH` and friends). `lake env lean` is **not
 message (`RealFP.requireNative`) that gives the command below.
 
 **Two flags are not enough.** The old advice was `--load-dynlib=…/libleaninterval64.so
---plugin=…/libinterval64_Interval64.so`. That runs the core library, but a Lean file also needs the
+--plugin=…/librealfp__core_Interval64.so`. That runs the core library, but a Lean file also needs the
 precompiled libraries of the modules it imports: the IntLP/batch/tree LP checker
 (`librealfp__mathlib_RealFPLPNative.so`), the SOS and grid checkers, `Interval64Proofs`, and Lake's own
 plugin. If one is missing, the module that lives in it is run by Lean's *interpreter* instead of as
@@ -107,7 +107,7 @@ module such as `RealFPGrid.Pilot.FourSqCover` (Mathlib only) runs under plain `l
 the plugins from inside Lean at run time is not possible (it crashes), so the flags cannot be applied
 automatically.
 
-A downstream project can `require interval64 from` a local path to this repository
+A downstream project can `require realfp_core from` a local path to this repository
 (core only), or `require realfp_mathlib from` the `RealFPMathlib/` subdirectory
 (theorems about `ℝ` and the tactics). See the [README](../README.md) for the
 lakefile snippet.
@@ -1298,7 +1298,7 @@ Proved (kernel-checked, axioms `propext`, `Classical.choice`, `Quot.sound` only)
 ## Mathlib layer (optional): theorems over `ℝ`
 
 The core stays Mathlib-free. `RealFPMathlib/` is a **separate Lake package**
-that requires the core by path (`require interval64 from ".."`) and Mathlib,
+that requires the core by path (`require realfp_core from ".."`) and Mathlib,
 and restates the core theorems over Mathlib's real numbers. Users who only
 want fast intervals never build or download Mathlib.
 

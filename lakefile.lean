@@ -51,7 +51,7 @@ def usePure : Bool :=
   | some _ => false
   | none => System.Platform.isWindows || !haveWorkingCC
 
-package «interval64» where
+package «realfp_core» where
   version := v!"0.2.0"
   description := "Binary64 interval arithmetic with hardware directed rounding (realfp core)"
   license := "Apache-2.0"

@@ -37,7 +37,7 @@ from .result import Result
 def find_sos_tool(project: Optional[Project] = None) -> List[str]:
     """Command prefix that runs the search tool: ``$REALFP_SOS`` (a program or ``.py`` file),
     ``realfp-sos`` on ``PATH``, or ``sos/realfp_sos.py`` of a realfp checkout (looked for around the
-    project, in ``.lake/packages/interval64`` and under ``$REALFP_REPO``).  The Python used is
+    project, in ``.lake/packages/realfp_core`` (or ``interval64``, the core name before the rename) and under ``$REALFP_REPO``).  The Python used is
     ``$REALFP_SOS_PYTHON`` or the current interpreter."""
     py = os.environ.get("REALFP_SOS_PYTHON") or sys.executable
     cands: List[Path] = []
@@ -52,7 +52,8 @@ def find_sos_tool(project: Optional[Project] = None) -> List[str]:
     if os.environ.get("REALFP_REPO"):
         roots.append(Path(os.environ["REALFP_REPO"]))
     if project is not None:
-        roots += [project.path, project.path.parent, project.path / ".lake" / "packages" / "interval64",
+        roots += [project.path, project.path.parent, project.path / ".lake" / "packages" / "realfp_core",
+                  project.path / ".lake" / "packages" / "interval64",
                   project.path / ".lake" / "packages" / "realfp"]
     for r in roots:
         p = r / "sos" / "realfp_sos.py"

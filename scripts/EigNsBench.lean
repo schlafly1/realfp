@@ -2,7 +2,7 @@
 Benchmark: verified eigenvalue enclosures for general real matrices (`Interval64.Lin.nsCheck`) vs
 naive Gershgorin disks of `A` itself. Run (after `lake build Interval64:shared`):
   lake env lean --load-dynlib=.lake/build/lib/libleaninterval64.so \
-    --plugin=.lake/build/lib/libinterval64_Interval64.so --run scripts/EigNsBench.lean
+    --plugin=.lake/build/lib/librealfp__core_Interval64.so --run scripts/EigNsBench.lean
 -/
 import Interval64
 open Interval64 Interval64.Lin

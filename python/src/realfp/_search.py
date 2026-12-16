@@ -61,7 +61,8 @@ def find_script(kind: str, project: Optional[Project] = None) -> Optional[Path]:
     if os.environ.get("REALFP_REPO"):
         roots.append(Path(os.environ["REALFP_REPO"]))
     if project is not None:
-        roots += [project.path, project.path.parent, project.path / ".lake" / "packages" / "interval64",
+        roots += [project.path, project.path.parent, project.path / ".lake" / "packages" / "realfp_core",
+                  project.path / ".lake" / "packages" / "interval64",
                   project.path / ".lake" / "packages" / "realfp"]
     roots.append(Path(__file__).resolve().parents[3])        # python/src/realfp -> the checkout
     for r in roots:

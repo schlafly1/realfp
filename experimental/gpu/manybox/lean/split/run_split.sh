@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")/.." && pwd); name=$1; P=${2:-1}; T=${3:-8}
 cd "$here/../../../../RealFPMathlib"
 LP=$(lake env printenv LEAN_PATH)
 lib="$(pwd)/../.lake/build/lib"; fastlib="$here/fast/.lake/build/lib/lean"
-LOAD="--load-dynlib=$lib/libleaninterval64.so --plugin=$lib/libinterval64_Interval64.so --plugin=$fastlib/manyboxfast_ManyBoxFast.so"
+LOAD="--load-dynlib=$lib/libleaninterval64.so --plugin=$lib/librealfp__core_Interval64.so --plugin=$fastlib/manyboxfast_ManyBoxFast.so"
 LOAD="$LOAD --load-dynlib=$here/fast/.lake/build/lib/libmbtape.so --plugin=$fastlib/manyboxfast_ManyBoxTape.so"
 out="$here/../build/olean"; mkdir -p "$out/split/$name"
 export LEAN_PATH="$LP:$fastlib:$out" MB_THREADS=$T LOAD here out name

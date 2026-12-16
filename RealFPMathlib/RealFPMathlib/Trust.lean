@@ -97,7 +97,7 @@ flags of the old advice. No warning where this cannot be told (not Linux) or in 
 build (no compiled code at all). -/
 def warnIfInterpreted (stem what : String) : CoreM Unit := do
   if (← interpretedWarned.get).contains stem then return
-  let some core ← Interval64.NativeLoad.libLoaded? "interval64_Interval64" | return
+  let some core ← Interval64.NativeLoad.libLoaded? "realfp__core_Interval64" | return
   let some here ← Interval64.NativeLoad.libLoaded? stem | return
   if core && !here then
     interpretedWarned.modify (·.push stem)

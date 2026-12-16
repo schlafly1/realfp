@@ -37,7 +37,7 @@ def libDirs : IO (Array System.FilePath) := do
   return out
 
 /-- Best-effort flags without Lake: the realfp libraries found next to the `LEAN_PATH` entries
-(`libinterval64_*` as `--plugin`, the other `lib*` files as `--load-dynlib`; test libraries skipped).
+(`librealfp__core_*` as `--plugin`, the other `lib*` files as `--load-dynlib`; test libraries skipped).
 `none` if there are none. `lake exe realfp-lean-args File.lean` is exact; this is the fallback when
 Lake cannot be run. -/
 def loadFlags : IO (Option String) := do
@@ -50,7 +50,12 @@ def loadFlags : IO (Option String) := do
       let n := e.fileName
       if e.path.extension != some ext || !(n.startsWith "lib" || System.Platform.isWindows) then continue
       if (n.splitOn "Test").length > 1 || (n.splitOn "CSpec").length > 1 then continue
-      if n.startsWith "libinterval64_" then plug := plug.push e.path.toString
+      -- module plugins of the core package `realfp_core` (Lake writes `_` in a package name as `__`)
+      if n.startsWith "librealfp__core_" || (System.Platform.isWindows && n.startsWith "realfp__core_") then
+        plug := plug.push e.path.toString
+      -- leftovers of the old package name `interval64` (before the rename) are not loaded
+      else if n.startsWith "libinterval64_" || (System.Platform.isWindows && n.startsWith "interval64_") then
+        continue
       else dyn := dyn.push e.path.toString
   if dyn.isEmpty && plug.isEmpty then return none
   -- the C kernels first (the other libraries link against them)

@@ -3,7 +3,7 @@ Benchmark: verified eigenvalue enclosures (`Interval64.Lin.eigCheck`) vs naive
 Gershgorin disks of A itself (`naiveGersh`).
 Run (after `lake build Interval64:shared`):
   lake env lean --load-dynlib=.lake/build/lib/libleaninterval64.so \
-    --plugin=.lake/build/lib/libinterval64_Interval64.so scripts/EigBench.lean
+    --plugin=.lake/build/lib/librealfp__core_Interval64.so scripts/EigBench.lean
 -/
 import Interval64
 open Interval64 Interval64.Lin

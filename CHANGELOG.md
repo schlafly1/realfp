@@ -6,6 +6,33 @@ between minor versions.
 
 ## Unreleased
 
+- **Breaking: core package renamed** from `interval64` to `realfp_core` (branch `wip-realfp-core`;
+  not released). The Lean module and type names (`Interval64`, `Interval128`, `Interval64Proofs`),
+  the imports (`import Interval64`), the C files (`c/interval64.c`, `c/interval64.h`), the C kernel
+  library `libleaninterval64.so` / `.a` and the executable names (`interval64_tests`,
+  `interval64_puretest`, ...) are unchanged. What changes:
+  - `lakefile.lean`: `package «interval64»` is now `package «realfp_core»`. A project that requires
+    the core directly replaces `require interval64 ...` by `require realfp_core ...` (same path, git
+    URL or revision). Projects that only `require realfp_mathlib` (the usual case) need no lakefile
+    change.
+  - Lake manifest: in `lake-manifest.json`, the entry of the core package changes from
+    `"name": "interval64"` to `"name": "realfp_core"`. Run `lake update realfp_mathlib` (or
+    `lake update realfp_core` if the core is required directly) to regenerate it, or edit that one
+    line. If the core is fetched from git as its own package, its checkout directory
+    `.lake/packages/interval64` becomes `.lake/packages/realfp_core`.
+  - Shared libraries of the core modules: Lake puts the package name in their file names, with `_`
+    written as `__`. `libinterval64_Interval64.so`, `libinterval64_Interval128.so` and
+    `libinterval64_Interval64Proofs.so` (the `--plugin` libraries) become
+    `librealfp__core_Interval64.so`, `librealfp__core_Interval128.so` and
+    `librealfp__core_Interval64Proofs.so`; the per-module libraries `.lake/build/lib/lean/interval64_*.so`
+    become `realfp__core_*.so`. `--load-dynlib` names are unchanged (`libleaninterval64.so`).
+    Scripts that hard-code the plugin names must use the new names; `lake exe realfp-lean-args`
+    prints the right flags. Remove the old build directory (`lake clean`, or delete `.lake/build`)
+    so that stale `libinterval64_*` files do not stay next to the new ones.
+  - The Python package `realfp` accepts both names: it finds a project that requires `realfp_core`
+    or the old `interval64`, and looks for realfp tools in `.lake/packages/realfp_core` and
+    `.lake/packages/interval64`.
+
 - **Pure-Lean W grid checker and proved tape validator** (merged from `wip-purecheck` and
   `wip-purecheck-docs`; [docs/PURE_LEAN.md](docs/PURE_LEAN.md), "Tape validator"). `checkGridWPureF`
   (`RealFPGridX/WPureProof.lean`) checks W-format (extended format 5) grid certificates in pure Lean on the

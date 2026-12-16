@@ -40,7 +40,7 @@ Replace the `require` line by `require realfp_mathlib from "/path/to/realfp/Real
 wants Mathlib in `.lake/packages`: either run `lake update` (a full download and build), or reuse the
 clone's: `mkdir -p .lake/packages && ln -s /path/to/realfp/RealFPMathlib/.lake/packages/* .lake/packages/` and copy
 the clone's `lake-manifest.json` entries (the manifest must list the same packages with `"type": "path"`
-for realfp_mathlib / interval64 and the same revisions for the others).
+for realfp_mathlib / realfp_core and the same revisions for the others).
 
 ## Measured
 

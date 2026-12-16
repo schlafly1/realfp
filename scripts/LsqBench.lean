@@ -3,8 +3,8 @@ Benchmark: verified least squares (`lsqSolve`, Rump's augmented system + `linChe
 naive interval normal equations (`gramI` of `[A | b]`, then interval Gaussian elimination).
 Run (after `lake build Interval64:shared Interval128:shared`):
   lake env lean --load-dynlib=.lake/build/lib/libleaninterval64.so \
-    --plugin=.lake/build/lib/libinterval64_Interval64.so \
-    --plugin=.lake/build/lib/libinterval64_Interval128.so --run scripts/LsqBench.lean
+    --plugin=.lake/build/lib/librealfp__core_Interval64.so \
+    --plugin=.lake/build/lib/librealfp__core_Interval128.so --run scripts/LsqBench.lean
 -/
 import Interval64
 import Interval64.LinLsq128

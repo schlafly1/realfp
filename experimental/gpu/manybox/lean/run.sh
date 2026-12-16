@@ -7,7 +7,7 @@ cd "$here/../../../../RealFPMathlib"
 LP=$(lake env printenv LEAN_PATH)
 # load realfp's compiled code (C kernels + precompiled core modules), as `lake lean` does
 lib="$(pwd)/../.lake/build/lib"
-LOAD="--load-dynlib=$lib/libleaninterval64.so --plugin=$lib/libinterval64_Interval64.so"
+LOAD="--load-dynlib=$lib/libleaninterval64.so --plugin=$lib/librealfp__core_Interval64.so"
 # the precompiled checker (fast/, `lake build +ManyBoxFast:dynlib` there)
 fastlib="$here/fast/.lake/build/lib/lean"
 if [ -f "$fastlib/manyboxfast_ManyBoxFast.so" ] && [ -z "${MB_NO_FAST:-}" ]; then

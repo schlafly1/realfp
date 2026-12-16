@@ -33,7 +33,7 @@ realfp is two Lake packages in one repository:
 
 | package | directory | depends on | import |
 |---|---|---|---|
-| `interval64` (core) | repo root | nothing (no Mathlib) | `import Interval64`, `import Interval128` |
+| `realfp_core` (core) | repo root | nothing (no Mathlib) | `import Interval64`, `import Interval128` |
 | `realfp_mathlib` | `RealFPMathlib/` | core + Mathlib | `import RealFPMathlib` (theorems and tactics) |
 
 If you only want fast, rigorous interval computation (no proofs about `ℝ`), use the core.
@@ -95,7 +95,7 @@ exact command (the file name and the flags are filled in from `lake setup-file`)
 realfp: the compiled realfp code (C kernels) is not loaded in this Lean process, so the
 certificate search cannot run (…). Run Lean through Lake: the editor, `lake build`, or
 `lake lean File.lean` (not `lake env lean`). With plain `lean`, run it inside `lake env` as:
-lean --load-dynlib=…/libleaninterval64.so … --plugin=…/libinterval64_Interval64.so … File.lean
+lean --load-dynlib=…/libleaninterval64.so … --plugin=…/librealfp__core_Interval64.so … File.lean
 (these are exactly the flags of `lake lean`; `lake exe realfp-lean-args File.lean` prints them).
 ```
 

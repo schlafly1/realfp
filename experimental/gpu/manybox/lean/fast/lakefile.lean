@@ -13,7 +13,7 @@ package «manyboxfast» where
   precompileModules := true
   moreLinkArgs := #["-lm"]
 
-require interval64 from "../../../../.."
+require realfp_core from "../../../../.."
 
 /-- The C batch checker. No backend flags: it calls realfp's `iv64_dir_*` kernels (from
     `libleaninterval64`), so it uses whatever backend the core was built with. -/

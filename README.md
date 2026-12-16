@@ -19,15 +19,18 @@ Typical uses are inequalities over a box, existence or uniqueness of roots,
 integral bounds, positive definiteness, and minima or maxima. When binary64's
 16 digits are not enough, `(precision := 128)` switches the tactics to 128-bit
 dyadic arithmetic (about 38 digits, still kernel-checked). The core library
-(`interval64`) has no Mathlib dependency. The Mathlib layer (`realfp_mathlib`)
+(`realfp_core`) has no Mathlib dependency. The Mathlib layer (`realfp_mathlib`)
 supplies theorems about `ℝ` and the tactics.
 
 **Names.** The project, the GitHub repository and the PyPI package are `realfp`.
-The Lake packages keep their original names: `interval64` for the core (this
-directory; modules `Interval64.*`, `Interval128.*`) and `realfp_mathlib` for the
-Mathlib layer (`RealFPMathlib/`; modules `RealFPMathlib.*`). Downstream projects
-normally `require realfp_mathlib`. Renaming the core package would break
-existing `require interval64` lines and lake manifests, so it has not been done.
+The Lake packages are `realfp_core` for the core (this directory; modules
+`Interval64.*`, `Interval128.*`) and `realfp_mathlib` for the Mathlib layer
+(`RealFPMathlib/`; modules `RealFPMathlib.*`). Downstream projects normally
+`require realfp_mathlib`. The core package was originally called `interval64`;
+it is now `realfp_core`, so a project that requires the core directly writes
+`require realfp_core` (breaking change; see the migration note under
+"Unreleased" in the [CHANGELOG](CHANGELOG.md)). The Lean module and type names
+(`Interval64`, `Interval128`) and the C file names are unchanged.
 
 **What is in v0.2.0** ([CHANGELOG](CHANGELOG.md)):
 

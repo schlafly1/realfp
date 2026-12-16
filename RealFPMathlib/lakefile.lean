@@ -24,7 +24,7 @@ package «realfp_mathlib» where
   -- "imports Mathlib, which is designed for the module system" warning.
   allowNonModules := true
 
-require interval64 from ".."
+require realfp_core from ".."
 
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4" @ "v4.36.0"

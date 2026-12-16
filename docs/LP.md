@@ -607,7 +607,7 @@ LPs 0 … i-1 pass", or the size mismatch between LPs and `y` lines. `#eval infB
 **Running batch files.** Use `lake lean File.lean` (or the editor, or `lake build`). Plain `lean` and
 `lake env lean` load none of the compiled libraries unless you give them every flag that `lake lean`
 uses (four `--load-dynlib`, three `--plugin`). Two flags (`libleaninterval64.so` and
-`libinterval64_Interval64.so`) are not enough: the certificate checkers of the LP layer (the
+`librealfp__core_Interval64.so`) are not enough: the certificate checkers of the LP layer (the
 `RealFPLPNative` library) then run in Lean's interpreter, 3–4 times slower with about twice the
 heartbeats, and a big batch dies with "(deterministic) timeout at `whnf`". The tactics now say so
 ("runs interpreted: …"), and with no library at all they stop with an error that lists the flags.

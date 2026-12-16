@@ -3,7 +3,7 @@
  "packages":
  [{"type": "path",
    "scope": "",
-   "name": "interval64",
+   "name": "realfp_core",
    "manifestFile": "lake-manifest.json",
    "inherited": false,
    "dir": "..",

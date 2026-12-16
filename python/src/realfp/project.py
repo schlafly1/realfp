@@ -20,7 +20,7 @@ from .result import Result, judge, parse_json_output, parse_output, untrusted_so
 PathLike = Union[str, "os.PathLike[str]"]
 
 _LAKEFILES = ("lakefile.lean", "lakefile.toml")
-_REALFP_PKGS = ("realfp_mathlib", "interval64")
+_REALFP_PKGS = ("realfp_mathlib", "realfp_core", "interval64")  # `interval64`: core name before the rename
 
 
 class RealfpError(RuntimeError):
@@ -80,7 +80,7 @@ def _depends_on_realfp(d: Path) -> Optional[str]:
     text = "\n".join(_read(d / f) for f in _LAKEFILES) + "\n" + _read(d / "lake-manifest.json")
     if "realfp_mathlib" in text:
         return "mathlib"
-    if "interval64" in text:
+    if "realfp_core" in text or "interval64" in text:   # `interval64`: core name before the rename
         return "core"
     return None
 

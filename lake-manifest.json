@@ -1,6 +1,6 @@
 {"version": "1.3.0",
  "packagesDir": ".lake/packages",
  "packages": [],
- "name": "interval64",
+ "name": "realfp_core",
  "lakeDir": ".lake",
  "fixedToolchain": false}

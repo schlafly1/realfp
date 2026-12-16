@@ -2,7 +2,7 @@
 Benchmark: verified linear systems (`Interval64.Lin`) vs naive interval Gaussian elimination.
 Run (after `lake build Interval64:shared`):
   lake env lean --load-dynlib=.lake/build/lib/libleaninterval64.so \
-    --plugin=.lake/build/lib/libinterval64_Interval64.so scripts/LinBench.lean
+    --plugin=.lake/build/lib/librealfp__core_Interval64.so scripts/LinBench.lean
 -/
 import Interval64
 open Interval64 Interval64.Lin

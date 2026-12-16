@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 core="$(pwd)/../../../../../.lake/build/lib"
 fast="$(pwd)/.lake/build/lib"
 so() { ls "$1"/$2 2>/dev/null | head -1; }   # Lake names the module libraries differently by version
-LOAD="--load-dynlib=$core/libleaninterval64.so --plugin=$(so "$core" "*interval64_Interval64.so")"
+LOAD="--load-dynlib=$core/libleaninterval64.so --plugin=$(so "$core" "librealfp__core_Interval64.so")"
 LOAD="$LOAD --plugin=$(so "$fast" "lean/manyboxfast_ManyBoxFast.so" || true)"
 LOAD="$LOAD --load-dynlib=$fast/libmbtape.so"
 LOAD="$LOAD --plugin=$(so "$fast" "lean/manyboxfast_ManyBoxTape.so" || true)"

@@ -4,7 +4,7 @@ Benchmark: verified singular-value bounds (`svBounds`, `svMinGt`, `svMaxLt`,
 `cond₂ ≤ hi / lo`. Reference values (`svApprox`) are the untrusted Jacobi singular values.
 Run (after `lake build Interval64:shared`):
   lake env lean --load-dynlib=.lake/build/lib/libleaninterval64.so \
-    --plugin=.lake/build/lib/libinterval64_Interval64.so scripts/SVBench.lean
+    --plugin=.lake/build/lib/librealfp__core_Interval64.so scripts/SVBench.lean
 -/
 import Interval64
 open Interval64 Interval64.Lin Interval64.Mat

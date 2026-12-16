@@ -4,7 +4,7 @@ tight two-sided bounds (`eigBnds`), separation (`eigSeparated`), eigenvector bou
 (`mkEigVec` / `eigVecCertOK`) against the Gershgorin enclosures of `eigCheck` (`eigI`).
 Run (after `lake build Interval64:shared`):
   lake env lean --load-dynlib=.lake/build/lib/libleaninterval64.so \
-    --plugin=.lake/build/lib/libinterval64_Interval64.so scripts/CountBench.lean
+    --plugin=.lake/build/lib/librealfp__core_Interval64.so scripts/CountBench.lean
 -/
 import Interval64
 open Interval64 Interval64.Lin Interval64.Mat
