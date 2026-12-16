@@ -277,11 +277,11 @@ witness has five parts:
   * `conds_eq` then proves `condsOKR` equals `(domConds …).all condF`. This holds even though the builder
     deduplicates and reorders, because `all` only needs the same set of tests.
 
-**Tests and timings.** Run with `IV64_BACKEND` unset (C kernels), on the x86-64 test machine.
+**Tests and timings.** Run with `IV64_BACKEND` unset (C kernels), on the bot's Linux box.
 
 * **W test problems.** RealFPGridN6Tests/WTapeValid.lean (`native_decide`, part of the build):
   * `builderValid D (genWits D)` is `true` for all 8 problems (DW, DW0, DWA, DC, DW2, DWW, DX, DP).
-  * Corrupted tapes are rejected: 69 variants (opcode of the value register, a constant's low bit, the value output, a
+  * Corrupted tapes are rejected: 69 variants on DW, DC, DW2, DX and DP (opcode of the value register, a constant's low bit, the value output, a
     condition's kind or register, `ne`), each with the original witness and with a fresh witness for the corrupted tape.
   * The end-to-end `pw2_holds` (WPureValidE2E.lean) checks.
   * Each takes milliseconds.
