@@ -41,7 +41,7 @@ The generators read the campaign data produced by the N=6 campaign (math's `prod
    plus the 187 bulk shards' `manifest.json` files and their chunk files named by the manifests, and the near-root chunks under `nearroots/`.
    (`nearroots/fine/manifest.txt` is the config's `override`, relative to the `nearroots` chain directory.)
 
-The public location of this data (and of the 78 MB wleaf certificate for lean-n6) is still to be announced; until then the generator inputs come from the campaign's author. Once published, the sha256 values above are what to check.
+Location of this data: sphere-packing (github.com/schlafly1/sphere-packing), directory `n6/`, on the branches that carry it (wip-n6-writeup, wip-replication; not on wip-lean-n6 itself). The 78 MB wleaf certificate for lean-n6 is committed there compressed as `n6/local/data/local25w.hex.xz` (sha256 87ce58e6…be9d; decompressed 1bd88fa2…e88c), and the table inputs as xz streams in `n6/global/data/`. The global campaign data (2.9 GB, 57,778 files) are not stored; `n6/scripts/regenerate_campaign.sh` rebuilds them byte for byte, and `n6/checksums/campaign_inputs.sha256` lists every file. The sha256 values above are what to check.
 
 ## Commands
 
