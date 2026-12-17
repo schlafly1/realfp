@@ -175,13 +175,7 @@ A GitHub Actions workflow for this is drafted in
 `scripts/ci-drafts/wheels.yml` (not active; copying it to `.github/workflows/`
 needs a token with the `workflow` scope).
 
-Not yet verified (needs a Windows / macOS machine or CI): MSVC acceptance of the
-hex-float constants in the vendored `iv64_rnerr.h` (`0x1p600`, ...; MSVC supports
-them in recent versions — if not, build with `clang-cl`), that MSVC's `fma` is
-correctly rounded on the target CPU (UCRT documents it; it is the error term of
-the RN + error kernels), and the fesetround slow path under `/fp:precise` +
-`fenv_access(on)`.  `test_interval64.py` covers all of these (golden file, C vs
-exact Python, tiny mul/div), so a passing wheel test on Windows answers them.
+Windows (verified 2026-12-17 on cyber1, Windows AMD64, Python 3.13.5, MSVC 14.52 from Visual Studio 18 Insiders, `/O2 /fp:precise`): `REALFP_REQUIRE_EXT=1 pip install --no-build-isolation -e python` built `realfp._iv64.cp313-win_amd64.pyd` with no compiler warnings, `realfp.backend()` returned `rn+err`, and `pytest python/tests/test_interval64.py` gave 102 passed, 47 skipped (the ctypes-backend cases, which the test fixture skips on Windows because it builds the ctypes library with `cc`/`gcc`/`clang`).  The MSVC hex-float, `fma` and `/fp:precise` questions are therefore answered for this compiler.  macOS is still unverified.  Three CLI tests (`test_lp_sdp.py`, `test_block_sdp.py`) failed on Windows only because `subprocess.run(text=True)` decoded the CLI's UTF-8 Lean output (`\u2200`, `\u2192`) with the cp1252 locale; they now pass `encoding="utf-8"` and `PYTHONIOENCODING=utf-8`.  With that fix the full `pytest python/tests` gave 265 passed, 118 skipped on Windows (skips: Lean/Mathlib, scipy/cvxpy and the ctypes backend).
 
 ## Tests
 
