@@ -74,3 +74,18 @@ Not deleted: `main`, `release-0.2.0`, all tags, `wip-purecheck` (kept by request
 | branch | tip sha | tip date | tip subject |
 |---|---|---|---|
 | wip-purecheck-docs | fc39c104ce569a7e99aa8e14d4deca72a1583b5f | 2026-12-15 | docs: grid checkers are C (rfg_check_w/x) and not covered by the pure backend; measured cost of the pure specification; possible future work |
+
+## 2026-12-17
+
+On 2026-12-17, after merging `wip-python-iv64` into main (main 5caf049) and the docs/repo cleanup (main c560746), the remote `wip-*` branches below
+were deleted from github.com/schlafly1/realfp. Each tip was an ancestor of main at that time
+(`git merge-base --is-ancestor <sha> origin/main`), so every commit is still reachable from main and no work was lost.
+Approved by Roger Schlafly on 2026-12-17. Not deleted: `main`, `release-0.2.0`, all tags, and the branches not fully merged
+(`wip-pilot`, `wip-splitexp`).
+
+| branch | tip sha | tip date | tip subject |
+|---|---|---|---|
+| wip-purecheck | c01d3b4782b3f1ae920ec06426726f131766139f | 2026-12-15 | docs/n6-rebuild.md: where the N=6 campaign data and the wleaf certificate are (s |
+| wip-purecheck-vx | e1cf52ce76a5e366e4994d2165572a87f531bccb | 2026-12-16 | Phase 3c (realfp): opt-in pure assemblies TabCertPure / FineCertPure / NDFullPur |
+| wip-python-iv64 | e340963156317f09214a48e501e5e045d0ce91ef | 2026-12-17 | docs/PYTHON_INTERVAL64.md: ARM64 (gx10, proart WSL) results; aliasing, unchecked |
+| wip-realfp-core | ed45ddf0ec634c3cfe30917db598f1bb0faad93c | 2026-12-15 | Rename the core Lake package from interval64 to realfp_core (breaking; wip branc |
