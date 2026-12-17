@@ -254,8 +254,11 @@ def test_sdp_tool_without_cvxpy_is_friendly(monkeypatch):
 
 # ---------------------------------------------------------------------------------------- CLI
 def run_cli(*args):
-    env = dict(os.environ, PYTHONPATH=str(REPO / "python" / "src"))
-    return subprocess.run([sys.executable, "-m", "realfp", *args], capture_output=True, text=True, env=env)
+    # The CLI writes UTF-8 (Lean source has \u2200, \u2192, ...); decode it as UTF-8 rather than the
+    # locale encoding (cp1252 on Windows, where text=True otherwise fails to decode).
+    env = dict(os.environ, PYTHONPATH=str(REPO / "python" / "src"), PYTHONIOENCODING="utf-8")
+    return subprocess.run([sys.executable, "-m", "realfp", *args], capture_output=True, text=True,
+                          encoding="utf-8", env=env)
 
 
 def test_cli_lp_and_check(tmp_path):
