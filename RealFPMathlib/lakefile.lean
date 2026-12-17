@@ -323,3 +323,18 @@ lean_lib RealFPGridN6NDGenPure where
 /-- The full campaign theorem (imports all generated modules of grid/n6/gen_ndfull.py) and its axiom audit. -/
 lean_lib RealFPGridN6NDFull where
   roots := #[`RealFPGridN6NDFull, `RealFPGridN6NDFullAudit]
+
+/-! Phase 3c (wip-purecheck-vx): the opt-in pure assemblies over the `--pure` generated modules (pure-Lean checker,
+choices (2) and (3); docs/PHASE3_XPURE.md). Not default targets; no C-checker file imports them. -/
+
+/-- The pair table certified by the pure table check (`RealFP.N6.TabCertD2Pure`). -/
+lean_lib RealFPGridN6TabCertPure where
+  roots := #[`RealFPGridN6TabCertPure]
+
+/-- The refined pair table certified by the pure check (`RealFP.N6.FineCertD2Pure`). -/
+lean_lib RealFPGridN6FineCertPure where
+  roots := #[`RealFPGridN6FineCertPure]
+
+/-- The N=6 campaign on box0 by the pure-Lean checker (`RealFP.N6.NDFullPure.n6_campaign_box0_pure`). -/
+lean_lib RealFPGridN6NDFullPure where
+  roots := #[`RealFPGridN6NDFullPure]
