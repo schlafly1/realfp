@@ -30,14 +30,14 @@ by Lean itself (`python/tests/data/iv64_lean_golden.txt.gz`, generator
 |---|---|---|
 | `I(x)`, `I.exact(x)`, `I.from_rat(n, d)` | `point` (float) / `ofRat` | float exact; int, Fraction, Decimal, `"0.1"`, `"1/3"` rounded outward; `ofRat 0 = [+0, +0]` |
 | `I(lo, hi)` | `ofRatInterval` | lo rounded down, hi up; `ValueError` if lo > hi |
-| `I.from_bits(l, h)`, `x.to_bits()`, `x.bits`, `x.lo_bits` | `Float.ofBits` | exact bit patterns, kept as given |
+| `I.from_bits(l, h)`, `x.to_bits()`, `x.bits`, `x.lo_bits` | `Float.ofBits` | exact bit patterns, kept as given; `from_bits` does **not** check lo ≤ hi |
 | `+ - *` | `add sub mul` | `0·∞` corners skipped; all skipped → whole |
 | `/`, `x.div(y)` | — | **tight** division (below) |
 | `x.div_whole(y)` | `div` | whole whenever 0 ∈ y |
 | `x.sqrt()` | `sqrt` | invalid if hi < 0; lo < 0 clipped to +0; `sqrt(-0) = -0` |
 | `x.sqr()`, `x ** n`, `x.pown(n)` | `square`, `pown` | dependency-aware; n ≥ 0 |
 | `-x`, `abs(x)`, `x.abs()` | `neg`, `abs` | exact |
-| `x.hull(y)`, `x.intersect(y)` | `hull`, `intersect` | empty intersection → invalid (never raises) |
+| `x.hull(y)`, `x.intersect(y)` | `hull`, `intersect` | empty intersection → invalid (never raises); `hull` ignores an invalid operand (returns the other one, or invalid if both are invalid) |
 | `x.width() mid() mag() mig()` | same names | floats |
 | `x.contains(v)`, `v in x`, `x.subset(y)`, `x.overlaps(y)` | `contains`, `subset` | exact comparison for int / Fraction / Decimal / str |
 | `is_invalid is_valid is_empty is_finite is_whole contains_zero` | `isInvalid`, ... | properties |
@@ -112,7 +112,13 @@ realfp.batch_add(a_lo, a_hi, b_lo, b_hi, out_lo=a_lo, out_hi=a_hi)   # in place
 `memoryview(...).cast('d')` (wrap `bytes` that way).  The C code never imports
 numpy.  A length-1 input broadcasts.  Without `out_lo` / `out_hi` the result is a
 pair of new numpy arrays when an input is a numpy array (same shape), otherwise
-`array.array('d')`.  Outputs may alias inputs.  Results are bit-identical to the
+`array.array('d')`.  Outputs may alias inputs, but only **exact** aliasing is safe: `out_lo` may be
+identical to `a_lo` or `b_lo`, and `out_hi` identical to `a_hi` or `b_hi`, with
+`out_lo` and `out_hi` disjoint (the loop reads element i of every input before it
+writes element i of the outputs).  Shifted or partial overlaps (for example
+`out_lo` a slice of `a_lo` offset by one element) or `out_lo` overlapping
+`out_hi` give undefined / wrong results.  The `batch_*` functions, like
+`Interval64.from_bits`, do not validate `lo <= hi` on their inputs.  Results are bit-identical to the
 scalar operations; the GIL is released for n ≥ 256.  Wrong item type, wrong length
 or non-contiguous input raise `TypeError` / `ValueError`.
 
@@ -176,6 +182,17 @@ A GitHub Actions workflow for this is drafted in
 needs a token with the `workflow` scope).
 
 Windows (verified 2026-12-17 on cyber1, Windows AMD64, Python 3.13.5, MSVC 14.52 from Visual Studio 18 Insiders, `/O2 /fp:precise`): `REALFP_REQUIRE_EXT=1 pip install --no-build-isolation -e python` built `realfp._iv64.cp313-win_amd64.pyd` with no compiler warnings, `realfp.backend()` returned `rn+err`, and `pytest python/tests/test_interval64.py` gave 102 passed, 47 skipped (the ctypes-backend cases, which the test fixture skips on Windows because it builds the ctypes library with `cc`/`gcc`/`clang`).  The MSVC hex-float, `fma` and `/fp:precise` questions are therefore answered for this compiler.  macOS is still unverified.  Three CLI tests (`test_lp_sdp.py`, `test_block_sdp.py`) failed on Windows only because `subprocess.run(text=True)` decoded the CLI's UTF-8 Lean output (`\u2200`, `\u2192`) with the cp1252 locale; they now pass `encoding="utf-8"` and `PYTHONIOENCODING=utf-8`.  With that fix the full `pytest python/tests` gave 265 passed, 118 skipped on Windows (skips: Lean/Mathlib, scipy/cvxpy and the ctypes backend).
+
+ARM64 (2026-12-17, branch `wip-python-iv64` at `62703a0`).  `kepler` (Windows 11 ARM64 and its WSL) was offline on Tailscale (last seen about 13 h earlier; SSH timed out), so Linux ARM64 was tested on `gx10` and on WSL on `proart` instead:
+
+| Host | Platform | Python / compiler | `realfp.backend()` | `test_interval64.py` | `pytest python/tests` (without `test_lean.py`, `REALFP_LAKE=/bin/false`) | C self-test / soft oracle |
+|---|---|---|---|---|---|---|
+| gx10 | Ubuntu 24.04.5, aarch64 | Python 3.12.3, gcc 13.3.0 | `rn+err` (`_iv64.cpython-312-aarch64-linux-gnu.so`) | 149 passed | 312 passed, 33 skipped | PASS, 0 mismatches / PASS, 200000 pairs, 0 mismatches |
+| proart (WSL) | Ubuntu 26.04.1, aarch64 | Python 3.14.4, gcc 15.2.0 | `rn+err` (`_iv64.cpython-314-aarch64-linux-gnu.so`) | 149 passed | 312 passed, 33 skipped | PASS, 0 mismatches / PASS, 200000 pairs, 0 mismatches |
+
+On both, `REALFP_REQUIRE_EXT=1` built the C extension (neither machine has the `python3-dev` headers installed system-wide and sudo needs a password, so the matching `python3.*-dev` .deb packages were downloaded with `apt-get download` and unpacked under the test directory, with `CPATH` pointing at them).  `test_interval64.py` ran the C, ctypes and pure-Python backends, including all 22,934 Lean golden cases.  `REALFP_LAKE=/bin/false` keeps `find_lake()` from falling back to `~/.elan/bin/lake`, which on gx10 would make elan try to download the Lean v4.36.0 toolchain.  The C self-test (`tests/selftest_main.c`) and `tests/test_soft_oracle.c 200000` were built with `cc -O2 -ffp-contract=off -frounding-math -fno-math-errno`.
+
+Windows ARM64 is still unverified: `kepler` was offline, and `proart` (Windows 11 ARM64, native ARM64 Python 3.12.10, 3.14 and 3.15) has no native Windows C compiler (no Visual Studio / Build Tools, no `cl.exe` or `clang-cl`, no Windows SDK libraries found).  No compiler was installed.
 
 ## Tests
 
