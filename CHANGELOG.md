@@ -6,6 +6,13 @@ between minor versions.
 
 ## Unreleased
 
+### Added
+- Opt-in pure-Lean format-4 / 4c checker `checkGridVPureF` (RealFPGridX/VPure.lean) with the proved tape
+  validator (`validV`, through `WV.tapeValid`) and soundness theorems `proveVPure`, `campaign_soundRP`, `rowsOK_of_checkP`,
+  `refRecsOK_of_checkP` (RealFPGridXSound/VPure.lean); pure variants `checkTabRowsP` / `checkRefRecsP`. Smoke tests
+  RealFPGridN6Tests/VPure.lean (both interval backends) and VPureVsC.lean. Existing C checkers and certificate
+  formats unchanged. See docs/PURE_LEAN.md and docs/PHASE3_XPURE.md.
+
 - **Breaking: core package renamed** from `interval64` to `realfp_core` (branch `wip-realfp-core`;
   not released). The Lean module and type names (`Interval64`, `Interval128`, `Interval64Proofs`),
   the imports (`import Interval64`), the C files (`c/interval64.c`, `c/interval64.h`), the C kernel
