@@ -102,3 +102,15 @@ checks of the generators stay as they are.
 
 Not in Phase 3: merging to main, version bumps or tags, changing N6/Statement.lean or C-checker theorems,
 deleting the superseded `checkGridWPure_eq` sorry, proving the tape builders (the validator stays the trust boundary).
+
+## Status (2026-12-16)
+
+* **3a done** (branch `wip-purecheck-vx`): `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`,
+  `RealFPGridND/CheckPure.lean`, `RealFPGridNDSound/NDPure.lean`, tests `RealFPGridN6Tests/XPure*.lean`. Design as
+  planned, with one change: `XPData` carries the validator verdict (`ok = WV.builderValid D ws`), so the drivers keep
+  the C signature shape (`D`, `hT`, `hR`) and no per-theorem validator hypothesis is needed. Both backends verified.
+* **3b done**: `--pure` (and `--backend-guard`) in gen_tabcert.py / tab.py, gen_finecert.py, gen_nd.py (config key
+  `ndq`) / n6_nd_config.py (`make_config(pure=True)`) / gen_ndfull.py. Default output byte-identical.
+* **3c** (lean-n6 `N6Pure/`): import `RealFPGridN6TabGenPure.Assemble` (`cert`), `RealFPGridN6FineGenPure.Assemble`
+  (`cert`), `RealFPGridN6NDGenPure.Final` (`final`); the statement is that of the C build with `tabD2` / `tabD2f`
+  over the pure literals. Cost: see docs/PURE_LEAN.md (the pure walk is roughly 50–100× the C checker on N=6 roots).

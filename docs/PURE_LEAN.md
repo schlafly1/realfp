@@ -418,3 +418,57 @@ Under `IV64_BACKEND=pure` a module whose `native_decide` runs a C grid checker f
 C interval kernels it calls), so the pure-backend smoke test imports none. Phase 3 (format 5, campaigns,
 generators, lean-n6): docs/PHASE3_XPURE.md.
 
+## Pure-Lean format-5 checker (`checkGridXPureF`, 2026-12-16, wip-purecheck-vx, Phase 3a/3b)
+
+The format-5 grid check (`checkGridXT`, tab / fine / fam / auto / cut / mono nodes) without the hand-written C grid
+checker. A format-5 problem `P` runs as the W problem `WProb.ofX P` through the proved W fuel walk
+`checkGridWPureF`; nothing new is trusted.
+
+* `RealFPGridX/XPure.lean` (precompiled): `XPData P Ts` (W data of `WProb.ofX P`, the generated tape witnesses and the
+  tape validator's verdict `WV.builderValid`, evaluated once per process), `checkGridXPureF`, `leafOKXP`, `validX`.
+* `RealFPGridXSound/XPure.lean`: `checkGridXPureF_holds` / `proveXPure` / `leafOKXP_sound` (validator verdict →
+  `BuilderOK` → leaf faithfulness → `checkGridWPureF_true` → `checkW_sound` → `wholds_ofX`), and copies, in
+  namespace `RealFP.Grid.XP`, of the campaign / stage / shard drivers and theorems (`campaign_soundX`,
+  `proveCampaignX`, `campaign_soundXD`, `campaignOpen_soundXD`, `xStage`, `proveTwoStagesX`, `rootChainOK`,
+  `stageOK`, `shardStageOK`, `rootChainOK_sound`, `stage_sound`, `stageOK_iff`, `shard_sound`, `shardStage`,
+  `shard_then_sound`) with `XPData` / `leafOKXP`.
+* `RealFPGridND/CheckPure.lean` (precompiled), `RealFPGridNDSound/NDPure.lean`: the D-dependent ND drivers
+  (`rootChainOKN`, `ndRange`, `ndChunkLeavesOK`, `ndChunksLeavesOK`, `ndLeafRange`) and theorems (`nd_sound`,
+  `nd_sound_opens`, `nd_sound_closed`, `nd_sound_sub`, `ndRange_trans`, `ndLeafRange_trans`, `ndRange_of_leaves`,
+  `rootChainOKN_eq`) in `RealFP.Grid.XP.ND`; the D-free ones (`ndRoots`, `ndOpens*`, `ndLinkOK`, `ndCampaign`) are
+  shared with `RealFP.Grid.ND`. The C-checker files are unchanged.
+
+All library theorems (37 in `RealFP.Grid.XP.*`) use only `[propext, Classical.choice, Quot.sound]`; no `sorry`.
+
+Tests (no test imports a module that runs a C grid checker): `RealFPGridN6Tests/XPure.lean` (data:
+`RealFPGridN6Tests/XPureData/`, definition-only copies written by `grid/n6/gen_xpure_data.py`): tab (tiny and
+120 × 120), fam, plain, split rule 2 and cyclic, cuts (table, mono subtree, chunk top), auto (and an invalid auto
+problem rejected), mono, campaigns through `leafOKXP`, one-bit mutations agreeing with the specification, end-to-end
+corollaries with the tiny table certified by the pure table check. `RealFPGridN6Tests/XPureND.lean`: a three-root
+ND stage built in Lean in chunk format v5 (multi-pass chain, open box, rejected bad record). `XPureVsC.lean` (C build
+only): the copies are the originals; pure = C verdict on every mutation (1,700+ strings). No fine (refined-table) leaf
+test data exists locally; the fine leaf is the spec's `fineOK` in the W walk (as tab).
+
+Build times of the test modules (`lake build`, incl. ~3 s import; x86-64 AVX-512 box):
+
+| module | choice (3) C intervals | choice (2) `IV64_BACKEND=pure` |
+|---|---|---|
+| `RealFPGridN6Tests.XPure` (13 native_decide) | 6.5 s | 17 s |
+| `RealFPGridN6Tests.XPureND` | 3.2 s | 3.7 s |
+
+N=6 data (choice (3)): the pair table's tape validator 1.0 s; 2 rows of the table (`checkTabRowsP`) 9.5 s; 2 fine
+records 1.1 s; the N=6 `validX Db` 1.7 s; one bulk root (B028 root 0) by `XP.ND.ndRange` **127 s** against **2.6 s**
+for the C `ndRange` (module build times). The pure walk on the N=6 problem is roughly 50–100× the C checker; plan the
+Phase 3c builds accordingly.
+
+### Generators (`--pure`, Phase 3b)
+
+`grid/n6/gen_tabcert.py --pure`, `grid/n6/gen_finecert.py --pure`, `grid/n6/gen_ndfull.py --pure` write
+`RealFPGridN6TabGenPure`, `RealFPGridN6FineGenPure`, `RealFPGridN6NDGenPure` (gitignored; lean_libs in the lakefile).
+Tables: `Witness.lean` (tapes `A` and the one validator native_decide `A_valid`), `checkTabRowsP` / `checkRefRecsP`
+rows, `Assemble` via `rowsOK_of_checkP` / `refRecsOK_of_checkP` (theorem `cert`, same statement as the C modules).
+ND: `XPData` in `Common` / `CommonFine` over the pure table literals, `XP.ND.ndRange` / `XP.ND.ndLeafRange` checks,
+`XP.ND.nd_sound_*` certs, generic `Link` / `Final` (`ndCampaign`). `--backend-guard` (with `--pure`) adds
+`Guard.lean` (an `#eval` that fails unless `backendId () = 2`), imported by `Witness` / `Common`, so a choice (2)
+build cannot silently run with C kernels. Without `--pure` the output is byte-identical to before (checked on the
+real N=6 inputs, default and `--generic-imports`). Unit tests: `grid/tests/test_gen_pure.py` (pytest).
