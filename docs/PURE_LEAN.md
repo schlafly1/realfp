@@ -390,3 +390,31 @@ theorem holds (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : WHolds P Ts xs :=
   (RealFPGridN6Tests/WTapeValid.lean shows how to list the tapes).
 * Atoms containing `ext` have no tape (the builder rejects them), so they cannot occur.
 * `cert_ok` is the expensive part (see "Speed" above). The full 78 MB N6 certificate has not been run in the pure path.
+
+## Pure-Lean format-4 / 4c checker (`checkGridVPureF`, 2026-12-16, wip-purecheck-vx)
+
+An opt-in pure checker for format 4 and 4c (`checkGridV` / `checkGridVT`), built like `checkGridWPureF` and reusing its
+tape machinery unchanged (`WPure.AT`, `evalTo`, `encP` / `q2P` / `monoP`, `TapeFull`, the validator `WV.tapeValid`):
+
+* RealFPGridX/VPure.lean: `buildATs` (untrusted W builder), `genWitsV` (untrusted), `validV` (validator),
+  `decVF` / `walkVF` (fuel decoder and fused walk), `walkVF_spec` (walk = `checkV` of the decoded tree),
+  `checkGridVPureF`, `checkGridVPureF_sound` (`∃ t, checkV as act t env = true`), `leafOKRP`.
+* RealFPGridX/VPureTab.lean: `checkTabRowsP`, `checkRefRecsP`.
+* RealFPGridXSound/VPure.lean: `proveVPure`, `leafOKRP_sound`, `campaign_soundRP`, `proveCampaignRP`,
+  `cellOK_of_jobP`, `rowsOK_of_checkP` (`TabCert`), `refCell_of_jobP`, `refRecsOK_of_checkP` (`RefCert`).
+  No sorry; `#print axioms`: `propext`, `Classical.choice`, `Quot.sound`.
+* RealFPGridN6Tests/VPure.lean (builds under both backends; data copies in VPureData.lean) and VPureVsC.lean
+  (C build only: data equality, C timings, cell-by-cell agreement on tampered certificates).
+
+Smoke timings on the box (x86-64, AVX-512), N=6 pair-table data (15 atoms, 3 variables, format 4c):
+
+| | C grid checker | pure checker, C interval kernels (choice (3)) | pure checker, `IV64_BACKEND=pure` (choice (2)) |
+| --- | --- | --- | --- |
+| 10 × 200 cells (after warm-up) | 151 ms | 6.7 s (≈ 44×) | 154 s (≈ 1000×) |
+| `native_decide`, 200 cells | 0.44 s | 0.84 s | 15.9 s |
+| `native_decide`, table rows 0–1 / 60–61 | 0.52 s / – | 1.6 s / 2.7 s | 31.4 s / 61.6 s |
+
+Under `IV64_BACKEND=pure` a module whose `native_decide` runs a C grid checker fails (the C grid library then lacks the
+C interval kernels it calls), so the pure-backend smoke test imports none. Phase 3 (format 5, campaigns,
+generators, lean-n6): docs/PHASE3_XPURE.md.
+
