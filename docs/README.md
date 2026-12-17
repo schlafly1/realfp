@@ -15,6 +15,7 @@
 - [Finite sums](FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: bounds on `∑ i ∈ Finset.range N, f i` for concrete `N`, kernel or native, pairwise-tree enclosures, harmonic/Basel/`exp`/`sin` examples
 - [Eventual bounds](EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: `∀ n ≥ N`, `∀ x ≥ X`, `∀ᶠ`, `∃ N` bounds; half-line certificates, `log`/`exp`/`1/t` substitutions, step method for sums and factorials, least cut-off; limits and LeanCert comparison
 - [Python package](PYTHON.md) — `pip install realfp==0.2.0` (PyPI), or install from GitHub for unreleased changes: numpy/cvxpy find the certificate, Lean checks it; bounds, roots and 128-bit, linear algebra, SOS, sums, integrals, eventual bounds, CLI; what `proved` means. [How releases are made](PYPI.md)
+- [Python `Interval64`](PYTHON_INTERVAL64.md) — `realfp.Interval64` and `realfp.batch_*`: binary64 interval arithmetic in Python with Lean's directed kernels, backends and fallbacks, build flags, cross-platform test results; on `main`, not yet released
 - [Taylor-model leaves](TAYLOR.md) — centred-form and second-order Taylor-model leaves for `interval_grid`
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
 - [Certificate formats](CertificateFormats.md) — the exact bit layouts, problem files, headers, cache keys and campaign files of the `interval_grid` certificates (formats 1–4), the other certificate kinds, versioning and known limits

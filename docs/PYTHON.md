@@ -63,6 +63,9 @@ Contents: [Soundness](#soundness-what-proved-means) · [Install](#install) · [P
 [CLI](#command-line) · [Windows](#windows-and-the-pure-lean-backend) · [Tests](#tests-and-verified-runs) ·
 [Limits](#limits) · [Examples](#examples)
 
+Interval arithmetic computed directly in Python, without Lean, is `realfp.Interval64`
+([PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md); on `main`, not yet released).
+
 ## Soundness: what `proved` means
 
 Python has **no trusted role**. It searches (an approximate inverse, eigenvectors, a Gram matrix, a

@@ -16,8 +16,9 @@ realfp.backend()             # "avx512" | "rn+err" | "ctypes:..." | "python"
 ```
 
 Status: Phase 1 of the plan in `realfp_python_api.txt` (from @mesh): scalar type,
-batch buffers, invalid policy, fallbacks, wheel configuration.  Branch
-`wip-python-iv64`; not released.
+batch buffers, invalid policy, fallbacks, wheel configuration.  Merged to `main`;
+not released (the released PyPI package is still 0.2.0, which does not have
+`Interval64`).
 
 ## Semantics
 
@@ -199,7 +200,7 @@ Windows ARM64 is still unverified: `kepler` was offline, and `proart` (Windows 1
 `python/tests/test_interval64.py` (149 tests; each scalar test runs on the C,
 ctypes and pure-Python backends):
 
-* Lean golden file: 22,933 results of Lean's add, sub, mul, div, hull, intersect,
+* Lean golden file: 22,934 results of Lean's add, sub, mul, div, hull, intersect,
   sqrt, square, abs, neg, pown, mid, width, mag, mig and ofRat (including
   subnormal / tiny mul and div, signed zeros, infinities, NaN), bit for bit.  A
   Lean result with a NaN endpoint must be `invalid` in Python (Python always uses
@@ -220,3 +221,35 @@ lake build Interval64
 lake env lean $(lake exe realfp-lean-args python/tests/data/GoldenIv64.lean | tail -1) \
   --run python/tests/data/GoldenIv64.lean | gzip -9 -n > python/tests/data/iv64_lean_golden.txt.gz
 ```
+
+### Cross-platform summary (2026-12-17)
+
+| Platform | Host / toolchain | C backend | `test_interval64.py` |
+|---|---|---|---|
+| Linux x86_64 | Debian, gcc 14.2; Python 3.9.25, 3.12.16, 3.13.18 | `rn+err` | 149 passed on each Python |
+| Linux x86_64 | same, extension built with `REALFP_AVX512=1` | `avx512` | 149 passed (Python 3.12) |
+| Windows x86_64 | `cyber1`, Python 3.13.5, MSVC `cl.exe` `/O2 /fp:precise /W3` | `rn+err` | 102 passed, 47 skipped (ctypes backend not built on Windows) |
+| Linux ARM64 | `gx10`, Ubuntu 24.04.5, Python 3.12.3, gcc 13.3.0 | `rn+err` | 149 passed |
+| Linux ARM64 | `proart` WSL, Ubuntu 26.04.1, Python 3.14.4, gcc 15.2.0 | `rn+err` | 149 passed |
+| Windows ARM64 | not yet verified (see above) | | |
+
+Every 149-passed run covered the C, ctypes and pure-Python backends, including all
+22,934 Lean golden cases.  The C self-test and `tests/test_soft_oracle.c` gave 0
+mismatches on Linux x86_64 (both `rn+err` and AVX-512) and on Linux ARM64.
+macOS is still unverified.
+
+## Self-test oracle fix (`soft_add` / `soft_sub`)
+
+The software oracle `iv64_soft_add_*` / `iv64_soft_sub_*` in `c/interval64.c` is
+used only by the C self-test.  For opposite-sign operands with an exponent gap
+above 64, the smaller operand's lost bits (the sticky bit) make the exact
+magnitude slightly smaller than the truncated difference, but the rounding step
+treated the sticky bit as extra magnitude.  The upward result could then be
+below the exact sum, which gave 35,952 mismatches in the self-test.  The fix
+writes the exact value as `(sig - 1) + (1 - eps)`; `tests/selftest_main.c` now
+also fails on soft-oracle mismatches, and `tests/test_soft_oracle.c` (run by
+`scripts/run_native_tests.sh`) compares the soft oracles and the directed
+kernels with the `fesetround` reference.  After the fix: 0 mismatches in the
+self-test and in 2,000,000 structured random pairs per backend (`rn+err` and
+AVX-512), and an exact `Fraction` check of 1,428,575 dumped results per backend
+found 0 errors.  The Lean-facing kernels `iv64_dir_*` were not affected.

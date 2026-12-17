@@ -30,7 +30,7 @@ pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
 pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"
 ```
 
-### Interval arithmetic in Python (unreleased, branch `wip-python-iv64`)
+### Interval arithmetic in Python (unreleased, on `main`)
 
 `realfp.Interval64` is binary64 interval arithmetic with the same directed kernels as Lean's
 backend (no Lean needed), plus buffer-protocol batch functions (numpy optional):

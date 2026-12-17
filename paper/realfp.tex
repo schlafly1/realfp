@@ -206,6 +206,10 @@ Both theorems are checked by the Lean kernel and depend only on
   no \lean{sorry}, and with only standard axioms (plus
   \lean{native\_decide} where declared) read from a
   \lean{\#print axioms} line the runner appended itself (\cref{sec:python}).
+\item Unreleased work adds \lean{realfp.Interval64} to the Python package: binary64
+  interval arithmetic in Python with the directed kernels of Lean's
+  \lean{Interval64}, bit for bit, and batch functions over float64 buffers
+  (\cref{sec:pyiv64}).
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
 \end{itemize}
@@ -216,7 +220,8 @@ portability) elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
 linear algebra (including multithreaded CPU kernels for the trusted
 matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package.
-Subsequent unreleased work on the \lean{main} branch adds GPU paths for
+Subsequent unreleased work on the \lean{main} branch adds Python
+\lean{Interval64} (\cref{sec:pyiv64}), GPU paths for
 eigenvalue counting, singular values, nonsymmetric checks and least squares,
 a matrix exponential, and sparse CSR linear systems, and the
 optimization certificates listed above
@@ -2021,6 +2026,93 @@ pinned toolchain was blocked there (\cref{sec:pure}). Root finding (\lean{root},
 128-bit path (\lean{precision=128}) are wrapped; \lean{interval\_grid} and
 Taylor-model integration are not yet.
 
+\subsection{Interval arithmetic in Python (unreleased)}\label{sec:pyiv64}
+
+The development version on \lean{main} also lets Python compute intervals
+itself, without Lean. \lean{realfp.Interval64} is an immutable binary64
+interval whose operations follow the Lean definitions of
+\lean{Interval64} (\lean{Interval.lean}, \lean{Ops.lean}) bit for bit. A float
+endpoint is exact; an integer, \lean{Fraction}, \lean{Decimal} or decimal
+string such as \lean{"0.1"} is rounded outward, as in Lean's \lean{ofRat}.
+The type is implemented by an optional CPython extension,
+\lean{realfp.\_iv64}, written in portable C11 around the portable directed
+kernels of \texttt{c/iv64\_rnerr.h} (round to nearest plus an exact error
+term), or around AVX-512 embedded rounding when it is built with
+\lean{REALFP\_AVX512=1}. If the extension was not built, the package loads a
+shared library built from \texttt{c/interval64.c} through \lean{ctypes}, and
+otherwise an exact pure-Python implementation with \lean{Fraction}
+arithmetic; \lean{realfp.backend()} reports which one is in use, so
+\lean{pip install} works without a C compiler.
+\begin{lstlisting}[language=Python,literate={}]
+from realfp import Interval64 as I
+x = I("0.1") + I(1.0, 2.0)      # outward rounded
+I(1.0, 2.0) / I(0.0, 4.0)       # Interval64(0.25, inf)
+lo, hi = realfp.batch_mul(a_lo, a_hi, b_lo, b_hi)
+realfp.backend()                 # "rn+err", "avx512", "ctypes:..." or "python"
+\end{lstlisting}
+A few choices differ from Lean on purpose. Python equality is value
+equality, so $-0=+0$ and all invalid intervals are equal; the bit patterns
+that Lean's \lean{BEq} compares are available through \lean{same\_bits},
+\lean{to\_bits} and \lean{from\_bits}, which keep signed zeros as given.
+Division is tight when the divisor touches $0$ at one endpoint, in the style
+of IEEE~1788: for example $[1,2]/[0,4]=[0.25,+\infty]$. The result still
+encloses every quotient by a nonzero element of the divisor, and
+\lean{div\_whole} keeps Lean's rule, which returns the whole line whenever the
+divisor contains $0$. An invalid operation returns the invalid interval
+silently, as in Lean; \lean{realfp.errstate(invalid=...)} can turn this into a
+warning or a \lean{FloatingPointError}, as \texttt{numpy}'s
+\lean{errstate} does.
+
+For arrays, the batch functions \lean{batch\_add}, \ldots,
+\lean{batch\_intersect}, \lean{batch\_sqrt}, \lean{batch\_sqr},
+\lean{batch\_neg} and \lean{batch\_abs} work on any C-contiguous float64
+buffer (\texttt{numpy} arrays, \lean{array.array}, \lean{memoryview}) through
+the buffer protocol; the C code never imports \texttt{numpy}. Lower and upper
+endpoints are separate buffers, and outputs may be written in place. Only
+exact aliasing is safe: an output may be identical to an input buffer, but a
+shifted overlap, or overlapping lower and upper outputs, gives wrong
+results. The batch results are bit-identical to the scalar operations, and
+the GIL is released for $n\ge256$. On an x86-64 machine with the portable
+backend, batch addition takes about $20$\,ns per element and multiplication
+or division about $45$\,ns, against about $50$--$70$\,ns for a scalar
+operation.
+
+\paragraph{Equivalence with Lean.} The semantics are checked against a
+golden file written by Lean itself: $22{,}934$ results of Lean's
+\lean{Interval64} operations (add, subtract, multiply, divide, hull,
+intersection, square root, square, absolute value, negation, powers, midpoint,
+width, magnitude, mignitude and \lean{ofRat}), including subnormal operands,
+signed zeros, infinities and NaN. Every Python backend reproduces them bit for
+bit, where a Lean result with a NaN endpoint corresponds to Python's
+canonical invalid interval. Further tests compare the C extension with the
+exact pure-Python implementation on random interval pairs and check the
+directed scalar kernels against exact \lean{Fraction} rounding.
+
+\paragraph{A self-test oracle fix.} While testing, the software oracle
+\lean{iv64\_soft\_add} / \lean{iv64\_soft\_sub} in \texttt{c/interval64.c},
+which only the C self-test uses, was found to treat the sticky bit as extra
+magnitude when operands of opposite sign are subtracted. For an exponent gap
+above $64$ the upward result could then lie below the exact sum, which gave
+$35{,}952$ mismatches in the self-test. The fix writes the truncated
+magnitude as one unit less, with the remainder $1-\varepsilon$. Afterwards
+the self-test reports $0$ mismatches, and a new test,
+\texttt{tests/test\_soft\_oracle.c}, finds $0$ mismatches against the
+\lean{fesetround} reference and the directed kernels in $2\cdot10^6$
+structured random pairs per backend (portable and AVX-512); an exact
+\lean{Fraction} check of $1{,}428{,}575$ dumped results per backend found no
+error. The kernels that Lean calls were not affected.
+
+\paragraph{Platforms.} \lean{python/tests/test\_interval64.py} has $149$
+tests, and each scalar test runs on the C, \lean{ctypes} and pure-Python
+backends. All $149$ passed on Linux x86-64 (gcc~14.2; Python 3.9, 3.12 and
+3.13, portable backend, and the AVX-512 extension on Python~3.12) and on
+Linux aarch64 (\texttt{gx10}, Ubuntu 24.04, Python 3.12.3, gcc~13.3; WSL on
+\texttt{proart}, Ubuntu 26.04, Python 3.14.4, gcc~15.2). On Windows~11 x86-64
+(\texttt{cyber1}, Python 3.13.5) the extension built with MSVC
+(\lean{/O2 /fp:precise}), and $102$ tests passed with $47$ skipped, the
+\lean{ctypes} cases, because the test fixture builds that library with a
+Unix compiler. Windows on ARM64 and macOS have not yet been verified.
+
 \section{Assurance}\label{sec:assurance}
 
 \paragraph{No \lean{sorry}; axiom audit.} The default build of the Mathlib
@@ -2224,6 +2316,10 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
 \item \emph{Python.} The PyPI package is the released version only, its scaffold pins the
   release \lean{v0.2.0}, and its Lean-backed functions have not been run on
   native Windows (\cref{sec:python}).
+\item \emph{Python intervals.} \lean{realfp.Interval64} is unreleased. It has
+  no trusted role: a Python interval computation is not a Lean theorem unless
+  Lean checks it. Batch functions support a length-1 broadcast only, and
+  outputs may alias inputs only exactly.
 \item \emph{Linear algebra.} Checks are \lean{native\_decide} only.
   Binary64 residuals certify Hilbert invertibility and positive
   definiteness through $n=11$; the double-double path reaches $n=21$.

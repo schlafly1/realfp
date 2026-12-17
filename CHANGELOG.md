@@ -6,18 +6,23 @@ between minor versions.
 
 ## Unreleased
 
-- Python `realfp.Interval64` (branch `wip-python-iv64`; docs/PYTHON_INTERVAL64.md): optional CPython
+- Python `realfp.Interval64` (on `main`, unreleased; docs/PYTHON_INTERVAL64.md): optional CPython
   extension `realfp._iv64` (portable C11, RN + exact-error kernels from c/iv64_rnerr.h, or AVX-512 with
   `REALFP_AVX512=1`), bit-identical to Lean's Interval64 on a Lean-generated golden file; tight division when
   the divisor touches 0 (`div_whole` keeps Lean's rule); value equality with `same_bits` for bit equality;
   `errstate(invalid=...)` / `get_invalid_policy` / `set_invalid_policy`; buffer-protocol batch functions
   `batch_add` ... `batch_intersect` (numpy optional); `backend()`, `check_rounding()`; ctypes and exact
   pure-Python fallbacks; setup.py + `[tool.cibuildwheel]` config. Existing Python APIs unchanged.
+  Verified: `python/tests/test_interval64.py` 149/149 on Linux x86_64 (Python 3.9/3.12/3.13, rn+err and
+  AVX-512), Windows x86_64 (cyber1, Python 3.13.5, MSVC) with the ctypes cases skipped, and Linux ARM64
+  (gx10, proart WSL); includes 22,934 Lean-generated golden cases. Windows ARM64 and macOS not yet verified.
 - Self-test oracle fix: `iv64_soft_add_*` / `iv64_soft_sub_*` (c/interval64.c) treated the sticky bit as extra
   magnitude when subtracting, so the upward result could be below the exact sum (35952 self-test mismatches).
   Now 0; `tests/test_soft_oracle.c` (2M structured random pairs, also run by scripts/run_native_tests.sh) and an
   exact-Fraction check agree. `iv64_dir_interval_*` / `iv64_rn_interval_*` are declared in c/interval64.h.
   `tests/selftest_main.c` now also fails on soft-oracle mismatches.
+  Verified after the fix on Linux x86_64 (rn+err and AVX-512): 0 mismatches in 2M structured random pairs,
+  and 0 errors in an exact-Fraction check of 1,428,575 dumped results per backend.
 
 - Opt-in pure-Lean format-4 / 4c checker `checkGridVPureF` (RealFPGridX/VPure.lean) with the proved tape
   validator (`validV`, through `WV.tapeValid`) and soundness theorems `proveVPure`, `campaign_soundRP`, `rowsOK_of_checkP`,
