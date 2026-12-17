@@ -1,6 +1,6 @@
 # Phase 3 plan: pure-Lean format 5 (`checkGridX`) and the N=6 global wiring
 
-Status (branch `wip-purecheck-vx`): Phase 2 is done. The generic pure-Lean format-4 / 4c checker
+Status (2026-12-16): Phase 2 is done (merged on `main`). The generic pure-Lean format-4 / 4c checker
 `checkGridVPureF` is proved (no sorry, standard axioms) and smoke-tested under both interval backends. It
 already gives `TabCert` / `RefCert` (pair tables, refinements) and format-4 campaigns through the pure
 checker. This file plans the rest: format 5 (`XProb`, `checkGridX`), the campaign drivers, the generators,
@@ -105,16 +105,18 @@ deleting the superseded `checkGridWPure_eq` sorry, proving the tape builders (th
 
 ## Status (2026-12-16)
 
-* **3a done** (branch `wip-purecheck-vx`): `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`,
+* **3a done** (merged on `main`): `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`,
   `RealFPGridND/CheckPure.lean`, `RealFPGridNDSound/NDPure.lean`, tests `RealFPGridN6Tests/XPure*.lean`. Design as
   planned, with one change: `XPData` carries the validator verdict (`ok = WV.builderValid D ws`), so the drivers keep
   the C signature shape (`D`, `hT`, `hR`) and no per-theorem validator hypothesis is needed. Both backends verified.
 * **3b done**: `--pure` (and `--backend-guard`) in gen_tabcert.py / tab.py, gen_finecert.py, gen_nd.py (config key
   `ndq`) / n6_nd_config.py (`make_config(pure=True)`) / gen_ndfull.py. Default output byte-identical.
-* **3c (realfp half done)** on `wip-purecheck-vx`: opt-in assemblies `RealFPGridN6TabCertPure`,
+* **3c (realfp half done)**, merged on `main`: opt-in assemblies `RealFPGridN6TabCertPure`,
   `RealFPGridN6FineCertPure`, `RealFPGridN6NDFullPure` (namespaces `TabCertD2Pure` / `FineCertD2Pure` /
   `NDFullPure`; theorem `n6_campaign_box0_pure` over `tab_d2_pure`). Non-default `lean_lib` targets; no C-checker
   file imports them. Stub type-check against trimmed `*GenPure` passed; scratch deleted. Full pure global builds
-  not run (cost: docs/PURE_LEAN.md, ~50× on one bulk root).
-* **3c (lean-n6)**: on sphere-packing `wip-lean-n6-pure-global`: `N6Pure/MainOfCerts.lean` (parameterized),
-  `N6Pure/MainC.lean` (choice 3), `N6Pure/MainLean.lean` (choice 2). See that branch's `N6Pure/README.md`.
+  not run (cost: docs/PURE_LEAN.md, "Measured cost on N=6 data": about 1,315 CPU-hours
+  for choice (3) and about 3,860 CPU-hours for choice (2), extrapolated).
+* **3c (lean-n6)**: merged on sphere-packing `main` (7d8d02d): `lean-n6/N6Pure/MainOfCerts.lean` (parameterized),
+  `N6Pure/MainC.lean` (choice 3), `N6Pure/MainLean.lean` (choice 2), targets `N6PureMainOfCerts`, `N6PureMainC`,
+  `N6PureMainLean`. See `lean-n6/N6Pure/README.md` there.
