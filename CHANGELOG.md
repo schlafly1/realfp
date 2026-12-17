@@ -6,7 +6,6 @@ between minor versions.
 
 ## Unreleased
 
-### Added
 - Opt-in pure-Lean format-4 / 4c checker `checkGridVPureF` (RealFPGridX/VPure.lean) with the proved tape
   validator (`validV`, through `WV.tapeValid`) and soundness theorems `proveVPure`, `campaign_soundRP`, `rowsOK_of_checkP`,
   `refRecsOK_of_checkP` (RealFPGridXSound/VPure.lean); pure variants `checkTabRowsP` / `checkRefRecsP`. Smoke tests
