@@ -21,3 +21,8 @@ RealFPMathlib/RealFPGridN6FineGen
 
 # DRAFT wip-n6-ndpilot: generated campaign-data modules (chunk data; grid/n6/gen_ndcert.py)
 RealFPMathlib/RealFPGridN6NDGen
+
+# Phase 3b: --pure generated modules (pure-Lean checker; grid/n6/gen_tabcert.py, gen_finecert.py, gen_ndfull.py --pure)
+RealFPMathlib/RealFPGridN6TabGenPure
+RealFPMathlib/RealFPGridN6FineGenPure
+RealFPMathlib/RealFPGridN6NDGenPure

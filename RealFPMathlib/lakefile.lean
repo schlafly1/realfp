@@ -306,6 +306,19 @@ lean_lib RealFPGridN6NDGen where
 lean_lib RealFPGridN6NDPilot where
   roots := #[`RealFPGridN6NDPilot, `RealFPGridN6NDPilotAudit]
 
+/-! ### Phase 3b (wip-purecheck-vx): `--pure` generated modules (pure-Lean checker, choices (2) and (3);
+docs/PHASE3_XPURE.md). Not default targets; gitignored. Written by `grid/n6/gen_tabcert.py --pure`,
+`grid/n6/gen_finecert.py --pure` and `grid/n6/gen_ndfull.py --pure`; no module imports a C grid checker. -/
+
+lean_lib RealFPGridN6TabGenPure where
+  globs := #[.andSubmodules `RealFPGridN6TabGenPure]
+
+lean_lib RealFPGridN6FineGenPure where
+  globs := #[.andSubmodules `RealFPGridN6FineGenPure]
+
+lean_lib RealFPGridN6NDGenPure where
+  globs := #[.andSubmodules `RealFPGridN6NDGenPure]
+
 
 /-- The full campaign theorem (imports all generated modules of grid/n6/gen_ndfull.py) and its axiom audit. -/
 lean_lib RealFPGridN6NDFull where

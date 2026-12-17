@@ -197,7 +197,11 @@ def cmd_lean(a):
         body = ['import %s.Data' % ns, 'import %s' % a.qs_module, '', 'namespace %s' % ns, 'open RealFP.Grid', '',
                 'def rows%d : List String := [' % i0]
         body.append(',\n'.join('  "%s"' % ' '.join(rows[i]) for i in grp) + ']')
-        body += ['', 'theorem ok%d : checkTabRows %s Th tabL %d rows%d = true := by native_decide' % (i0, a.qs_def, i0, i0), '',
+        if getattr(a, 'pure', False):   # pure-Lean table check (RealFPGridX/VPureTab.lean); A: the --qs-module's tapes
+            body += ['', 'theorem ok%d : RealFP.Grid.VPure.checkTabRowsP %s A Th tabL %d rows%d = true := by native_decide' % (i0, a.qs_def, i0, i0), '',
+                     'end %s' % ns, '']
+        else:
+            body += ['', 'theorem ok%d : checkTabRows %s Th tabL %d rows%d = true := by native_decide' % (i0, a.qs_def, i0, i0), '',
                  'end %s' % ns, '']
         open(os.path.join(a.o, P, name + '.lean'), 'w').write('\n'.join(body))
     print('wrote %s/Data.lean and %d row modules: %s' % (P, len(mods), ' '.join('%s(%d)' % (m[0], m[2]) for m in mods)))
@@ -214,6 +218,7 @@ def main():
     p = sp.add_parser('lean'); p.add_argument('table'); p.add_argument('jobs', nargs='*'); p.add_argument('--module-prefix', required=True)
     p.add_argument('--qs-module', required=True); p.add_argument('--qs-def', required=True); p.add_argument('-o', required=True)
     p.add_argument('--rows-per-module', type=int, default=4)
+    p.add_argument('--pure', action='store_true', help='row modules use checkTabRowsP QS_DEF A (A from --qs-module, in the module-prefix namespace)')
     a = ap.parse_args()
     {'header': cmd_header, 'make-table': cmd_make_table, 'check': cmd_check, 'jobs': cmd_jobs, 'lean': cmd_lean}[a.cmd](a)
 

@@ -15,7 +15,10 @@ grid/n6/n6_nd_config.py. The output is byte for byte the output of the former mo
 
 Usage: python3 grid/n6/gen_ndfull.py [--out RealFPMathlib] [--only Z0,B028,F8651] [--bulk DIR] [--generic-imports]
 (--generic-imports: the generated modules import RealFPGridND.Check / RealFPGridNDSound.ND directly instead of the
-legacy RealFPGridN6ND* shims; not byte-identical to the pre-wip-generic output.)"""
+legacy RealFPGridN6ND* shims; not byte-identical to the pre-wip-generic output.)
+--pure: the pure-Lean checker (choices (2) and (3)) into RealFPMathlib/RealFPGridN6NDGenPure/ (needs the --pure table and
+refinement modules of gen_tabcert.py / gen_finecert.py); --backend-guard (with --pure): the check modules fail to build
+unless IV64_BACKEND=pure. See n6_nd_config.make_config."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..')); sys.path.insert(0, HERE)
@@ -24,5 +27,7 @@ import gen_nd, n6_nd_config
 if __name__ == '__main__':
     argv = sys.argv[1:]
     generic = '--generic-imports' in argv
-    argv = [x for x in argv if x != '--generic-imports']
-    gen_nd.main(n6_nd_config.make_config(generic), argv)
+    pure = '--pure' in argv
+    guard = '--backend-guard' in argv
+    argv = [x for x in argv if x not in ('--generic-imports', '--pure', '--backend-guard')]
+    gen_nd.main(n6_nd_config.make_config(generic, pure, guard), argv)
