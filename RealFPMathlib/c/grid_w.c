@@ -1,4 +1,4 @@
-/* wip-wleaf (docs/wleaf.md): the extended format-5 checker rfg_check_w.
+/* The extended format-5 checker rfg_check_w (docs/wleaf.md).
 
    TRUSTED (under native_decide): rfg_check_w computes
      checkW P Ts (decodeW P Ts l0 hex env) env                   (RealFPGridX/W.lean)

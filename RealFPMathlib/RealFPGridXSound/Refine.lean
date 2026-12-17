@@ -1,7 +1,7 @@
 import RealFPGridXSound.Tab
 import RealFPGridX.Refine
 
-/-! # Soundness of the fine leaf (DRAFT, wip-n6-fine)
+/-! # Soundness of the fine leaf (docs/grid-refinement.md)
 
 * `tabLeafCoreF_sound`: the tab-leaf scan for any entry function `E` gives `TabHolds`, given
   `RealCert qs Th E`: every non-vacuous cell's **real** cell `[i·h0, (i+1)·h0] × [j·h1, (j+1)·h1]`

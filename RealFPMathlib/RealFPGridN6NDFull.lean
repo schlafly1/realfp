@@ -4,7 +4,7 @@ import RealFPGridN6Sound.Problem6Stages
 
 /-! # DRAFT (wip-n6-ndfull): the N=6 campaign on box0 from all campaign data, by native_decide
 
-The whole campaign of the realfp N=6 run (docs/N6-ndfull.md) as one Lean theorem:
+The whole campaign of the realfp N=6 run (N6-ndfull.md, sphere-packing; realfp history 5caf049) as one Lean theorem:
 
 * stage 0: the pass-0 chunk `pass0/cuts.chunk` on box0 (2.0° collar problem `n6Prob {}`, table `tab_d2`); its open
   boxes are exactly the root list `pass0/cuts.roots` (46,572 roots);

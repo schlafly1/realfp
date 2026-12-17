@@ -1,4 +1,4 @@
-/* DRAFT (wip-n6mvs, docs/N6-draft.md): the format-5 checker rfg_check_x.
+/* The format-5 checker rfg_check_x (format: docs/CertificateFormats.md, section 2.9).
 
    TRUSTED (under native_decide): rfg_check_x computes
      checkX P Ts (decodeX P l0 hex env) env                    (RealFPGridX/X.lean)
@@ -13,7 +13,7 @@
    decoder (walkX / walkXV), the split rule sr = 2 (rfx_split.h), the tab leaf (argMod2 from
    rfx_iv.h, idxRange, the table scan) and the fam leaf. Serial walk (no threads yet).
 
-   DRAFT 3: cut nodes (E1, prop1 with lean's amendments; readCut in X.lean): 011111 v s [t i j], also
+   Cut nodes (readCut in X.lean): 011111 v s [t i j], also
    inside a monotonicity subtree; the fam leaf is 011110 f r. Range minima (E5): the tab-leaf scan
    is answered from a per-row sparse table of K = (zlo < L ? L : -inf), built once per process per
    table (cache keyed by the L string object, which is kept alive by an extra reference). Equal to
@@ -31,7 +31,7 @@
    xf (doubles): nw weights; ntbl x (hlo0, hhi0, hlo1, hhi1, zlo); then each family's K x c x (lo, hi)
    xcodes / xks: ntab tab-atom tapes, then nfa family-atom tapes
    Ls: ntbl L literals (16 n0 n1 lower-case hex digits, checked by XTab.ok) 
-   DRAFT wip-n6-fine (docs/N6-fine.md): refinements. Appended after the above:
+   Refinements (docs/grid-refinement.md): appended after the above:
    xmeta: per table mt words [has, sub, n0f, n1f, nrec]; xf: per table 4 doubles (fine hlo0, hhi0, hlo1, hhi1)
    Ls: then one D string per table with has = 1 (nrec records of 8 + 16 sub^2 hex digits: i, j as 4 hex
        digits, then sub^2 entries, a-major), so Ls has ntbl + nref strings.
@@ -59,7 +59,7 @@
 typedef struct { const uint32_t *code; uint32_t n; const double *k; size_t nk; } xtape_t;
 typedef struct { xtape_t t; uint32_t o[7]; uint32_t top, tab, g0, g1; } xtab_t;
 typedef struct { uint32_t n[2]; double hlo[2], hhi[2], zlo; const char *L; b_lean_obj_arg Lo;
-                 /* refinement (wip-n6-fine): ref = 0/1, sub, fine axes, records, D */
+                 /* refinement: ref = 0/1, sub, fine axes, records, D */
                  uint32_t ref, sub, fn[2], nrec; double fhlo[2], fhhi[2]; const char *D; } xtbl_t;
 typedef struct { xtape_t t; uint32_t out; int upper; uint64_t c; } xfa_t;
 typedef struct { uint32_t c, K, a0, na; const double *rows; } xfam_t;
@@ -261,7 +261,7 @@ static int tab_leaf(const xctx_t *X, st_t *S, uint32_t t) {
   return tab_query(T, T->Lo, whi, r0, a0, b0, r1, a1, b1);
 }
 
-/* wip-n6-fine: XRef.find (binary search, fuel 64; a record matches only with exactly the key) */
+/* refinement: XRef.find (binary search, fuel 64; a record matches only with exactly the key) */
 static inline uint32_t hex4(const char *p) {
   uint32_t u = 0;
   for (int t = 0; t < 4; t++) u = (u << 4) | (uint32_t)hexd(p[t]);
@@ -454,7 +454,7 @@ static int walkX(const xctx_t *X, st_t *S, uint32_t l) {
   if (!b4) {
     S->pos += 5;
     uint32_t t = read_bits(S, X->wt);
-    if (t + 1 == (1u << X->wt) && X->ntab < (1u << X->wt))   /* wip-n6-fine: 01110 E t */
+    if (t + 1 == (1u << X->wt) && X->ntab < (1u << X->wt))   /* refinement: 01110 E t */
       return fine_leaf(X, S, read_bits(S, X->wt));
     return tab_leaf(X, S, t);
   }
@@ -569,7 +569,7 @@ LEAN_EXPORT uint8_t rfg_check_x(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
     if (Q->out >= Q->t.n || M[mp + 1] > 1) return 0;
     mp += 4;
   }
-  /* wip-n6-fine: refinements (per table: has, sub, n0, n1, records; 4 floats; D strings after the L's) */
+  /* refinements (per table: has, sub, n0, n1, records; 4 floats; D strings after the L's) */
   if (nm < mp + 5 * (size_t)X.ntbl || nf < fp + 4 * (size_t)X.ntbl) return 0;
   size_t nref = 0;
   for (uint32_t b = 0; b < X.ntbl; b++) {

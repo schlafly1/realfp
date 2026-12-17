@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gen_ndcert.py  (DRAFT, branch wip-n6-ndpilot; docs/N6-ndpilot.md; Common modules from grid/n6/n6_nd_config.py on wip-generic)
+"""gen_ndcert.py  (DRAFT, branch wip-n6-ndpilot; N6-ndpilot.md, sphere-packing; realfp history 5caf049; Common modules from grid/n6/n6_nd_config.py on wip-generic)
 
 Writes gitignored Lean modules that turn part of the N=6 bulk stage (pass-1 chunks of the 46,572 roots) into
 native_decide theorems, on the pattern of gen_tabcert.py. Generic check and soundness:

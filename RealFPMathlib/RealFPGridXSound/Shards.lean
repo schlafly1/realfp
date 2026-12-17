@@ -1,10 +1,10 @@
 import RealFPGridXSound.Stages
 import RealFPGridX.Shards
 
-/-! # Sharded campaign stages: specification and soundness (DRAFT, wip-n6-shards)
+/-! # Sharded campaign stages: specification and soundness (docs/grid-shards.md)
 
 Generic (any format-5 problem `P`, tables `Ts`), built on `chainOpen` / `campaignOpen_soundXD` /
-`Stage` (`RealFPGrid/Stages.lean`, `RealFPGridXSound/Stages.lean`, wip-n6-stages).
+`Stage` (`RealFPGrid/Stages.lean`, `RealFPGridXSound/Stages.lean`, docs/stages.md).
 
 * **Per-root chain.** Each root `r = (depth, box)` has its own chain of passes (pass 1 = one tree on
   `r`; pass `p + 1` = one tree per open leaf of pass `p`, in preorder; any number of passes),
@@ -139,7 +139,7 @@ theorem shard_sound (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L)
     rw [hs] at h
     exact stage_sound D hT hR roots cs h
 
-/-- An accepted sharded stage as a `Stage` (wip-n6-stages): domain = the roots, claim = `XHolds P Ts`,
+/-- An accepted sharded stage as a `Stage`: domain = the roots, claim = `XHolds P Ts`,
 remainder = the open boxes `shardOpens`. -/
 def shardStage (D : XData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (roots : List (Nat × List KI)) (base ovr : List SEntry) (h : shardStageOK D roots base ovr = true) :

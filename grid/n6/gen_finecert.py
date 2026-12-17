@@ -8,7 +8,7 @@ Writes the formal certificate modules of the N=6 table refinement into OUT_DIR/R
   Hdr.lean         theorem Thf_ok : Thf.ok = true := by native_decide   (Thf = fineHdr hdr6 Rf)
   Assemble.lean    theorem cert : RefCert RealFP.N6.PairTab.qs hdr6 Rf (refRecsOK_of_check + refRecsOK_trans; no native_decide)
 The committed glue RealFPMathlib/RealFPGridN6FineCert.lean states the final theorems.
---pure (choices (2) and (3), docs/PHASE3_XPURE.md): writes OUT_DIR/RealFPGridN6FineGenPure/ instead, with the pure-Lean
+--pure (choices (2) and (3), docs/PURE_LEAN.md): writes OUT_DIR/RealFPGridN6FineGenPure/ instead, with the pure-Lean
 check: Witness.lean (the atoms' tapes A and the tape-validator native_decide A_valid), Recs<k0>.lean with
 checkRefRecsP RealFP.N6.PairTab.qs A, Assemble.lean via refRecsOK_of_checkP A_valid. No module imports a C grid checker.
 --backend-guard (with --pure): also Guard.lean, imported by Witness.lean: the build fails unless IV64_BACKEND=pure.

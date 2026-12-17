@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gen_ndfull.py  (wip-n6-ndfull; refactored on wip-generic; docs/N6-ndfull.md, docs/generic-grid.md)
+"""gen_ndfull.py  (wip-n6-ndfull; refactored on wip-generic; N6-ndfull.md, sphere-packing; realfp history 5caf049, docs/generic-grid.md)
 
 Generates the gitignored modules of the full N=6 campaign theorem (all data as native_decide theorems) into
 RealFPMathlib/RealFPGridN6NDGen/. A thin wrapper: the generator is grid/gen_nd.py, the N=6 layout is

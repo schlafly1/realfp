@@ -1,7 +1,7 @@
 import RealFPGridX.X
 import RealFPGridX.Sha256
 
-/-! # The refine file `realfp-grid-refine 1` (DRAFT, wip-n6-fine; FINE_SPEC.md; IO helpers)
+/-! # The refine file `realfp-grid-refine 1` (FINE_SPEC.md; IO helpers; docs/grid-refinement.md)
 
 * `parseRefine body`: the body (bytes before the `# sha256` trailer) to an `XRef` (with its base
   sha, qs fnv, zlo). Checks: header lines, `sub`, two axes, `cells N` = number of `C i j e…`

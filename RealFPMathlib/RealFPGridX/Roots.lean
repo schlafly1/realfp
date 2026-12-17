@@ -1,6 +1,6 @@
 import RealFPGridX.X
 
-/-! # Format-5 campaigns and the root list (DRAFT, docs/N6-draft.md §6)
+/-! # Format-5 campaigns and the root list (docs/CertificateFormats.md §2.9.7)
 
 * `leafOKX D`: a closed campaign leaf `CLeaf.job l0 hex` checked as a format-5 tree on its box
   (C checker, `checkGridXT`).

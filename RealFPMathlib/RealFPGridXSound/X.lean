@@ -2,15 +2,15 @@ import RealFPGridXSound.Tab
 import RealFPGridXSound.Refine
 import RealFPGridX.X
 
-/-! # Soundness of the format-5 checker (DRAFT, N=6 minimal build)
+/-! # Soundness of the format-5 checker (format 5)
 
 * `XHolds P Ts xs`: some plain atom holds (`AnyHolds P.as xs`), or some tab atom's statement
-  (`TabHolds`, docs/N6-draft.md §3.4) holds for its table, or for some family some row `r` has
+  (`TabHolds`, docs/CertificateFormats.md §2.9.3) holds for its table, or for some family some row `r` has
   every atom holding at `xs ++ ys` for every `ys` in the row's box (§3.5).
 * `checkX_sound`: an accepted `checkX` on a box gives `XHolds` at every point of the box, given
   `TabCert` for every table (and the header checks).
 * `proveX`: from the C check `checkGridXT` (or the spec `checkGridX`) on rational boxes.
-* (wip-n6-fine) The fine leaf: the same statement as the tab leaf (`fineOK_sound`), given
+* The fine leaf: the same statement as the tab leaf (`fineOK_sound`), given
   `RefCertO` for every table (`RefCert` for its refinement, if any; `noRefs` when none has one). -/
 
 open Interval64 Interval64.Spec Interval64.KF RealFP.Grid

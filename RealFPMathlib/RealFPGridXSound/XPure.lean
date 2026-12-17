@@ -6,7 +6,7 @@ import RealFPGridX.XPure
 import RealFPGridXSound.W
 import RealFPGridXSound.Shards
 
-/-! # Soundness of the pure-Lean format-5 checker (choices (2) and (3), docs/PHASE3_XPURE.md)
+/-! # Soundness of the pure-Lean format-5 checker (choices (2) and (3), docs/PURE_LEAN.md)
 
 * `checkGridXPureF_holds`: an accepted pure check of a tree on a box proves `XHolds P Ts` at every point
   of the box. The tape validator's verdict gives `BuilderOK` (`WV.builderOK_of_valid`), hence the leaf
@@ -237,7 +237,7 @@ theorem shard_sound (D : XPData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L
     exact XP.stage_sound D hT hR roots cs h
 
 
-/-- An accepted sharded stage as a `Stage` (wip-n6-stages): domain = the roots, claim = `XHolds P Ts`,
+/-- An accepted sharded stage as a `Stage`: domain = the roots, claim = `XHolds P Ts`,
 remainder = the open boxes `shardOpens`. -/
 def shardStage (D : XPData P Ts) (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (roots : List (Nat × List KI)) (base ovr : List SEntry) (h : XP.shardStageOK D roots base ovr = true) :

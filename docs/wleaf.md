@@ -1,6 +1,7 @@
-# Format 5 extensions: conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters (DRAFT, wip-wleaf)
+# Format 5 extensions: conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters
 
-This implements math's proposal WEIGHTED_LEAF_SPEC.md (sha256 dd1de913…aded). Everything here is **opt-in**.
+These extensions were designed together with the N=6 application (spec WEIGHTED_LEAF_SPEC.md,
+sha256 dd1de913…aded); they are generic and apply to any extended format-5 problem. Everything here is **opt-in**.
 A problem with none of the new features is checked exactly as format 5 checks it today. The format-5 checker
 (`RealFPGridX/X.lean`, `c/grid_x.c`) is **unchanged**. The extensions live in a separate checker next to it:
 

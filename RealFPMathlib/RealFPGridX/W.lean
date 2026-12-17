@@ -1,7 +1,7 @@
 import RealFPGridX.X
 import RealFPGridX.WTape
 
-/-! # Format 5, opt-in extensions (wip-wleaf): conjunctive atoms, the weighted-combination leaf,
+/-! # Format 5, opt-in extensions: conjunctive atoms, the weighted-combination leaf,
 the explicit-point cut, parameters
 
 Spec: math's WEIGHTED_LEAF_SPEC.md (sha256 dd1de913…aded), decisions in docs/wleaf.md. This is a

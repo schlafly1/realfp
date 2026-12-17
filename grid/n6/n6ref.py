@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference implementations for N=6 producers (DRAFT; docs/N6-draft.md). Pure Python, binary64.
+"""Reference implementations for N=6 producers (DRAFT; N6-draft.md, sphere-packing; realfp history 5caf049). Pure Python, binary64.
 
 split_var_w      sr = 2 split variable (section 3.2), bit-exact with Lean splitVarWt and C rfx_split_var_w
 mid_f            the split point midF

@@ -1,6 +1,6 @@
 import RealFPGridNative.Campaign
 
-/-! # Prebuilt tapes for the format-4 C checker (DRAFT, N=6 minimal build)
+/-! # Prebuilt tapes for the format-4 C checker
 
 `checkGridV`'s implementation (`checkGridVImpl`, `RealFPGridNative/Disj.lean`) rebuilds the atoms'
 tapes from their `IExpr`s (`tapesV as env.length`) on **every** call. For a big atom list that

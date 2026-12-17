@@ -272,7 +272,7 @@ Total: lemma 1 is the real work; 2 to 4 are routine but long. A realistic estima
 
 **Result: soundness of the pure checker is proved except for one named obligation, the correctness of the
 prebuilt tapes (`BuilderOK`). `checkGridWPure_eq` / `checkGridWPure_sound` as stated are NOT provable and are unchanged
-(still the one `sorry` in `WPure.lean`); the sorry-free replacement is `proveWPure_builder`.**
+(still unproved; the one `sorry` then in `WPure.lean`); the sorry-free replacement is `proveWPure_builder`.**
 
 * **Why `_eq` cannot be proved.** `checkGridW` decodes with `decW`, and `decW`/`decWV`/`walkW`/`walkWV` are `partial def`s:
   opaque constants with no equation lemmas. Nothing relates `walkW` to `decW`, so `checkGridWPure D … = checkGridW …` has no
@@ -315,8 +315,9 @@ theorem proveWPure_valid (D : WData P Ts) (ws : Array WV.TWit) (hV : WV.builderV
 
 Both `Bool` hypotheses are discharged by `native_decide` on the actual data. That adds the usual
 `…native_decide.ax…` axioms; see `pw2_holds` in RealFPGridN6Tests/WPureValidE2E.lean. `checkGridWPure` and its
-`checkGridWPure_eq` (one `sorry`, in RealFPGridX/WPure.lean) are **superseded**. They are kept unchanged, but nothing
-depends on them.
+`checkGridWPure_eq` (one `sorry`) are **superseded**. The definition `checkGridWPure` stays in
+RealFPGridX/WPure.lean; the two unproved theorems were moved to
+`experimental/wpure-prototype/WPureUnproved.lean`, so the library itself has no `sorry`. Nothing depends on them.
 
 **Trust story.**
 
@@ -416,7 +417,7 @@ Smoke timings on the box (x86-64, AVX-512), N=6 pair-table data (15 atoms, 3 var
 
 Under `IV64_BACKEND=pure` a module whose `native_decide` runs a C grid checker fails (the C grid library then lacks the
 C interval kernels it calls), so the pure-backend smoke test imports none. Phase 3 (format 5, campaigns,
-generators, lean-n6): docs/PHASE3_XPURE.md.
+generators): see "Pure-Lean format-5 checker" below.
 
 ## Pure-Lean format-5 checker (`checkGridXPureF`, 2026-12-16, merged from wip-purecheck-vx, Phase 3a/3b)
 
@@ -477,7 +478,7 @@ real N=6 inputs, default and `--generic-imports`). Unit tests: `grid/tests/test_
 
 The sections above record how the pure-Lean grid checkers were developed. This section summarizes what is on
 `main` now (merged from `wip-purecheck` and `wip-purecheck-vx`), how to choose and build a checker, and the
-measured cost on N=6 data.
+measured cost; the N=6 application is the example benchmark.
 
 ### The three checker choices
 
@@ -500,7 +501,8 @@ backend" above); the pure checkers are separate Lean functions that the modules 
 | 4 / 4c (pair tables, refinements, format-4 campaigns) | `checkGridVPureF` | `RealFPGridX/VPure.lean`, `RealFPGridX/VPureTab.lean`, `RealFPGridXSound/VPure.lean` | `checkGridVPureF`, `proveVPure`, `checkTabRowsP`, `checkRefRecsP`, `campaign_soundRP`, `proveCampaignRP` |
 | 5 (X; the N=6 global campaign) | `checkGridXPureF` | `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`, `RealFPGridND/CheckPure.lean`, `RealFPGridNDSound/NDPure.lean` | `checkGridXPureF`, `proveXPure`, the ND drivers in `RealFP.Grid.XP.ND` |
 
-(The prototype `checkGridWPure` with its unproved `checkGridWPure_eq` in `RealFPGridX/WPure.lean` is superseded;
+(The prototype `checkGridWPure` in `RealFPGridX/WPure.lean`, with its unproved `checkGridWPure_eq`, now in
+`experimental/wpure-prototype/WPureUnproved.lean`, is superseded;
 see "Tape validator" above.) The soundness theorems of all three pure checkers, and the pure campaign / stage /
 shard / ND drivers, use only `[propext, Classical.choice, Quot.sound]` and have no `sorry`. A use of a checker by
 `native_decide` adds the usual `…native_decide.ax…` axioms. The opt-in N=6 assemblies
@@ -540,7 +542,7 @@ with `IV64_BACKEND=pure` in front (choice (2), modules generated with `--backend
 * Each pure module (or its driver) should check the backend. `N6Pure/CheckC.lean` / `CheckLean.lean` in
   sphere-packing's `lean-n6`, and `--backend-guard` here, stop the build if `backendId` is not the expected one.
 
-### Measured cost on N=6 data (dual-backend sizing test, 2026-12-16, 8-vCPU AVX-512 box)
+### Measured cost on N=6 data (example benchmark; dual-backend sizing test, 2026-12-16, 8-vCPU AVX-512 box)
 
 Times are the `native_decide` interpretation times of single generated modules (`/usr/bin/time` and Lean's
 profiler), each module built on its own with `LEAN_NUM_THREADS=2`:

@@ -1,14 +1,14 @@
 # Composing certificate stages
 
-Status: **DRAFT, branch `wip-n6-stages` (from `wip-n6mvs`), 2026-12-13.** No certificate format
-changes: stages reuse the format-5 problem text, root list `draft 2`, chunks and job records as they
-are (docs/N6-draft.md). Only new Lean definitions and theorems.
+No certificate format changes: stages reuse the format-5 problem text, root list `draft 2`, chunks and job
+records as they are ([CertificateFormats.md §2.9](CertificateFormats.md#29-format-5-box-search-certificates-with-tables-families-cuts-and-campaigns)).
+Only new Lean definitions and theorems.
 
 ## Why
 
 A proof by exhaustion may need more than one stage. Stage 0 starts on the whole domain and leaves a
 few boxes open. Stage 1 starts on those boxes, possibly with a *different problem*: other goal
-constants (the N=6 near roots need a 2.5° collar instead of 2°), other atoms or other tables. More
+constants (for example a wider tolerance near a boundary), other atoms or other tables. More
 stages may follow. The last stage leaves nothing open. We want **one theorem on the whole original
 domain**.
 
@@ -82,7 +82,7 @@ theorem proveTwoStagesX (D1 : XData P1 Ts1) (D2 : XData P2 Ts2) (hT1 …) (hT2 �
   `XHolds_mono` (by cases, fully general), `XHolds_weaken_fams` (same plain and tab atoms, weaker
   families).
 
-## N=6 (`RealFPGridN6Sound/Problem6Stages.lean`)
+## Example: the N=6 application (`RealFPGridN6Sound/Problem6Stages.lean`)
 
 What the collar means (math, answers-for-lean.md §1): the fam leaf proves
 `cos(dist(c_k, row_k)) ≥ c_W` for all five centres, i.e. every centre is within `W_eff = acos(c_W)` of
@@ -95,7 +95,7 @@ the plain and tab atoms do not depend on the collar:
   from box0, stage 2 with `c2 ≤ g.collar` (2.5°: `3feff833f9e64369`, W_eff = 2.49999988541°) on
   stage 1's open boxes; conclusion on all of box0: `XHolds (n6Prob { g with collar := c2 } a2) Ts`.
 
-So the proposed N=6 target is **the 2.5° claim on box0**: every configuration in box0 is excluded by
+So the N=6 target is **the 2.5° claim on box0**: every configuration in box0 is excluded by
 a plain or tab atom, or all five centres are within 2.5° (minus margin) of a copy. The local
 certificate then has to cover 2.5° (see the open questions).
 

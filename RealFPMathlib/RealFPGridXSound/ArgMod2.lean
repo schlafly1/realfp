@@ -3,7 +3,7 @@ import RealFPMathlib.Matrix
 import RealFPMathlib.Unbounded
 import RealFPGridX.ArgMod2
 
-/-! # Soundness of `Interval64.argMod2` (DRAFT, N=6 minimal build)
+/-! # Soundness of `Interval64.argMod2` (format 5)
 
 `argMod2_mem`: if `argMod2 Y X = some A`, `x ∈ X`, `y ∈ Y`, then some `arg (x + y i) + 2πk`
 (`k : ℤ`) lies in `A`. Each chart writes `x + y i = r · exp (θ i)` with `r > 0` and `θ` the chart's

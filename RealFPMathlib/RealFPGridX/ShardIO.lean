@@ -3,9 +3,9 @@ import RealFPGridX.Shards
 import RealFPGridX.Sha256
 import Std.Data.HashMap
 
-/-! # Sharded-campaign driver (DRAFT, wip-n6-shards; IO, not part of any proof)
+/-! # Sharded-campaign driver (IO, not part of any proof; docs/grid-shards.md)
 
-Checks one sharded stage (docs/N6-shards.md) for any format-5 problem `P`, tables `Ts`
+Checks one sharded stage (docs/grid-shards.md) for any format-5 problem `P`, tables `Ts`
 (`D : XData P Ts`) and box0:
 
 1. **Bindings.** The problem text `problemTextX P Ts box0` has the expected FNV; the pass-0 chunk, the
@@ -92,7 +92,7 @@ def parseManifestTxt (dir shard : String) (s : String) : Except String (Array ME
       let some k := k.toNat? | throw s!"bad key: {l}"
       out := out.push { k, ref := s!"#{k}", file := f, sha := h, status := st, nodes := n.toNat?.getD 0,
                         bits := bt.toNat?.getD 0, dir, shard }
-    | [k, f, h, st, dep] =>   -- wip-n6-fine: `<k> <file> <sha256> <status> <depth>` (stage1_open)
+    | [k, f, h, st, dep] =>   -- refinement stage: `<k> <file> <sha256> <status> <depth>` (stage1_open)
       let some k := k.toNat? | throw s!"bad key: {l}"
       unless dep.toNat?.isSome do throw s!"bad depth: {l}"
       out := out.push { k, ref := s!"#{k}", file := f, sha := h, status := st, nodes := 0, bits := 0, dir, shard }
@@ -162,7 +162,7 @@ def parseChunk (b : ByteArray) (bodyEnd : Nat) : Except String Chunk := do
 structure Expect where
   fnv : String
   rows : String
-  /-- wip-n6-fine: further accepted problem FNVs (chunk headers, manifest.json), e.g. the same problem
+  /-- refinement stage: further accepted problem FNVs (chunk headers, manifest.json), e.g. the same problem
   without the table refinement (checked by the caller to be `problemTextX` of that problem) -/
   alt : List String := []
   deriving Inhabited
@@ -200,10 +200,10 @@ structure Config where
   manifests : Option (String × Option String) := none   -- MANIFESTS.txt (list of shard manifest.json + sha256)
   bases : List (String × String) := []           -- further base manifest.txt files (path, sha256)
   overrides : List (String × String) := []       -- override manifest.txt files (path, sha256)
-  overrideDirs : List (String × String) := []    -- wip-n6-fine: (override path, directory its file names are relative to)
-  keyMap : Option (List Nat) := none             -- wip-n6-fine: root i of the root list has manifest key keyMap[i]
-  expectOpens : Option (String × String) := none -- wip-n6-fine: the stage's opens must equal this root list (depths, boxes)
-  problemFile : Option (String × String) := none -- wip-n6-fine: problemTextX must equal this file, byte for byte
+  overrideDirs : List (String × String) := []    -- refinement stage: (override path, directory its file names are relative to)
+  keyMap : Option (List Nat) := none             -- refinement stage: root i of the root list has manifest key keyMap[i]
+  expectOpens : Option (String × String) := none -- refinement stage: the stage's opens must equal this root list (depths, boxes)
+  problemFile : Option (String × String) := none -- refinement stage: problemTextX must equal this file, byte for byte
   pass0 : Option (String × String) := none       -- mode A: roots = open leaves of this chunk on box0
   roots : Option (String × String) := none       -- root list (draft 2): cross-check, or the roots if no pass0
   rootKeys : Option (List Nat) := none           -- the stage's roots are these positions of the root list
@@ -363,7 +363,7 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
     else
       rootsAll := rr
       log s!"root list {rp}: sha256 = expected; {rr.length} roots"
-  -- wip-n6-fine: key map (root i of the list has manifest key keyMap[i])
+  -- refinement stage: key map (root i of the list has manifest key keyMap[i])
   let mut rootKeys := cfg.rootKeys
   if let some km := cfg.keyMap then
     unless km.length == rootsAll.length do fail s!"keymap: {km.length} keys for {rootsAll.length} roots"
@@ -394,7 +394,7 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
       if dm.contains m.ref then fail s!"duplicate chain entry {m.ref}"
       dm := dm.insert m.ref m
     return dm
-  -- wip-n6-fine: an override manifest's deeper entries replace the base entry with the same ref
+  -- refinement stage: an override manifest's deeper entries replace the base entry with the same ref
   -- (each ref overridden at most once)
   let mut ovrRefs : Std.HashSet String := {}
   let mut nReplaced := 0
@@ -479,7 +479,7 @@ def run [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (box0 : List KI) 
     String.join ((bad.toList.take 20).map fun r => s!"REJECTED root {r.k}: {r.err}\n")
   IO.FS.writeFile s!"{cfg.out}/summary{tag}.txt" summ
   log summ
-  -- wip-n6-fine: the opens against an expected root list (e.g. stage 1's opens = stage 2's roots)
+  -- refinement stage: the opens against an expected root list (e.g. stage 1's opens = stage 2's roots)
   let mut expOK := true
   if let some (xp, xs) := cfg.expectOpens then
     let (xb, _, _) ← readBound s!"{cfg.bulk}/{xp}" (some xs)

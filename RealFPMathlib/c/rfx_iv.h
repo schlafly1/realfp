@@ -1,5 +1,5 @@
-/* DRAFT (wip-n6mvs, N=6 minimal build): interval kernels for the format-5 checker, and the
- * bit-exact reference of argMod2 (docs/N6-draft.md 3.4.1, DRAFT 2, issue E4).
+/* Interval kernels for the format-5 checker, and the
+ * bit-exact reference of argMod2 (docs/CertificateFormats.md, section 2.9.3).
  *
  * The interval operations are copies of grid_tape.c's (Interval64.add / sub / mul / inv / atan),
  * which mirror the Lean definitions endpoint for endpoint; they call realfp's directed-rounding

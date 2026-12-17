@@ -1,4 +1,4 @@
-/-! # SHA-256 (FIPS 180-4), pure Lean (DRAFT, wip-n6-shards)
+/-! # SHA-256 (FIPS 180-4), pure Lean
 
 For the sharded-campaign driver's file bindings (chunk, manifest and table digests). Not part of
 any proof: a digest mismatch only makes the driver reject. Precompiled with `RealFPGridX`.

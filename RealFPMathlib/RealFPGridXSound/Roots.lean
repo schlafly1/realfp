@@ -2,7 +2,7 @@ import RealFPGridXSound.X
 import RealFPGrid.Campaign
 import RealFPGridX.Roots
 
-/-! # Soundness of format-5 campaigns (DRAFT, docs/N6-draft.md §6)
+/-! # Soundness of format-5 campaigns (docs/CertificateFormats.md §2.9.7)
 
 `campaign_soundX`: a chain of passes over a root list whose closed leaves all pass `leafOKX`
 proves `XHolds` on every root (mode B); `proveCampaignX`: on the rational box0 (mode A, roots

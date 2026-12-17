@@ -4,7 +4,7 @@ import RealFPGridN6.Problem6Rows
 /-! # The N=6 problem as a Lean value (DRAFT, wip-n6mvs; not imported by the default roots)
 
 A port of math's `n6defs.py` / `gen_problem.py` (/workspace/n6proto/producer/src) to an `XProb`,
-for `problemTextX` (docs/N6-draft.md §2). Variables `x0..x14` = (t_k, ψ_k, σ_k), k = 1..5; triangle
+for `problemTextX` (N6-draft.md, sphere-packing; realfp history 5caf049, §2). Variables `x0..x14` = (t_k, ψ_k, σ_k), k = 1..5; triangle
 0 is the pole, spin 0. `n6Prob g` takes the **goal constants** `g : Goals`:
 * `tiny` (default `2^-1100`, D2): the closest-pair atoms are `d_ij − t_1 ≤ −tiny` and the order atoms
   `t_k − t_{k+1} ≥ tiny`; Lean rounds the bound outward (bits `8000000000000001` / `0000000000000001`,

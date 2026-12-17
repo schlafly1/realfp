@@ -8,7 +8,7 @@ from n6ref import bits, unbits, rd, ru, cell_box
 from tab import header_vals
 
 def index_k(ulo, uhi, n, hlo, hhi):
-    """(kmin, kmax) or None (whole axis), docs/N6-draft.md 3.4.2."""
+    """(kmin, kmax) or None (whole axis), N6-draft.md, sphere-packing; realfp history 5caf049, 3.4.2."""
     if any(math.isnan(x) or math.isinf(x) for x in (ulo, uhi)): return None
     qlo = rd(F(ulo) / F(hhi if ulo >= 0 else hlo)); qhi = ru(F(uhi) / F(hlo if uhi >= 0 else hhi))
     if not (abs(qlo) <= 2.0 ** 50 and abs(qhi) <= 2.0 ** 50): return None

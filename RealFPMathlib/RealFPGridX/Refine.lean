@@ -1,6 +1,6 @@
 import RealFPGridX.Tab
 
-/-! # Fine (refined) pair tables (DRAFT, wip-n6-fine; FINE_SPEC.md, approved by Roger)
+/-! # Fine (refined) pair tables (FINE_SPEC.md, approved by Roger; docs/grid-refinement.md)
 
 A refinement `XRef` of a pair table: each axis cell is split into `sub` fine cells (the fine axes
 `ax0, ax1` have `sub·n` cells); the refined coarse cells carry `sub²` fine entries, every other fine

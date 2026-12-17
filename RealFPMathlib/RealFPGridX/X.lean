@@ -2,9 +2,9 @@ import RealFPGridX.Tab
 import RealFPGridX.Refine
 import RealFPGridX.Split
 
-/-! # Format 5: problems with tab and fam atoms, the tree checker `checkX` (DRAFT)
+/-! # Format 5: problems with tab and fam atoms, the tree checker `checkX`
 
-N=6 minimal build, docs/N6-draft.md §2, §3. Mathlib-free; soundness in
+Format: docs/CertificateFormats.md §2.9. Mathlib-free; soundness in
 `RealFPGridXSound/X.lean` (`checkX_sound`, `proveX`).
 
 * `XProb`: plain atoms (`GAtom`, format 4 semantics), tab atoms (`TabAtom`), families
@@ -18,14 +18,14 @@ N=6 minimal build, docs/N6-draft.md §2, §3. Mathlib-free; soundness in
   the prebuilt data `XData`), equal by `rfl`.
 * `problemTextX`: the `realfp-grid-problem 5` text (§2).
 
-DRAFT 3 (Roger's approval, Dec 12): cut nodes (E1, prop1 with lean's amendments) are decoder-only:
+Cut nodes (Roger's approval, Dec 12) are decoder-only:
 `011111 v s [t i j]` decodes to an ordinary `split v p` with the point `p` stored (`readCut`), so
 `checkX` and its soundness are unchanged; they are allowed both at `act = none` and inside a
 monotonicity subtree (then a format-4 `VCert.split`). The fam leaf is `011110 f r`. Range minima
 (E5) are a C implementation detail of the tab-leaf scan; the specification only adds the table check
 `XTab.noNaN` (no entry is NaN), which makes the range-minimum answer equal the scan.
 
-Fine leaf (wip-n6-fine, FINE_SPEC.md, Roger's approval Dec 13): a table may carry a refinement
+Fine leaf (FINE_SPEC.md, Roger's approval Dec 13): a table may carry a refinement
 `XTab.ref` (`XRef`, `RealFPGridX/Refine.lean`; problem line `refine <sha> n0 n1 sub` after its
 `table` line). The leaf `01110 E t` with `E` = `wOf m` one bits, the tab-atom index that is unused
 when `m < 2^wOf m` (`m` = number of tab atoms), decodes to `fine t`: the tab rule on the fine grid
@@ -174,7 +174,7 @@ def checkX [ExtTbl] (P : XProb) (Ts : List XTab) : XCert → List Interval64 →
 
 /-! ### Decoding (§3.1) -/
 
-/-- A cut point (DRAFT 3, E1): accept `q` on `X` iff `lo < q < hi` (so `q` is not NaN). -/
+/-- A cut point: accept `q` on `X` iff `lo < q < hi` (so `q` is not NaN). -/
 @[inline] def cutChk (v : Nat) (X : Interval64) (q : Float) (p : Nat) : Option (Nat × Float) × Nat :=
   if X.lo < q && q < X.hi then (some (v, q), p) else (none, p)
 
@@ -208,7 +208,7 @@ def readCut (P : XProb) (Ts : List XTab) (s : ByteArray) (env : Array Interval64
 
 /-- Inside a monotonicity node of atom `j` (`up` = its direction): a format-4 subtree with
 `act = some j`, except that a monotonicity node is `0110 var inc`, a cut is `011111 v s [t i j]`
-(DRAFT 3), and any other `0111…` is `bad`. -/
+, and any other `0111…` is `bad`. -/
 partial def decXV (P : XProb) (Ts : List XTab) (ws : Array SrW) (s : ByteArray) (j : Nat) (up : Bool) (l : Nat)
     (env : Array Interval64) (pos : Nat) : VCert × Nat :=
   if bitAtC s pos then
@@ -380,7 +380,7 @@ def xData (P : XProb) (Ts : List XTab) : Option XCData := do
       let (code, k, outs) ← tapeMulti [a.e]
       cs := cs.push (u32Bytes code); ks := ks.push ⟨k⟩
       mt := u32s mt [outs[0]!.toNat, if a.upper then 1 else 0, a.cb % 2 ^ 32, a.cb / 2 ^ 32]
-  -- refinements (wip-n6-fine): per table (has, sub, n0, n1, records) and 4 floats; the D strings after the L's
+  -- refinements: per table (has, sub, n0, n1, records) and 4 floats; the D strings after the L's
   let mut Rs : Array String := #[]
   for T in Ts do
     match T.ref with
@@ -481,7 +481,7 @@ def atomBlockX (a : GAtom) (n : Nat) : Option String := do
     return s
 
 /-- The `realfp-grid-problem 5` text of `P` with the tables `Ts` on the box `env`
-(docs/N6-draft.md §2); `none` if some expression has no tape. -/
+(docs/CertificateFormats.md §2.9); `none` if some expression has no tape. -/
 def problemTextX (P : XProb) (Ts : List XTab) (env : List Interval64) : Option String := do
   let mut s := s!"realfp-grid-problem 5\ndraft 1\nd {P.d}\n"
   if P.auto then s := s ++ "auto 1\n"

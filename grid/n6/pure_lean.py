@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Roger Schlafly. All rights reserved.
 # Released under Apache 2.0 license as described in the file LICENSE.
-"""pure_lean.py: shared text of the --pure generated modules (choices (2) and (3), docs/PHASE3_XPURE.md).
+"""pure_lean.py: shared text of the --pure generated modules (choices (2) and (3), docs/PURE_LEAN.md).
 
 witness_text(P, guard): P/Witness.lean, the W builder's tapes `A` of the pair table's 15 witness atoms
 (RealFP.N6.PairTab.qs, 3 variables), the validator's witnesses `Ws` (both untrusted) and the one tape-validator

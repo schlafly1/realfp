@@ -4,7 +4,7 @@ import RealFPGridX.RefineIO
 import RealFPGridN6Tests.PairAtoms
 
 /-! DRAFT (wip-n6-shards, wip-n6-fine): check a sharded N=6 stage with the generic driver
-`RealFP.Grid.ShardIO.run` (docs/N6-shards.md, docs/N6-fine.md). From RealFPMathlib/:
+`RealFP.Grid.ShardIO.run` (docs/grid-shards.md, docs/grid-refinement.md). From RealFPMathlib/:
 
   RFG_SHARDS_ARGS="key=value ..." lake lean ../grid/n6/ShardCheck.lean
 

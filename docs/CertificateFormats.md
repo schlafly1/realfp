@@ -8,6 +8,7 @@ encoder (`grid/src/`) is meant to produce exactly what they decode. Where this p
 that decodes it.
 
 Contents: [1 Overview](#1-overview) · [2 Grid formats 1–4](#2-grid-formats-1–4) ·
+[2.9 Format 5](#29-format-5-box-search-certificates-with-tables-families-cuts-and-campaigns) ·
 [3 Campaign files](#3-campaign-files) · [4 Other certificate kinds](#4-other-certificate-kinds) ·
 [5 Versioning and compatibility](#5-versioning-and-compatibility) ·
 [6 Known issues and limits](#6-known-issues-and-limits) · [7 Where the definitions live](#7-where-the-definitions-live)
@@ -410,6 +411,288 @@ That is 22 bits: 1 split, 3 monotonicity nodes, 2 leaves, which is also what the
 says. I checked this decode against `realfp-grid verify … --replay` on a hand-written problem
 file for this goal (same box, goal and gradient tape; not the tactic's exact file, so the
 `# problem fnv` header was replaced by that file's key).
+
+### 2.9 Format 5: box-search certificates with tables, families, cuts and campaigns
+
+Format 5 is a grid format for searches that an external **producer** (the search program that
+writes certificates) runs over a box and that realfp then checks. It extends format 4 (§2.6) with
+three kinds of atoms, cut nodes, a weighted split rule and campaign files for sharded runs. It is
+opt-in: formats 1–4c and campaign v4 are unchanged, and format 5 is checked by its own sibling
+checkers (`RealFPGridX`, C `rfg_check_x` in `c/grid_x.c`). Conventions (bits, `wOf`, `midF`, hex,
+preorder) are those of §2.1. The Lean definitions are the specification; see
+[generic-grid.md](generic-grid.md) for the modules and how another project uses them.
+
+**Problem text** (`problemTextX`, `RealFPGridX/X.lean`):
+
+```
+realfp-grid-problem 5
+draft 1
+d <d>                                   1..32 search variables
+auto 1                                  optional: the auto leaf (§2.9.3)
+splitrule weighted                      optional; absent = cyclic (sr 0); "widest" = sr 1 (as 4c); "weighted" = sr 2
+weights <d>                             only with "weighted": d lines "c <bits>" or "sinmax <g> <bits>"
+box <lo bits> <hi bits>                 d lines
+atoms <k>                               plain atoms, 0 ≤ k ≤ 256: per atom the format-4 block
+                                        (goal, ord, consts, tape, outs, econds, conds); ord 0 ⇒ "outs 1"
+tables <T>                              0 ≤ T ≤ 4: per table
+  table <sha256 of the table file> <n0> <n1> <num> <den> <hlo0> <hhi0> <hlo1> <hhi1> <zlo>
+  refine <body sha256> <n0f> <n1f> <sub>   only if the table has a refinement (§2.9.6)
+tabatoms <m>                            0 ≤ m ≤ 64: per tab atom
+  tab <table index>
+  consts / tape                         as in format 4
+  outs 7                                registers  w  s0 Y0 X0  s1 Y1 X1
+  axes arg arg                          per axis "arg" (u = s − argMod2(Y, X)) or "plain" (u = s)
+fams <F>                                0 ≤ F ≤ 8: per family
+  fam <c> <K> <r>                       c row constants (d + c ≤ 32), K rows (1 ≤ K ≤ 65536), r atoms (1 ≤ r ≤ 16)
+  r format-4 atom blocks                over d + c variables (x_0..x_{d-1}, then row constants y_0..y_{c-1}); ord 0
+  K lines of 2c bit patterns            row j: lo_0 hi_0 … lo_{c-1} hi_{c-1}
+end
+```
+
+* **Source of truth.** The checker builds every tape from the Lean problem value, not from the
+  text. The producer searches against the Lean-emitted problem file; its fnv key (FNV-1a 64 of the
+  bytes) identifies the problem in every downstream file.
+* **Plain atoms** are format-4 atoms (`GAtom`, §2.2). A strict goal `f < c` is written
+  `f ≤ c − 2^−1100` (Lean rounds the bound outward, so it stays strict).
+* **Tab atoms** refer to a *pair table* (§2.9.4) through seven expressions `w, s0, Y0, X0, s1, Y1, X1`.
+* **Families** are lists of rows of interval constants; the fam leaf shows that the point is
+  covered by some row (§2.9.3).
+* **Table data is not inline**: it is passed to the checker separately and identified by its
+  sha256 and header fields.
+* **Limits.** `d ≤ 32`, `k ≤ 256`, `m ≤ 64`, `T ≤ 4`, `F ≤ 8`, `r ≤ 16`, `K ≤ 65536`, at most
+  65536 tape instructions per atom.
+
+#### 2.9.1 Tree grammar (`decX`, `checkX`)
+
+```
+tree(act) ::= 1 tree(act) tree(act)                split: variable by rule sr, point midF lo hi; children [lo,m], [m,hi], depth l+1
+            | 0 0 0 [j]                            natural leaf, plain atom j
+            | 0 0 1 [j]                            centred leaf (needs ord ≥ 1)
+            | 0 1 0 [j]                            second-order leaf (needs ord ≥ 2)
+            | 0 1 0                                with `auto 1` and act = none: auto leaf (no [j])
+            | 0 1 1 0 [j] var inc tree(some j)     monotonicity node (as format 4, with one extra 0 bit)
+            | 0 1 1 1 0 t                          tab leaf: t = tab atom index, wOf(m) bits         (act = none only)
+            | 0 1 1 1 0 1…1 t                      fine leaf: the escape 2^wt − 1 (wt one bits), then the tab atom t  (see below)
+            | 0 1 1 1 1 0 f r                      fam leaf: family f (wOf(F) bits), row r (wOf(K_f) bits)   (act = none only)
+            | 0 1 1 1 1 1 v s [t i j] tree(act) tree(act)
+                                                   cut: split variable v at the point p; children [lo,p], [p,hi], depth l+1 (any act)
+
+[j] = wOf(k) bits when act = none, else absent (j = act);  var = wOf(d) bits;  inc = 1 bit
+v = wOf(d) bits;  s = 2 bits;  [t i j] only when s = 11: t = wOf(T) bits (always written, 0 bits when T = 1),
+                               i = wOf(n0_t) bits, j = wOf(n1_t) bits
+```
+
+* Indices are written most significant bit first. An index out of range, or a tab, fine or fam
+  leaf inside a monotonicity subtree, decodes to `bad` (rejected). Reading past the end gives 0 bits.
+* **Cut node.** With `X = [lo, hi]` the current interval of variable `v` and `m = midF lo hi`:
+  `s = 00`: `p = midF(lo, m)`; `01`: `p = m`; `10`: `p = midF(m, hi)`; `11`: `p = L_t[i][j]`, the
+  table entry exactly as stored. The cut is **bad** if `v ≥ d`, if (`s = 11`) `t ≥ T`, `i ≥ n0_t`
+  or `j ≥ n1_t`, or unless `lo < p < hi` (so `p` is not NaN). Both children are at depth `l + 1`,
+  so a cut counts as one level for the rule rotation. Cuts are allowed inside monotonicity
+  subtrees, where the children are again `tree(some j)`. The decoder turns a cut into an ordinary
+  split at the explicit point, so cuts need no new soundness theorem (any non-NaN point is a sound split).
+* **Fine leaf** `01110 E t`: after `01110` the checker reads `wt = wOf m` bits; if they are the
+  escape value `2^wt − 1` and `m < 2^wt`, it reads `wt` more bits `t` and the leaf is a fine leaf
+  `t`; otherwise the first bits are the tab atom (a plain tab leaf). The escape value was always
+  rejected before, so every previously accepted tree decodes as before.
+* Splits, plain leaves and monotonicity nodes mean what they mean in format 4.
+
+#### 2.9.2 Split rules
+
+`sr = 0` (cyclic) and `sr = 1` (widest, §2.6a) are as in formats 4 and 4c. `sr = 2` ("weighted",
+`RealFPGridX/Split.lean`, `c/rfx_split.h`) has the structure of widest with a weighted score. At
+depth `l`, over the candidates `i = (l mod d + t) mod d`, `t = 0 … d−1`, with `lo_i < hi_i`:
+`width_i = RN(hi_i − lo_i)`, `score_i = RN(width_i × weight_i)`; the largest score wins. Ties, and
+any later score that is not strictly larger (NaN included), go to the earlier candidate in rotation
+order; with no candidate, `l mod d`. The point is `midF lo hi`.
+
+Weights, evaluated on the current box in binary64 RN: `c w` gives `w`; `sinmax g w` gives
+`RN(w × m(x_g))`, where `m([lo, hi])` is a cheap upper proxy for `max sin` on `[lo, hi] ⊂ [0, π]`:
+`m = 1` if `hi ≥ 1` and `lo ≤ π − 1`, otherwise `m = min(max(min(lo, π − lo), min(hi, π − hi)), 1)`
+(π = bits `400921fb54442d18`). The rule only affects node counts; soundness never depends on it,
+but **the producer must implement it bit-exactly**, because the tree stores no variables.
+
+#### 2.9.3 Leaves
+
+* **Plain leaves** are as in format 4.
+* **Tab leaf** (tab atom `t`, table `T = tabs[t].tab`), from the tape's natural enclosures on the
+  leaf box: `W` encloses `w`; per axis `e`, `S_e, Y_e, X_e`. If the axis is `plain`, `U_e = S_e`.
+  Otherwise `A_e = argMod2(Y_e, X_e)`; if `argMod2` returns "full", the axis is whole (all `n_e`
+  cells), else `U_e = S_e − A_e` (outward) and the index range comes from the rule below. The leaf
+  passes iff for **every** `i` in the axis-0 range and `j` in the axis-1 range, `L[i][j]` is not
+  NaN and `W.hi ≤ zlo` or (`zlo < L[i][j]` and `W.hi ≤ L[i][j]`), i.e. `W.hi ≤ max(L[i][j], zlo)`.
+  Real statement at `x`: `w(x) ≤ zlo`, or there are `a, b` with
+  `a ≡ s0(x) − arg(X0(x) + i·Y0(x)) (mod p)`, `b ≡ s1(x) − arg(X1(x) + i·Y1(x)) (mod p)` and
+  `AnyHolds qs [a, b, w(x)]`, where `p = π·num/den`. Lean: `TabHolds`, `tabLeafCore_sound`.
+* **`argMod2(Y, X)`** (`RealFPGridX/ArgMod2.lean`, C reference `rfx_argmod2` in `c/rfx_iv.h`),
+  charts tried in this order, all with `Interval64` operations:
+
+  | case | result (outward) |
+  |---|---|
+  | `X.lo > 0` | `atan(Y · inv X)` |
+  | `X.hi < 0` | `atan(Y · inv X) + π` |
+  | `Y.lo > 0` (`X ∋ 0`) | `π/2 − atan(X · inv Y)` |
+  | `Y.hi < 0` (`X ∋ 0`) | `(π/2 − atan(X · inv Y)) − π` |
+  | otherwise (the box meets the origin) | **full** (whole axis) |
+
+  The result encloses a representative of `arg(X + iY) mod 2π`; a NaN gives "full". The quotient
+  is `Y * inv X` (`iv_inv`, then `iv_mul`), `atan` is the directed CORE-MATH kernel, and the
+  constants are `π = [400921fb54442d18, 400921fb54442d19]`, `π/2 = [3ff921fb54442d18, 3ff921fb54442d19]`.
+* **Index range on an axis** (`n`, `hlo`, `hhi`; real cell `k` is `[k·p/n, (k+1)·p/n]`, and the
+  header guarantees `hlo ≤ p/n ≤ hhi`). For `U = [ulo, uhi]`:
+  `qlo = RD(ulo / (ulo ≥ 0 ? hhi : hlo))`, `qhi = RU(uhi / (uhi ≥ 0 ? hlo : hhi))`; if any value
+  is NaN/inf or `|qlo| > 2^50` or `|qhi| > 2^50`: whole axis; `kmin = ⌊qlo⌋`, `kmax = ⌊qhi⌋`; if
+  `kmax − kmin + 1 ≥ n`: whole axis, else the cells `k mod n` for `k = kmin … kmax`. `−0` counts
+  as `≥ 0`. Producers write raw angles; the checker reduces them (Lean `idxRange_sound`, `axis_sound`).
+  The C checker answers the scan from range minima.
+* **Fine leaf**: the tab scan on the fine grid of the table's refinement (§2.9.6).
+* **Fam leaf** (family `f`, row `r`): with `env' = env ++ rows_f[r]`, the leaf passes iff **every**
+  atom of the family passes its goal by natural enclosure on `env'`. Real statement:
+  `∃ r < K, ∀ ρ ∈ rowbox_r, ∀ atoms a of f, a.Holds (x ++ ρ)`.
+* **Auto leaf** (`auto 1`): at `act = none`, `0 1 0` is the auto leaf (3 bits, no index). It
+  passes iff some plain atom `j` passes as a natural leaf, or else some tab atom `t` passes as a
+  tab leaf (problem order). A problem with `auto 1` and a plain atom of `ord ≥ 2` is invalid.
+  Without the flag `0 1 0 [j]` is the second-order leaf.
+
+#### 2.9.4 Table file `realfp-grid-table 1`
+
+```
+realfp-grid-table 1
+draft 1
+axes 2
+period <num> <den>                       p = π·num/den
+axis <n> <hlo bits> <hhi bits>           2 lines: axis 0, then axis 1
+zlo <bits>
+qs <fnv of the witness problem, 16 hex>  the format-4 qs problem (variables a, b, z; splitrule widest)
+cells <n0·n1>
+L <n1 × 16 hex digits>                   n0 lines, each starting "L "; line i = axis-0 index i; entry j = L[i][j]
+# sha256 <digest of all bytes before this line>
+```
+
+* The table's sha256 in the problem's `table` line is the trailer digest. `L` values must be finite.
+  A cell with `L ≤ zlo` is **vacuous**: it needs no certificate, and in a lookup it passes exactly
+  when `W.hi ≤ zlo`. `qs <fnv>` is informational.
+* **Header checks** (`TabHdr.ok`): `P = [RD(RD(πlo·num)/den), RU(RU(πhi·num)/den)]`, and
+  `RU(hlo·n) ≤ P.lo`, `RD(hhi·n) ≥ P.hi`, which give `hlo ≤ p/n ≤ hhi`; also `0 < hlo`; `hlo`,
+  `hhi`, `zlo` finite; `num > 0`, `den > 0`, `num ∣ 2·den`.
+* **Cell boxes** (what each per-cell job proves): cell `(i, j)` has the box
+  `[RD(i·hlo0), RU((i+1)·hhi0)] × [RD(j·hlo1), RU((j+1)·hhi1)] × [zlo, L[i][j]]` (`cellI`, `mem_cellI`).
+* **Certificate** `TabCert T qs`: every non-vacuous cell's box satisfies `AnyHolds qs`, assembled
+  from row ranges covering `0..n0` (`rowsOK_of_check`, `rowsOK_trans`). The theorems
+  `checkX_sound`, `proveX`, … take `∀ T ∈ Ts, TabCert …` as a hypothesis, which is vacuous when
+  there is no table.
+
+#### 2.9.5 Per-cell jobs `realfp-grid-tabjobs 1`
+
+```
+realfp-grid-tabjobs 1
+draft 1
+table <sha256>
+qs <fnv>
+sr 1
+rows <i0> <i1>                         rows i0 ≤ i < i1 of axis 0
+r <i> <job_0> <job_1> … <job_{n1−1}>   one line per row; job_j = format-4c hex for cell (i, j), or "-" if L[i][j] ≤ zlo
+# sha256 <digest>
+```
+
+`checkTabRows Th tabL qs sr i0 i1 jobs = true` (by `native_decide`, one module per few rows) checks
+the jobs with the format-4 checker on the cell boxes. A `r <i>` line must have exactly `n1`
+entries, and `-` exactly where `L ≤ zlo`. The producer may write the jobs itself if it uses the
+same boxes and `sr = 1`.
+
+#### 2.9.6 Refinements (fine leaf) and `realfp-grid-refine 1`
+
+A table may carry a refinement (`XTab.ref`, `XRef`; `RealFPGridX/Refine.lean`, `RefineIO.lean`):
+each coarse cell is divided into `sub × sub` fine cells, and selected coarse cells store their
+fine entries. The problem text then has `refine <body sha> <n0f> <n1f> <sub>` right after the
+table's `table` line.
+
+```
+realfp-grid-refine 1
+draft 1
+base <sha256 of the base table>
+sub <sub>
+axis <n0f> <hlo bits> <hhi bits>         fine axis 0 (n0f = sub·n0)
+axis <n1f> <hlo bits> <hhi bits>         fine axis 1
+zlo <bits>                               must equal the table's
+qs <fnv>
+cells <N>                                number of records
+C <i> <j> <sub² × 16 hex digits>         N records, strictly increasing (i, j), i, j < 65536
+# sha256 <digest>
+```
+
+* A fine leaf is the tab scan on the fine grid (`tabLeafCoreF`): a refined coarse cell uses its
+  record (binary search `XRef.find`), an unrefined one inherits `L(i div sub, j div sub)`; a
+  whole-axis range is allowed. `checkGridXT_eq` is still `rfl`.
+* **Soundness** (`RealFPGridXSound/Refine.lean`): `fineLeaf_sound`, `fineOK_sound`: an accepted
+  fine scan, a certified table (`TabCert`) and a certified refinement (`RefCert`) give the tab
+  leaf's statement `TabHolds`. `checkX_sound`, `proveX` and the campaign, stage and shard theorems
+  take `hR : ∀ T ∈ Ts, RefCertO T` (`RefCertO T := ∀ Rf, T.ref = some Rf → RefCert T.qs T.hdr Rf`);
+  `noRefs rfl` discharges it for tables without a refinement.
+* **Refinement jobs** `realfp-grid-finejobs 1`: header lines `draft 1`, `refine <body sha>`,
+  `qs <fnv>`, `sr 1`, `recs <K0> <K1>`, then one line `c <k> <j_0> … <j_{sub²−1}>` per record `k`
+  (`K0 ≤ k < K1`): the format-4c jobs of the record's fine cells, `-` for a vacuous cell
+  (`e ≤ zlo`). Record `k` (line `C i j e…`, `a`-major) has fine cells `(sub·i + a, sub·j + b)`,
+  entry `e[a·sub + b]`, with job box `cellI(fine axis 0, sub·i+a) × cellI(fine axis 1, sub·j+b) × [zlo, e]`.
+  Checked by `checkRefRecs`; see [grid-refinement.md](grid-refinement.md).
+
+#### 2.9.7 Roots, passes and chunk files v5
+
+* **Lean chain.** `campaignLeavesN passes roots` (`RealFPGridX/Roots.lean`) is the campaign chain
+  of §3: pass 0 has one tree per root, in order; pass `p + 1` has one tree per open leaf of pass
+  `p`, in preorder. Closed leaves are checked by `leafOKX D` (`checkGridXT`). Mode A: the roots
+  are the open leaves of a checked "above" tree over box0, given as pass 0, so the roots are not trusted.
+* **Root list file** `realfp-grid-roots 1`: `draft 1` or `draft 2` in line 2, then
+  `problem fnv <16 hex>`, `d <d>`, `roots <N>`, `N` root lines, `# sha256 <digest>`. A `draft 1`
+  root line is `<2d bits>` (as a chunk's `box` line); a `draft 2` line starts with the root's
+  starting depth in decimal. `parseRoots` reads both.
+* **Chunk file v5** (one per shard or sub-problem):
+
+```
+# realfp-grid chunk v5
+# draft 2
+# problem fnv <16 hex>
+# campaign pass <p> index <k>
+root <ref>                  informational: "-" (box0), "#<k>" (root k), or "@<p'>:<k'>/<q>" (open leaf q of chunk k' of pass p')
+box <2d bits>               this chunk's root box; must equal the chain's box bit for bit
+top <hex>                   per node: 1 = rule split; 01 v s [t i j] = cut (§2.9.1); 00 = a record
+job <depth> <hex>           a closed subtree: a format-5 tree, act = none, rooted at that depth
+open <depth>                an unclosed leaf; the next pass has one chunk for it
+end <jobs> <opens>
+# sha256 <digest>
+```
+
+  Records match the `00` nodes of `top` in preorder. The `top` tree is not trusted: Lean turns it
+  into a `PTree` with explicit points. Depth matters only to the split rules, but the true depth
+  from box0 is always written.
+* **Sharded stages** ([grid-shards.md](grid-shards.md)): shard manifests (`MANIFESTS.txt`,
+  `manifest.json` / `manifest.txt`), chain manifests with several passes, and override manifests
+  are resolved by `resolveKeys`; `shard_sound` and `shard_then_sound` give `XHolds` on every root
+  or list the open boxes left. **Stages** with different problems are composed by
+  [stages.md](stages.md).
+* **Embedding in Lean by `native_decide`** (`RealFPGridND.Check`, `RealFPGridNDSound.ND`):
+  `ndRange`, `ndLeafRange`, `ndOpensOK`, `ndClosedOK`, `ndLinkOK` on the string literals of the
+  root list and chunk data; generator `grid/gen_nd.py` ([generic-grid.md](generic-grid.md)).
+
+#### 2.9.8 Extensions: conjunctive atoms, weighted leaf, explicit cuts, parameters
+
+A separate opt-in checker (`RealFPGridX/W.lean`, C `rfg_check_w` in `c/grid_w.c`) adds, each
+selected by a problem line: conjunctive atoms (`conj <r>`, 2 ≤ r ≤ 16 components, all of which a
+leaf must establish), the weighted-combination leaf (`wleaf 1`), explicit cut points (`xcut 1`,
+a 64-bit cut point written in the certificate) and parameters (`split ds`: variables `ds … d−1`
+are never split). A problem with none of them is checked exactly as format 5. Details:
+[wleaf.md](wleaf.md).
+
+#### 2.9.9 Soundness and trust
+
+`checkX_sound`: if `checkX P Ts tree box = true`, and `TabCert` and `RefCertO` hold for each table,
+then every `x` in the box satisfies some plain atom, some tab atom (§2.9.3) or some family.
+`checkGridXT = checkGridX` by `rfl` (`checkGridXT_eq`), also for the fine leaf. Campaign, stage
+and shard theorems (`campaign_soundX[D]`, `proveCampaignX`, `proveTwoStagesX`, `shard_sound`)
+build on it. Trust: the standard axioms plus one `native_decide` axiom per check, and that the C
+checker computes the specification, as for format 4. A pure-Lean format-5 checker
+(`checkGridXPureF`) is described in [PURE_LEAN.md](PURE_LEAN.md).
+
 
 ## 3. Campaign files
 

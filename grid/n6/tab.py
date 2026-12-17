@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pair-table tools for the N=6 minimal build (DRAFT; docs/N6-draft.md sections 4 and 5).
+"""Pair-table tools for the N=6 minimal build (DRAFT; N6-draft.md, sphere-packing; realfp history 5caf049, sections 4 and 5).
 
   tab.py header N [--num 2 --den 3]                     tightest hlo, hhi for N cells of p = pi*num/den
   tab.py make-table NPZ -o TABLE --qs QS.problem [--block B] [--key lower] [--zlo BITS | --zlo-pad 1e-12]

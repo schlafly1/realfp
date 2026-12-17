@@ -7,7 +7,7 @@ import RealFPGridX.WTapeCheck
 import RealFPGridX.WTapeGen
 import RealFPGridX.Roots
 
-/-! # Pure-Lean format-5 checker (choices (2) and (3), docs/PHASE3_XPURE.md)
+/-! # Pure-Lean format-5 checker (choices (2) and (3), docs/PURE_LEAN.md)
 
 The format-5 grid check without the hand-written C grid checker: a format-5 problem `P` is run as the
 W problem `WProb.ofX P` through the pure-Lean fuel walk `checkGridWPureF` (RealFPGridX/WPureProof.lean).

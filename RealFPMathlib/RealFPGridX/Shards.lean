@@ -1,6 +1,6 @@
 import RealFPGridX.Roots
 
-/-! # Sharded campaign stages: root-key resolution (DRAFT, wip-n6-shards)
+/-! # Sharded campaign stages: root-key resolution (docs/grid-shards.md)
 
 Mathlib-free part used by the compiled driver (`RealFPGridX/ShardIO.lean`): `resolveKeys` (shard
 manifests and overrides: exactly one base entry per root, overrides win) and `fnv64`. The stage

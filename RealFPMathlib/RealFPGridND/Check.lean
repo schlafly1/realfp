@@ -1,6 +1,6 @@
 import RealFPGridX.ShardIO
 
-/-! # Campaign data as `native_decide` theorems: the check (DRAFT, wip-n6-ndpilot)
+/-! # Campaign data as `native_decide` theorems: the check
 
 Mathlib-free and precompiled (lean_lib `RealFPGridND`), so that a `native_decide` over embedded chunk
 data runs the decoder and the C checker as native code. Generic (any format-5 problem `P`, tables `Ts`).
@@ -159,7 +159,7 @@ def ndChunksLeavesOK [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (blo
     | .ok c => ndChunkLeavesOK D (chunkRootDepth P Ts c, c.box) s
     | .error _ => false
 
-/-! ### wip-n6-ndfull: big roots split over modules, open boxes inside a list, links -/
+/-! ### big roots split over modules, open boxes inside a list, links -/
 
 /-- Root `i`'s chain: its closed leaves and open boxes (`chainOpenN`). -/
 def ndRootLeaves (P : XProb) (Ts : List XTab) (rootsTxt blob : String) (i : Nat) :

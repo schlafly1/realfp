@@ -231,7 +231,7 @@ lean_lib RealFPGridXSound where
   globs := #[.andSubmodules `RealFPGridXSound]
 
 /-! ### DRAFT (branch wip-n6mvs): N=6 minimal build. Not default targets, outside every audit
-umbrella; formats are drafts (docs/N6-draft.md). The generic modules moved to `RealFPGridX*` (above);
+umbrella; formats are drafts (N6-draft.md, sphere-packing; realfp history 5caf049). The generic modules moved to `RealFPGridX*` (above);
 the old module names are shims. -/
 
 /-- The N=6 problem (`Problem6`, `RealPath`) and re-export shims of the generic native modules
@@ -277,7 +277,7 @@ lean_lib RealFPGridN6FineCert where
   roots := #[`RealFPGridN6FineCert, `RealFPGridN6FineCertAudit]
 
 
-/-! ### DRAFT wip-n6-ndpilot: campaign data as `native_decide` theorems (docs/N6-ndpilot.md). Not default targets. -/
+/-! ### DRAFT wip-n6-ndpilot: campaign data as `native_decide` theorems (N6-ndpilot.md, sphere-packing; realfp history 5caf049). Not default targets. -/
 
 /-- Native part (no Mathlib, precompiled): decoding embedded chunk data and the stage check. Generic
     (wip-generic: moved to `RealFPGridND`; `RealFPGridN6ND.Check` is a shim). -/
@@ -307,7 +307,7 @@ lean_lib RealFPGridN6NDPilot where
   roots := #[`RealFPGridN6NDPilot, `RealFPGridN6NDPilotAudit]
 
 /-! ### Phase 3b (wip-purecheck-vx): `--pure` generated modules (pure-Lean checker, choices (2) and (3);
-docs/PHASE3_XPURE.md). Not default targets; gitignored. Written by `grid/n6/gen_tabcert.py --pure`,
+docs/PURE_LEAN.md). Not default targets; gitignored. Written by `grid/n6/gen_tabcert.py --pure`,
 `grid/n6/gen_finecert.py --pure` and `grid/n6/gen_ndfull.py --pure`; no module imports a C grid checker. -/
 
 lean_lib RealFPGridN6TabGenPure where
@@ -325,7 +325,7 @@ lean_lib RealFPGridN6NDFull where
   roots := #[`RealFPGridN6NDFull, `RealFPGridN6NDFullAudit]
 
 /-! Phase 3c (wip-purecheck-vx): the opt-in pure assemblies over the `--pure` generated modules (pure-Lean checker,
-choices (2) and (3); docs/PHASE3_XPURE.md). Not default targets; no C-checker file imports them. -/
+choices (2) and (3); docs/PURE_LEAN.md). Not default targets; no C-checker file imports them. -/
 
 /-- The pair table certified by the pure table check (`RealFP.N6.TabCertD2Pure`). -/
 lean_lib RealFPGridN6TabCertPure where

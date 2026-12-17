@@ -18,7 +18,13 @@
 - [Python `Interval64`](PYTHON_INTERVAL64.md) — `realfp.Interval64` and `realfp.batch_*`: binary64 interval arithmetic in Python with Lean's directed kernels, backends and fallbacks, build flags, cross-platform test results; on `main`, not yet released
 - [Taylor-model leaves](TAYLOR.md) — centred-form and second-order Taylor-model leaves for `interval_grid`
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
-- [Certificate formats](CertificateFormats.md) — the exact bit layouts, problem files, headers, cache keys and campaign files of the `interval_grid` certificates (formats 1–4), the other certificate kinds, versioning and known limits
+- [Certificate formats](CertificateFormats.md) — the exact bit layouts, problem files, headers, cache keys and campaign files of the `interval_grid` certificates (formats 1–4, and format 5 in §2.9), the other certificate kinds, versioning and known limits
+- [Generic format-5 grid](generic-grid.md) — the generic format-5 grid checkers, refinements, sharded stages and `native_decide` embedding: modules, how another project uses them, limits
+- [Sharded campaign stages](grid-shards.md) — root lists, shard / chain / override manifests, the Lean specification and the driver
+- [Table refinements (fine leaf)](grid-refinement.md) — refining pair tables, the fine leaf, refinement certificates
+- [Composing certificate stages](stages.md) — combining campaign stages with different problems into one theorem
+- [Format 5 extensions](wleaf.md) — conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters
+- [High-dimensional grid searches](N6Prep.md) — variable and disjunct limits, overlap atoms, kernel-checked mode (formerly "preparing realfp for N = 6")
 - [Pure-Lean backend](PURE_LEAN.md) — build and run without a C compiler (native Windows); emulated directed rounding, speed, tests, trust
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI
 - [Philosophy](PHILOSOPHY.md) — design rationale

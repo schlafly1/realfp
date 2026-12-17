@@ -3,7 +3,7 @@ import RealFPGrid.DisjSound
 import RealFPMathlib.LinEig
 import RealFPGridX.Tab
 
-/-! # Soundness of the pair tables and the tab-leaf scan (DRAFT, N=6 minimal build)
+/-! # Soundness of the pair tables and the tab-leaf scan (format 5)
 
 * `rowsOK_of_check`: an accepted `checkTabRows` (`native_decide` per module) gives `RowsOK`:
   every non-vacuous cell's job box satisfies `AnyHolds qs` (`checkV_sound` on the cell box).
@@ -12,7 +12,7 @@ import RealFPGridX.Tab
   `[i·p/n, (i+1)·p/n]` lies in the job box `cellI`.
 * `idxRange_sound`: `kmin ≤ ⌊u/h⌋ ≤ kmax` for `u ∈ U`; `axis_sound`: some cell of the axis's
   scan contains a representative `ang + K·p` of the axis value (`argMod2_mem`, wrap mod `n`).
-* `tabLeafCore_sound`: the tab-leaf statement `TabHolds` (docs/N6-draft.md §3.4). -/
+* `tabLeafCore_sound`: the tab-leaf statement `TabHolds` (docs/CertificateFormats.md §2.9.3). -/
 
 open Interval64 Interval64.Spec Interval64.KF RealFP.Grid Complex
 
@@ -404,7 +404,7 @@ theorem axis_sound {num den : Nat} {ax : TabAxis} (hd : 0 < den) (hnum : 0 < num
 /-- `zlo` as a real. -/
 noncomputable def zloR (Th : TabHdr) : ℝ := (fb Th.zlo).toReal
 
-/-- The tab-leaf statement (docs/N6-draft.md §3.4, DRAFT 2): `w ≤ zlo` (caps), or representatives
+/-- The tab-leaf statement (docs/CertificateFormats.md §2.9.3): `w ≤ zlo` (caps), or representatives
 `a, b` of the two axis values mod `p` with `AnyHolds qs [a, b, w]`. -/
 def TabHolds (qs : List GAtom) (Th : TabHdr) (g0 g1 : Bool) (w s0 y0 x0 s1 y1 x1 : ℝ) : Prop :=
   w ≤ zloR Th ∨ ∃ a b : ℝ, (∃ K : ℤ, a = angOf g0 s0 y0 x0 + K * per Th.num Th.den) ∧

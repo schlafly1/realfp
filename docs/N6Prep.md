@@ -1,9 +1,15 @@
-# Preparing realfp for N = 6 triangle packing
+# High-dimensional grid searches: limits, overlap atoms, kernel-checked mode
 
-Branch `wip-n6prep`. Requests from the four-squares / sphere-packing work (about 15 variables:
-6 triangles × (centre 2 + spin 1) − 3 gauge; spherical-polygon overlap tests). **No certificate
-format changed.** Items 4, 6 and 7 are implemented; item 5 is an assessment and a design note.
-Nothing here was run at N = 6.
+Features of realfp's `interval_grid` / `realfp-grid` checkers for grid searches with many variables
+and many disjuncts: the variable and disjunct limits (item 4), an assessment of tighter per-box
+bounds (item 5), overlap atoms written in the existing problem format (item 6), and a
+kernel-checked mode (item 7). **No certificate format changed.** Items 4, 6 and 7 are implemented;
+item 5 is an assessment and a design note.
+
+The file keeps its original name `N6Prep.md` so that existing links keep working. It started as the
+preparation for the N = 6 triangle-packing search, which asked for about 15 variables
+(6 triangles × (centre 2 + spin 1) − 3 gauge) and spherical-polygon overlap tests; that application
+is used below as an example. Nothing here was run at N = 6.
 
 | item | status | format impact |
 |---|---|---|
@@ -115,7 +121,9 @@ is a minimum, `min(a, b) = (a + b − |a − b|)/2`, which is what `grid/pilot/f
 (`mid`: `a + b − |a − b| ≥ 2δ`). Strict signs come from the margin `δ ≤ e` (four squares uses
 `2⁻⁴⁰`).
 
-`grid/pilot/sphtri/gen_sphtri.py` (see its README) generates, for two spherical triangles with
+The generator `grid/pilot/sphtri/gen_sphtri.py` (example for the N=6 application; moved to
+[sphere-packing](https://github.com/schlafly1/sphere-packing), still available here in git history at
+commit `5caf049`) generates, for two spherical triangles with
 frames `Rz(φ) Ry(θ) Rz(ψ)`, per pair 17 atoms: 6 `vin` (a vertex strictly inside the other
 triangle: the three determinants `det(q_k, q_k+1, p)` positive), 2 `cin` (centre inside),
 9 `cross` (edge `i` of P and edge `j` of Q cross: endpoints strictly on opposite sides of each

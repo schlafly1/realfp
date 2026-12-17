@@ -1,9 +1,9 @@
 import RealFPGridNative.Disj
 
-/-! # Split rule `sr = 2` ("weighted", DRAFT, N=6 minimal build)
+/-! # Split rule `sr = 2` ("weighted")
 
 Like the widest rule (format 4c, `splitVarW`), with the binary64 width multiplied by a per-variable
-weight computed from the box (docs/N6-draft.md §3.2). The certificate stores no variable, so the
+weight computed from the box (docs/CertificateFormats.md §2.9.2). The certificate stores no variable, so the
 rule must be reproduced bit-exactly by the producer (reference: `grid/n6/n6ref.py`, `split_var_w`)
 and by the C checker (`c/grid_x.c`, `rfx_split_var_w`). Soundness never depends on it (the checker
 takes the variable from the decoded tree).

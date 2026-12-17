@@ -1,9 +1,14 @@
-# The generic format-5 grid: what another project can use (wip-generic)
+# The generic format-5 grid: what another project can use
 
-The N=6 campaign (docs/N6-draft.md, N6-shards.md, N6-fine.md, N6-ndfull.md) was built on a format-5 grid
-checker, a refinement (fine leaf) format, sharded stages and a native_decide embedding that are **not specific
-to N=6**. On this branch they live under generic names; only the N=6 problem, its table/refinement
-certificates and the N=6 glue theorems keep `N6` names. Nothing about any certificate format or leaf code changed.
+realfp's format-5 grid checkers are generic: a format-5 problem and tree, the tab, fine and fam leaves, a
+refinement (fine leaf) format, sharded campaign stages, composing stages, and a `native_decide` embedding that
+turns campaign data into Lean theorems. They apply to any box-search certificate written in format 5, not to
+one problem. The bit layouts are in [CertificateFormats.md §2.9](CertificateFormats.md#29-format-5-box-search-certificates-with-tables-families-cuts-and-campaigns).
+
+They were first developed for the N=6 triangle-packing campaign (an application kept in
+[sphere-packing](https://github.com/schlafly1/sphere-packing)); the generic modules then got generic names, and
+only the N=6 problem, its table/refinement certificates and the N=6 glue theorems keep `N6` names. No certificate
+format or leaf code changed in that renaming.
 
 ## Module map (old → new)
 
@@ -32,7 +37,7 @@ Still N=6 (not moved): `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealF
   `XRef`). A problem with plain atoms only has `tabs = []`, `fams = []` and `Ts = []`: no table is needed.
 * **Checker**: `checkX` (specification), `checkGridX`, and `checkGridXT` (C: `rfg_check_x`, `c/grid_x.c`; equal to the spec by `rfl`), the
   fine leaf (`RealFPGridX/Refine.lean`, Lean and C), roots/campaign passes (`Roots`), shard resolution and driver
-  (`Shards`, `ShardIO`; `docs/N6-shards.md`).
+  (`Shards`, `ShardIO`; [grid-shards.md](grid-shards.md)).
 * **Soundness** (`RealFPGridXSound`): `checkX_sound`, `proveX` (given `TabCert` / `RefCertO` for every table; vacuous when there is none),
   `campaign_soundX[D]`, `proveCampaignX`, stages (`xStage`, `proveTwoStagesX`, `XHolds_weaken_fams`, with the generic `RealFPGrid.Stages`),
   shards (`rootChainOK_sound`, `shard_sound`, `shard_then_sound`).
@@ -44,7 +49,7 @@ Still N=6 (not moved): `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealF
 1. **State the problem** as an `XProb` (and `XTab`s) in a Mathlib-free module of your own, and `def D : XData P Ts := XData.build P Ts`
    (see `RealFPGridN6/Problem6.lean`, `RealFPGridN6NDGen/Common.lean` for N=6). If a table is used, certify it (`TabCert`: `grid/n6/gen_tabcert.py`
    is the N=6 instance of the pattern; `RefCert` likewise with `gen_finecert.py`).
-2. **Run the campaign** with the producer (the `realfp-grid` tool, `docs/N6-shards.md`: root list, chunk files, shard manifests).
+2. **Run the campaign** with the producer (the `realfp-grid` tool, [grid-shards.md](grid-shards.md): root list, chunk files, shard manifests).
 3. **Generate the modules** with `grid/gen_nd.py`, driven by a layout dict (a Python file defining `CONFIG`):
 
        python3 grid/gen_nd.py --config my_config.py --bulk CAMPAIGN_DIR --out RealFPMathlib [--only G1,G2]
@@ -65,7 +70,7 @@ Still N=6 (not moved): `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealF
 Import the generic modules directly (`import RealFPGridND.Check`, `import RealFPGridNDSound.ND`); `gen_ndfull.py --generic-imports` shows the
 variant for N=6 (it differs from the default output only in those import lines and in not opening `RealFP.N6`).
 
-## Limits (what is still N=6-shaped)
+## Limits
 
 * `gen_nd.py` knows three group kinds with the stage shapes of the N=6 campaign: a top stage (`z0`, one pass-0 chunk, open boxes = the root list), a bulk
   stage (open boxes ⊆ a stage-2 root list) and a closing stage (`fine`, no open boxes); `ndCampaign`/`ndLinkOK` compose exactly these three. A
@@ -74,7 +79,7 @@ variant for N=6 (it differs from the default output only in those import lines a
   `manifest.json`/`manifest.txt`, override manifests, `nearroots/` chains).
 * Everything in a check module is chunk format v5 (`# realfp-grid chunk v5`) and root lists `realfp-grid-roots 1` `draft 2`.
 
-## Verification (wip-generic, 2026-12-14)
+## Verification (renaming to generic names, 2026-12-14)
 
 * Generators: the output of the refactored `gen_ndfull.py` (gen_nd.py + n6_nd_config.py) and `gen_ndcert.py` is byte for byte the output of the former
   scripts (full run: 1444 files, 2.9 GB, `diff -r` against the old script and against the 1450 files of the existing generated tree; pilot S028 identical).
@@ -82,4 +87,5 @@ variant for N=6 (it differs from the default output only in those import lines a
   `RealFPGridN6NDPilotAudit` 36, `RealFPGridN6NDFullAudit` 1365; `n6_campaign_box0`: 3 standard + 772 native_decide axioms (as before).
 * All 714 declaration names of the old modules still resolve (616 unchanged, 98 through aliases).
 
-See also docs/n6-rebuild.md: how to regenerate and build the gitignored N=6 campaign modules (TabGen, FineGen, NDGen), their inputs, sha256 values, times and memory.
+See also [n6-rebuild.md](n6-rebuild.md): where the rebuild instructions of the N=6 example are now (regenerating and
+building its gitignored campaign modules TabGen, FineGen, NDGen, with inputs, sha256 values, times and memory).

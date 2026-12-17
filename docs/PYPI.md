@@ -24,7 +24,7 @@ Keep entries for the next release under `## Unreleased` in `CHANGELOG.md` as you
 5. On GitHub create a release from that tag (paste the CHANGELOG section as the notes).
    **Publishing the release starts the PyPI upload.** The workflow
    [`.github/workflows/pypi-release.yml`](../.github/workflows/pypi-release.yml)
-   (a copy of [`pypi-release.yml.example`](pypi-release.yml.example)) builds from the tag, fails if
+   (the live release workflow) builds from the tag, fails if
    `pyproject.toml` has a different version than the tag, runs `twine check`, and uploads with
    PyPI trusted publishing (no stored password or token).
 6. Check: `pip install realfp==0.2.1` in a clean venv and `realfp --version`.

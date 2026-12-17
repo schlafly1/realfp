@@ -1,9 +1,9 @@
 import Interval64
 
-/-! # `argMod2`: the argument of a box in ℝ², modulo 2π (DRAFT, N=6 minimal build)
+/-! # `argMod2`: the argument of a box in ℝ², modulo 2π (format 5)
 
 `argMod2 Y X` encloses **some representative mod 2π** of `arg (x + y i)` for every `x ∈ X`,
-`y ∈ Y`, by one of four charts, tried in order (docs/N6-draft.md §3.4.1):
+`y ∈ Y`, by one of four charts, tried in order (docs/CertificateFormats.md §2.9.3):
 
 | case | result | range |
 |---|---|---|
@@ -15,7 +15,7 @@ import Interval64
 
 Unlike `Interval64.atan2`, a box that crosses the negative real axis gets a tight enclosure
 (the second chart). The quotient is `Y * inv X`, as a tape's `.div` (`evalFE`, `grid_tape.c`), so the
-C checker and producers reuse those kernels (DRAFT 2, issue E4; draft 1 had `Y / X`). Soundness: `RealFP.Grid.argMod2_mem` (`RealFPGridXSound/ArgMod2.lean`). -/
+C checker and producers reuse those kernels (bit-exact; an earlier draft had `Y / X`). Soundness: `RealFP.Grid.argMod2_mem` (`RealFPGridXSound/ArgMod2.lean`). -/
 
 namespace Interval64
 

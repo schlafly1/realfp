@@ -8,7 +8,7 @@ Writes the formal table certificate modules for the N=6 pair table into OUT_DIR/
   Hdr.lean         theorem Th_ok : Th.ok = true := by native_decide
   Assemble.lean    theorem cert : TabCert RealFP.N6.PairTab.qs Th tabL (rowsOK_of_check + rowsOK_trans; no native_decide)
 The committed glue RealFPMathlib/RealFPGridN6TabCert.lean states the final theorem.
---pure (choices (2) and (3), docs/PHASE3_XPURE.md): writes OUT_DIR/RealFPGridN6TabGenPure/ instead, with the pure-Lean
+--pure (choices (2) and (3), docs/PURE_LEAN.md): writes OUT_DIR/RealFPGridN6TabGenPure/ instead, with the pure-Lean
 table check: Witness.lean (the atoms' tapes A and the tape-validator native_decide A_valid), Rows<i0>.lean with
 checkTabRowsP RealFP.N6.PairTab.qs A, Assemble.lean via rowsOK_of_checkP A_valid. No module imports a C grid checker.
 --backend-guard (with --pure): also Guard.lean, imported by Witness.lean: the build fails unless IV64_BACKEND=pure.

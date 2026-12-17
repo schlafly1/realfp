@@ -1,9 +1,9 @@
 import RealFPGridX.Tapes
 import RealFPGridX.ArgMod2
 
-/-! # Pair tables: header, cells, per-cell jobs, index ranges, the tab-leaf scan (DRAFT)
+/-! # Pair tables: header, cells, per-cell jobs, index ranges, the tab-leaf scan
 
-N=6 minimal build, docs/N6-draft.md §3.4, §4, §5. Everything here is the *checker* side
+Format 5, docs/CertificateFormats.md §2.9.3–2.9.5. Everything here is the *checker* side
 (Mathlib-free); the soundness theorems are in `RealFPGridXSound/Tab.lean`.
 
 * `TabHdr` (period `p = π·num/den`, two axes `n, hlo, hhi`, `zlo`) and `TabHdr.ok` (§4.1).
@@ -139,7 +139,7 @@ def axisU (ax : TabAxis) (S Y X : Interval64) (isArg : Bool) : Option (Int × In
     | some A => idxRange ax (S - A)
   else idxRange ax S
 
-/-- One cell (DRAFT 2, E3): `L` is not NaN and `W.hi ≤ max(L, zlo)`, i.e. `W.hi ≤ zlo` (the caps
+/-- One cell: `L` is not NaN and `W.hi ≤ max(L, zlo)`, i.e. `W.hi ≤ zlo` (the caps
 disjunct `w ≤ zlo`) or the cell is non-vacuous (`zlo < L`) and `W.hi ≤ L`. -/
 def tabCellOK (Th : TabHdr) (L : String) (whi : Float) (i j : Nat) : Bool :=
   !(tabEntry Th L i j).isNaN &&

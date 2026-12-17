@@ -10,7 +10,7 @@ make_config(generic_imports=False): by default the generated modules import the 
 generated trees stay valid. generic_imports=True imports the generic modules (RealFPGridND.Check,
 RealFPGridNDSound.ND) directly and does not open RealFP.N6.
 
-make_config(pure=True) (choices (2) and (3), docs/PHASE3_XPURE.md): the same layout with the pure-Lean checker, into
+make_config(pure=True) (choices (2) and (3), docs/PURE_LEAN.md): the same layout with the pure-Lean checker, into
 RealFPGridN6NDGenPure: Common / CommonFine build XPData (RealFPGridX/XPure.lean) from the tables of
 RealFPGridN6TabGenPure.Data / RealFPGridN6FineGenPure.Data (gen_tabcert.py / gen_finecert.py --pure), the check
 modules import RealFPGridND.CheckPure and use XP.ND.ndRange / XP.ND.ndLeafRange, Assemble and Final import

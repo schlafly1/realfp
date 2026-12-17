@@ -20,8 +20,9 @@ Table, fine and family leaves (`tabOK`, `fineOK`, `famOK`) and the small express
 leaf and of the second-order leaf (`rowA`, `bE`, `wValE`, `wSumE`, `wFinE`) are the specification's own
 functions, unchanged.
 
-**Status: prototype.** `checkGridWPure_eq` below is stated and **not proved** (one `sorry`): nothing
-in the library, and no theorem of lean-n6, depends on this module. It is tested differentially against the
+**Status: prototype.** The two unproved theorems stated about `checkGridWPure` (`checkGridWPure_eq`,
+`checkGridWPure_sound`, each with a `sorry`) were moved to `experimental/wpure-prototype/WPureUnproved.lean`;
+nothing in the library, and no theorem of lean-n6, depends on this module. It is tested differentially against the
 C checker and the specification (`RealFPGridN6Tests/WPure.lean`). Slow by design: every register
 of the needed tape prefix is recomputed at every leaf, as the C checker does, but with boxed intervals.
 See docs/PURE_LEAN.md ("Prototype: a pure-Lean checker for the W grid format") for the measurements and the proof plan. -/
@@ -372,18 +373,5 @@ def checkGridWPure [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (l0 : 
       else checkGridW P Ts l0 hex env
     | none => checkGridW P Ts l0 hex env
   else false
-
-/-! ### The theorem (UNPROVED) -/
-
-/-- **UNPROVED (prototype).** The pure checker computes the specification. This is the only `sorry` of the module.
-Proof plan: docs/PURE_LEAN.md, "Prototype: a pure-Lean checker for the W grid format". -/
-theorem checkGridWPure_eq [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (l0 : Nat) (hex : String)
-    (env : List Interval64) : checkGridWPure D l0 hex env = checkGridW P Ts l0 hex env := by
-  sorry -- UNPROVED: see the proof plan
-
-/-- Soundness of the pure checker w.r.t. the specification (from the equality above). -/
-theorem checkGridWPure_sound [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (l0 : Nat) (hex : String)
-    (env : List Interval64) (h : checkGridWPure D l0 hex env = true) : checkGridW P Ts l0 hex env = true := by
-  rw [← checkGridWPure_eq D l0 hex env]; exact h
 
 end RealFP.Grid.WPure

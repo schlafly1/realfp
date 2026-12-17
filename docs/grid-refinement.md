@@ -1,20 +1,27 @@
-# N=6 fine leaf (table refinement) — branch wip-n6-fine (final, not yet merged)
+# Refinements of pair tables (the fine leaf)
 
-> **wip-generic:** the generic parts of this work moved out of the `RealFPGridN6*` names (`RealFPGridX`, `RealFPGridXSound`, `RealFPGridND`, `RealFPGridNDSound`; namespace `RealFP.Grid` instead of `RealFP.N6`); the old module names are re-export shims and the old `RealFP.N6.<name>` names are aliases. See docs/generic-grid.md.
+A format-5 pair table ([CertificateFormats.md §2.9.4](CertificateFormats.md#294-table-file-realfp-grid-table-1))
+can be refined: each coarse cell is divided into `sub × sub` fine cells, and selected coarse cells
+store their own fine entries. A **fine leaf** applies the tab-leaf rule on this fine grid, so a
+producer can close a box with a finer bound where the coarse table is too weak. This is generic:
+it works for any format-5 problem whose tables have a refinement.
 
-Implements math's proposal `producer/bulk/nearroots/fine/FINE_SPEC.md` for the refinement
-`data/fine/tab_fine_v2.refine` (file sha256 `0922e0aced5fdf56653326cecad86bd111122b1583b4584feb45a0ff4ff4ac7a`, body sha256 `42be4b53…a491`, base = `tab_d2`,
-sub 4, fine axes 4800 × 4800, 117,128 refined coarse cells = 1,874,048 fine cells).
 No existing leaf code or file format changed: the fine leaf uses the tab-atom escape value that was
 previously always rejected, so every previously accepted tree decodes as before.
+
+The first use was the N=6 application, with the refinement `tab_fine_v2.refine` (base = `tab_d2`,
+sub 4, fine axes 4800 × 4800, 117,128 refined coarse cells = 1,874,048 fine cells). The N=6 results
+are kept below as an example.
 
 ## 1. Refine file and problem line
 `RealFPGridX/RefineIO.lean` (namespace `RealFP.Grid.RefineIO`): `parseRefine` reads
 `realfp-grid-refine 1` (checks the header, base, sub, axes, zlo, qs, cells, strictly increasing `C` lines,
 finite entries); `refineText` emits it; `refineTab` attaches it to a table (base sha, zlo, sub·n).
-`problemTextX` (`RealFPGridX/X.lean`) writes `refine <body sha> 4800 4800 4` right after the `table`
-line when the table has a refinement. Checked by `grid/n6/ShardCheck.lean` (`stage=fine`):
-round trip `refineText = body`, problem file `n6_w25_fine.problem` byte for byte, fnv `9fce1e5e73aa4a6b`.
+`problemTextX` (`RealFPGridX/X.lean`) writes `refine <body sha> <n0f> <n1f> <sub>` right after the
+`table` line when the table has a refinement. The file layout is in
+[CertificateFormats.md §2.9.6](CertificateFormats.md#296-refinements-fine-leaf-and-realfp-grid-refine-1).
+Example check (`grid/n6/ShardCheck.lean`, `stage=fine`): round trip `refineText = body`, and the N=6
+problem file `n6_w25_fine.problem` byte for byte.
 
 ## 2. Leaf code and checker
 Leaf `01110 E t`: after `01110` the checker reads `wt = wOf m` bits; if they are the escape value
@@ -31,24 +38,26 @@ C data (`xData`): appended after the family atoms: per table `mt` words `[has, s
 `RealFPGridXSound/Refine.lean`: `fineLeaf_sound` — an accepted fine scan, a certified table
 (`TabCert`) and a certified refinement (`RefCert`) give the tab leaf's statement `TabHolds`.
 Inherited cells: the real fine cell lies in the real coarse cell. `RealFPGridXSound/X.lean`:
-`fineOK_sound`, and `checkX_sound` / `proveXSpec` / `proveX` take a new hypothesis
+`fineOK_sound`, and `checkX_sound` / `proveXSpec` / `proveX` take the hypothesis
 `hR : ∀ T ∈ Ts, RefCertO T` (`RefCertO T := ∀ Rf, T.ref = some Rf → RefCert T.qs T.hdr Rf`), threaded
-through Roots, Stages, Problem6Stages and Shards; `noRefs rfl` discharges it for tables without a refinement.
+through Roots, Stages and Shards; `noRefs rfl` discharges it for tables without a refinement.
 
 ## 4. Refinement certificate
-Like the table certificate: `grid/n6/gen_finecert.py REFINE JOBS OUT` writes gitignored modules
-`RealFPGridN6FineGen/{Data,Hdr,Recs<k0>,Assemble}.lean` (`native_decide` only in `Hdr` and `Recs*`);
-`RealFPGridN6FineCert.lean`: `tab_d2f`, `fine_cert`, `tab_d2f_hT`, `tab_d2f_hR`, `proveX_d2f`,
-`proveCampaignX_d2f`, `xHolds_d2f_iff`. Audit: `RealFPGridN6FineCertAudit.lean`.
-Jobs: `grid/n6/fine_jobs.py` writes `realfp-grid-finejobs 1` files. `grid/n6/FineRun.lean` runs the
-same `checkRefRecs` on every record directly (IO only, not part of the proof).
+Like the table certificate: a generator writes gitignored modules `Data`, `Hdr`, `Recs<k0>`, `Assemble`
+(`native_decide` only in `Hdr` and `Recs*`), and a glue module assembles `RefCert` and applies `proveX`.
+For the N=6 example the generator is `grid/n6/gen_finecert.py REFINE JOBS OUT` (modules
+`RealFPGridN6FineGen/`), the glue is `RealFPGridN6FineCert.lean` (`tab_d2f`, `fine_cert`, `tab_d2f_hT`,
+`tab_d2f_hR`, `proveX_d2f`, `proveCampaignX_d2f`, `xHolds_d2f_iff`), and the audit is
+`RealFPGridN6FineCertAudit.lean`. Jobs: `grid/n6/fine_jobs.py` writes `realfp-grid-finejobs 1` files.
+`grid/n6/FineRun.lean` runs the same `checkRefRecs` on every record directly (IO only, not part of the proof).
+The pure-Lean variant (`--pure`) is described in [PURE_LEAN.md](PURE_LEAN.md).
 
 ## 5. Sharded driver (passes 3/4, refs `@3:q/j`)
 `RealFP.Grid.ShardIO` and `grid/n6/ShardCheck.lean`: 5-column manifest lines, extra accepted problem fnvs,
 `stage=fine`, `nomanifests=1`, `nopass0=1`, `roots=path:sha`, `keymap`, `overridedir`, `expectopens`,
-`problem`, `allowopen=none`. See docs/N6-shards.md for the base driver.
+`problem`, `allowopen=none`. See [grid-shards.md](grid-shards.md) for the base driver.
 
-## 6. Results (2026-12-13, this box)
+## 6. Example results: the N=6 application (2026-12-13, this box)
 
 **What was run.** The bulk checks below are *compiled checker runs* (Lean-compiled `ShardCheck` driver calling the C
 checker `checkGridXT`), **not kernel proofs**. They are exactly the runs whose soundness the theorems of section 7 transfer
@@ -74,7 +83,7 @@ nodes, 620,525,514 chunk bytes, 3 jobs, wall 923.1 s (15 min 35 s real), summed 
 **Refinement records (IO check, not part of the proof).** `FineRun`: 117,128 of 117,128 records, 0 failures,
 1,874,048 fine cells checked, 0 vacuous; 13 min 46 s real, 3 jobs.
 
-**C vs coarse table, on math's fine chunks (scratch test, not committed).** All 4,890 chunks, 175,605 job trees;
+**C vs coarse table, on the application's fine chunks (scratch test, not committed).** All 4,890 chunks, 175,605 job trees;
 21,225 trees use at least one fine leaf (24,451,741 fine leaves; 20,244,258 tab leaves overall in the checked trees).
 - **C checker accepted 175,605 of 175,605 trees, including all 21,225 fine-using trees.**
 - With the coarse table alone (refinement not attached), the C checker accepts 154,380 trees: all 21,225 fine-using
@@ -95,7 +104,7 @@ nodes, 620,525,514 chunk bytes, 3 jobs, wall 923.1 s (15 min 35 s real), summed 
   was created in `RealFPGridN6FineGen.Recs*/Hdr` or `RealFPGridN6TabGen.Rows*/Hdr`.
 - Trusted beyond the axioms: the compiled checker (C tape walker, `implemented_by`), as for every native_decide check in RealFP.
 
-## 8. Building the generated modules
+## 8. Building the generated modules (N=6 example)
 `python3 grid/n6/fine_jobs.py …` writes the job files (134 files; 117,128 records, 2,048 jobs in the last, 0 vacuous), then
 `python3 grid/n6/gen_finecert.py REFINE JOBS OUT` writes the gitignored `RealFPMathlib/RealFPGridN6FineGen/` (69 files: `Data`, `Hdr`,
 66 × `Recs<k0>` of 1800 records, `Assemble`). On this box the build directory is on /var/tmp (/workspace is nearly full): build

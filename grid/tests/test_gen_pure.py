@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Roger Schlafly. All rights reserved.
 # Released under Apache 2.0 license as described in the file LICENSE.
-"""Unit tests of the --pure generator options (Phase 3b, docs/PHASE3_XPURE.md): grid/gen_nd.py with
+"""Unit tests of the --pure generator options (Phase 3b, docs/PURE_LEAN.md): grid/gen_nd.py with
 grid/n6/n6_nd_config.py (default and pure), grid/n6/pure_lean.py, grid/n6/tab.py lean --pure, and (when the N=6 table
 data is present, REALFP_N6_TABLES, default /var/tmp/repl/camp2/tables) gen_tabcert.py / gen_finecert.py --pure.
 

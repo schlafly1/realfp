@@ -2,7 +2,7 @@ import RealFPGridXSound.X
 import RealFPGridX.W
 import Mathlib.Data.List.GetD
 
-/-! # Soundness of the extended format-5 checker (wip-wleaf, docs/wleaf.md)
+/-! # Soundness of the extended format-5 checker (docs/wleaf.md)
 
 * `XAtom.Holds`: every component holds; `WHolds P Ts xs`: some plain (single or conjunctive) atom
   holds, or a tab atom, or a family (as `XHolds`); `wholds_ofX`: for a format-5 problem

@@ -1,6 +1,6 @@
 import RealFPGridX.X
 
-/-! # Shared-subexpression tapes for problems with `wleaf 1` (wip-wleaf)
+/-! # Shared-subexpression tapes for problems with `wleaf 1`
 
 The per-atom tapes of `tapeTW` / `tapeQW` (W.lean) walk `IExpr` trees: `IExpr.deriv` (= `dsimp ∘ diff`),
 `hessQ` and `tapeAux` (whose memo key is the printed subtree) all take time proportional to the tree,

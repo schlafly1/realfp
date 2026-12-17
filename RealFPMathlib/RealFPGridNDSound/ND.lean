@@ -1,7 +1,7 @@
 import RealFPGridXSound.Shards
 import RealFPGridND.Check
 
-/-! # Campaign data as `native_decide` theorems: soundness (DRAFT, wip-n6-ndpilot)
+/-! # Campaign data as `native_decide` theorems: soundness
 
 Generic (any format-5 problem `P`, tables `Ts`). `RealFPGridND/Check.lean` evaluates, on embedded chunk
 data, copies of `chainOpen` / `rootChainOK` / `rootChainOpens` in the precompiled library; here they are
@@ -101,7 +101,7 @@ theorem nd_sound_closed {P : XProb} {Ts : List XTab} (D : XData P Ts)
   · exact h1
   · rw [ho.2] at hmem; simp at hmem
 
-/-! ### wip-n6-ndfull: leaf ranges, open boxes inside a list, the campaign composition -/
+/-! ### leaf ranges, open boxes inside a list, the campaign composition -/
 
 /-- Adjacent accepted leaf ranges of a root combine. -/
 theorem ndLeafRange_trans {P : XProb} {Ts : List XTab} (D : XData P Ts) (rootsTxt blob : String) (i : Nat)

@@ -6,6 +6,19 @@ between minor versions.
 
 ## Unreleased
 
+- **Docs cleanup: generic format-5 documentation.** New generic format-5 reference,
+  docs/CertificateFormats.md §2.9 (problem text, tree grammar, split rules, leaves, table and tabjobs files,
+  refinements, roots and chunks v5, extensions). docs/generic-grid.md, stages.md and wleaf.md no longer carry
+  draft/branch labels; docs/N6-shards.md → docs/grid-shards.md and docs/N6-fine.md → docs/grid-refinement.md;
+  docs/N6Prep.md reframed as high-dimensional grid searches (name kept for existing links). The N=6-specific
+  notes docs/N6-draft.md, N6-ndfull.md, N6-ndpilot.md, N6-tabcert.md, N6-tab-certificate.md, notes/tabcheck/
+  and grid/pilot/sphtri/ moved to the sphere-packing application (still in git history at 5caf049);
+  docs/n6-rebuild.md is now a pointer. docs/PHASE3_XPURE.md retired (its status is in docs/PURE_LEAN.md).
+  The two unproved prototype theorems `checkGridWPure_eq` / `checkGridWPure_sound` moved to
+  experimental/wpure-prototype/WPureUnproved.lean, so the library has no `sorry`. Stale draft labels removed
+  from comments; docs/pypi-release.yml.example removed. No code, API or certificate-format change; version
+  stays 0.2.0.
+
 - Python `realfp.Interval64` (on `main`, unreleased; docs/PYTHON_INTERVAL64.md): optional CPython
   extension `realfp._iv64` (portable C11, RN + exact-error kernels from c/iv64_rnerr.h, or AVX-512 with
   `REALFP_AVX512=1`), bit-identical to Lean's Interval64 on a Lean-generated golden file; tight division when
@@ -28,7 +41,7 @@ between minor versions.
   validator (`validV`, through `WV.tapeValid`) and soundness theorems `proveVPure`, `campaign_soundRP`, `rowsOK_of_checkP`,
   `refRecsOK_of_checkP` (RealFPGridXSound/VPure.lean); pure variants `checkTabRowsP` / `checkRefRecsP`. Smoke tests
   RealFPGridN6Tests/VPure.lean (both interval backends) and VPureVsC.lean. Existing C checkers and certificate
-  formats unchanged. See docs/PURE_LEAN.md and docs/PHASE3_XPURE.md.
+  formats unchanged. See docs/PURE_LEAN.md.
 - Opt-in pure-Lean format-5 checker `checkGridXPureF` / `leafOKXP` (RealFPGridX/XPure.lean) with `proveXPure` and pure
   campaign, stage, shard and ND drivers (`RealFP.Grid.XP`, `RealFP.Grid.XP.ND`; RealFPGridXSound/XPure.lean,
   RealFPGridND/CheckPure.lean, RealFPGridNDSound/NDPure.lean); smoke tests RealFPGridN6Tests/XPure.lean, XPureND.lean
@@ -72,8 +85,8 @@ between minor versions.
   with validated tapes, implies `WHolds`: no `sorry`, and only the standard axioms `propext`,
   `Classical.choice` and `Quot.sound` (a `native_decide` on the tape and certificate checks adds the usual
   `native_decide` axioms). The earlier prototype `checkGridWPure` and its `checkGridWPure_eq`
-  (`RealFPGridX/WPure.lean`, one `sorry`, not provable as stated because of `partial def`s) are superseded and
-  kept unchanged. Opt-in: the C checkers `checkGridWT` / `checkGridXT`, defaults and certificate formats are
+  (one `sorry`, not provable as stated because of `partial def`s) are superseded; the theorems
+  were moved from `RealFPGridX/WPure.lean` to `experimental/wpure-prototype/WPureUnproved.lean`. Opt-in: the C checkers `checkGridWT` / `checkGridXT`, defaults and certificate formats are
   unchanged. The docs record the trust gap of the C grid checkers and the measured cost of the pure
   specification ([docs/SOUNDNESS.md](docs/SOUNDNESS.md), "Grid checkers").
 - **Output formats for doubles: hex, shortest, exact** ([docs/REFERENCE.md](docs/REFERENCE.md),

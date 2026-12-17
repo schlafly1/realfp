@@ -1,8 +1,8 @@
-# Sharded campaign stages (DRAFT, branch wip-n6-shards)
+# Sharded campaign stages
 
 Generic: any format-5 problem `P`, tables `Ts`. Builds on `chainOpen` / `campaignOpenD` / `Stage`
-(wip-n6-stages, `docs/stages.md`). No existing certificate format changes; the manifest formats below
-are new (they are what math's bulk producer writes).
+([stages.md](stages.md)). No existing certificate format changes; the manifest formats below
+are new (they are what a bulk producer writes).
 
 ## Inputs
 
@@ -37,7 +37,7 @@ are new (they are what math's bulk producer writes).
   * `shard_then_sound`: later passes over the open boxes, closed by `campaignLeavesD` + `leafOKX`,
     give `XHolds` on every root (via `campaign_soundXD`).
 * The table hypothesis `hT` is generic: for N=6 use `Ts := [tab_d2]` and `hT := tab_d2_hT`
-  (wip-n6-tabcert, `RealFP.N6.TabCertD2`).
+  (`RealFP.N6.TabCertD2`).
 
 ## Driver (`RealFPGridX/ShardIO.lean`, N=6 entry `grid/n6/ShardCheck.lean`)
 
@@ -64,7 +64,7 @@ Run (from `RealFPMathlib/`):
     RFG_SHARDS_ARGS="shards=s000,s028,s029 jobs=4 override=<bulk>/caproots/manifest.txt:<sha256> out=/var/tmp/n6shards/x" \
       lake lean ../grid/n6/ShardCheck.lean
 
-## Sample run (2026-12-13, PST; not the full campaign)
+## Example: sample run on the N=6 application (2026-12-13, PST; not the full campaign)
 
 Box: 8 cores, 15 GB RAM; `jobs=4`. Shards s000, s028, s029 plus the caproots override manifest
 (sha256 6a696b25…cb44); every manifest of all 187 shards and the resolution of all 46,572 roots were
