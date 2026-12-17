@@ -583,6 +583,16 @@ static double soft_add(double a, double b, int up) {
     } else if (siga > sigb) {
       sig = siga - sigb;
       sign = sa;
+      /* sigb is b's magnitude truncated toward zero (lost bits recorded in
+         sticky), so siga - sigb OVER-estimates the exact |a| - |b| by the
+         lost part eps, 0 < eps < 1 unit.  pack_sig wants a truncated
+         magnitude plus a positive sticky remainder, so write the exact
+         value as (sig - 1) + (1 - eps).  (siga < sigb is only possible when
+         shift == 0, where nothing was lost.)  Before this fix sticky was
+         treated as extra magnitude here, which put iv64_soft_add_up /
+         _sub_up below the exact result for opposite-sign operands with an
+         exponent gap > 64 (35952 self-test mismatches). */
+      if (sticky) sig -= 1;
     } else {
       /* exact cancellation, leftover only in sticky bits of b */
       if (!sticky) return up ? 0.0 : signed_zero(1);

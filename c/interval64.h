@@ -66,8 +66,9 @@ double iv64_fe_div_up(double a, double b);
 double iv64_fe_sqrt_down(double a);
 double iv64_fe_sqrt_up(double a);
 
-/* Independent software oracles: +,-,* via exact __float128 then directed conversion;
-   / and sqrt via integer significand rounding. */
+/* Independent software oracles (self-test only; not used by Lean or production).
+   + and - use integer significands with a sticky bit; * uses __float128 when
+   available; / and sqrt use integer significand rounding. */
 double iv64_soft_add_down(double a, double b);
 double iv64_soft_add_up(double a, double b);
 double iv64_soft_sub_down(double a, double b);
@@ -115,6 +116,20 @@ void iv64_widen_interval_sub(double alo, double ahi, double blo, double bhi, dou
 void iv64_widen_interval_mul(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
 void iv64_widen_interval_div(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
 void iv64_widen_interval_sqrt(double lo, double hi, double *rlo, double *rhi);
+
+/* Lean/production backends: same policies as the AVX/FE/widen interval ops above.
+   These were already defined in interval64.c (DEF_IV) but not declared here. */
+void iv64_dir_interval_add(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_dir_interval_sub(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_dir_interval_mul(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_dir_interval_div(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_dir_interval_sqrt(double lo, double hi, double *rlo, double *rhi);
+
+void iv64_rn_interval_add(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_rn_interval_sub(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_rn_interval_mul(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_rn_interval_div(double alo, double ahi, double blo, double bhi, double *rlo, double *rhi);
+void iv64_rn_interval_sqrt(double lo, double hi, double *rlo, double *rhi);
 
 /* Batched FE_UPWARD kernels: set FE_UPWARD once, use -(-x-y) for lower bounds, restore after.
    n is the number of interval operations. Arrays are not aliased. */

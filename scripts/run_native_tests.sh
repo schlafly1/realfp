@@ -13,6 +13,7 @@
 #   2. tests/test_transc.c,   CORE-MATH-based transcendental bounds vs mpmath oracles
 #      tests/test_func.c
 #   3. tests/selftest_main.c  the library's own C self-test (c/interval64.c, chosen backend)
+#      tests/test_soft_oracle.c  soft add/sub/mul/div/sqrt oracles vs fesetround and the backend
 #   4. tests/mtlin            multithreaded drivers vs single-thread kernels, bit for bit
 #   5. tests/gpulin           gpucount_test: GPU counting/Gram entry points vs the single-thread
 #                             and multithreaded CPU kernels. By default REALFP_NO_GPU=1, so this
@@ -77,6 +78,9 @@ $RUN "$OUT/test_func" tests/func_oracle.txt
 echo "== 3. library C self-test (backend vs fesetround, RN+err vs fesetround, interval policy)"
 $CC -O2 $FP $BFLAGS -fPIC -Ic c/interval64.c tests/selftest_main.c -o "$OUT/selftest" -lm
 $RUN "$OUT/selftest"
+echo "== 3b. software oracles (iv64_soft_*) vs fesetround and the backend, structured random operands"
+$CC -O2 $FP $BFLAGS -fPIC -Ic c/interval64.c tests/test_soft_oracle.c -o "$OUT/test_soft_oracle" -lm
+$RUN "$OUT/test_soft_oracle" "$N"
 
 fi
 if [ "${SKIP_MT:-0}" != 1 ]; then
