@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# Test the source tree, unless REALFP_TEST_INSTALLED=1 (wheel tests: use the installed
+# package, which carries the compiled realfp._iv64 extension).
+if os.environ.get("REALFP_TEST_INSTALLED", "") in ("", "0"):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import realfp  # noqa: E402
 

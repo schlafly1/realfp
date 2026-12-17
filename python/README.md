@@ -30,6 +30,22 @@ pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
 pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"
 ```
 
+### Interval arithmetic in Python (unreleased, branch `wip-python-iv64`)
+
+`realfp.Interval64` is binary64 interval arithmetic with the same directed kernels as Lean's
+backend (no Lean needed), plus buffer-protocol batch functions (numpy optional):
+
+```python
+from realfp import Interval64 as I
+I("0.1") + I(1.0, 2.0)                 # outward rounded; "0.1" means exactly 1/10
+I(1.0, 2.0) / I(0.0, 4.0)              # Interval64(0.25, inf)
+realfp.batch_mul(a_lo, a_hi, b_lo, b_hi)
+realfp.backend()                       # "rn+err", "avx512", "ctypes:...", or "python"
+```
+
+A source install builds the optional C extension when a C compiler is available; otherwise an
+exact pure-Python fallback is used. See [docs/PYTHON_INTERVAL64.md](../docs/PYTHON_INTERVAL64.md).
+
 Python is untrusted: it finds an approximate inverse, eigenvectors, an SOS Gram matrix or a rounded
 bound and writes a Lean file; Lean's proved checkers decide. `Result.proved` is true only if Lean
 exited 0, the declarations compiled and `#print axioms` shows only `propext`, `Classical.choice`,

@@ -21,6 +21,13 @@ Quick tour (needs a Lean project that depends on realfp: ``realfp.init(dir)`` ma
     realfp.eventually("n**3 <= 2**n", cutoff=10)
     realfp.root("cos(x) == x", (0, 1), digits=19)     # exactly one root, 19 digits (128-bit path)
     realfp.root_system(["x**2 + y == 2", "x + y**2 == 2"], {"x": (0.9, 1.1), "y": (0.9, 1.1)})
+
+Binary64 interval arithmetic in Python (no Lean needed; same kernels as Lean's backend)::
+
+    from realfp import Interval64 as I
+    (I("0.1") + I(1.0, 2.0)) / I(0.0, 4.0)      # see realfp.interval and docs/PYTHON_INTERVAL64.md
+    realfp.batch_mul(a_lo, a_hi, b_lo, b_hi)    # float64 buffers (numpy, array.array, memoryview)
+    realfp.backend()                            # "avx512", "rn+err", "ctypes:...", or "python"
 """
 from ._version import LEAN_TOOLCHAIN, REALFP_REV, REALFP_URL, __version__
 from .bounds import (Cutoff, Extremum, bound, eventually, finite_sum, integral, least_cutoff,
@@ -42,6 +49,10 @@ from .result import Message, Result
 from .roots import find_root, find_root_system, no_root, root, root_system
 from .sos import sos as prove_sos
 from .sos import SOS, lower_bound as sos_lower_bound
+from .interval import (Interval64, backend, batch_abs, batch_add, batch_div, batch_div_whole,
+                       batch_hull, batch_intersect, batch_mul, batch_neg, batch_sqr, batch_sqrt,
+                       batch_sub, check_rounding, errstate, get_invalid_policy,
+                       set_invalid_policy)
 
 __all__ = [
     "Project", "Session", "Result", "Message", "Job", "RealfpError", "LeanFile", "init",
@@ -55,5 +66,8 @@ __all__ = [
     "translate", "TranslationError",
     "Precheck", "precheck_bound", "precheck_sum", "precheck_integral", "precheck_linear",
     "precheck_posdef",
+    "Interval64", "backend", "check_rounding", "errstate", "get_invalid_policy", "set_invalid_policy",
+    "batch_add", "batch_sub", "batch_mul", "batch_div", "batch_div_whole", "batch_sqrt", "batch_sqr",
+    "batch_neg", "batch_abs", "batch_hull", "batch_intersect",
     "__version__", "LEAN_TOOLCHAIN", "REALFP_REV", "REALFP_URL",
 ]

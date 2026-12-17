@@ -1,0 +1,211 @@
+# realfp.Interval64 (Python)
+
+Binary64 interval arithmetic with outward directed rounding, from Python, using the
+same directed kernels as Lean's `Interval64` backend (`native_decide`, `#eval`).
+No Lean is needed for this part of the package.
+
+```python
+import realfp
+from realfp import Interval64 as I
+
+x = I("0.1")                 # tightest enclosure of 1/10 (Lean ofRat)
+y = I(1.0, 2.0)              # floats are exact endpoints
+z = (x + y) * y / I(0.0, 4.0)   # divisor touching 0: a tight half-line
+z.lo, z.hi, z.bits           # floats, and the IEEE bit patterns
+realfp.backend()             # "avx512" | "rn+err" | "ctypes:..." | "python"
+```
+
+Status: Phase 1 of the plan in `realfp_python_api.txt` (from @mesh): scalar type,
+batch buffers, invalid policy, fallbacks, wheel configuration.  Branch
+`wip-python-iv64`; not released.
+
+## Semantics
+
+Each operation mirrors the Lean definition named below (Interval64/Interval.lean,
+Interval64/Ops.lean), bit for bit, and is tested against a golden file produced
+by Lean itself (`python/tests/data/iv64_lean_golden.txt.gz`, generator
+`python/tests/data/GoldenIv64.lean`).
+
+| Python | Lean | notes |
+|---|---|---|
+| `I(x)`, `I.exact(x)`, `I.from_rat(n, d)` | `point` (float) / `ofRat` | float exact; int, Fraction, Decimal, `"0.1"`, `"1/3"` rounded outward; `ofRat 0 = [+0, +0]` |
+| `I(lo, hi)` | `ofRatInterval` | lo rounded down, hi up; `ValueError` if lo > hi |
+| `I.from_bits(l, h)`, `x.to_bits()`, `x.bits`, `x.lo_bits` | `Float.ofBits` | exact bit patterns, kept as given |
+| `+ - *` | `add sub mul` | `0·∞` corners skipped; all skipped → whole |
+| `/`, `x.div(y)` | — | **tight** division (below) |
+| `x.div_whole(y)` | `div` | whole whenever 0 ∈ y |
+| `x.sqrt()` | `sqrt` | invalid if hi < 0; lo < 0 clipped to +0; `sqrt(-0) = -0` |
+| `x.sqr()`, `x ** n`, `x.pown(n)` | `square`, `pown` | dependency-aware; n ≥ 0 |
+| `-x`, `abs(x)`, `x.abs()` | `neg`, `abs` | exact |
+| `x.hull(y)`, `x.intersect(y)` | `hull`, `intersect` | empty intersection → invalid (never raises) |
+| `x.width() mid() mag() mig()` | same names | floats |
+| `x.contains(v)`, `v in x`, `x.subset(y)`, `x.overlaps(y)` | `contains`, `subset` | exact comparison for int / Fraction / Decimal / str |
+| `is_invalid is_valid is_empty is_finite is_whole contains_zero` | `isInvalid`, ... | properties |
+| `x == y`, `hash(x)` | — | **value** equality: `-0.0 == +0.0`, invalid == invalid |
+| `x.same_bits(y)` | `BEq` (`sameBitsOrNaN`) | bit equality, for certificates |
+
+Arithmetic accepts an `Interval64`, a float (exact point) or an exact number (int,
+Fraction, Decimal, numpy scalars) on either side; strings are only accepted by the
+constructors.  `Interval64` is immutable and picklable (by bit pattern).
+
+### Signed zero
+
+Endpoints follow IEEE 754 directed rounding, as Lean does: an exact zero sum
+rounds down to `-0` unless both operands are `+0`, so `I(1.0) + I(-1.0)` is
+`[-0.0, +0.0]`.  Since `-0 = +0` as real numbers (Lean's `MemIv` uses the rational
+value), this never affects enclosure, and Python `==` / `hash` ignore the sign of
+zero.  Only bit-level checks see it: use `same_bits` / `to_bits` when writing
+values that a Lean certificate compares with `BEq`.
+
+### Division when the divisor touches 0
+
+`x / y` is tight when 0 is an endpoint of `y` (IEEE 1788 style, as in rlp), and
+always encloses `{a / b : a ∈ x, b ∈ y, b ≠ 0}`:
+
+| x | y | x / y |
+|---|---|---|
+| any | 0 ∉ y | Lean `div` (four corners) |
+| any | `[0, 0]` | invalid (no quotient exists) |
+| any | lo < 0 < hi | whole |
+| `[0, 0]` | touches 0 | `[0, 0]` |
+| x ≥ 0 | `[0, d]` | `[x.lo / d ↓, +∞]` — e.g. `[1,2]/[0,4] = [0.25, ∞]` |
+| x ≥ 0 | `[-d, 0]` | `[-∞, x.lo / -d ↑]` — `[1,2]/[-4,0] = [-∞, -0.25]` |
+| x ≤ 0 | `[0, d]` | `[-∞, x.hi / d ↑]` — `[-2,-1]/[0,4] = [-∞, -0.25]` |
+| x ≤ 0 | `[-d, 0]` | `[x.hi / -d ↓, +∞]` — `[-2,-1]/[-4,0] = [0.25, ∞]` |
+| x.lo < 0 < x.hi | touches 0 | whole |
+
+`x.div_whole(y)` / `batch_div_whole` is Lean's `Interval64.div` (whole whenever
+0 ∈ y), for code that must reproduce a Lean computation exactly.
+
+### Invalid operations (NaN)
+
+By default an invalid operation returns `Interval64.invalid()` (`[nan, nan]`)
+silently, as in Lean.  A context-local policy can turn that into a warning or an
+exception, like `numpy.errstate`:
+
+```python
+with realfp.errstate(invalid="raise"):      # "ignore" (default) | "warn" | "raise"
+    I(-2.0, -1.0).sqrt()                    # FloatingPointError
+realfp.set_invalid_policy("warn")           # returns the old policy
+realfp.get_invalid_policy()
+```
+
+The policy is a `contextvars.ContextVar`, so it is per thread and per asyncio
+task; `errstate` also works as a decorator.  Only operations that *create* an
+invalid result from valid operands count: `inf - inf` endpoints, `sqrt` of an
+interval with hi < 0, division by `[0, 0]`.  Propagating an operand that is already
+invalid, and an empty `intersect`, do not.  `FloatingPointError` is what numpy
+raises for `invalid="raise"`, and it is a subclass of `ArithmeticError`.  Batch
+functions raise after the whole output has been written; the message gives the
+count.
+
+## Batch functions (structure of arrays)
+
+```python
+lo, hi = realfp.batch_mul(a_lo, a_hi, b_lo, b_hi)            # new arrays
+realfp.batch_add(a_lo, a_hi, b_lo, b_hi, out_lo=a_lo, out_hi=a_hi)   # in place
+```
+
+`batch_add sub mul div div_whole hull intersect` take four buffers,
+`batch_sqrt sqr neg abs` two.  Any C-contiguous float64 buffer works: numpy
+`float64` arrays (any shape; flattened), `array.array('d')`,
+`memoryview(...).cast('d')` (wrap `bytes` that way).  The C code never imports
+numpy.  A length-1 input broadcasts.  Without `out_lo` / `out_hi` the result is a
+pair of new numpy arrays when an input is a numpy array (same shape), otherwise
+`array.array('d')`.  Outputs may alias inputs.  Results are bit-identical to the
+scalar operations; the GIL is released for n ≥ 256.  Wrong item type, wrong length
+or non-contiguous input raise `TypeError` / `ValueError`.
+
+Measured on the box (x86_64, rn+err backend, Python 3.12): scalar `+` ~50 ns,
+`*` / `/` ~70 ns; batch add ~20 ns/element, mul/div ~45 ns/element (1e6 elements,
+numpy inputs, including allocation).
+
+## Backends and fallbacks
+
+`realfp.backend()` reports the active implementation:
+
+* `"rn+err"` / `"avx512"` — the C extension `realfp._iv64`.  Built by
+  `pip install` from source when a C compiler is present.  Portable RN + exact
+  error-term kernels (`c/iv64_rnerr.h`, vendored in `python/src/realfp/_csrc/`) by
+  default; `REALFP_AVX512=1 pip install ...` compiles AVX-512 embedded rounding
+  instead (x86_64 with AVX-512 only).  Both are bit-identical to IEEE directed
+  rounding and to Lean's backend.
+* `"ctypes:rn+err"` / `"ctypes:avx512"` — no extension, but a shared library built
+  from `c/interval64.c` (Lean's own `iv64_dir_*` kernels), found through
+  `REALFP_IV64_LIB` or next to `realfp/_iv64_ctypes.py`:
+  `cc -O2 -shared -fPIC -ffp-contract=off -frounding-math -fno-math-errno -Ic c/interval64.c -o librealfp_iv64.so -lm`.
+* `"python"` — exact pure Python (`realfp/_iv64_exact.py`, Fraction arithmetic):
+  correct and slow (~7 µs per add), so `pip install realfp` always works.
+
+`REALFP_IV64_BACKEND=c|ctypes|python` forces one; a forced backend that does not
+load raises `ImportError` with instructions.  The extension is optional at build
+time (`Extension(optional=True)`); `REALFP_REQUIRE_EXT=1` makes a build failure
+fatal (used for wheels).
+
+The RN + error kernels assume the thread's rounding mode is round-to-nearest.
+realfp checks `fegetround()` at import (warning) and before every batch call
+(`RuntimeError`); `realfp.check_rounding()` raises if some other library has
+changed it.  The AVX-512 kernels do not depend on the rounding mode.
+
+## Build flags and portability
+
+The extension (`python/src/realfp/_iv64module.c`) is portable C11: no `__int128`,
+no GCC builtins required, `DBL_MAX` instead of hex-float constants in the module
+itself.  It refuses to compile under `-ffast-math` or with x87 excess precision
+(`FLT_EVAL_METHOD != 0`).
+
+* GCC / Clang: `-std=c11 -O2 -ffp-contract=off -frounding-math -fno-math-errno -fno-fast-math`
+  (and `#pragma STDC FP_CONTRACT OFF` for Clang).
+* MSVC: `/O2 /fp:precise`, plus `#pragma fp_contract(off)` and
+  `#pragma fenv_access(on)` in the source.
+
+## Wheels (cibuildwheel)
+
+`python/pyproject.toml` has a `[tool.cibuildwheel]` block: CPython 3.9–3.13 on
+Linux x86_64 / aarch64 (manylinux), macOS x86_64 / arm64 and Windows AMD64 /
+ARM64, with `REALFP_REQUIRE_EXT=1` and `python/tests/test_interval64.py` run
+against the installed wheel (`REALFP_TEST_INSTALLED=1` makes `conftest.py` use the
+installed package instead of `python/src`).  From the repository root:
+
+```sh
+pipx run cibuildwheel python --output-dir wheelhouse          # Linux (Docker) / macOS / Windows host
+```
+
+A GitHub Actions workflow for this is drafted in
+`scripts/ci-drafts/wheels.yml` (not active; copying it to `.github/workflows/`
+needs a token with the `workflow` scope).
+
+Not yet verified (needs a Windows / macOS machine or CI): MSVC acceptance of the
+hex-float constants in the vendored `iv64_rnerr.h` (`0x1p600`, ...; MSVC supports
+them in recent versions — if not, build with `clang-cl`), that MSVC's `fma` is
+correctly rounded on the target CPU (UCRT documents it; it is the error term of
+the RN + error kernels), and the fesetround slow path under `/fp:precise` +
+`fenv_access(on)`.  `test_interval64.py` covers all of these (golden file, C vs
+exact Python, tiny mul/div), so a passing wheel test on Windows answers them.
+
+## Tests
+
+`python/tests/test_interval64.py` (149 tests; each scalar test runs on the C,
+ctypes and pure-Python backends):
+
+* Lean golden file: 22,933 results of Lean's add, sub, mul, div, hull, intersect,
+  sqrt, square, abs, neg, pown, mid, width, mag, mig and ofRat (including
+  subnormal / tiny mul and div, signed zeros, infinities, NaN), bit for bit.  A
+  Lean result with a NaN endpoint must be `invalid` in Python (Python always uses
+  the canonical `[nan, nan]`).
+* C extension vs exact pure Python on 6,000 random interval pairs, all ops.
+* Directed scalar kernels vs exact Fraction rounding.
+* Tight division: every sign case, `[0,0]` divisors, and soundness on sampled
+  points.
+* Signed zero, `==` / `hash` / `same_bits`, pickle, exact conversion of str /
+  Fraction / Decimal / huge and tiny ints, errstate (raise, warn, threads,
+  decorator), batch buffers (numpy, array.array, memoryview, aliasing,
+  broadcasting, errors, policy, 1e5 elements with the GIL released).
+
+Regenerate the golden file after a deliberate change to Lean's semantics:
+
+```sh
+lake build Interval64
+lake env lean $(lake exe realfp-lean-args python/tests/data/GoldenIv64.lean | tail -1) \
+  --run python/tests/data/GoldenIv64.lean | gzip -9 -n > python/tests/data/iv64_lean_golden.txt.gz
+```

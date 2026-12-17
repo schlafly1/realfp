@@ -1,0 +1,3 @@
+include src/realfp/_iv64module.c
+recursive-include src/realfp/_csrc *.h
+include setup.py

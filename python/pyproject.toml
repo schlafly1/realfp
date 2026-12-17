@@ -43,6 +43,29 @@ Changelog = "https://github.com/schlafly1/realfp/blob/main/CHANGELOG.md"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+realfp = ["_csrc/*.h"]
+
+# The optional C extension realfp._iv64 (realfp.Interval64 kernels) is declared in
+# setup.py.  Wheels: run cibuildwheel from the repository root, e.g.
+#   pipx run cibuildwheel python --output-dir wheelhouse
+# (see docs/PYTHON_INTERVAL64.md).  This block is not used by pip install.
+[tool.cibuildwheel]
+build = "cp39-* cp310-* cp311-* cp312-* cp313-*"
+skip = "pp* *-win32 *-manylinux_i686 *-musllinux_*"
+environment = { REALFP_REQUIRE_EXT = "1", REALFP_TEST_INSTALLED = "1" }
+test-requires = ["pytest>=7"]
+test-command = "python -m pytest {package}/tests/test_interval64.py -q -p no:cacheprovider"
+
+[tool.cibuildwheel.linux]
+archs = ["x86_64", "aarch64"]
+
+[tool.cibuildwheel.macos]
+archs = ["x86_64", "arm64"]
+
+[tool.cibuildwheel.windows]
+archs = ["AMD64", "ARM64"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["lean: runs a real Lean/Lake process (skipped when lake or a realfp project is missing)"]

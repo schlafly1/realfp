@@ -1,0 +1,363 @@
+"""Binary64 interval arithmetic with outward directed rounding (realfp.Interval64).
+
+The Python counterpart of Lean's ``Interval64`` (Interval64/Interval.lean,
+Interval64/Ops.lean): each endpoint is a binary64 double, every operation rounds
+its lower endpoint toward -inf and its upper endpoint toward +inf, so the result
+encloses the exact real result.  The directed kernels are the same C code Lean's
+``native_decide`` uses (portable RN + exact error term, or AVX-512 embedded rounding),
+bit for bit.
+
+Quick tour::
+
+    >>> from realfp import Interval64 as I
+    >>> I("0.1")                      # tightest enclosure of 1/10 (Lean ofRat)
+    Interval64(0.09999999999999999, 0.1)
+    >>> I(1.0, 2.0) / I(0.0, 4.0)     # divisor touches 0: tight half-line
+    Interval64(0.25, inf)
+    >>> I(1.0) + I(-1.0)              # IEEE directed signed zeros
+    Interval64(-0.0, 0.0)
+    >>> I(-0.0, 0.0) == I(0.0, 0.0)   # == compares values; same_bits compares bits
+    True
+
+Policies (differences from Lean are marked *):
+
+* NaN endpoint anywhere -> the invalid interval ``[nan, nan]`` (silently, by default;
+  see :func:`errstate`).
+* ``x / y`` *: tight when the divisor touches 0 at one endpoint (IEEE 1788 style:
+  ``[1,2]/[0,4] = [0.25, inf]``, ``[1,2]/[-4,0] = [-inf, -0.25]``), whole when it
+  strictly contains 0 or when the numerator straddles 0, invalid for a ``[0, 0]``
+  divisor, ``[0,0]/y = [0,0]``.  :meth:`Interval64.div_whole` is Lean's rule (whole
+  whenever 0 is in the divisor).
+* ``sqrt``: invalid if hi < 0; a negative lo is clipped to +0.
+* ``*``: four corners, ``0 * inf`` corners skipped; all skipped -> whole.
+* ``==`` * compares endpoint values (``-0.0 == +0.0``, invalid == invalid) and agrees
+  with ``hash``; :meth:`Interval64.same_bits` is Lean's bit-exact ``BEq``.
+
+Invalid-operation policy (thread- and asyncio-task-local, via contextvars)::
+
+    with realfp.errstate(invalid="raise"):   # or "warn" / "ignore" (default)
+        I(-2.0, -1.0).sqrt()                 # FloatingPointError
+
+As in numpy's ``errstate``, only operations that *create* an invalid result from
+valid operands count (inf - inf, sqrt of a negative interval, division by [0, 0]);
+propagating an already-invalid operand does not.  Batch operations raise after
+the whole output has been written.
+
+Batch (structure of arrays) functions take any C-contiguous float64 buffer
+(numpy float64 arrays, ``array.array('d')``, ``memoryview(...).cast('d')``); numpy is
+never imported by the C code.  See :func:`batch_add`.
+"""
+from __future__ import annotations
+
+import array
+import contextvars
+import math
+import os
+import sys
+import warnings
+from contextlib import ContextDecorator
+from decimal import Decimal
+from fractions import Fraction
+from numbers import Rational
+
+from . import _iv64_exact as _ex
+
+__all__ = [
+    "Interval64", "backend", "check_rounding", "errstate", "get_invalid_policy",
+    "set_invalid_policy", "batch_add", "batch_sub", "batch_mul", "batch_div",
+    "batch_div_whole", "batch_sqrt", "batch_sqr", "batch_neg", "batch_abs",
+    "batch_hull", "batch_intersect", "available_backends", "load_backend",
+]
+
+# ------------------------------------------------------------------ invalid policy
+
+_POLICIES = ("ignore", "warn", "raise")
+_invalid_policy: contextvars.ContextVar = contextvars.ContextVar("realfp_invalid_policy", default="ignore")
+
+
+def _check_policy(p):
+    if p not in _POLICIES:
+        raise ValueError(f"invalid policy must be one of {_POLICIES}, got {p!r}")
+    return p
+
+
+def get_invalid_policy() -> str:
+    """The current invalid-operation policy: "ignore" (default), "warn" or "raise"."""
+    return _invalid_policy.get()
+
+
+def set_invalid_policy(policy: str) -> str:
+    """Set the invalid-operation policy for this thread / context; returns the old one.
+
+    "ignore": return the invalid interval silently (Lean's behaviour).
+    "warn":   also issue a RuntimeWarning.
+    "raise":  raise FloatingPointError (like numpy.errstate(invalid="raise"))."""
+    old = _invalid_policy.get()
+    _invalid_policy.set(_check_policy(policy))
+    return old
+
+
+class errstate(ContextDecorator):
+    """Context manager (or decorator) for the invalid-operation policy::
+
+        with realfp.errstate(invalid="raise"):
+            ...
+    """
+
+    def __init__(self, *, invalid: str = "ignore"):
+        self.invalid = _check_policy(invalid)
+        self._tokens = []
+
+    def __enter__(self):
+        self._tokens.append(_invalid_policy.set(self.invalid))
+        return self
+
+    def __exit__(self, *exc):
+        _invalid_policy.reset(self._tokens.pop())
+        return False
+
+
+def _on_invalid(op, count):
+    p = _invalid_policy.get()
+    if p == "ignore":
+        return None
+    msg = (f"invalid value encountered in Interval64 {op}" +
+           (f" ({count} results)" if count != 1 else ""))
+    if p == "raise":
+        raise FloatingPointError(msg)
+    warnings.warn(msg, RuntimeWarning, stacklevel=3)
+    return None
+
+
+# ------------------------------------------------------------------ exact conversion
+
+_TWO53 = 1 << 53
+
+
+def _exact_bounds(x, coerce=0):
+    """(round_down(x), round_up(x)) for an exact number x; None if x is not a number
+    (in arithmetic, coerce=1: strings are not converted implicitly)."""
+    if isinstance(x, float):
+        return (x, x)
+    if isinstance(x, int):  # includes bool
+        if -_TWO53 <= x <= _TWO53:
+            f = float(x)
+            return (f, f)
+        return (_ex.round_down(x), _ex.round_up(x))
+    if isinstance(x, Fraction) or isinstance(x, Rational):
+        q = Fraction(x)
+        return (_ex.round_down(q), _ex.round_up(q))
+    if isinstance(x, Decimal):
+        if x.is_nan():
+            return (math.nan, math.nan)
+        if x.is_infinite():
+            f = math.inf if x > 0 else -math.inf
+            return (f, f)
+        q = Fraction(x)
+        return (_ex.round_down(q), _ex.round_up(q))
+    if isinstance(x, str):
+        if coerce:
+            return None
+        s = x.strip().lower()
+        if s in ("nan", "+nan", "-nan"):
+            return (math.nan, math.nan)
+        if s in ("inf", "+inf", "infinity", "+infinity", "-inf", "-infinity"):
+            f = -math.inf if s.startswith("-") else math.inf
+            return (f, f)
+        q = _ex.to_fraction(x)
+        return (_ex.round_down(q), _ex.round_up(q))
+    ratio = getattr(x, "as_integer_ratio", None)   # numpy float32/float16, etc.: exact
+    if ratio is not None and not isinstance(x, (complex,)):
+        try:
+            n, d = ratio()
+        except (ValueError, OverflowError):        # nan / inf
+            try:
+                f = float(x)
+            except (TypeError, ValueError):
+                return None
+            return (f, f)
+        q = Fraction(n, d)
+        return (_ex.round_down(q), _ex.round_up(q))
+    if coerce:
+        return None
+    raise TypeError(f"cannot convert {type(x).__name__} to Interval64 exactly "
+                    "(use float, int, Fraction, Decimal or a decimal string)")
+
+
+# ------------------------------------------------------------------ backends
+
+_loaded = {}
+
+
+def load_backend(name: str):
+    """Load an implementation by name: "c" (the realfp._iv64 extension), "ctypes"
+    (a shared library from c/interval64.c, see realfp._iv64_ctypes) or "python"
+    (exact pure Python).  Raises ImportError if it is not available."""
+    if name in _loaded:
+        return _loaded[name]
+    if name == "c":
+        try:
+            from . import _iv64 as impl
+        except ImportError as e:
+            raise ImportError(
+                "realfp._iv64 (the C extension) is not built. Reinstall with a C compiler "
+                "(pip install --force-reinstall --no-binary realfp realfp, or pip install -e python/ "
+                "from a checkout), use a prebuilt wheel, or set REALFP_IV64_BACKEND=python "
+                f"for the slow exact fallback. ({e})") from e
+    elif name == "ctypes":
+        from . import _iv64_ctypes
+        impl = _iv64_ctypes.load()
+    elif name == "python":
+        from . import _iv64_py
+        impl = _iv64_py.make_python()
+    else:
+        raise ValueError(f"unknown Interval64 backend {name!r} (c, ctypes, python)")
+    impl._set_helpers(_exact_bounds, _on_invalid)
+    _loaded[name] = impl
+    return impl
+
+
+def available_backends():
+    """Names of the backends that load on this machine (for testing)."""
+    out = []
+    for n in ("c", "ctypes", "python"):
+        try:
+            load_backend(n)
+            out.append(n)
+        except ImportError:
+            pass
+    return out
+
+
+def _select():
+    want = os.environ.get("REALFP_IV64_BACKEND", "auto").strip().lower()
+    if want and want != "auto":
+        return load_backend(want)
+    for n in ("c", "ctypes"):
+        try:
+            return load_backend(n)
+        except ImportError:
+            continue
+    return load_backend("python")
+
+
+_impl = _select()
+Interval64 = _impl.Interval64
+
+
+def backend() -> str:
+    """The active Interval64 backend: "avx512" or "rn+err" (C extension; the same
+    names as Lean's backendId), "ctypes:avx512" / "ctypes:rn+err", or "python"."""
+    return _impl.backend()
+
+
+def check_rounding() -> None:
+    """Raise RuntimeError unless this thread's FPU rounding mode is round-to-nearest
+    (the RN + exact-error kernels assume it; something else in the process must have
+    called fesetround)."""
+    if not _impl.rounding_is_nearest():
+        raise RuntimeError("realfp: the FPU rounding mode is not round-to-nearest "
+                           "(fegetround() != FE_TONEAREST); interval results would be wrong")
+
+
+if not _impl.rounding_is_nearest():  # pragma: no cover - only if a C library changed it
+    warnings.warn("realfp: the FPU rounding mode is not round-to-nearest at import; "
+                  "Interval64 results may be wrong (see realfp.check_rounding)", RuntimeWarning)
+
+
+# ------------------------------------------------------------------ batch API
+
+def _nelem(buf):
+    try:
+        m = memoryview(buf)
+    except TypeError:
+        raise TypeError(f"expected a float64 buffer (numpy array, array.array('d'), memoryview), "
+                        f"got {type(buf).__name__}") from None
+    return m.nbytes // 8
+
+
+def _alloc(n, like):
+    for x in like:
+        if type(x).__module__ == "numpy" and hasattr(x, "dtype"):
+            np = sys.modules.get("numpy")
+            if np is not None:
+                if getattr(x, "size", None) == n:
+                    return np.empty(x.shape, dtype=np.float64), np.empty(x.shape, dtype=np.float64)
+                return np.empty(n, dtype=np.float64), np.empty(n, dtype=np.float64)
+    return array.array("d", bytes(8 * n)), array.array("d", bytes(8 * n))
+
+
+def _run(op, ins, out_lo, out_hi):
+    impl = _impl
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = impl._batch(getattr(impl, op), *ins, out_lo, out_hi)
+    if bad:
+        _on_invalid(op, bad)
+    return out_lo, out_hi
+
+
+def _doc2(op, extra=""):
+    return (f"Elementwise interval {op} over structure-of-arrays float64 buffers.\n\n"
+            f"batch_{op}(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None) -> (out_lo, out_hi)\n\n"
+            "Inputs: C-contiguous float64 buffers of equal length n (length 1 broadcasts).\n"
+            "Outputs: new numpy arrays if any input is a numpy array, otherwise array.array('d');\n"
+            "or caller-supplied writable buffers (may alias the inputs).  Bit-identical to the\n"
+            "scalar Interval64 operation.  The GIL is released for n >= 256." + extra)
+
+
+def batch_add(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None):
+    return _run("add", (a_lo, a_hi, b_lo, b_hi), out_lo, out_hi)
+
+
+def batch_sub(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None):
+    return _run("sub", (a_lo, a_hi, b_lo, b_hi), out_lo, out_hi)
+
+
+def batch_mul(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None):
+    return _run("mul", (a_lo, a_hi, b_lo, b_hi), out_lo, out_hi)
+
+
+def batch_div(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None):
+    return _run("div", (a_lo, a_hi, b_lo, b_hi), out_lo, out_hi)
+
+
+def batch_div_whole(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None):
+    return _run("div_whole", (a_lo, a_hi, b_lo, b_hi), out_lo, out_hi)
+
+
+def batch_hull(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None):
+    return _run("hull", (a_lo, a_hi, b_lo, b_hi), out_lo, out_hi)
+
+
+def batch_intersect(a_lo, a_hi, b_lo, b_hi, out_lo=None, out_hi=None):
+    return _run("intersect", (a_lo, a_hi, b_lo, b_hi), out_lo, out_hi)
+
+
+def batch_sqrt(a_lo, a_hi, out_lo=None, out_hi=None):
+    return _run("sqrt", (a_lo, a_hi), out_lo, out_hi)
+
+
+def batch_sqr(a_lo, a_hi, out_lo=None, out_hi=None):
+    return _run("sqr", (a_lo, a_hi), out_lo, out_hi)
+
+
+def batch_neg(a_lo, a_hi, out_lo=None, out_hi=None):
+    return _run("neg", (a_lo, a_hi), out_lo, out_hi)
+
+
+def batch_abs(a_lo, a_hi, out_lo=None, out_hi=None):
+    return _run("abs", (a_lo, a_hi), out_lo, out_hi)
+
+
+for _op in ("add", "sub", "mul", "div", "div_whole", "hull", "intersect"):
+    globals()["batch_" + _op].__doc__ = _doc2(_op, " (div: tight rule; div_whole: Lean's rule.)"
+                                              if _op.startswith("div") else "")
+for _op in ("sqrt", "sqr", "neg", "abs"):
+    globals()["batch_" + _op].__doc__ = (
+        f"Elementwise interval {_op}: batch_{_op}(a_lo, a_hi, out_lo=None, out_hi=None) -> (out_lo, out_hi).\n"
+        "Same buffer rules as batch_add.")
+del _op

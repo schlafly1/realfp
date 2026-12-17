@@ -4,3 +4,7 @@ __pycache__/
 build/
 dist/
 RealfpGen/
+# compiled realfp._iv64 extension (pip install -e)
+src/realfp/*.so
+src/realfp/*.pyd
+src/realfp/*.dylib
