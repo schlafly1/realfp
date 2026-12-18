@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- Extended Grid (`xgrid`) folded onto the extended format-5 checker (W): format 5 (X) is its
+  compatible subset through `WProb.ofX`. New format-5 entry points on that route:
+  `xgridDataOfX`, `checkXGridOfX`, `checkXGridOfXT` (C checker `rfg_check_w`), `leafOKXGrid`
+  (`RealFPGridX/XGrid.lean`), with soundness `proveXGridOfXSpec`, `proveXGridOfX` and
+  `leafOKXGrid_sound` (`RealFPGridXSound/XGrid.lean`). The older format-5 checker (`checkGridX`,
+  `checkGridXT` / `rfg_check_x`, `leafOKX`, `proveX`) and all existing format-5 certificates,
+  generated modules and drivers are unchanged. No certificate format or bit layout changes.
+
 - Trust-tier names `kernel`, `lean`, `iv`, `c`, `gpu` (docs/PURE_LEAN.md) and grid format names
   **Core Grid** (`grid`: formats 4 / 4c, with the legacy formats 1–3) and **Extended Grid**
   (`xgrid`: format 5 and extended format 5) (docs/CertificateFormats.md §1.0). No certificate

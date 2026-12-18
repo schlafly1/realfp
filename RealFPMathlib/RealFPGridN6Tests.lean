@@ -14,4 +14,5 @@ import RealFPGridN6Tests.Stages
 import RealFPGridN6Tests.Shards
 import RealFPGridN6Tests.W
 import RealFPGridN6Tests.WSound
+import RealFPGridN6Tests.XGrid
 /-! DRAFT (wip-n6mvs): tests of the N=6 minimal build. -/

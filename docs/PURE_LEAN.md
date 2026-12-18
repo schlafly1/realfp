@@ -425,6 +425,13 @@ The format-5 grid check (`checkGridXT`, tab / fine / fam / auto / cut / mono nod
 checker. A format-5 problem `P` runs as the W problem `WProb.ofX P` through the proved W fuel walk
 `checkGridWPureF`; nothing new is trusted.
 
+Extended Grid (`xgrid`) is the extended format-5 checker (W), and format 5 is its compatible subset through
+`WProb.ofX` (docs/CertificateFormats.md §1.0). The C route has the same shape: `checkXGridOfXT`
+(`RealFPGridX/XGrid.lean`) checks a format-5 certificate with `checkGridWT` (C `rfg_check_w`) on the data of
+`WProb.ofX P`, and `proveXGridOfX` (`RealFPGridXSound/XGrid.lean`) concludes `XHolds P` through `proveW` and
+`wholds_ofX`. The older format-5 C checker `checkGridXT` (`rfg_check_x`) is kept unchanged for existing
+certificates and generated modules.
+
 * `RealFPGridX/XPure.lean` (precompiled): `XPData P Ts` (W data of `WProb.ofX P`, the generated tape witnesses and the
   tape validator's verdict `WV.builderValid`, evaluated once per process), `checkGridXPureF`, `leafOKXP`, `validX`.
 * `RealFPGridXSound/XPure.lean`: `checkGridXPureF_holds` / `proveXPure` / `leafOKXP_sound` (validator verdict →
@@ -535,7 +542,7 @@ backend" above); the pure checkers are separate Lean functions that the modules 
 |---|---|---|---|
 | W (extended format 5, wleaf; e.g. the N=6 local certificate `local25w.hex`) | `checkGridWPureF` | `RealFPGridX/WPure.lean`, `RealFPGridX/WPureTape.lean`, `RealFPGridX/WPureProof.lean`, `RealFPGridXSound/WPure.lean`, `RealFPGridXSound/WPureValid.lean` | `checkGridWPureF`, `proveWPure_valid` |
 | 4 / 4c (pair tables, refinements, format-4 campaigns) | `checkGridVPureF` | `RealFPGridX/VPure.lean`, `RealFPGridX/VPureTab.lean`, `RealFPGridXSound/VPure.lean` | `checkGridVPureF`, `proveVPure`, `checkTabRowsP`, `checkRefRecsP`, `campaign_soundRP`, `proveCampaignRP` |
-| 5 (X; the N=6 global campaign) | `checkGridXPureF` | `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`, `RealFPGridND/CheckPure.lean`, `RealFPGridNDSound/NDPure.lean` | `checkGridXPureF`, `proveXPure`, the ND drivers in `RealFP.Grid.XP.ND` |
+| 5 (X, the format-5 subset of Extended Grid `xgrid`; the N=6 global campaign) | `checkGridXPureF` (runs `WProb.ofX P` through `checkGridWPureF`) | `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`, `RealFPGridND/CheckPure.lean`, `RealFPGridNDSound/NDPure.lean` | `checkGridXPureF`, `proveXPure`, the ND drivers in `RealFP.Grid.XP.ND` |
 
 (The prototype `checkGridWPure` in `RealFPGridX/WPure.lean`, with its unproved `checkGridWPure_eq`, now in
 `experimental/wpure-prototype/WPureUnproved.lean`, is superseded;

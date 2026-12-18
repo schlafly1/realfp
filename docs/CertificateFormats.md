@@ -35,10 +35,23 @@ two general-purpose grid formats:
 | name | slug | formats | what it adds | checkers (C / pure Lean) |
 |---|---|---|---|---|
 | **Core Grid** | `grid` | format 4 and 4c (formats 1–3 are the single-inequality cases without the format-4 features) | disjunctions, centred and second-order leaves, monotonicity nodes, parameters, the widest split rule (4c), campaigns (chunk files v4) | `checkGridV` / `rfg_check_v`, GPU `gpuCheckV`; `checkGridVPureF` |
-| **Extended Grid** | `xgrid` | format 5 (X) and extended format 5 (W) | pair tables and tab atoms, row families, the fine (refinement) leaf, the weighted split rule, cut nodes, campaign files v5; W adds conjunctive atoms, weighted-combination leaves, explicit cut points and parameters | `checkGridXT` / `rfg_check_x`, `checkGridWT` / `rfg_check_w`; `checkGridXPureF`, `checkGridWPureF` |
+| **Extended Grid** | `xgrid` | format 5 (X) and extended format 5 (W) | pair tables and tab atoms, row families, the fine (refinement) leaf, the weighted split rule, cut nodes, campaign files v5; W adds conjunctive atoms, weighted-combination leaves, explicit cut points and parameters | `checkGridWT` / `rfg_check_w` (format 5 through `WProb.ofX`: `checkXGridOfXT`); `checkGridWPureF` (format 5: `checkGridXPureF`). The older format-5 checker `checkGridXT` / `rfg_check_x` is kept for existing certificates |
 
 The extended format 5 (W, §2.9.8) is a strict superset of format 5 (X, §2.9): a W problem that
-uses none of the W extensions is checked exactly as format 5. The format numbers, version lines
+uses none of the W extensions is checked exactly as format 5. Extended Grid (`xgrid`) is the W
+checker, and format 5 is its compatible subset through `WProb.ofX`: a format-5 problem `P` is the
+W problem `WProb.ofX P`, and its certificates are read unchanged. The format-5 entry points of
+this route are `xgridDataOfX`, `checkXGridOfX` (specification), `checkXGridOfXT` (C checker
+`rfg_check_w`) and `leafOKXGrid`, with soundness `proveXGridOfX` and `leafOKXGrid_sound`
+(`RealFPGridX/XGrid.lean`, `RealFPGridXSound/XGrid.lean`). The older format-5 checker
+(`XData`, `checkGridX`, `checkGridXT` / `rfg_check_x`, `leafOKX`, `proveX`) stays available and
+unchanged, so existing format-5 `.rfg` / `.rfgc` certificates, generated modules and the
+campaign, stage, shard and ND drivers work as before. The pure-Lean format-5 checker
+`checkGridXPureF` already runs `WProb.ofX P` through `checkGridWPureF`.
+
+One small difference between the routes: `checkGridW` also requires `WProb.valid`, which for
+`WProb.ofX P` needs `0 < d`. A problem with `d = 0` is therefore rejected by the Extended Grid
+route (and a box of `d = 0` variables is empty in any case). The format numbers, version lines
 and bit layouts below are unchanged; `grid` and `xgrid` are names for these groups, not new
 formats. Formats 1–3 keep their own checkers (`checkGrid`, `checkGridT`, `checkGridQ`) and are
 still the default for a bare `interval_grid` on one inequality (and with `(taylor := …)`); they
