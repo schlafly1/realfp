@@ -4,6 +4,7 @@ import RealFPGrid.TM2Sound
 import RealFPGrid.DisjSound
 import RealFPGrid.Kernel
 import RealFPGrid.Options
+import RealFPGridXSound.VPure
 
 /-! # `interval_grid`: many-box proofs with an optional GPU search
 
@@ -564,8 +565,26 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
       run a campaign (docs/Campaign.md)"
   if cfg.explore then
     throwError "interval_grid: (explore := true) is not available for disjunctions / (mono := true)"
-  if cfg.use?.isSome then
-    throwError "interval_grid: (use := …) is not available for disjunctions / (mono := true)"
+  if let some thm := cfg.use? then
+    let h ← mkConstWithFreshMVarLevels thm
+    let lem ← mkAppOptM ``RealFP.Grid.useV #[asLE, none, bsE, none, h]
+    let ty ← inferType lem
+    let .forallE _ hasT b1 _ := ty
+      | throwError "interval_grid: {thm} is not `∀ xs, InBoxes xs bs → AnyHolds as xs`"
+    let .forallE _ hbsT _ _ := b1 | throwError "interval_grid: internal (useV)"
+    let saved ← getGoals
+    let mut eqs := #[]
+    for (t, what) in [(hasT, "atoms"), (hbsT, "boxes")] do
+      let m ← mkFreshExprMVar (← instantiateMVars t)
+      setGoals [m.mvarId!]
+      try evalTactic (← `(tactic| first | rfl | decide +kernel))
+      catch _ => throwError "interval_grid: {thm} is about another {what}:{indentExpr (← instantiateMVars t)}"
+      eqs := eqs.push (← instantiateMVars m)
+    let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
+    setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
+    let pf := mkAppN lem (eqs ++ #[xsE, ← instantiateMVars hxsM])
+    closeDisj pf xsE asE (infos.toList.map (·.2.2.2))
+    return
   let asStr ← ppExpr asLE
   let key := match prob? with
     | some p => hexU64 (fnv (p ++ s!"mono {mono}"))
@@ -677,8 +696,11 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
     else pure cfg.check
   RealFP.requireNative
   withCurrHeartbeats do
+  -- `(check := vpure)`: pure-Lean format-4/4c checker (`proveVPureAuto`, no C grid checker)
   -- format 4c (`(split := widest)`): `proveVR` / `proveVGpuR` with the split rule
-  let lem := if cfg.split != 0 then
+  let lem := if check == `vpure then
+      mkAppN (mkConst ``RealFP.Grid.VPure.proveVPureAuto) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
+    else if cfg.split != 0 then
       let lemName := if check == `gpu then ``RealFP.Grid.proveVGpuR else ``RealFP.Grid.proveVR
       mkAppN (mkConst lemName) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
     else
@@ -790,16 +812,27 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
     | some v => v == "1" || v == "true"
     | none => realfp.grid.fast.get opts)
   let check0 := if cfg.check == `default then (if fast then `auto else `cpu) else cfg.check
-  let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || cfg.mono == some true || !cfg.params.isEmpty || cfg.split != 0 ||
-    cfg.kernel ||
-    (cfg.check != `default && cfg.check != `cpu)
   let ov := match ← IO.getEnv "REALFP_GRID_CHECK" with
     | some v => v
     | none => realfp.grid.check.get opts
   let check ← match ov with
     | "" => pure check0
-    | "cpu" => pure `cpu | "gpu" => pure `gpu | "auto" => pure `auto
-    | v => throwError "interval_grid: realfp.grid.check / REALFP_GRID_CHECK must be cpu, gpu or auto, not {v}"
+    | "cpu" => pure `cpu | "gpu" => pure `gpu | "auto" => pure `auto | "vpure" => pure `vpure
+    | v => throwError "interval_grid: realfp.grid.check / REALFP_GRID_CHECK must be cpu, gpu, auto or vpure, not {v}"
+  let useAnyHolds ← match cfg.use? with
+    | none => pure false
+    | some thm =>
+      match (← getEnv).find? thm with
+      | some info =>
+        let rec retName : Expr → Name
+          | .forallE _ _ b _ => retName b
+          | e => e.getAppFn.constName?.getD Name.anonymous
+        pure (retName info.type == ``RealFP.Grid.AnyHolds)
+      | none => pure false
+  let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || useAnyHolds ||
+    cfg.mono == some true || !cfg.params.isEmpty || cfg.split != 0 || cfg.kernel ||
+    (cfg.check != `default && cfg.check != `cpu) ||
+    (check == `vpure && !cfg.explore && cfg.use?.isNone)
   let dir := match ← IO.getEnv "REALFP_GRID_CACHE" with
     | some v => v
     | none => realfp.grid.cacheDir.get opts
@@ -842,7 +875,7 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
-`(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu | auto)`,
+`(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu | auto | vpure)`,
 `(fast := true)`, `(param := x)`, `(split := rotate | widest)`, `(kernel := true)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
@@ -873,7 +906,7 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
     else if k == `mono then cfg := { cfg with mono := some (v.getId != `false) }
     else if k == `check then
       let t := v.getId
-      unless [`cpu, `gpu, `auto].contains t do throwErrorAt o "interval_grid: (check := cpu | gpu | auto)"
+      unless [`cpu, `gpu, `auto, `vpure].contains t do throwErrorAt o "interval_grid: (check := cpu | gpu | auto | vpure)"
       cfg := { cfg with check := t }
     else if k == `fast then cfg := { cfg with fast := some (v.getId != `false) }
     else if k == `par then cfg := { cfg with par := v.isNatLit?.getD 0 }

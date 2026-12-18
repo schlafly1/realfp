@@ -87,5 +87,11 @@ variant for N=6 (it differs from the default output only in those import lines a
   `RealFPGridN6NDPilotAudit` 36, `RealFPGridN6NDFullAudit` 1365; `n6_campaign_box0`: 3 standard + 772 native_decide axioms (as before).
 * All 714 declaration names of the old modules still resolve (616 unchanged, 98 through aliases).
 
+For format-4 / 4c goals proved via `interval_grid`, the pure-Lean checker is also available
+directly as `interval_grid (check := vpure)` / `REALFP_GRID_CHECK=vpure`
+([PURE_LEAN.md](PURE_LEAN.md)), and large format-4 / 4c goals can be sharded into parallel Lean
+modules via `realfp-grid campaign` + `grid/campaign_lean.py [--pure]` and closed with
+`interval_grid (use := MODULE.holds)` ([Campaign.md](Campaign.md)).
+
 See also [n6-rebuild.md](n6-rebuild.md): where the rebuild instructions of the N=6 example are now (regenerating and
 building its gitignored campaign modules TabGen, FineGen, NDGen, with inputs, sha256 values, times and memory).

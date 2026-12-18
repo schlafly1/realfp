@@ -48,7 +48,7 @@ structure GAtom where
   also second order (its tape then includes the Hessian, which the checker requires for a
   second-order leaf). Monotonicity nodes are available for every atom. -/
   ord : Nat := 0
-  deriving Inhabited
+  deriving Inhabited, DecidableEq
 
 /-- The bound's bit pattern (`(KI.ofRat c).lo` for `≤`, `.hi` for `≥`). -/
 def GAtom.cb (a : GAtom) : Nat := if a.upper then (KI.ofRat a.c).lo else (KI.ofRat a.c).hi

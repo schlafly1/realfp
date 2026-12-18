@@ -11,6 +11,7 @@ import RealFPGridExamples.CampaignDemo
 import RealFPGridExamples.Matan
 import RealFPGridExamples.SplitWidest
 import RealFPGridExamples.KernelGrid
+import RealFPGridExamples.VPureCheck
 
 /-! Axiom audit of the grid libraries (`RealFPGridNative`, `RealFPGrid`, `RealFPGridExamples`):
 every theorem declared in them may use only `propext`, `Classical.choice`, `Quot.sound` and

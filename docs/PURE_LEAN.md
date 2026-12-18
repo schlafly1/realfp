@@ -510,6 +510,22 @@ shard / ND drivers, use only `[propext, Classical.choice, Quot.sound]` and have 
 (`RealFP.N6.NDFullPure.n6_campaign_box0_pure`) are on `main` too; none is a default target, and no C-checker
 module imports them.
 
+### Tactic and format-4 / 4c campaigns: `(check := vpure)` and `campaign_lean.py --pure`
+
+`interval_grid` supports the pure-Lean format-4 / 4c checker directly:
+
+* `interval_grid (check := vpure)` (and `(split := widest)` / `(param := …)`) checks the
+  certificate with `RealFP.Grid.VPure.proveVPureAuto` (building and validating the atom tapes with
+  `validV` and running `checkGridVPureF` in a single `native_decide`, with no C grid checker
+  `rfg_check_v` and no `libm` in the trust base).
+* `set_option realfp.grid.check "vpure"` or `REALFP_GRID_CHECK=vpure` overrides every
+  `(check := …)` without editing any `.lean` file, reusing the exact same cached format-4 / 4c
+  certificates as `cpu` / `gpu` / `auto`.
+* For large format-4 / 4c goals split into parallel shards with `realfp-grid campaign`,
+  `python3 grid/campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE --pure` validates the atom tapes once
+  in `Problem.lean` and checks each shard group in parallel with `VPure.leafOKRP` /
+  `VPure.proveCampaignRP`. Close the original goal with `interval_grid (use := MODULE.holds)`.
+
 ### Generators: `--pure` and `--backend-guard`
 
 `grid/n6/gen_tabcert.py`, `grid/n6/gen_finecert.py` and `grid/n6/gen_ndfull.py` take `--pure`. It writes separate

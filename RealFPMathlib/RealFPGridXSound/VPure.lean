@@ -44,6 +44,16 @@ theorem proveVPure (as : List GAtom) (A : Array AT) (ws : Array WV.TWit) (bs : L
     (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs :=
   checkGridVPureF_holds hV h (boxes_wf bs) xs (RealFP.boxes_mem hxs)
 
+/-- One-shot pure-Lean proof of a format-4 (`sr = 0`) or format-4c (`sr = 1`) certificate on
+rational boxes (as `proveV` / `proveVR`, for `interval_grid (check := vpure)`): builds and
+validates the atom tapes and runs `checkGridVPureF` in one `native_decide`. -/
+theorem proveVPureAuto (as : List GAtom) (bs : List (ℚ × ℚ)) (d sr : Nat) (hex : String)
+    (h : checkGridVPure bs.length as d sr hex ((boxes bs).map toIC) = true)
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs := by
+  simp only [checkGridVPure, Bool.and_eq_true] at h
+  exact proveVPure as (buildATs as bs.length) (genWitsV as bs.length (buildATs as bs.length)) bs
+    h.1 d sr hex h.2 xs hxs
+
 /-! ### Campaigns -/
 
 theorem leafOKRP_sound {as : List GAtom} {n : Nat} {A : Array AT} {ws : Array WV.TWit}
@@ -201,11 +211,6 @@ theorem refRecsOK_of_checkP {qs : List GAtom} {A : Array AT} {ws : Array WV.TWit
       exact this
     · exact h2 k hlt (by simp only [List.length_cons] at hk2; omega)
 
-#print axioms checkGridVPureF_sound
-#print axioms proveVPure
-#print axioms campaign_soundRP
-#print axioms proveCampaignRP
-#print axioms rowsOK_of_checkP
-#print axioms refRecsOK_of_checkP
+-- Axioms verified by RealFPGridN6Audit / RealFPGridN6Tests.VPure: [propext, Classical.choice, Quot.sound]
 
 end RealFP.Grid.VPure

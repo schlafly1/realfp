@@ -142,6 +142,14 @@ def checkGridVPureF [ExtTbl] (n : Nat) (as : List GAtom) (A : Array AT) (d l0 : 
     (act : Option Nat) (env : List Interval64) (sr : Nat := 0) : Bool :=
   env.length == n && (walkVF as A sr d hex.toUTF8 act (4 * hex.utf8ByteSize + 2) l0 env.toArray 0).1
 
+/-- One-shot pure-Lean check for format 4 (`sr = 0`) / 4c (`sr = 1`): build the atom tapes,
+validate them with `validV`, and run `checkGridVPureF` in a single `native_decide`. -/
+def checkGridVPure [ExtTbl] (n : Nat) (as : List GAtom) (d sr : Nat) (hex : String)
+    (env : List Interval64) : Bool :=
+  let A := buildATs as n
+  let ws := genWitsV as n A
+  validV as n A ws && checkGridVPureF n as A d 0 hex none env sr
+
 /-! ### The walk is decode-then-check -/
 
 theorem walkVF_spec [ExtTbl] {as : List GAtom} {n : Nat} {A : Array AT} (hA : TapesOK as n A) (sr d : Nat)

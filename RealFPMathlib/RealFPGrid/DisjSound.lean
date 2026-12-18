@@ -286,4 +286,12 @@ theorem holds_le (e : IExpr) (c : ℚ) (o : Nat) (xs : List ℝ)
 theorem holds_ge (e : IExpr) (c : ℚ) (o : Nat) (xs : List ℝ)
     (h : GAtom.Holds ⟨e, false, c, o⟩ xs) : (c : ℝ) ≤ e.denote xs := h
 
+/-- Transport a stored format-4 / 4c theorem (e.g. `holds` from `grid/campaign_lean.py`) to the
+reified goal (`interval_grid (use := thm)`; the equalities are proved by `decide +kernel`). -/
+theorem useV {as as' : List GAtom} {bs bs' : List (ℚ × ℚ)}
+    (h : ∀ xs, RealFP.InBoxes xs bs' → AnyHolds as' xs)
+    (has : as = as') (hbs : bs = bs')
+    (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs := by
+  subst has hbs; exact h xs hxs
+
 end RealFP.Grid

@@ -172,9 +172,16 @@ leaves).
 interval_grid (export := "goal.problem")    -- writes goal.problem and goal.problem.lean.txt
 realfp-grid campaign init C goal.problem ...  &&  realfp-grid campaign run C
 realfp-grid campaign check C --replay  &&  realfp-grid campaign manifest C
-python3 grid/campaign_lean.py C OUTDIR MODULE [--group-jobs N]
+python3 grid/campaign_lean.py C OUTDIR MODULE [--group-jobs N] [--pure]
 lake build MODULE.Main
 ```
+
+Pass `--pure` to check each shard group with the pure-Lean format-4 / 4c checker
+(`RealFP.Grid.VPure.leafOKRP` / `proveCampaignRP`, no C grid checker `rfg_check_v` in the trust
+base; `Problem.lean` builds and validates the atom tapes once via `validV`). Campaigns also
+support problems with parameters (`(param := …)`, a `split <ds>` line in the problem file).
+Once `MODULE.Main` is built, close the original Lean goal directly with
+`interval_grid (use := MODULE.holds)` (matching `as` and `bs` by `rfl` / `decide +kernel`).
 
 `grid/campaign_lean.py` reads the manifest (checking every file's SHA-256) and writes, in the
 style of `grid/gen_lean.py`: `Problem.lean` (`as`, `bs`, `d`, the box bits), one group file per

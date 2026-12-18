@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- `interval_grid (check := vpure)` / `realfp.grid.check = "vpure"` / `REALFP_GRID_CHECK=vpure`:
+  opt-in pure-Lean format-4 / 4c checking directly in `interval_grid` via
+  `RealFP.Grid.VPure.checkGridVPure` / `proveVPureAuto` (no C grid checker `rfg_check_v` and no
+  `libm` in the trust base; reuses the same cached certificates as `cpu` / `gpu` / `auto`; works
+  with `(split := widest)` and `(param := …)`).
+- Format-4 / 4c sharding & campaign improvements: `interval_grid (use := MODULE.holds)` now closes
+  format-4 / 4c disjunction and single-inequality goals from campaign theorems (`RealFP.Grid.useV`);
+  `grid/campaign_lean.py --pure` generates parallel pure-Lean (`VPure.leafOKRP` / `proveCampaignRP`)
+  shard modules; `realfp-grid campaign` and `campaign_lean.py` now support problems with parameters
+  (`split <ds>`).
+
 - **Docs cleanup: generic format-5 documentation.** New generic format-5 reference,
   docs/CertificateFormats.md §2.9 (problem text, tree grammar, split rules, leaves, table and tabjobs files,
   refinements, roots and chunks v5, extensions). docs/generic-grid.md, stages.md and wleaf.md no longer carry

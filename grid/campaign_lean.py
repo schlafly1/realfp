@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate Lean files for a finished realfp-grid campaign (docs/Campaign.md).
 
-usage: campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE [--group-jobs N] [--inline-hex N]
+usage: campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE [--group-jobs N] [--inline-hex N] [--pure]
 
   CAMPAIGN_DIR  a complete campaign: `realfp-grid campaign check DIR` passes and
                 `realfp-grid campaign manifest DIR` wrote DIR/manifest.tsv; DIR/problem.problem.lean.txt
@@ -12,9 +12,12 @@ usage: campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE [--group-jobs N] [--inline-he
   --group-jobs N  about N job leaves per group file (default 2000); a group never spans two passes
   --inline-hex N  job certificates up to N hex digits are string literals in the group file,
                   longer ones go to OUTDIR/hex/ and are read by `grid_hex%` (default 4096)
+  --pure          use the pure-Lean format-4/4c checker (`RealFP.Grid.VPure.leafOKRP` /
+                  `proveCampaignRP`, no C grid checker `rfg_check_v` in the trust base)
 
 A format-4c problem (`splitrule widest`, `interval_grid (split := widest)`) gives the same files
-with the widest split rule for the trees, `leafOKR as d 1` and `proveCampaignR as bs d 1`.
+with the widest split rule for the trees, `leafOKR as d 1` and `proveCampaignR as bs d 1`
+(or `leafOKRP` / `proveCampaignRP` with `--pure`).
 
 Manifest-driven: every chunk file listed in manifest.tsv is checked against its SHA-256 (and
 manifest.tsv against MANIFEST.sha256) before it is read. Generated (nothing here is trusted; Lean
@@ -62,13 +65,16 @@ def split_var(d, l, env, sr=0):
 
 
 def problem_head(toks):
-    """d, split rule (0 rotate, 1 widest: format 4c, a `splitrule widest` line) and the index of
-    the first `box` token of a version-4 problem (no `split` line: campaigns split every variable)"""
-    d = int(toks[3]); i = 4; sr = 0
-    if toks[i] == 'splitrule':
-        if toks[i + 1] not in ('rotate', 'widest'): raise ValueError('bad splitrule')
-        sr = 1 if toks[i + 1] == 'widest' else 0; i += 2
-    return d, sr, i
+    """(n, d, sr, i): total variables n, search variables d (from optional `split <d>`),
+    split rule sr (0 rotate, 1 widest: format 4c), and the index of the first `box` token."""
+    n = int(toks[3]); i = 4; d = n; sr = 0
+    while i < len(toks) and toks[i] in ('split', 'splitrule'):
+        if toks[i] == 'split':
+            d = int(toks[i + 1]); i += 2
+        elif toks[i] == 'splitrule':
+            if toks[i + 1] not in ('rotate', 'widest'): raise ValueError('bad splitrule')
+            sr = 1 if toks[i + 1] == 'widest' else 0; i += 2
+    return n, d, sr, i
 
 
 def child(env, i, m, upper):
@@ -92,6 +98,7 @@ def main():
     cdir, outdir, module = a[:3]
     gjobs = int(a[a.index('--group-jobs') + 1]) if '--group-jobs' in a else 2000
     inline = int(a[a.index('--inline-hex') + 1]) if '--inline-hex' in a else 4096
+    pure = '--pure' in a
     # config
     cfg = {}
     for l in open(os.path.join(cdir, 'campaign.cfg')):
@@ -106,8 +113,8 @@ def main():
     if toks[:2] != ['realfp-grid-problem', '4']: die("not a version-4 problem")
     if hashlib.sha256(open(os.path.join(cdir, 'problem.problem'), 'rb').read()).hexdigest() != cfg['problem_sha256']:
         die("problem.problem does not match campaign.cfg")
-    d, sr, b0 = problem_head(toks); box = []
-    for j in range(d):
+    n, d, sr, b0 = problem_head(toks); box = []
+    for j in range(n):
         assert toks[b0 + 3 * j] == 'box'
         box.append((int(toks[b0 + 1 + 3 * j], 16), int(toks[b0 + 2 + 3 * j], 16)))
     srcp = os.path.join(cdir, 'problem.problem.lean.txt')
@@ -141,7 +148,7 @@ def main():
             if l.startswith('#') or not l.strip(): continue
             t = l.split()
             if t[0] == 'root': root = '' if t[1] == '-' else t[1]
-            elif t[0] == 'box': cbox = [(int(t[1 + 2 * j], 16), int(t[2 + 2 * j], 16)) for j in range(d)]
+            elif t[0] == 'box': cbox = [(int(t[1 + 2 * j], 16), int(t[2 + 2 * j], 16)) for j in range(n)]
             elif t[0] == 'top': top = t[1]
             elif t[0] == 'job': recs.append(('J', int(t[1]), t[2]))
             elif t[0] == 'open': recs.append(('O', int(t[1])))
@@ -214,16 +221,27 @@ def main():
     if expect: die("open leaves after the last pass")
 
     # format 4c (sr = 1): the job sub-certificates are read with the widest rule (leafOKR, proveCampaignR)
-    leafok = 'leafOK as d' if sr == 0 else f'leafOKR as d {sr}'
-    prove = 'proveCampaign as bs d' if sr == 0 else f'proveCampaignR as bs d {sr}'
+    # --pure: pure-Lean checker (VPure.leafOKRP, VPure.proveCampaignRP; no C grid checker)
+    if pure:
+        leafok = f'VPure.leafOKRP bs.length as A d {sr}'
+        prove = f'VPure.proveCampaignRP as bs.length A ws valid bs d {sr}'
+    else:
+        leafok = 'leafOK as d' if sr == 0 else f'leafOKR as d {sr}'
+        prove = 'proveCampaign as bs d' if sr == 0 else f'proveCampaignR as bs d {sr}'
     os.makedirs(os.path.join(outdir, 'hex'), exist_ok=True)
     ns = module
     kenv = lambda env: '[' + ', '.join(f'⟨{lo}, {hi}⟩' for lo, hi in env) + ']'
     with open(os.path.join(outdir, 'Problem.lean'), 'w') as f:
-        f.write(f"import RealFPGridNative\n\n/-! Generated by grid/campaign_lean.py from the campaign {os.path.basename(os.path.abspath(cdir))}. -/\n\n")
+        imp = "RealFPGridX.VPure" if pure else "RealFPGridNative"
+        f.write(f"import {imp}\n\n/-! Generated by grid/campaign_lean.py from the campaign {os.path.basename(os.path.abspath(cdir))}. -/\n\n")
         f.write(f"open Interval64 Interval64.KF RealFP.Grid\n\nnamespace {ns}\n\n")
         f.write(f"def as : List GAtom := {src['as']}\n\ndef bs : List (Rat × Rat) := {src['bs']}\n\ndef d : Nat := {d}\n\n")
-        f.write(f"def env0 : List KI := {kenv(box)}\n\ntheorem env0_eq : boxes bs = env0 := by decide +kernel\n\nend {ns}\n")
+        f.write(f"def env0 : List KI := {kenv(box)}\n\ntheorem env0_eq : boxes bs = env0 := by decide +kernel\n\n")
+        if pure:
+            f.write("def A : Array WPure.AT := VPure.buildATs as bs.length\n\n")
+            f.write("def ws : Array WV.TWit := VPure.genWitsV as bs.length A\n\n")
+            f.write("theorem valid : VPure.validV as bs.length A ws = true := by\n  native_decide\n\n")
+        f.write(f"end {ns}\n")
     # groups: runs of chunks of one pass with about gjobs jobs
     groups = []          # (pass, [trees])
     for p, trees in enumerate(passes):
@@ -263,7 +281,7 @@ def main():
         if t[0] == 'S': return f'(.split {t[1]} {t[2]} {t0term(t[3])} {t0term(t[4])})'
         return '(.leaf .opn)'
     with open(os.path.join(outdir, 'Main.lean'), 'w') as f:
-        f.write("import RealFPGrid\n")
+        f.write("import RealFPGridXSound.VPure\n" if pure else "import RealFPGrid\n")
         for G in gname: f.write(f"import {module}.{G}\n")
         njobs = sum(len(jobs(t, [])) for ts in passes for t in ts)
         f.write(f"\n/-! Generated by grid/campaign_lean.py: {npass} passes, {sum(map(len, passes))} chunks, {njobs} jobs in {len(groups)} files. -/\n\n")

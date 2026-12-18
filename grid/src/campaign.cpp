@@ -115,7 +115,6 @@ static bool load_problem(const std::string &dir, const Cfg &c, Problem4 &P, std:
   if (!read_file(pf, text)) { err = "cannot read " + pf; return false; }
   if (sha256_hex(text.data(), text.size()) != c.problemSha) { err = "problem.problem: SHA-256 differs from campaign.cfg"; return false; }
   if (!read_problem4(pf.c_str(), P, err)) return false;
-  if (P.ds != P.d) { err = "problems with parameters (a `split` line) are not supported by campaigns"; return false; }
   char h[32]; snprintf(h, sizeof h, "%016llx", (unsigned long long)P.fnv);
   if (c.problemFnv != h) { err = "problem.problem: fingerprint differs from campaign.cfg"; return false; }
   return true;
@@ -236,7 +235,7 @@ static int run_chunk(const std::string &dir, const Cfg &c, const Problem4 &P, ui
     } else { bits.assign(1, 2); st.open = 1; }
   }
   if (P.sr == 1) engName += "; format 4c (split widest)";
-  Conv C(bits, (uint32_t)P.atoms.size(), P.d);
+  Conv C(bits, (uint32_t)P.atoms.size(), P.ds ? P.ds : P.d);
   size_t e;
   if (!C.scan(0, -1, e)) { res.err = "internal: malformed search bits"; return 1; }
   std::string pth = path;
@@ -325,12 +324,9 @@ static int c_init(int argc, char **argv) {
   if (c.depth0 > 24 || c.resplit < 1 || c.resplit > 12 || c.caps.empty()) { fprintf(stderr, "campaign: need depth0 <= 24, 1 <= resplit <= 12, caps\n"); return 2; }
   Problem4 P; std::string err, text;
   if (!read_problem4(pf.c_str(), P, err)) { fprintf(stderr, "realfp-grid: %s\n", err.c_str()); return 2; }
-  if (P.ds != P.d) {
-    /* the Lean side of campaigns (RealFPGrid/Pass.lean) splits all d variables */
-    fprintf(stderr, "campaign: problems with parameters (a `split` line) are not supported yet\n"); return 2;
-  }
   if (!read_file(pf, text)) { fprintf(stderr, "cannot read %s\n", pf.c_str()); return 2; }
-  if (c.maxDepth <= 0) c.maxDepth = std::min(1000, 30 * (int)P.d);
+  uint32_t ds = P.ds ? P.ds : P.d;
+  if (c.maxDepth <= 0) c.maxDepth = std::min(1000, 30 * (int)ds);
   if ((int)c.depth0 >= c.maxDepth) { fprintf(stderr, "campaign: depth0 must be below the depth limit\n"); return 2; }
   if (file_exists(dir + "/campaign.cfg")) { fprintf(stderr, "campaign: %s/campaign.cfg exists (not overwritten)\n", dir.c_str()); return 2; }
   c.problemSha = sha256_hex(text.data(), text.size());
