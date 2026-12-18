@@ -474,6 +474,42 @@ ND: `XPData` in `Common` / `CommonFine` over the pure table literals, `XP.ND.ndR
 build cannot silently run with C kernels. Without `--pure` the output is byte-identical to before (checked on the
 real N=6 inputs, default and `--generic-imports`). Unit tests: `grid/tests/test_gen_pure.py` (pytest).
 
+## Trust tiers: `kernel`, `lean`, `iv`, `c`, `gpu`
+
+Every realfp grid proof is checked at one of five **trust tiers**. The tier says what the proof
+trusts beyond Lean's kernel; a lower tier trusts less and is usually slower. The tier names are
+the recommended names in the documentation and the aliases accepted by `interval_grid` and
+`grid/campaign_lean.py`.
+
+| tier | name | what checks the certificate | interval arithmetic that runs | trusted beyond Lean's kernel | how to get it |
+|---|---|---|---|---|---|
+| 1 | `kernel` | Lean kernel (`decide +kernel`) | Lean kernel (specification) | nothing (only `propext`, `Classical.choice`, `Quot.sound`) | plain `interval` certificates (`Cert` / `MCert`); `interval_grid (kernel := true)` for format-4 trees (small trees, no second-order leaves) |
+| 2 | `lean` | pure-Lean grid checker (`checkGridVPureF`, `checkGridWPureF`, `checkGridXPureF`) under `native_decide` | pure-Lean kernels | the Lean compiler and compiled code (`native_decide`); no C | pure-checker modules, built with `IV64_BACKEND=pure`; `interval_grid (check := lean)`, `campaign_lean.py --check lean` (both verify the backend) |
+| 3 | `iv` | pure-Lean grid checker under `native_decide` | C `Interval64` kernels | `native_decide` and the C interval kernels | default build, pure-checker modules; `interval_grid (check := iv)` (legacy `(check := vpure)`), `campaign_lean.py --check iv` (legacy `--pure`) |
+| 4 | `c` | C grid checkers (`rfg_check`, `rfg_check_tm`, `rfg_check_q2`, `rfg_check_v`, `rfg_check_x`, `rfg_check_w`) under `native_decide` | C `Interval64` kernels | `native_decide`, the C grid checker and the C interval kernels | default; `interval_grid (check := cpu)` or `(check := c)`, `campaign_lean.py --check c` |
+| 5 | `gpu` | CUDA GPU checker (`gpuCheckV`, format 4 / 4c only) | GPU arithmetic, C kernels | additionally the axiom `RealFP.Grid.gpu_check_trusted` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates |
+
+**Legacy names.** Earlier notes numbered the tiers as "choices": choice (2) = `lean`, choice (3) =
+`iv`, choice (4) = `c` (choice (1) was the kernel). `vpure` is an internal name: `V`, `W` and
+`X` are the internal letters of the grid certificate formats (`V` = format 4 / 4c, `W` = extended
+format 5, `X` = format 5), so `VPure` meant "the pure-Lean checker for format V". `--pure` and
+`vpure` select the pure-Lean *checker* only; which interval kernels run is decided by the build
+(`IV64_BACKEND`), so on the default C build they give tier `iv`, and in an `IV64_BACKEND=pure`
+build tier `lean`.
+
+**Aliases in `interval_grid`.** `(check := c)` = `(check := cpu)`; `(check := iv)` =
+`(check := vpure)`; the same for `set_option realfp.grid.check "…"` and `REALFP_GRID_CHECK`.
+`(check := lean)` is `iv` plus a check of the compiled interval backend
+(`Interval64.Directed.backendId ()`, which reports `2` for pure Lean and `0` / `1` for the C
+kernels): if the core was built with the C kernels, the tactic fails with a message instead of
+running the C kernels under the name `lean`. The backend is fixed when the core package is
+built, so `lean` needs a checkout built with `IV64_BACKEND=pure`. `cpu`, `gpu`, `auto` and
+`vpure` keep their meaning.
+
+**`grid/campaign_lean.py --check c|iv|lean`.** `c` is the default C checker, `iv` is the same as
+`--pure`, and `lean` is `--pure` plus a generated `Guard.lean` (imported by `Problem.lean`)
+that fails the build unless `backendId () = 2`. `--pure` stays as an alias of `--check iv`.
+
 ## Pure-Lean grid checkers on `main`: overview, choices (2) / (3) / (4), and measured cost (2026-12-16)
 
 The sections above record how the pure-Lean grid checkers were developed. This section summarizes what is on

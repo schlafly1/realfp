@@ -88,9 +88,10 @@ variant for N=6 (it differs from the default output only in those import lines a
 * All 714 declaration names of the old modules still resolve (616 unchanged, 98 through aliases).
 
 For format-4 / 4c goals proved via `interval_grid`, the pure-Lean checker is also available
-directly as `interval_grid (check := vpure)` / `REALFP_GRID_CHECK=vpure`
+directly as `interval_grid (check := iv)` (legacy spelling `(check := vpure)`) /
+`REALFP_GRID_CHECK=iv`; `(check := lean)` additionally requires the pure-Lean interval backend
 ([PURE_LEAN.md](PURE_LEAN.md)), and large format-4 / 4c goals can be sharded into parallel Lean
-modules via `realfp-grid campaign` + `grid/campaign_lean.py [--pure]` and closed with
+modules via `realfp-grid campaign` + `grid/campaign_lean.py [--pure | --check c|iv|lean]` and closed with
 `interval_grid (use := MODULE.holds)` ([Campaign.md](Campaign.md)).
 
 See also [n6-rebuild.md](n6-rebuild.md): where the rebuild instructions of the N=6 example are now (regenerating and

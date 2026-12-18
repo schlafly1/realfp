@@ -9,11 +9,15 @@ with the environment variables, which override the options:
 * `realfp.grid.fast` / `REALFP_GRID_FAST=1`: fast mode (`docs/Flyspeck.md`): every
   `interval_grid` uses format 4, the tool's `--engine fast` (GPU breadth-first search on big
   problems, CPU depth-first search otherwise), the certificate cache, and `(check := auto)`.
-* `realfp.grid.check` / `REALFP_GRID_CHECK=cpu|gpu|auto|vpure`: overrides every `(check := …)`.
+* `realfp.grid.check` / `REALFP_GRID_CHECK=cpu|c|gpu|auto|vpure|iv|lean`: overrides every `(check := …)`.
   `cpu` rechecks every certificate with `native_decide` only (the axiom
   `RealFP.Grid.gpu_check_trusted` disappears), with the same cached certificates.
   `vpure` checks format-4/4c certificates with the pure-Lean checker `checkGridVPureF` /
   `proveVPure` (no C grid checker `rfg_check_v` and no `libm` in the trust base).
+  Aliases for the trust-tier names (`docs/PURE_LEAN.md`): `c` = `cpu` (tier "C checker"), `iv` =
+  `vpure` (tier "Interval FFI": pure-Lean checker, C interval kernels), `lean` = `vpure` plus a
+  check that the compiled interval backend is pure Lean (`Interval64.Directed.backendId () = 2`,
+  tier "Lean native"); `lean` fails if the core was built with the C interval kernels.
 * `realfp.grid.gpuMinHex`: `(check := auto)` uses the GPU check for certificates of at least this
   many hex digits (default 2·10⁶, about 2–5 s of CPU check), when the GPU is usable.
 * `realfp.grid.noGpu` / `REALFP_NO_GPU` (any value): no GPU at all: the search runs on CPU
@@ -31,7 +35,7 @@ register_option realfp.grid.fast : Bool := {
 
 register_option realfp.grid.check : String := {
   defValue := ""
-  descr := "interval_grid: override every (check := …): \"cpu\", \"gpu\", \"auto\" or \"vpure\"; \
+  descr := "interval_grid: override every (check := …): \"cpu\" (\"c\"), \"gpu\", \"auto\", \"vpure\" (\"iv\") or \"lean\"; \
     \"\" = as written (env REALFP_GRID_CHECK overrides)" }
 
 register_option realfp.grid.gpuMinHex : Nat := {

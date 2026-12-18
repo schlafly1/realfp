@@ -6,6 +6,21 @@ between minor versions.
 
 ## Unreleased
 
+- Trust-tier names `kernel`, `lean`, `iv`, `c`, `gpu` (docs/PURE_LEAN.md) and grid format names
+  **Core Grid** (`grid`: formats 4 / 4c, with the legacy formats 1–3) and **Extended Grid**
+  (`xgrid`: format 5 and extended format 5) (docs/CertificateFormats.md §1.0). No certificate
+  format, bit layout or version number changes.
+- `interval_grid` aliases: `(check := c)` = `(check := cpu)`, `(check := iv)` = `(check := vpure)`,
+  also for `set_option realfp.grid.check` and `REALFP_GRID_CHECK`. `(check := iv)` / `(check := vpure)`
+  is tier `iv` on the default C interval build and tier `lean` in an `IV64_BACKEND=pure` build.
+  `(check := lean)` is the pure-Lean checker plus a check that the compiled interval backend is
+  pure Lean (`Interval64.Directed.backendId () = 2`); otherwise it fails instead of running the C
+  interval kernels. `cpu`, `gpu`, `auto`, `vpure` unchanged.
+- `grid/campaign_lean.py --check c|iv|lean`: `c` = default C checker, `iv` = `--pure`, `lean` =
+  `--pure` plus a generated `Guard.lean` (imported by `Problem.lean`) that fails the build unless
+  the interval backend is pure Lean. `--pure` stays as an alias of `--check iv`; output without
+  these options is unchanged.
+
 - `interval_grid (check := vpure)` / `realfp.grid.check = "vpure"` / `REALFP_GRID_CHECK=vpure`:
   opt-in pure-Lean format-4 / 4c checking directly in `interval_grid` via
   `RealFP.Grid.VPure.checkGridVPure` / `proveVPureAuto` (no C grid checker `rfg_check_v` and no

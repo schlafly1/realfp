@@ -97,6 +97,9 @@ structure GCfg where
   opt-in GPU check `RealFP.Grid.gpuCheckV`, trusted through the axiom
   `RealFP.Grid.gpu_check_trusted`, which `#print axioms` then shows; see `docs/GPU.md`). -/
   check : Name := `default
+  /-- `(check := lean)` was written: the pure-Lean checker is required to run on the pure-Lean
+  interval backend (`checkLeanBackend`), unless an override (`realfp.grid.check`) replaces it. -/
+  leanCheck : Bool := false
   /-- Fast mode (`(fast := true)`, `set_option realfp.grid.fast true`, `REALFP_GRID_FAST=1`). -/
   fast : Option Bool := none
   /-- Resolved by `resolveCfg`: use format 4 (disjunctions always). Decided before the global
@@ -803,6 +806,16 @@ partial def gridCore (cfg : GCfg) : TacticM Unit := do
   | _ => throwError "interval_grid: unsupported goal {t}; expected `f ≤ g` or `f ≥ g` over ℝ \
       (variables bounded in context), or a conjunction of these"
 
+/-- For `(check := lean)` / `REALFP_GRID_CHECK=lean` (trust tier "Lean native"): fail unless the
+compiled interval backend is pure Lean (`Interval64.Directed.backendId () = 2`, i.e. the core was
+built with `IV64_BACKEND=pure` or without a C compiler), so that `lean` never silently runs the C
+interval kernels. The backend is fixed when the core package is built; it cannot be changed by an
+option of this tactic. -/
+def checkLeanBackend : CoreM Unit := do
+  let id := Interval64.Directed.backendId ()
+  unless id == 2 do
+    throwError "interval_grid: (check := lean) needs the pure-Lean interval backend, but this build uses the C interval backend {Interval64.Directed.backendName} (backendId {id}). Rebuild the core with IV64_BACKEND=pure (in a separate checkout), or use (check := iv) (pure-Lean checker, C interval kernels)."
+
 /-- Fast mode, the format, the check and the cache from the tactic options, the global options
 (`RealFPGrid/Options.lean`) and the environment variables (which take precedence). -/
 def resolveCfg (cfg : GCfg) : CoreM GCfg := do
@@ -817,8 +830,14 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
     | none => realfp.grid.check.get opts
   let check ← match ov with
     | "" => pure check0
-    | "cpu" => pure `cpu | "gpu" => pure `gpu | "auto" => pure `auto | "vpure" => pure `vpure
-    | v => throwError "interval_grid: realfp.grid.check / REALFP_GRID_CHECK must be cpu, gpu, auto or vpure, not {v}"
+    | "cpu" | "c" => pure `cpu
+    | "gpu" => pure `gpu
+    | "auto" => pure `auto
+    | "vpure" | "iv" | "lean" => pure `vpure
+    | v => throwError "interval_grid: realfp.grid.check / REALFP_GRID_CHECK must be cpu (c), gpu, auto, vpure (iv) or lean, not {v}"
+  -- `lean` (trust tier "Lean native"): the pure-Lean checker AND the pure-Lean interval backend
+  let wantLean := ov == "lean" || (ov == "" && cfg.leanCheck)
+  if wantLean then checkLeanBackend
   let useAnyHolds ← match cfg.use? with
     | none => pure false
     | some thm =>
@@ -875,7 +894,7 @@ def runGrid (cfg : GCfg) : TacticM Unit := do
 
 /-- `interval_grid` (options in any order): `(cert := "file")`, `(tool := auto|none|cpu|gpu|gpu32|gpu64)`,
 `(depth := n)`, `(maxBoxes := n)`, `(explore := true)`, `(export := "file")`, `(use := thm)`,
-`(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | gpu | auto | vpure)`,
+`(taylor := true | 1 | 2)`, `(mono := …)`, `(orders := "…")`, `(check := cpu | c | gpu | auto | vpure | iv | lean)`,
 `(fast := true)`, `(param := x)`, `(split := rotate | widest)`, `(kernel := true)`.
 See the module docstring and `docs/GPU.md`. -/
 syntax (name := intervalGridTac) "interval_grid" (ppSpace gridOpt)* : tactic
@@ -906,7 +925,12 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
     else if k == `mono then cfg := { cfg with mono := some (v.getId != `false) }
     else if k == `check then
       let t := v.getId
-      unless [`cpu, `gpu, `auto, `vpure].contains t do throwErrorAt o "interval_grid: (check := cpu | gpu | auto | vpure)"
+      unless [`cpu, `c, `gpu, `auto, `vpure, `iv, `lean].contains t do
+        throwErrorAt o "interval_grid: (check := cpu | c | gpu | auto | vpure | iv | lean)"
+      -- aliases: `c` = `cpu` (C checker), `iv` = `lean` = `vpure` (pure-Lean checker); `lean`
+      -- additionally requires the pure-Lean interval backend (`checkLeanBackend`)
+      if t == `lean then cfg := { cfg with leanCheck := true }
+      let t := if t == `c then `cpu else if t == `iv || t == `lean then `vpure else t
       cfg := { cfg with check := t }
     else if k == `fast then cfg := { cfg with fast := some (v.getId != `false) }
     else if k == `par then cfg := { cfg with par := v.isNatLit?.getD 0 }

@@ -176,6 +176,12 @@ python3 grid/campaign_lean.py C OUTDIR MODULE [--group-jobs N] [--pure]
 lake build MODULE.Main
 ```
 
+`--check c|iv|lean` names the checker by trust tier ([PURE_LEAN.md](PURE_LEAN.md)): `c` is the
+default C grid checker, `iv` is the pure-Lean checker (the same as `--pure`), and `lean` is the
+pure-Lean checker plus a generated `Guard.lean`, imported by `Problem.lean`, that fails the build
+unless the interval backend is pure Lean (`IV64_BACKEND=pure`). `--pure` stays as an alias of
+`--check iv`.
+
 Pass `--pure` to check each shard group with the pure-Lean format-4 / 4c checker
 (`RealFP.Grid.VPure.leafOKRP` / `proveCampaignRP`, no C grid checker `rfg_check_v` in the trust
 base; `Problem.lean` builds and validates the atom tapes once via `validV`). Campaigns also

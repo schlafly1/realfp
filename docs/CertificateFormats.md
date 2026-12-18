@@ -22,6 +22,28 @@ and 3), [Flyspeck.md](Flyspeck.md) (fast mode, parameters, the cache), [Campaign
 
 ## 1. Overview
 
+### 1.0 Names: Core Grid (`grid`) and Extended Grid (`xgrid`)
+
+The grid formats form one nested chain, `1 ⊂ 2 ⊂ 3 ⊂ 4 / 4c ⊂ 5 (X) ⊂ extended 5 (W)`: every
+format adds leaf or node kinds to the previous one, and the later checker can check the earlier
+certificates when the problem uses none of the added features. The chain is about features, not
+bit layouts: a format-1, 2 or 3 certificate is not a format-4 certificate (format 4 writes three
+bits per leaf, and formats 1–3 split `l mod d` even when that variable is degenerate, while
+format 4 skips degenerate variables). For names, the formats are grouped into
+two general-purpose grid formats:
+
+| name | slug | formats | what it adds | checkers (C / pure Lean) |
+|---|---|---|---|---|
+| **Core Grid** | `grid` | format 4 and 4c (formats 1–3 are the single-inequality cases without the format-4 features) | disjunctions, centred and second-order leaves, monotonicity nodes, parameters, the widest split rule (4c), campaigns (chunk files v4) | `checkGridV` / `rfg_check_v`, GPU `gpuCheckV`; `checkGridVPureF` |
+| **Extended Grid** | `xgrid` | format 5 (X) and extended format 5 (W) | pair tables and tab atoms, row families, the fine (refinement) leaf, the weighted split rule, cut nodes, campaign files v5; W adds conjunctive atoms, weighted-combination leaves, explicit cut points and parameters | `checkGridXT` / `rfg_check_x`, `checkGridWT` / `rfg_check_w`; `checkGridXPureF`, `checkGridWPureF` |
+
+The extended format 5 (W, §2.9.8) is a strict superset of format 5 (X, §2.9): a W problem that
+uses none of the W extensions is checked exactly as format 5. The format numbers, version lines
+and bit layouts below are unchanged; `grid` and `xgrid` are names for these groups, not new
+formats. Formats 1–3 keep their own checkers (`checkGrid`, `checkGridT`, `checkGridQ`) and are
+still the default for a bare `interval_grid` on one inequality (and with `(taylor := …)`); they
+have their own bit layouts and split rule (see the note in §1.0). See §5 for the rule on changing formats.
+
 ### 1.1 Which tactic produces which certificate
 
 | you write | problem file | certificate | Lean entry point (soundness) | checker |
