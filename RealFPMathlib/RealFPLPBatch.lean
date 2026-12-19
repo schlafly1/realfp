@@ -4,7 +4,8 @@ many LPs, one check, one theorem.
 
 * `parseMany` / `IntLP.parseMany`: a concatenation of `realfp-lp-data 1` blocks (each block
   starts with its header line) as an array of LPs.
-* `certsOf`: the `y` lines of a concatenation of `realfp-lpf-cert 1` certificates, in order.
+* `certsOf`: the `y` lines (dense `y ...` or sparse `ys idx:hex ...`) of a concatenation of
+  `realfp-lpf-cert 1` certificates, in order.
 * `checkInfAll Ds ys` / `IntLP.checkInfAll Ds ys`: the sizes agree and every `checkInf` passes.
   `firstFail` names the first index that fails (for error messages; not used by proofs).
 * `infBound D y` / `IntLP.boundHi`: the checked bound (negative = infeasible), for `#eval`.
@@ -35,11 +36,57 @@ def parseMany (s : String) : Array RatLP := (splitBlocks "realfp-lp-data 1" s).m
 /-- A concatenation of `realfp-lp-data 1` blocks with interval tokens. -/
 def IntLP.parseMany (s : String) : Array IntLP := (splitBlocks "realfp-lp-data 1" s).map IntLP.parse
 
-/-- The `y` vectors of a concatenation of `realfp-lpf-cert 1` certificates (every line that
-    starts with `y `, in order; a bad line gives the empty vector, which fails the check). -/
+/-- One `idx:hex` token of a sparse certificate line: the index and the binary64 value. -/
+def parseSparseEntry? (w : String) : Option (Nat × Float) :=
+  match w.splitOn ":" with
+  | [i, h] => do
+    let i ← (if i.isEmpty || !i.all Char.isDigit then none else some i.toNat!)
+    let v ← parseHexFloat? h
+    some (i, v)
+  | _ => none
+
+/-- Parse the `idx:hex` tokens of a sparse certificate line: the vector of length
+    `max index + 1` with the listed values and `0` elsewhere. `none` on a bad token or on
+    indices that are not strictly increasing (in particular, repeated indices). -/
+def parseSparse? (ws : List String) : Option FloatArray := do
+  let es ← ws.foldr (fun w acc => acc.bind fun l => (parseSparseEntry? w).map (· :: l)) (some [])
+  let ok := (es.zip es.tail).all fun p => decide (p.1.1 < p.2.1)
+  if !ok then none else
+  let size := match es.getLast? with | some e => e.1 + 1 | none => 0
+  let a := es.foldl (fun (a : Array Float) e => a.set! e.1 e.2) (Array.replicate size 0)
+  some (a.foldl (fun y v => y.push v) (FloatArray.emptyWithCapacity size))
+
+/-- `parseSparse?`, with the empty array on a parse error. -/
+def parseSparse (ws : List String) : FloatArray :=
+  (parseSparse? ws).getD (FloatArray.emptyWithCapacity 0)
+
+/-- The vector of one certificate line: a dense line `y HEX HEX ...`, or a sparse line
+    `ys idx:hex ...` (entries not listed are `0`). Anything else gives the empty vector. -/
+def certLine (l : String) : FloatArray :=
+  match words l with
+  | "y" :: hs => parseFloats (" ".intercalate hs)
+  | "ys" :: es => parseSparse es
+  | _ => FloatArray.emptyWithCapacity 0
+
+/-- Is `l` a certificate line: `y ...`, or the sparse `ys ...` (leading whitespace allowed)? -/
+def isCertLine (l : String) : Bool :=
+  match words l with
+  | "y" :: _ => true
+  | "ys" :: _ => true
+  | _ => false
+
+/-- The `y` vectors of a concatenation of `realfp-lpf-cert 1` certificates (every dense line
+    `y ...` and every sparse line `ys ...`, in order; a bad line gives the empty vector, which
+    fails the check).
+
+Sparse line: `ys idx:hex idx:hex ...` lists only the nonzero multipliers, as `index:bits`
+    pairs (decimal index, 16 hex digits of the binary64 bits) with strictly increasing indices;
+    every other entry is `0`. The vector has length `max index + 1`, so trailing zeros may be
+    omitted: `checkInf` reads `yᵢ` with `fget`, which gives `0` past the end of the array, so a
+    sparse line gives exactly the same check as the dense line of the same vector. A bare `ys`
+    is the all-zero vector. -/
 def certsOf (s : String) : Array FloatArray :=
-  ((s.splitOn "\n").filter (·.startsWith "y ")).toArray.map fun l =>
-    parseFloats (l.drop 2).toString
+  ((s.splitOn "\n").filter fun l => l.startsWith "y " || isCertLine l).toArray.map certLine
 
 /-- The empty float vector. -/
 def emptyF : FloatArray := FloatArray.emptyWithCapacity 0

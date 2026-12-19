@@ -51,6 +51,77 @@ theorem IRow.holds_of_eq {r : IRow} {x : ℕ → ℝ} (f : ℕ → ℝ) (β : �
     r.Holds x :=
   ⟨f, β, hf, h1, h2, by simp [he, hx]⟩
 
+/-! ### Rows from lists of real coefficients
+
+`IRow.holds_of` takes the real coefficients as a function `f : ℕ → ℝ` of the *position* `k` of
+an entry of `r.es` (not of its column). `IRow.holds_of_list` takes them as a list `c` in the same
+order as `r.es`, with the real row written as a `zipWith` sum. Entries are positional, so a
+column may occur more than once in `r.es`: no distinctness hypothesis is needed. -/
+
+/-- Position `k` of `c` (0 past the end). -/
+def coeffAt (c : List ℝ) (k : ℕ) : ℝ := c.getD k 0
+
+theorem coeffAt_cons_zero (a : ℝ) (c : List ℝ) : coeffAt (a :: c) 0 = a := rfl
+
+theorem coeffAt_cons_succ (a : ℝ) (c : List ℝ) (k : ℕ) : coeffAt (a :: c) (k + 1) = coeffAt c k :=
+  rfl
+
+theorem enclRow_coeffAt : ∀ {es : List (ℕ × ℚ × ℚ)} {c : List ℝ}, c.length = es.length →
+    (∀ k (hk : k < es.length) (hk' : k < c.length), ((es[k]).2.1 : ℝ) ≤ c[k]'hk' ∧
+      c[k]'hk' ≤ ((es[k]).2.2 : ℝ)) →
+    EnclRow es (coeffAt c)
+  | [], _, _, _ => trivial
+  | p :: es, [], hlen, _ => by simp at hlen
+  | p :: es, a :: c, hlen, hc => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+    refine ⟨?_, enclRow_coeffAt hlen fun k hk hk2 => ?_⟩
+    · have := hc 0 (by simp) (by simp)
+      simpa [coeffAt] using this
+    · have := hc (k + 1) (by simpa using hk) (by simpa using hk2)
+      simpa [coeffAt, List.getElem_cons_succ] using this
+
+theorem linA_coeffAt : ∀ {es : List (ℕ × ℚ × ℚ)} {c : List ℝ} (x : ℕ → ℝ),
+    c.length = es.length →
+    linA es (coeffAt c) x = (List.zipWith (fun p ck => ck * x p.1) es c).sum
+  | [], c, x, hlen => by
+    have : c = [] := List.eq_nil_of_length_eq_zero (by simpa using hlen)
+    subst this; simp [linA]
+  | p :: es, [], x, hlen => by simp at hlen
+  | p :: es, a :: c, x, hlen => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+    simp only [linA, List.zipWith_cons_cons, List.sum_cons]
+    rw [show (fun k => coeffAt (a :: c) (k + 1)) = coeffAt c from
+      funext (coeffAt_cons_succ a c)]
+    rw [linA_coeffAt x hlen, coeffAt_cons_zero]
+
+/-- A `≤` interval row holds when the real coefficients, given as a list `c` in the order of
+    `r.es`, lie in their intervals and `Σₖ cₖ x_{jₖ} ≤ β` for a real right side `β` in
+    `[r.lo, r.hi]`. -/
+theorem IRow.holds_of_list {r : IRow} {x : ℕ → ℝ} (c : List ℝ) (β : ℝ)
+    (hlen : c.length = r.es.length)
+    (hc : ∀ k (hk : k < r.es.length), ((r.es[k]).2.1 : ℝ) ≤ c[k]'(hlen ▸ hk) ∧
+      c[k]'(hlen ▸ hk) ≤ ((r.es[k]).2.2 : ℝ))
+    (h1 : (r.lo : ℝ) ≤ β) (h2 : β ≤ (r.hi : ℝ)) (he : r.eq = false)
+    (hx : (List.zipWith (fun p ck => ck * x p.1) r.es c).sum ≤ β) : r.Holds x := by
+  refine IRow.holds_of (coeffAt c) β (enclRow_coeffAt hlen fun k hk hk' => ?_) h1 h2 he ?_
+  · have := hc k hk
+    simpa using this
+  · rwa [linA_coeffAt x hlen]
+
+/-- An `=` interval row holds when the real coefficients, given as a list `c` in the order of
+    `r.es`, lie in their intervals and `Σₖ cₖ x_{jₖ} = β` for a real right side `β` in
+    `[r.lo, r.hi]`. -/
+theorem IRow.holds_of_list_eq {r : IRow} {x : ℕ → ℝ} (c : List ℝ) (β : ℝ)
+    (hlen : c.length = r.es.length)
+    (hc : ∀ k (hk : k < r.es.length), ((r.es[k]).2.1 : ℝ) ≤ c[k]'(hlen ▸ hk) ∧
+      c[k]'(hlen ▸ hk) ≤ ((r.es[k]).2.2 : ℝ))
+    (h1 : (r.lo : ℝ) ≤ β) (h2 : β ≤ (r.hi : ℝ)) (he : r.eq = true)
+    (hx : (List.zipWith (fun p ck => ck * x p.1) r.es c).sum = β) : r.Holds x := by
+  refine IRow.holds_of_eq (coeffAt c) β (enclRow_coeffAt hlen fun k hk hk' => ?_) h1 h2 he ?_
+  · have := hc k hk
+    simpa using this
+  · rwa [linA_coeffAt x hlen]
+
 theorem rowsHold_nil (x : ℕ → ℝ) : RowsHold [] x := fun _ h => absurd h List.not_mem_nil
 
 theorem rowsHold_cons {r : IRow} {rs : List IRow} {x : ℕ → ℝ} :
@@ -221,6 +292,93 @@ theorem sat_addRows {D : IntLP} {rs : List IRow} {x : ℕ → ℝ} (h : D.Sat x)
 theorem sat_addRow {D : IntLP} {r : IRow} {x : ℕ → ℝ} (h : D.Sat x) (hr : r.Holds x) :
     (D.addRow r).Sat x :=
   sat_addRows (rs := [r]) h (rowsHold_singleton.2 hr)
+
+/-! ### LPs built from rows (`IntLP.ofRows`) -/
+
+theorem ofRows_m (n : ℕ) (lo hi : Array ℚ) (rs : Array IRow) :
+    (IntLP.ofRows n lo hi rs).m = rs.size := by
+  simp [IntLP.ofRows, m]
+
+theorem ofRows_row {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow} {i : ℕ} (hi' : i < rs.size) :
+    (IntLP.ofRows n lo hi rs).row i = rs[i].es := by
+  simp [IntLP.ofRows, row, Array.getD_eq_getD_getElem?, hi']
+
+theorem ofRows_rhs {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow} {i : ℕ} (hi' : i < rs.size) :
+    (IntLP.ofRows n lo hi rs).rhs.getD i (0, 0) = (rs[i].lo, rs[i].hi) := by
+  simp [IntLP.ofRows, Array.getD_eq_getD_getElem?, hi']
+
+theorem ofRows_bLo {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow} {i : ℕ} (hi' : i < rs.size) :
+    (IntLP.ofRows n lo hi rs).bLo i = rs[i].lo := by
+  unfold bLo; rw [ofRows_rhs hi']
+
+theorem ofRows_bHi {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow} {i : ℕ} (hi' : i < rs.size) :
+    (IntLP.ofRows n lo hi rs).bHi i = rs[i].hi := by
+  unfold bHi; rw [ofRows_rhs hi']
+
+theorem ofRows_eq {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow} {i : ℕ} (hi' : i < rs.size) :
+    (IntLP.ofRows n lo hi rs).eq i = rs[i].eq := by
+  simp [IntLP.ofRows, eq, Array.getD_eq_getD_getElem?, hi']
+
+open Classical in
+/-- Real coefficients of the row `r`, by position `k`: from a witness of `r.Holds x`
+    (arbitrary when `r` does not hold at `x`). -/
+noncomputable def rowCoeff (r : IRow) (x : ℕ → ℝ) (k : ℕ) : ℝ :=
+  if h : r.Holds x then Classical.choose h k else 0
+
+open Classical in
+/-- Real right side of the row `r`: from a witness of `r.Holds x`. -/
+noncomputable def rowRhs (r : IRow) (x : ℕ → ℝ) : ℝ :=
+  if h : r.Holds x then Classical.choose (Classical.choose_spec h) else 0
+
+theorem row_spec {r : IRow} {x : ℕ → ℝ} (h : r.Holds x) :
+    EnclRow r.es (rowCoeff r x) ∧ (r.lo : ℝ) ≤ rowRhs r x ∧ rowRhs r x ≤ (r.hi : ℝ) ∧
+      (if r.eq then linA r.es (rowCoeff r x) x = rowRhs r x
+        else linA r.es (rowCoeff r x) x ≤ rowRhs r x) := by
+  have hc : rowCoeff r x = Classical.choose h := by
+    funext k
+    simp only [rowCoeff]
+    exact dite_eq_left h
+  have hb : rowRhs r x = Classical.choose (Classical.choose_spec h) := dite_eq_left h
+  rw [hc, hb]
+  exact Classical.choose_spec (Classical.choose_spec h)
+
+/-- **Rows that hold give a satisfied LP**: if `x` is in the box `lo j ≤ x j ≤ hi j`
+    (`j < n`) and every row of `rs` holds at `x`, then `x` satisfies `IntLP.ofRows n lo hi rs`. -/
+theorem sat_ofRows {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow} {x : ℕ → ℝ}
+    (hbox : ∀ j < n, ((lo.getD j 0 : ℚ) : ℝ) ≤ x j ∧ x j ≤ ((hi.getD j 0 : ℚ) : ℝ))
+    (hrows : ∀ r ∈ rs, r.Holds x) :
+    (IntLP.ofRows n lo hi rs).Sat x := by
+  refine ⟨?_, fun i => rowCoeff (rs.getD i default) x, fun i => rowRhs (rs.getD i default) x,
+    ?_, ?_⟩
+  · unfold inBox
+    exact hbox
+  · intro i hi'
+    rw [ofRows_m] at hi'
+    have hget : rs.getD i default = rs[i] := by simp [Array.getD_eq_getD_getElem?, hi']
+    obtain ⟨hE, h1, h2, -⟩ := row_spec (r := rs.getD i default) (by rw [hget]; exact hrows _ (by simp))
+    rw [ofRows_row hi', ofRows_bLo hi', ofRows_bHi hi', ← hget]
+    exact ⟨hE, h1, h2⟩
+  · unfold feasibleWith
+    intro i hi'
+    rw [ofRows_m] at hi'
+    have hget : rs.getD i default = rs[i] := by simp [Array.getD_eq_getD_getElem?, hi']
+    obtain ⟨-, -, -, hx⟩ := row_spec (r := rs.getD i default) (by rw [hget]; exact hrows _ (by simp))
+    rw [ofRows_row hi', ofRows_eq hi', ← hget]
+    exact hx
+
+/-- **A checked Farkas vector rules out every satisfied point**: if `D.checkInf y`, no `x`
+    satisfies `D` (`IntLP.Sat`). -/
+theorem not_sat_of_checkInf {D : IntLP} {y : FloatArray}
+    (h : D.checkInf y = true) (x : ℕ → ℝ) : ¬ D.Sat x :=
+  fun ⟨hb, _a, _b, he, hf⟩ => infeasible_of_checkInf h he hb hf
+
+/-- **Rows that hold and a checked Farkas vector give `False`**: the form for a leaf whose LP
+    is built by `IntLP.ofRows` from rows proved to hold at the point `x`. -/
+theorem false_of_checkInf_ofRows {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow}
+    {y : FloatArray} (h : (IntLP.ofRows n lo hi rs).checkInf y = true) (x : ℕ → ℝ)
+    (hbox : ∀ j < n, ((lo.getD j 0 : ℚ) : ℝ) ≤ x j ∧ x j ≤ ((hi.getD j 0 : ℚ) : ℝ))
+    (hrows : ∀ r ∈ rs, r.Holds x) : False :=
+  not_sat_of_checkInf h x (sat_ofRows hbox hrows)
 
 theorem sat_childL {D : IntLP} {a : List (ℕ × ℚ)} {t : ℚ} {rs : List IRow} {x : ℕ → ℝ}
     (h : D.Sat x) (ha : lin a x ≤ t) (hr : RowsHold rs x) : (D.childL a t rs).Sat x :=

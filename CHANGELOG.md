@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **LP: `IntLP.ofRows`, row lemmas, sparse certificates:** `IntLP.ofRows n lo hi rs`
+  (`RealFPLPITree`) builds an `IntLP` from rows in linear time; `IntLP.sat_ofRows`,
+  `IntLP.not_sat_of_checkInf`, `IntLP.false_of_checkInf_ofRows`, `IRow.holds_of_list` and
+  `IRow.holds_of_list_eq` (`RealFPMathlib/LP/IntTree.lean`, standard axioms only) prove
+  infeasibility for LPs built from rows that hold at a point. `certsOf` reads sparse certificate
+  lines `ys idx:hex ...`, and `lp/realfp_lp.py --batch --sparse` writes them. Example:
+  `examples/downstream-lp-precompiled/`. See `docs/LP.md`.
+
 - **JavaScript / WebAssembly API (`@realfp/interval`, `wasm/`):** the binary64 interval kernels
   compiled to WebAssembly (`sh wasm/build.sh`, clang `--target=wasm32-wasi`), with an ES module
   and TypeScript declarations: scalar `Interval64` (Lean's semantics, `fromRational`),

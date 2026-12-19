@@ -81,6 +81,14 @@ def addRow (D : IntLP) (r : IRow) : IntLP :=
            rhs := (Array.ofFn fun i : Fin D.m => (D.bLo i, D.bHi i)).push (r.lo, r.hi)
            isEq := (Array.ofFn fun i : Fin D.m => D.eq i).push r.eq }
 
+/-- The LP with `n` variables, box `lo j ≤ x j ≤ hi j`, and exactly the rows `rs`, in order
+    (linear time: one `map` per field, unlike `addRows`, which rebuilds `rhs` and `isEq` for
+    every added row). Missing box entries are `0`. Soundness: `IntLP.sat_ofRows`
+    (`RealFPMathlib/LP/IntTree.lean`). -/
+def ofRows (n : Nat) (lo hi : Array Rat) (rs : Array IRow) : IntLP :=
+  { n := n, rows := rs.map (·.es), rhs := rs.map (fun r => (r.lo, r.hi)),
+    isEq := rs.map (·.eq), lo := lo, hi := hi }
+
 /-- `D` with the rows `rs` appended in order. -/
 def addRows (D : IntLP) (rs : List IRow) : IntLP := rs.foldl addRow D
 

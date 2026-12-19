@@ -877,6 +877,89 @@ Limits: splits are on linear forms over the same variables. Face splits that cha
 variables (Flyspeck quad/pent/hex) are not tree nodes: keep them as separate LPs in a batch
 (`IntLP.not_exists_of_checkInfAll`).
 
+### LPs built in Lean from rows (`IntLP.ofRows`)
+
+A downstream proof sometimes builds its LP itself, as a Lean function that returns the rows
+(an `Array IRow`) and the box, instead of parsing a text file. `IntLP.addRows` appends rows one
+by one and rebuilds `rhs` and `isEq` for every row (quadratic time). `IntLP.ofRows`
+(`RealFPLPITree`, Mathlib-free, compiled in `RealFPLPNative`) builds the LP in linear time:
+
+```lean
+def IntLP.ofRows (n : Nat) (lo hi : Array Rat) (rs : Array IRow) : IntLP :=
+  { n := n, rows := rs.map (·.es), rhs := rs.map (fun r => (r.lo, r.hi)),
+    isEq := rs.map (·.eq), lo := lo, hi := hi }
+```
+
+Soundness (`RealFPMathlib/LP/IntTree.lean`, standard axioms only). `IntLP.Sat D x` means that `x`
+is in the box of `D` and satisfies some real LP enclosed by `D`:
+
+```lean
+theorem IntLP.sat_ofRows {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow} {x : ℕ → ℝ}
+    (hbox : ∀ j < n, ((lo.getD j 0 : ℚ) : ℝ) ≤ x j ∧ x j ≤ ((hi.getD j 0 : ℚ) : ℝ))
+    (hrows : ∀ r ∈ rs, r.Holds x) :
+    (IntLP.ofRows n lo hi rs).Sat x
+
+theorem IntLP.not_sat_of_checkInf {D : IntLP} {y : FloatArray}
+    (h : D.checkInf y = true) (x : ℕ → ℝ) : ¬ D.Sat x
+
+theorem IntLP.false_of_checkInf_ofRows {n : ℕ} {lo hi : Array ℚ} {rs : Array IRow}
+    {y : FloatArray} (h : (IntLP.ofRows n lo hi rs).checkInf y = true) (x : ℕ → ℝ)
+    (hbox : ∀ j < n, ((lo.getD j 0 : ℚ) : ℝ) ≤ x j ∧ x j ≤ ((hi.getD j 0 : ℚ) : ℝ))
+    (hrows : ∀ r ∈ rs, r.Holds x) : False
+```
+
+So a leaf is closed by proving that every generated row holds at the point `x` (and the box),
+and checking `(mkLP …).checkInf y = true` by `native_decide`. Each row may have its own real
+coefficients inside its intervals.
+
+**Rows from a list of real coefficients.** `IRow.holds_of` takes the real coefficients as a
+function `f : ℕ → ℝ` of the position of an entry. `IRow.holds_of_list` takes a list `c` in the
+order of `r.es`:
+
+```lean
+theorem IRow.holds_of_list {r : IRow} {x : ℕ → ℝ} (c : List ℝ) (β : ℝ)
+    (hlen : c.length = r.es.length)
+    (hc : ∀ k (hk : k < r.es.length), ((r.es[k]).2.1 : ℝ) ≤ c[k]'(hlen ▸ hk) ∧
+      c[k]'(hlen ▸ hk) ≤ ((r.es[k]).2.2 : ℝ))
+    (h1 : (r.lo : ℝ) ≤ β) (h2 : β ≤ (r.hi : ℝ)) (he : r.eq = false)
+    (hx : (List.zipWith (fun p ck => ck * x p.1) r.es c).sum ≤ β) : r.Holds x
+```
+
+`IRow.holds_of_list_eq` is the same for `r.eq = true`, with `… = β`. Entries are positional
+(`linA` and `EnclRow` index the coefficients by position), so a column index may appear more than
+once in `r.es`; no distinctness hypothesis is needed.
+
+**Precompiled downstream generators.**
+[examples/downstream-lp-precompiled/](../examples/downstream-lp-precompiled/README.md) is a small
+downstream project with a Mathlib-free library `LPPre` (`precompileModules := true`) that imports
+`RealFPIntLP`, `RealFPLPITree` and `RealFPLPBatch`, builds an `IntLP` with `IntLP.ofRows` and
+proves `mkLP.checkInf y = true` by `native_decide` from a sparse certificate, and a Mathlib
+library `LPPreSound` that derives `False` with `IntLP.false_of_checkInf_ofRows` and
+`IRow.holds_of_list`.
+
+### Sparse certificates (`ys idx:hex ...`)
+
+`certsOf` also reads sparse certificate lines
+
+```
+ys 4:3fc79ad10b43cfc7 5:3fc49356fdd51d5b 9:3fdde0b125ff9d52
+```
+
+which list only the nonzero multipliers as `index:bits` pairs (decimal row index, 16 hex digits
+of the binary64 bits), with strictly increasing indices; every other entry is `0`. The vector has
+length `max index + 1`. Trailing zeros may be left out, because `checkInf` reads `yᵢ` with
+`fget`, which returns `0` past the end of the array. So a sparse line gives exactly the same
+vector (after zero padding) and the same check as the dense `y ...` line. A bare `ys` is the
+all-zero vector. A bad token, or indices that are not strictly increasing, gives the empty
+vector, which fails the check. Dense and sparse lines may be mixed in one file. `-0.0` is
+nonzero in bits and is listed.
+
+`lp/realfp_lp.py --batch --sparse …` (and `write_certs(path, ys, bs, sparse=True)`,
+`write_cert(..., sparse=True)`, `cert_text_inf(y, b, sparse=True)`) writes sparse lines.
+`read_certs` and `parse_lpf_cert` read both kinds of line; a sparse vector is returned with
+length `max index + 1`, so pad it with zeros to the number of rows before calling the Python
+`check_inf`, which requires one entry per row.
+
 ### Showing the checked bound
 
 `realfp_lp (bound := true)` logs the bound the checker accepted (single float LPs, interval,
@@ -912,7 +995,7 @@ caller's dual; `None` if none was given), `cleaned` (how many entries cleaning c
 The CLI `--batch --duals` prints the same counts ("certificates from: …").
 
 CLI: `python3 lp/realfp_lp.py --batch a.lp b.lps … [-o all.certs | --out-dir certs/] [--duals
-duals.txt]` (one process; `--duals` is concatenated `y` lines, used after cleaning when their
+duals.txt] [--sparse]` (one process; `--duals` is concatenated `y` lines, used after cleaning when their
 bound is negative, else the solver runs), or `realfp lp-batch …`. `lp/widen_lp.py data.lp --rel 1e-12 -o wide.lp`
 writes interval data.
 

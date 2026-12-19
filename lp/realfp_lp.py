@@ -1363,6 +1363,8 @@ def parse_lpf_cert(txt):
             bound = num(w[1])
         elif w[0] == "y":
             y = [struct.unpack(">d", bytes.fromhex(h))[0] for h in w[1:]]
+        elif w[0] == "ys":
+            y = parse_sparse_line(w[1:])
     if y is None:
         raise SystemExit("realfp-lp: certificate has no `y` line")
     return sense, bound, y
@@ -1562,35 +1564,72 @@ def certify_inf(d: LPData, y=None, solver: str = "auto", return_info: bool = Fal
     return yf, b
 
 
-def cert_text_inf(y, bound=None) -> str:
-    """A `realfp-lpf-cert 1` text for an infeasibility certificate."""
+def sparse_line(y) -> str:
+    """The sparse certificate line `ys idx:hex ...` of `y`: only the entries whose bits are not
+    +0.0 (so -0.0 is kept), as `index:bits` pairs in increasing index order. Lean's `certsOf`
+    reads it as the same vector as the dense line `y ...` (entries not listed, and entries past
+    the end, are 0)."""
+    return "ys" + "".join(f" {i}:{float_hex(float(t))}" for i, t in enumerate(y)
+                         if float_hex(float(t)) != "0" * 16)
+
+
+def parse_sparse_line(ws):
+    """The vector of the tokens after `ys` in a sparse line `ys idx:hex ...` (length
+    max index + 1, other entries 0.0). Raises ValueError on a bad token or on indices that are
+    not strictly increasing."""
+    out, last = [], -1
+    for w in ws:
+        i, sep, h = w.partition(":")
+        if not sep or not i.isdigit() or len(h) != 16:
+            raise ValueError(f"bad sparse certificate token {w!r}")
+        i = int(i)
+        if i <= last:
+            raise ValueError(f"sparse certificate indices not strictly increasing at {w!r}")
+        last = i
+        out.extend([0.0] * (i - len(out)))
+        out.append(struct.unpack(">d", bytes.fromhex(h))[0])
+    return out
+
+
+def cert_text_inf(y, bound=None, sparse: bool = False) -> str:
+    """A `realfp-lpf-cert 1` text for an infeasibility certificate (`sparse=True`: the sparse
+    line `ys idx:hex ...` instead of the dense `y ...`)."""
     b = round_up_dec(bound) if bound is not None and math.isfinite(bound) and bound < 0 else None
+    line = sparse_line(y) if sparse else "y " + " ".join(float_hex(float(t)) for t in y)
     return ("realfp-lpf-cert 1\nsense inf\n" + (f"bound {fmt(b)}\n" if b is not None else "")
-            + "y " + " ".join(float_hex(float(t)) for t in y) + "\n")
+            + line + "\n")
 
 
-def write_cert(path, y, bound=None) -> str:
+def write_cert(path, y, bound=None, sparse: bool = False) -> str:
     """Write one infeasibility certificate; returns the path."""
     with open(path, "w") as f:
-        f.write(cert_text_inf(y, bound))
+        f.write(cert_text_inf(y, bound, sparse))
     return str(path)
 
 
-def write_certs(path, ys, bounds=None) -> str:
-    """Write the concatenation of certificates (Lean `certsOf`, for a batch theorem)."""
+def write_certs(path, ys, bounds=None, sparse: bool = False) -> str:
+    """Write the concatenation of certificates (Lean `certsOf`, for a batch theorem).
+    `sparse=True` writes sparse `ys idx:hex ...` lines."""
     bounds = bounds or [None] * len(ys)
     with open(path, "w") as f:
         for y, b in zip(ys, bounds):
-            f.write(cert_text_inf(y, b))
+            f.write(cert_text_inf(y, b, sparse))
     return str(path)
 
 
 def read_certs(src):
-    """The `y` vectors of one or more concatenated certificates (Lean `certsOf`)."""
+    """The `y` vectors of one or more concatenated certificates (Lean `certsOf`): dense `y ...`
+    lines and sparse `ys idx:hex ...` lines. A sparse vector has length max index + 1 (trailing
+    zeros omitted); Lean's `checkInf` reads the missing trailing entries as 0."""
     out = []
     for line in _text_of(src).splitlines():
-        if line.startswith("y "):
-            out.append([struct.unpack(">d", bytes.fromhex(h))[0] for h in line.split()[1:]])
+        w = line.split()
+        if not w:
+            continue
+        if w[0] == "y":
+            out.append([struct.unpack(">d", bytes.fromhex(h))[0] for h in w[1:]])
+        elif w[0] == "ys":
+            out.append(parse_sparse_line(w[1:]))
     return out
 
 
@@ -1642,15 +1681,16 @@ def main_batch(args) -> int:
     except NoCertificate as e:
         print(f"realfp-lp: no certificate: {e}", file=sys.stderr)
         return 1
+    sparse = getattr(args, "sparse", False)
     if args.out_dir:
         os.makedirs(args.out_dir, exist_ok=True)
         for n, y, b in zip(names, ys, bs):
-            write_cert(os.path.join(args.out_dir, n + ".cert"), y, b)
+            write_cert(os.path.join(args.out_dir, n + ".cert"), y, b, sparse)
     if args.output:
-        write_certs(args.output, ys, bs)
+        write_certs(args.output, ys, bs, sparse)
     if not args.out_dir and not args.output:
         for y, b in zip(ys, bs):
-            sys.stdout.write(cert_text_inf(y, b))
+            sys.stdout.write(cert_text_inf(y, b, sparse))
     paths = path_counts(infos)
     how = ("; certificates from: " + ", ".join(f"{k} {v}" for k, v in sorted(paths.items()))) if duals is not None else ""
     print(f"realfp-lp: {len(ds)} LPs infeasible; largest checked bound {max(bs):.6g}{how}",
@@ -1681,6 +1721,9 @@ def main(argv=None):
                     "concatenation of realfp-lp-data blocks): -o FILE writes the concatenation, "
                     "--out-dir DIR one NAME.cert per LP")
     ap.add_argument("--out-dir", help="--batch: directory for one certificate per LP")
+    ap.add_argument("--sparse", action="store_true",
+                    help="write certificates with sparse lines `ys idx:hex ...` (only the nonzero "
+                    "multipliers) instead of dense `y ...` lines; Lean `certsOf` reads both")
     ap.add_argument("--duals", help="--batch: caller-supplied duals (concatenated `y` lines, one per "
                     "LP), cleaned and used when their bound is negative")
     args = ap.parse_args(argv)
