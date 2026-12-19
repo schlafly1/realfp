@@ -399,6 +399,16 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
             return None
         def hull(self, o): return Interval64._mk(k_hull((self._lo, self._hi), self._need(o)))
         def intersect(self, o): return Interval64._mk(k_intersect((self._lo, self._hi), self._need(o)))
+        def min(self, o):
+            b = self._need(o)
+            if bad(self._lo, self._hi) or bad(*b):
+                return Interval64._mk((QNAN, QNAN))
+            return Interval64._mk((min(self._lo, b[0]), min(self._hi, b[1])))
+        def max(self, o):
+            b = self._need(o)
+            if bad(self._lo, self._hi) or bad(*b):
+                return Interval64._mk((QNAN, QNAN))
+            return Interval64._mk((max(self._lo, b[0]), max(self._hi, b[1])))
         def div_whole(self, o): return Interval64._mk(k_div_whole((self._lo, self._hi), self._need(o)))
 
         def div(self, o):
@@ -497,6 +507,10 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
         def from_rat(cls, num, den=None):
             from fractions import Fraction
             return cls.exact(Fraction(num) if den is None else Fraction(num, den))
+
+        @classmethod
+        def of_rational(cls, num, den=None):
+            return cls.from_rat(num, den)
 
     Interval64.__name__ = Interval64.__qualname__ = "Interval64"
     Interval64.__module__ = "realfp"

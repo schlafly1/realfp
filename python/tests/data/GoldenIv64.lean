@@ -49,6 +49,11 @@ def ivs (es : List UInt64) : List (UInt64 × UInt64) :=
 
 def iv (p : UInt64 × UInt64) : Interval64 := ⟨fb p.1, fb p.2⟩
 
+def divWhole (a b : Interval64) : Interval64 :=
+  if a.isInvalid || b.isInvalid then Interval64.invalid
+  else if b.containsZero then Interval64.whole
+  else a / b
+
 def line (op : String) (a b : UInt64 × UInt64) (r : Interval64) : String :=
   s!"{op} {hex a.1} {hex a.2} {hex b.1} {hex b.2} {hex r.lo.toBits} {hex r.hi.toBits}"
 
@@ -81,7 +86,8 @@ def main : IO Unit := do
       IO.println (line "add" a b (iv a + iv b))
       IO.println (line "sub" a b (iv a - iv b))
       IO.println (line "mul" a b (iv a * iv b))
-      IO.println (line "div_whole" a b (iv a / iv b))
+      IO.println (line "div" a b (iv a / iv b))
+      IO.println (line "div_whole" a b (divWhole (iv a) (iv b)))
       IO.println (line "hull" a b (Interval64.hull (iv a) (iv b)))
       IO.println (line "intersect" a b (Interval64.intersect (iv a) (iv b)))
   let I2 := ivs ends
@@ -99,7 +105,8 @@ def main : IO Unit := do
   for a in tiny do
     for b in tiny do
       IO.println (line "mul" a b (iv a * iv b))
-      IO.println (line "div_whole" a b (iv a / iv b))
+      IO.println (line "div" a b (iv a / iv b))
+      IO.println (line "div_whole" a b (divWhole (iv a) (iv b)))
   for (n, d) in rats do
     let r := ofRat (mkRat n d)
     IO.println s!"ofrat {n} {d} - - {hex r.lo.toBits} {hex r.hi.toBits}"

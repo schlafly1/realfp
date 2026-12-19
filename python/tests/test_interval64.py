@@ -153,7 +153,7 @@ def test_golden_lean(I):
             else:
                 r = {
                     "add": lambda: a + bb, "sub": lambda: a - bb, "mul": lambda: a * bb,
-                    "div_whole": lambda: a.div_whole(bb), "hull": lambda: a.hull(bb),
+                    "div": lambda: a / bb, "div_whole": lambda: a.div_whole(bb), "hull": lambda: a.hull(bb),
                     "intersect": lambda: a.intersect(bb), "sqrt": a.sqrt, "sqr": a.sqr,
                     "abs": a.abs, "neg": lambda: -a, "pown3": lambda: a ** 3,
                     "pown4": lambda: a.pown(4),

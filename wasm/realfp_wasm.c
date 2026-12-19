@@ -80,6 +80,20 @@ RF_EXPORT(rf_iop) void rf_iop(uint32_t op, const double *p) {
         if (lo <= hi) { *rlo = lo; *rhi = hi; }
         else { *rlo = *rhi = iv64r_from(0x7ff8000000000000ull); } }
       break;
+    case 10: /* min */
+      if (isnan(alo) || isnan(ahi) || isnan(blo) || isnan(bhi)) {
+        *rlo = *rhi = iv64r_from(0x7ff8000000000000ull);
+      } else {
+        *rlo = lfmin(alo, blo); *rhi = lfmin(ahi, bhi);
+      }
+      break;
+    case 11: /* max */
+      if (isnan(alo) || isnan(ahi) || isnan(blo) || isnan(bhi)) {
+        *rlo = *rhi = iv64r_from(0x7ff8000000000000ull);
+      } else {
+        *rlo = lfmax(alo, blo); *rhi = lfmax(ahi, bhi);
+      }
+      break;
     default: *rlo = *rhi = iv64r_from(0x7ff8000000000000ull); break;
   }
 }
@@ -167,5 +181,147 @@ RF_EXPORT(batch_classify) void rf_batch_classify(const double *pl, const double 
       else if (s.hi < 0.0) v = -1;
     }
     lab[i] = v;
+  }
+}
+
+
+#include "iv64_predicates.h"
+
+/* ---- geometric predicates (interval filter + exact fallback) ------------- */
+RF_EXPORT(rf_orient2d) int32_t rf_w_orient2d(
+    double ax, double ay, double bx, double by, double cx, double cy) {
+  double a[2] = {ax, ay}, b[2] = {bx, by}, c[2] = {cx, cy};
+  return rf_orient2d(a, b, c);
+}
+
+RF_EXPORT(rf_orient3d) int32_t rf_w_orient3d(
+    double ax, double ay, double az, double bx, double by, double bz,
+    double cx, double cy, double cz, double dx, double dy, double dz) {
+  double a[3] = {ax, ay, az}, b[3] = {bx, by, bz}, c[3] = {cx, cy, cz}, d[3] = {dx, dy, dz};
+  return rf_orient3d(a, b, c, d);
+}
+
+RF_EXPORT(rf_incircle) int32_t rf_w_incircle(
+    double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+  double a[2] = {ax, ay}, b[2] = {bx, by}, c[2] = {cx, cy}, d[2] = {dx, dy};
+  return rf_incircle(a, b, c, d);
+}
+
+RF_EXPORT(rf_insphere) int32_t rf_w_insphere(
+    double ax, double ay, double az, double bx, double by, double bz,
+    double cx, double cy, double cz, double dx, double dy, double dz,
+    double ex, double ey, double ez) {
+  double a[3] = {ax, ay, az}, b[3] = {bx, by, bz}, c[3] = {cx, cy, cz},
+         d[3] = {dx, dy, dz}, e[3] = {ex, ey, ez};
+  return rf_insphere(a, b, c, d, e);
+}
+
+RF_EXPORT(rf_plane_side) int32_t rf_w_plane_side(
+    double pa, double pb, double pc, double pd, double px, double py, double pz) {
+  double plane[4] = {pa, pb, pc, pd}, pt[3] = {px, py, pz};
+  return rf_plane_side(plane, pt);
+}
+
+/* Interval predicates: endpoints packed in scratch memory as (alo, ahi, blo, bhi, ...).
+   Returns -1, 0, +1 if certain, or 2 (RF_PRED_UNCERTAIN) if uncertain/invalid. */
+RF_EXPORT(rf_orient2d_iv) int32_t rf_w_orient2d_iv(const double *p) {
+  int status = 0;
+  int s = rf_orient2d_iv(p + 0, p + 2, p + 4, p + 6, p + 8, p + 10, &status);
+  return status ? RF_PRED_UNCERTAIN : s;
+}
+
+RF_EXPORT(rf_orient3d_iv) int32_t rf_w_orient3d_iv(const double *p) {
+  int status = 0;
+  int s = rf_orient3d_iv(p + 0, p + 3, p + 6, p + 9, p + 12, p + 15, p + 18, p + 21, &status);
+  return status ? RF_PRED_UNCERTAIN : s;
+}
+
+RF_EXPORT(rf_incircle_iv) int32_t rf_w_incircle_iv(const double *p) {
+  int status = 0;
+  int s = rf_incircle_iv(p + 0, p + 2, p + 4, p + 6, p + 8, p + 10, p + 12, p + 14, &status);
+  return status ? RF_PRED_UNCERTAIN : s;
+}
+
+RF_EXPORT(rf_insphere_iv) int32_t rf_w_insphere_iv(const double *p) {
+  int status = 0;
+  int s = rf_insphere_iv(p + 0, p + 3, p + 6, p + 9, p + 12, p + 15,
+                         p + 18, p + 21, p + 24, p + 27, &status);
+  return status ? RF_PRED_UNCERTAIN : s;
+}
+
+RF_EXPORT(rf_plane_side_iv) int32_t rf_w_plane_side_iv(const double *p) {
+  rf_piv r = rf_plane_side_eval(
+      rf_piv_mk(p[0], p[4]), rf_piv_mk(p[1], p[5]), rf_piv_mk(p[2], p[6]), rf_piv_mk(p[3], p[7]),
+      rf_piv_mk(p[8], p[11]), rf_piv_mk(p[9], p[12]), rf_piv_mk(p[10], p[13]));
+  return rf_piv_sign(r);
+}
+
+/* Batch point predicates: points laid out as (n, dim) doubles, output int8[n]. */
+RF_EXPORT(rf_orient2d_batch) void rf_w_orient2d_batch(
+    const double *a, const double *b, const double *c, int8_t *out, uint32_t n) {
+  rf_orient2d_batch(a, b, c, out, (uint64_t)n);
+}
+
+RF_EXPORT(rf_orient3d_batch) void rf_w_orient3d_batch(
+    const double *a, const double *b, const double *c, const double *d, int8_t *out, uint32_t n) {
+  rf_orient3d_batch(a, b, c, d, out, (uint64_t)n);
+}
+
+RF_EXPORT(rf_incircle_batch) void rf_w_incircle_batch(
+    const double *a, const double *b, const double *c, const double *d, int8_t *out, uint32_t n) {
+  rf_incircle_batch(a, b, c, d, out, (uint64_t)n);
+}
+
+RF_EXPORT(rf_insphere_batch) void rf_w_insphere_batch(
+    const double *a, const double *b, const double *c, const double *d, const double *e,
+    int8_t *out, uint32_t n) {
+  rf_insphere_batch(a, b, c, d, e, out, (uint64_t)n);
+}
+
+/* Batch interval predicates: points laid out as (n, dim) lo/hi pairs, output int8[n] (-1, 0, +1, 2=uncertain). */
+RF_EXPORT(rf_orient2d_iv_batch) void rf_w_orient2d_iv_batch(
+    const double *alo, const double *ahi, const double *blo, const double *bhi,
+    const double *clo, const double *chi, int8_t *out, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    int st = 0;
+    int s = rf_orient2d_iv(alo + 2*i, ahi + 2*i, blo + 2*i, bhi + 2*i, clo + 2*i, chi + 2*i, &st);
+    out[i] = (int8_t)(st ? RF_PRED_UNCERTAIN : s);
+  }
+}
+
+RF_EXPORT(rf_orient3d_iv_batch) void rf_w_orient3d_iv_batch(
+    const double *alo, const double *ahi, const double *blo, const double *bhi,
+    const double *clo, const double *chi, const double *dlo, const double *dhi,
+    int8_t *out, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    int st = 0;
+    int s = rf_orient3d_iv(alo + 3*i, ahi + 3*i, blo + 3*i, bhi + 3*i,
+                           clo + 3*i, chi + 3*i, dlo + 3*i, dhi + 3*i, &st);
+    out[i] = (int8_t)(st ? RF_PRED_UNCERTAIN : s);
+  }
+}
+
+RF_EXPORT(rf_incircle_iv_batch) void rf_w_incircle_iv_batch(
+    const double *alo, const double *ahi, const double *blo, const double *bhi,
+    const double *clo, const double *chi, const double *dlo, const double *dhi,
+    int8_t *out, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    int st = 0;
+    int s = rf_incircle_iv(alo + 2*i, ahi + 2*i, blo + 2*i, bhi + 2*i,
+                           clo + 2*i, chi + 2*i, dlo + 2*i, dhi + 2*i, &st);
+    out[i] = (int8_t)(st ? RF_PRED_UNCERTAIN : s);
+  }
+}
+
+RF_EXPORT(rf_insphere_iv_batch) void rf_w_insphere_iv_batch(
+    const double *alo, const double *ahi, const double *blo, const double *bhi,
+    const double *clo, const double *chi, const double *dlo, const double *dhi,
+    const double *elo, const double *ehi, int8_t *out, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    int st = 0;
+    int s = rf_insphere_iv(alo + 3*i, ahi + 3*i, blo + 3*i, bhi + 3*i,
+                           clo + 3*i, chi + 3*i, dlo + 3*i, dhi + 3*i,
+                           elo + 3*i, ehi + 3*i, &st);
+    out[i] = (int8_t)(st ? RF_PRED_UNCERTAIN : s);
   }
 }

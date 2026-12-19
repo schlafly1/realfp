@@ -338,6 +338,173 @@ function parity() {
   if (firstBad.length) console.log(firstBad);
   ok(mism === 0, "bit-for-bit parity with native rn+err");
 }
+
+// ---- 7. String endpoints, min/max, loadSync --------------------------------
+{
+  const a = new Interval64("0.1");
+  const r = Interval64.fromRational(1n, 10n);
+  ok(a.sameBits(r), 'new Interval64("0.1") == fromRational(1, 10)');
+  ok(a.lo < a.hi, '0.1 is not exact binary64');
+  ok(Interval64.fromString("1/3").sameBits(Interval64.fromRational(1n, 3n)), 'fromString("1/3")');
+  ok(Interval64.fromString("-22/7").sameBits(Interval64.fromRational(-22n, 7n)), 'fromString("-22/7")');
+  ok(Interval64.fromString("1.5e-1").sameBits(Interval64.fromRational(15n, 100n)), 'fromString("1.5e-1")');
+  const rng = new Interval64("0.1", "0.2");
+  ok(rng.lo === Interval64.fromRational(1n, 10n).lo && rng.hi === Interval64.fromRational(2n, 10n).hi,
+     'new Interval64("0.1", "0.2") outward');
+  ok(new Interval64("-inf", "inf").isWhole, 'string whole');
+  ok(new Interval64("NaN").isInvalid, 'string NaN');
+  let threw = false;
+  try { new Interval64("not_a_number"); } catch (e) { threw = true; }
+  ok(threw, 'invalid string throws');
+
+  ok(I(1, 5).min(I(2, 4)).sameBits(I(1, 4)), "min");
+  ok(I(1, 5).max(I(2, 4)).sameBits(I(2, 5)), "max");
+  ok(I(1, 5).min(Interval64.invalid).isInvalid, "min invalid");
+  ok(I(1, 5).max(Interval64.invalid).isInvalid, "max invalid");
+
+  const wasmBytes = fs.readFileSync(path.join(HERE, "realfp.wasm"));
+  const msync = RealFP.loadSync(wasmBytes);
+  ok(msync.Interval64.point(2).add(3).sameBits(I(5)), "loadSync works");
+}
+
+// ---- 8. Geometric predicates (scalar, interval, batch) ---------------------
+{
+  // orient2d
+  ok(m.orient2d([0, 0], [1, 0], [0, 1]) === 1, "orient2d CCW");
+  ok(m.orient2d([0, 0], [0, 1], [1, 0]) === -1, "orient2d CW");
+  ok(m.orient2d([0, 0], [1, 1], [2, 2]) === 0, "orient2d collinear");
+  // exact fallback: collinear perturbed by 1 ulp
+  const eps = 2 * Number.EPSILON;
+  ok(m.orient2d([0, 0], [1, 1], [2, 2 + eps]) === 1, "orient2d 1-ulp exact");
+  ok(m.orient2d([0, 0], [1, 1], [2, 2 - eps]) === -1, "orient2d -1-ulp exact");
+  // extreme exponents (overflow/underflow in filter -> exact fallback)
+  ok(m.orient2d([0, 0], [1e-200, 0], [0, 1e-200]) === 1, "orient2d underflow exact");
+  ok(m.orient2d([0, 0], [1e200, 0], [0, 1e200]) === 1, "orient2d overflow exact");
+
+  // orient3d
+  ok(m.orient3d([1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]) === 1, "orient3d pos");
+  ok(m.orient3d([0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0]) === -1, "orient3d neg");
+  ok(m.orient3d([0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 3, 0]) === 0, "orient3d coplanar");
+  ok(m.orient3d([0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 3, 1e-300]) === -1, "orient3d tiny z exact");
+
+  // incircle: unit circle through (1,0), (0,1), (-1,0) (CCW)
+  ok(m.incircle([1, 0], [0, 1], [-1, 0], [0, 0]) === 1, "incircle inside");
+  ok(m.incircle([1, 0], [0, 1], [-1, 0], [2, 0]) === -1, "incircle outside");
+  ok(m.incircle([1, 0], [0, 1], [-1, 0], [0, -1]) === 0, "incircle on circle");
+
+  // insphere: unit sphere through (1,0,0), (0,1,0), (0,0,1), (-1,0,0)
+  // orient3d((1,0,0),(0,1,0),(0,0,1),(-1,0,0)) > 0
+  ok(m.orient3d([1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0]) === 1, "insphere ref orient3d > 0");
+  ok(m.insphere([1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, 0, 0]) === 1, "insphere inside");
+  ok(m.insphere([1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [2, 0, 0]) === -1, "insphere outside");
+  ok(m.insphere([1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0]) === 0, "insphere cospherical");
+
+  // planeSide
+  ok(m.planeSide([1, 0, 0, -1], [2, 0, 0]) === 1, "planeSide pos");
+  ok(m.planeSide([1, 0, 0, -1], [0, 0, 0]) === -1, "planeSide neg");
+  ok(m.planeSide([1, 0, 0, -1], [1, 5, -3]) === 0, "planeSide on plane");
+
+  // non-finite throws
+  let nfThrew = false;
+  try { m.orient2d([NaN, 0], [1, 0], [0, 1]); } catch (e) { nfThrew = true; }
+  ok(nfThrew, "orient2d NaN throws");
+
+  // interval predicates
+  const r1 = m.orient2dIv([[0, 0], [0, 0]], [[1, 1], [0, 0]], [[0, 0], [1, 1]]);
+  ok(r1.sign === 1 && !r1.uncertain, "orient2dIv certain +1");
+  const r2 = m.orient2dIv([[0, 0], [0, 0]], [[1, 1], [1, 1]], [[2, 2], [1.9, 2.1]]);
+  ok(r2.uncertain === true, "orient2dIv uncertain");
+  const r3 = m.orient3dIv([[1, 1], [0, 0], [0, 0]], [[0, 0], [1, 1], [0, 0]], [[0, 0], [0, 0], [1, 1]], [[0, 0], [0, 0], [0, 0]]);
+  ok(r3.sign === 1 && !r3.uncertain, "orient3dIv certain +1");
+  const r4 = m.incircleIv([[1, 1], [0, 0]], [[0, 0], [1, 1]], [[-1, -1], [0, 0]], [[0, 0], [0, 0]]);
+  ok(r4.sign === 1 && !r4.uncertain, "incircleIv certain +1");
+  const r5 = m.insphereIv([[1, 1], [0, 0], [0, 0]], [[0, 0], [1, 1], [0, 0]], [[0, 0], [0, 0], [1, 1]], [[-1, -1], [0, 0], [0, 0]], [[0, 0], [0, 0], [0, 0]]);
+  ok(r5.sign === 1 && !r5.uncertain, "insphereIv certain +1");
+  const r6 = m.planeSideIv([I(1), I(0), I(0), I(-1)], [I(2), I(0), I(0)]);
+  ok(r6.sign === 1 && !r6.uncertain, "planeSideIv certain +1");
+
+  // batch predicates (including broadcast of single point)
+  const b2 = m.orient2dBatch(
+    new Float64Array([0, 0]),
+    new Float64Array([1, 0]),
+    new Float64Array([0, 1, 0, -1, 2, 0])
+  );
+  ok(JSON.stringify(Array.from(b2)) === JSON.stringify([1, -1, 0]), "orient2dBatch " + b2);
+
+  const b3 = m.orient3dBatch(
+    new Float64Array([1, 0, 0]),
+    new Float64Array([0, 1, 0]),
+    new Float64Array([0, 0, 1]),
+    new Float64Array([0, 0, 0, 1, 1, 1, 0.5, 0.5, 0])
+  );
+  ok(JSON.stringify(Array.from(b3)) === JSON.stringify([1, -1, 0]), "orient3dBatch " + b3);
+
+  const bic = m.incircleBatch(
+    new Float64Array([1, 0]),
+    new Float64Array([0, 1]),
+    new Float64Array([-1, 0]),
+    new Float64Array([0, 0, 2, 0, 0, -1])
+  );
+  ok(JSON.stringify(Array.from(bic)) === JSON.stringify([1, -1, 0]), "incircleBatch " + bic);
+
+  const bis = m.insphereBatch(
+    new Float64Array([1, 0, 0]),
+    new Float64Array([0, 1, 0]),
+    new Float64Array([0, 0, 1]),
+    new Float64Array([-1, 0, 0]),
+    new Float64Array([0, 0, 0, 2, 0, 0, 0, -1, 0])
+  );
+  ok(JSON.stringify(Array.from(bis)) === JSON.stringify([1, -1, 0]), "insphereBatch " + bis);
+
+  const b3iv = m.orient3dIvBatch(
+    new Float64Array([1, 0, 0]), new Float64Array([1, 0, 0]),
+    new Float64Array([0, 1, 0]), new Float64Array([0, 1, 0]),
+    new Float64Array([0, 0, 1]), new Float64Array([0, 0, 1]),
+    new Float64Array([0, 0, 0, -1, -1, -1]), new Float64Array([0, 0, 0, 2, 2, 2])
+  );
+  ok(JSON.stringify(Array.from(b3iv)) === JSON.stringify([1, 2]), "orient3dIvBatch " + b3iv);
+}
+
+// ---- 9. Shared Lean golden-file parity (python/tests/data/iv64_lean_golden.txt.gz) ----
+{
+  const zlib = await import("node:zlib");
+  const goldenPath = path.join(HERE, "..", "python", "tests", "data", "iv64_lean_golden.txt.gz");
+  const text = zlib.gunzipSync(fs.readFileSync(goldenPath)).toString("utf8");
+  const lines = text.split("\n");
+  let checked = 0, bad = 0;
+  const firstBad = [];
+  for (const line of lines) {
+    if (!line) continue;
+    const t = line.split(" ");
+    const op = t[0];
+    if (op === "ofrat") {
+      const n = BigInt(t[1]), d = BigInt(t[2]);
+      const r = Interval64.fromRational(n, d);
+      const [lo, hi] = r.bits;
+      const wlo = BigInt("0x" + t[5]), whi = BigInt("0x" + t[6]);
+      checked++;
+      if (lo !== wlo || hi !== whi) { bad++; if (firstBad.length < 5) firstBad.push(line); }
+      continue;
+    }
+    if (!["add", "sub", "mul", "div", "hull", "intersect", "sqrt", "sqr", "abs", "neg", "width"].includes(op)) continue;
+    const a = Interval64.fromBits(BigInt("0x" + t[1]), BigInt("0x" + t[2]));
+    const b = t[3] !== "-" ? Interval64.fromBits(BigInt("0x" + t[3]), BigInt("0x" + t[4])) : null;
+    checked++;
+    if (op === "width") {
+      const got = a.width();
+      const want = Interval64.fromBits(BigInt("0x" + t[5]), 0n).lo;
+      if (!I(got).sameBits(I(want))) { bad++; if (firstBad.length < 5) firstBad.push(line); }
+      continue;
+    }
+    const r = b ? a[op](b) : a[op]();
+    const want = Interval64.fromBits(BigInt("0x" + t[5]), BigInt("0x" + t[6]));
+    if (!((r.isInvalid && want.isInvalid) || r.sameBits(want))) { bad++; if (firstBad.length < 5) firstBad.push({ line, got: r.bits.map(x => x.toString(16)) }); }
+  }
+  console.log("lean golden parity: checked=" + checked + " mismatches=" + bad);
+  if (firstBad.length) console.log(firstBad);
+  ok(checked > 20000 && bad === 0, "bit-for-bit parity with Lean golden file");
+}
+
 if (!process.argv.includes("--no-parity")) parity();
 
 console.log("wasm tests: " + passed + " passed, " + failed + " failed");

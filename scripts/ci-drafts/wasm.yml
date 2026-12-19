@@ -1,0 +1,39 @@
+# Draft GitHub Actions workflow for building and testing @realfp/interval (WASM).
+# Copy to .github/workflows/wasm.yml when ready (kept in scripts/ci-drafts/
+# because OAuth tokens without workflow scope cannot push .github/workflows/).
+name: WASM build and parity tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'c/**'
+      - 'wasm/**'
+      - 'python/tests/data/iv64_lean_golden.txt.gz'
+  pull_request:
+    paths:
+      - 'c/**'
+      - 'wasm/**'
+      - 'python/tests/data/iv64_lean_golden.txt.gz'
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang, lld, wasi-libc, gcc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld wasi-libc gcc
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build realfp.wasm
+        run: sh wasm/build.sh
+
+      - name: Run WASM unit, predicate, Lean golden, and native parity tests
+        run: node wasm/test.mjs

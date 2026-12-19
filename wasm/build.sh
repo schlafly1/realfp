@@ -28,7 +28,7 @@ $CC $CFLAGS -c "$HERE/realfp_wasm.c" -o "$TMP/realfp_wasm.o"
 
 
 $CC --target=wasm32-wasi -nostartfiles -Wl,--no-entry -Wl,--gc-sections \
-    -Wl,--strip-all -Wl,--export-memory -Wl,-z,stack-size=65536 \
+    -Wl,--strip-all -Wl,--export-memory -Wl,-z,stack-size=262144 \
     "$TMP/realfp_wasm.o" "$TMP/interval64.o" -lm -o "$TMP/realfp.wasm"
 
 if command -v wasm-opt >/dev/null 2>&1; then

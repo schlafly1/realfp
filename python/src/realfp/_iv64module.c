@@ -506,6 +506,8 @@ static PyObject *m_pown(PyObject *s, PyObject *n) { return do_pown(s, n); }
   }
 METH2(hull, return iv_box(k_hull(a, b));)
 METH2(intersect, return iv_box(k_intersect(a, b));)
+METH2(min, return iv_box((iv_bad(a) || iv_bad(b)) ? iv_invalid() : iv_mk(lfmin(a.lo, b.lo), lfmin(a.hi, b.hi)));)
+METH2(max, return iv_box((iv_bad(a) || iv_bad(b)) ? iv_invalid() : iv_mk(lfmax(a.lo, b.lo), lfmax(a.hi, b.hi)));)
 METH2(div_whole, return iv_box(k_div_whole(a, b));)
 METH2(div, { iv r = k_div(a, b);
   if (iv_bad(r) && !iv_bad(a) && !iv_bad(b) && report_invalid("div", 1) < 0) return NULL;
@@ -623,6 +625,8 @@ static PyMethodDef Iv_methods[] = {
   {"pown", m_pown, METH_O, "X ** n for an int n >= 0 (Lean pown)."},
   {"hull", m_hull, METH_O, "Interval hull (Lean hull; an invalid argument is ignored)."},
   {"intersect", m_intersect, METH_O, "Intersection (Lean intersect; empty -> invalid, silently)."},
+  {"min", m_min, METH_O, "Interval minimum [min(a.lo, b.lo), min(a.hi, b.hi)] (invalid if either is invalid)."},
+  {"max", m_max, METH_O, "Interval maximum [max(a.lo, b.lo), max(a.hi, b.hi)] (invalid if either is invalid)."},
   {"div", m_div, METH_O, "Tight division, same as X / Y."},
   {"div_whole", m_div_whole, METH_O, "Lean's Interval64.div: whole whenever 0 is in the divisor."},
   {"subset", m_subset, METH_O, "X subset of Y (false if either is invalid)."},
@@ -635,6 +639,7 @@ static PyMethodDef Iv_methods[] = {
   {"point", c_point, METH_O | METH_CLASS, "[x, x] for a float x (or an exactly representable number)."},
   {"exact", c_exact, METH_O | METH_CLASS, "Tightest enclosure of an exact value (float, int, Fraction, Decimal, str); Lean ofRat."},
   {"from_rat", c_from_rat, METH_VARARGS | METH_CLASS, "from_rat(num, den=1): tightest enclosure of num/den (Lean ofRat)."},
+  {"of_rational", c_from_rat, METH_VARARGS | METH_CLASS, "Alias for from_rat(num, den=1)."},
   {"__reduce__", m_reduce, METH_NOARGS, NULL},
   {NULL, NULL, 0, NULL}
 };
