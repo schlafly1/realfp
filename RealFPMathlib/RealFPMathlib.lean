@@ -78,31 +78,4 @@ import RealFPMathlib.Extensions.Erf
 import RealFPMathlib.Extensions.Arsinh
 import RealFPMathlib.Extensions.Artanh
 import RealFPMathlib.Extensions.Sinc
-import RealFPMathlib.Kernel
-import RealFPMathlib.SOS.Gram
-import RealFPMathlib.SOS.Tactic
-import RealFPMathlib.LP.Duality
-import RealFPMathlib.LP.Tactic
-import RealFPMathlib.LP.Float
-import RealFPMathlib.LP.Point
-import RealFPMathlib.LP.FloatTactic
-import RealFPMathlib.LP.Interval
-import RealFPMathlib.LP.Batch
-import RealFPMathlib.LP.Tree
-import RealFPMathlib.LP.BatchTactic
-import RealFPMathlib.LP.IntTree
-import RealFPMathlib.LP.IntTreeTactic
-import RealFPMathlib.SDP.Basic
-import RealFPMathlib.SDP.Block
-import RealFPMathlib.SDP.Tactic
-import RealFPMathlib.MILP.Basic
-import RealFPMathlib.MILP.Tactic
-import RealFPMathlib.QP.Basic
-import RealFPMathlib.QP.Tactic
-import RealFPMathlib.NLOpt
-import RealFPMathlib.Lyapunov
-
-/-!
-Optional Mathlib layer for Interval64: the core theorems restated over `ℝ`.
--/
-
+import RealFPMathlib.Predicates

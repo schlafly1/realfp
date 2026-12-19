@@ -53,6 +53,7 @@ import Interval64.Bernstein
 import Interval64.Quad2
 import Interval64.Kernel.Quad2
 import Interval64.Kernel.QuadShare
+import Interval64.Predicates
 
 /-!
 A small Lean 4 library for binary64 interval arithmetic with hardware
