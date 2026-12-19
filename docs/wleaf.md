@@ -1,9 +1,10 @@
-# Format 5 extensions: conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters
+# Extended Grid (`xgrid`) extensions: conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters
 
 These extensions were designed together with the N=6 application (spec WEIGHTED_LEAF_SPEC.md,
-sha256 dd1de913…aded); they are generic and apply to any extended format-5 problem. Everything here is **opt-in**.
-A problem with none of the new features is checked exactly as format 5 checks it today. The format-5 checker
-(`RealFPGridX/X.lean`, `c/grid_x.c`) is **unchanged**. The extensions live in a separate checker next to it:
+sha256 dd1de913…aded); they are generic and apply to any `xgrid` problem that uses them. Everything here is **opt-in**.
+A problem with none of the new features is checked exactly as the basic `xgrid` checker checks it. The basic
+`xgrid` checker (`RealFPGridX/X.lean`, `c/grid_x.c`) is **unchanged**. (Legacy names: the basic form was
+"format 5" (X), the extended form "extended format 5" (W); see [CertificateFormats.md §1.0](CertificateFormats.md#10-names-core-grid-grid-and-extended-grid-xgrid).) The extensions live in a separate checker next to it:
 
 | | Lean | C |
 |---|---|---|
@@ -12,11 +13,11 @@ A problem with none of the new features is checked exactly as format 5 checks it
 | soundness | `RealFPGridXSound/W.lean` | |
 | tests | `RealFPGridN6Tests/W.lean`, `RealFPGridN6Tests/WSound.lean`, `grid/n6/WSpotCheck.lean` | |
 
-`WProb.ofX P` turns a format-5 problem into an extended one with no new feature. For it:
-* `problemTextW (ofX P) = problemTextX P`, so the fnv is the same. This was tested on the format-5 test problems and on
+`WProb.ofX P` turns a basic `xgrid` problem into an extended one with no new feature. For it:
+* `problemTextW (ofX P) = problemTextX P`, so the fnv is the same. This was tested on the basic `xgrid` test problems and on
   the N=6 bulk problem 7f22e4c5bf7fbd96;
-* the decoder and every leaf rule are those of format 5. `checkGridWT`/`checkGridW` give the same verdicts as
-  `checkGridX` on all 733 format-5 test strings. On real N=6 chunks the two C checkers agreed on 395 of 395 job
+* the decoder and every leaf rule are those of the basic `xgrid` form. `checkGridWT`/`checkGridW` give the same verdicts as
+  `checkGridX` on all 733 basic `xgrid` test strings. On real N=6 chunks the two C checkers agreed on 395 of 395 job
   leaves (all accepted) and on 395 of 395 one-digit mutations (7 accepted by both);
 * `wholds_ofX : WHolds (WProb.ofX P) Ts xs ↔ XHolds P Ts xs`.
 
@@ -50,7 +51,7 @@ Validity (`WProb.valid`, checked by `checkGridW`): `0 < ds ≤ d`; every conjunc
 |---|---|
 | `000 [j]` | every component passes by its natural enclosure (`checkV [c] none (.leaf 0 .nat)`) |
 | `001 [j]` | every component passes the centred leaf (`.leaf 0 (cenOf X)`); ord 0 fails |
-| `010 [j]` | every component passes the second-order leaf (`.q2 0`); ord < 2 fails. With `auto 1`, `010` is the auto leaf, as in format 5 |
+| `010 [j]` | every component passes the second-order leaf (`.q2 0`); ord < 2 fails. With `auto 1`, `010` is the auto leaf, as in the basic `xgrid` form |
 | `0110 [j] …` | **bad** (monotonicity on a conjunctive atom) |
 | auto | per plain atom in order: a single atom by its natural leaf, a conjunctive atom when every component passes naturally; then the tab atoms |
 
@@ -72,7 +73,7 @@ The fam prefix `011110` gets **one more bit, only when `wleaf 1` is set**:
 
 A term with `j ≥ k`, `s ≥ r_j` or `m = 0` makes the leaf **bad** (decoding stops there). Inside a monotonicity
 subtree the code is bad, as the tab and fam codes are. Without `wleaf 1`, `011110 f r` is the fam leaf as before.
-All numbers are MSB first, as everywhere in format 5.
+All numbers are MSB first, as everywhere in `xgrid`.
 
 ### 3.2 The rule (`wleafOK`, `wCore`)
 
@@ -136,7 +137,7 @@ inside monotonicity subtrees.
 
 ## 7. C data (`wData`, `wMeta`)
 
-`rfg_check_w` takes `xData` of the format-5 view with all d variables and the atom list `cAtoms`: the k slots,
+`rfg_check_w` takes `xData` of the basic `xgrid` view with all d variables and the atom list `cAtoms`: the k slots,
 where a conjunctive slot is a placeholder `0 ≤ −1` that never holds, followed by every component in order. It also
 takes `wmeta` (u32): `ds, wleaf, xcut, nslots, natoms, zero-goal cb (2)`; then per slot `(kind, first, r)`; then
 per C atom `cb` twice (lo32, hi32, lo32, hi32). Limits for the C path: `d ≤ gridMaxD`, at most 1024 C atoms,
@@ -153,7 +154,7 @@ fresh visited set, and `econds` is the count for f. This is the order of math's 
 
 Lean: `domCondsW`, `tapeTW`, `tapeQW`, `tapeVWRef` (reference), `tapeVW`, `tapesVW`, `atomBlockW` in `RealFPGridX/W.lean`; `problemTextW` and
 `wData` use them iff `P.wleaf`. Without `wleaf 1` nothing changes (`tapeVOf`), so `problemTextW (ofX P) =
-problemTextX P` still holds byte for byte and every format-5 text and fnv is unchanged (`X.lean`, `tapeQOf`,
+problemTextX P` still holds byte for byte and every basic `xgrid` text and fnv is unchanged (`X.lean`, `tapeQOf`,
 `tapeTOf`, `domConds` are untouched). Fam atoms (ord 0) have no conditions.
 
 **Shared-subexpression tapes.** For `wleaf 1` the tapes are built on a hash-consed DAG
@@ -163,7 +164,7 @@ problemTextX P` still holds byte for byte and every format-5 text and fnv is unc
 emitted once per `tapeAux` key, so the keys correspond and the instruction order, registers and constants are
 `tapeAux`'s). The output is the same as the tree-walk reference `tapeVWRef` (`tapeQW` / `tapeTW` with
 `domCondsW`); this is tested in `RealFPGridN6Tests/W.lean` (`dag_tapes`: all constructors, repeated subtrees,
-nested min-via-abs; `dag_tapes_tests`: the atoms of the format-5 and extended test problems at ord 0, 1, 2).
+nested min-via-abs; `dag_tapes_tests`: the atoms of the basic and extended `xgrid` test problems at ord 0, 1, 2).
 On the N=6 local problem (lean-n6 `PL`, 91 plain atoms, 280 blocks) the tree walk took about 240 s per
 conjunctive atom for slots with triangle 0 against triangles 1 and 2, and more than 25 min (8.6 GB) for the first slot
 with the C2 frame; the DAG builder takes about 37 ms per atom for the former, 7.1 s for the whole

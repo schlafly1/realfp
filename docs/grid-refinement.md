@@ -1,10 +1,10 @@
 # Refinements of pair tables (the fine leaf)
 
-A format-5 pair table ([CertificateFormats.md §2.9.4](CertificateFormats.md#294-table-file-realfp-grid-table-1))
+An `xgrid` (Extended Grid) pair table ([CertificateFormats.md §2.9.4](CertificateFormats.md#294-table-file-realfp-grid-table-1))
 can be refined: each coarse cell is divided into `sub × sub` fine cells, and selected coarse cells
 store their own fine entries. A **fine leaf** applies the tab-leaf rule on this fine grid, so a
 producer can close a box with a finer bound where the coarse table is too weak. This is generic:
-it works for any format-5 problem whose tables have a refinement.
+it works for any `xgrid` problem whose tables have a refinement.
 
 No existing leaf code or file format changed: the fine leaf uses the tab-atom escape value that was
 previously always rejected, so every previously accepted tree decodes as before.
@@ -50,7 +50,7 @@ For the N=6 example the generator is `grid/n6/gen_finecert.py REFINE JOBS OUT` (
 `tab_d2f_hR`, `proveX_d2f`, `proveCampaignX_d2f`, `xHolds_d2f_iff`), and the audit is
 `RealFPGridN6FineCertAudit.lean`. Jobs: `grid/n6/fine_jobs.py` writes `realfp-grid-finejobs 1` files.
 `grid/n6/FineRun.lean` runs the same `checkRefRecs` on every record directly (IO only, not part of the proof).
-The pure-Lean variant (`--pure`) is described in [PURE_LEAN.md](PURE_LEAN.md).
+The pure-Lean variant (generators' `--pure`, the `iv` / `lean` tiers) is described in [PURE_LEAN.md](PURE_LEAN.md).
 
 ## 5. Sharded driver (passes 3/4, refs `@3:q/j`)
 `RealFP.Grid.ShardIO` and `grid/n6/ShardCheck.lean`: 5-column manifest lines, extra accepted problem fnvs,

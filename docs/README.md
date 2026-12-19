@@ -18,13 +18,18 @@
 - [Python `Interval64`](PYTHON_INTERVAL64.md) — `realfp.Interval64` and `realfp.batch_*`: binary64 interval arithmetic in Python with Lean's directed kernels, backends and fallbacks, build flags, cross-platform test results; on `main`, not yet released
 - [Taylor-model leaves](TAYLOR.md) — centred-form and second-order Taylor-model leaves for `interval_grid`
 - [GPU / many-box proofs](GPU.md) — opt-in `interval_grid` + `realfp-grid` (CUDA or CPU): when to use it, trust, workflow, showcases with timings
-- [Certificate formats](CertificateFormats.md) — the exact bit layouts, problem files, headers, cache keys and campaign files of the `interval_grid` certificates (formats 1–4, and format 5 in §2.9), the other certificate kinds, versioning and known limits
-- [Generic format-5 grid](generic-grid.md) — the generic format-5 grid checkers, refinements, sharded stages and `native_decide` embedding: modules, how another project uses them, limits
+- [Certificate formats](CertificateFormats.md) — the exact bit layouts, problem files, headers, cache keys and campaign files of the `interval_grid` certificates (Core Grid `grid`, including its single-inequality leaf kinds, and Extended Grid `xgrid` in §2.9), the other certificate kinds, versioning and known limits
+- [Generic Extended Grid (`xgrid`)](generic-grid.md) — the generic `xgrid` checkers, refinements, sharded stages and `native_decide` embedding: modules, how another project uses them, limits
 - [Sharded campaign stages](grid-shards.md) — root lists, shard / chain / override manifests, the Lean specification and the driver
 - [Table refinements (fine leaf)](grid-refinement.md) — refining pair tables, the fine leaf, refinement certificates
 - [Composing certificate stages](stages.md) — combining campaign stages with different problems into one theorem
-- [Format 5 extensions](wleaf.md) — conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters
+- [Extended Grid (`xgrid`) extensions](wleaf.md) — conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters
 - [High-dimensional grid searches](N6Prep.md) — variable and disjunct limits, overlap atoms, kernel-checked mode (formerly "preparing realfp for N = 6")
+- [Long searches: crash-safe files, resume, campaigns](Campaign.md) — sealed certificate files (atomic writes, SHA-256 trailer and sidecar), `realfp-grid verify`, `batch --resume` / `--journal`, multi-pass `grid` campaigns (`realfp-grid campaign`, chunk files, resume, sharding) with the Lean chain theorem `RealFP.Grid.proveCampaign` and `grid/campaign_lean.py --check c|iv|lean`
+- [Flyspeck guide: fast mode and trust levels](Flyspeck.md) — fast `grid` proofs of Flyspeck-style inequalities: `set_option realfp.grid.fast true`, the certificate cache, batch mode, `#grid_trust_report`, and `REALFP_GRID_CHECK=c` to recheck GPU-checked theorems in the `c` tier
+- [Certified optimization](Optimization.md) — mixed-integer LPs (`realfp_milp`), convex QPs and SOCPs (`realfp_qp`), two-sided enclosures of minima, Lyapunov / Stein stability certificates; Python and CLI wrappers
+- [N=6 campaign modules: rebuild instructions moved](n6-rebuild.md) — where the N=6 rebuild notes went, and the generic `xgrid` pages that stay here
+- [Pruned branches](pruned-branches.md) — merged `wip-*` branches deleted from GitHub on 2026-12-14, with tip SHAs so they can be restored
 - [Pure-Lean backend](PURE_LEAN.md) — build and run without a C compiler (native Windows); emulated directed rounding, speed, tests, trust
 - [Trust models](TRUST_MODELS.md) — the five grid trust tiers `kernel`, `lean`, `iv`, `c`, `gpu`: what each trusts, `#print axioms`, how to select it, legacy names
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI

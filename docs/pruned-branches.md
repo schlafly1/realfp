@@ -4,6 +4,10 @@ On 2026-12-14 (after merging wip-wleaf into main as d098711) the remote `wip-*` 
 (`git merge-base --is-ancestor <sha> main`), so every commit is still reachable from main and no work was lost. Approved by Roger Schlafly on 2026-12-14.
 Not deleted: `main`, `release-*`, all tags, and every branch not fully merged (`wip-pilot`, `wip-splitexp`).
 
+The tip subjects below are quoted verbatim from git history and use the names of their time: the
+legacy format numbers "format 1–4" / "4c" are today's Core Grid (`grid`), and "format 5" is today's
+Extended Grid (`xgrid`).
+
 To restore one: `git push origin <sha>:refs/heads/<name>`.
 
 | branch | tip sha | tip date | tip subject |

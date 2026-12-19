@@ -1,5 +1,9 @@
 # Taylor-model leaves (order 1 and 2) for `interval_grid`
 
+These leaves belong to Core Grid (`grid`). This page uses the legacy wire-format numbers where it
+describes bit layouts: "format 1" is plain `grid` bisection (natural leaves only), "format 2" adds
+centred-form leaves and "format 3" second-order leaves ([CertificateFormats.md §1.0](CertificateFormats.md#10-names-core-grid-grid-and-extended-grid-xgrid)).
+
 `interval_grid (taylor := true)` proves the same goals as plain `interval_grid`
 ([GPU.md](GPU.md)), but a leaf of the bisection certificate may enclose `f` by the
 **nested mean-value form** instead of the natural interval extension:
@@ -25,8 +29,8 @@ theorem lse3_ge : ∀ x ∈ Set.Icc (-2 : ℝ) 2, ∀ y ∈ Set.Icc (-2 : ℝ) 2
 ```
 
 Everything else is as in [GPU.md](GPU.md): `(tool := …)`, `(cert := "file")`,
-`#grid_export_taylor "p.problem" : stmt` (format-2 problem file for `realfp-grid`),
-`grid/showcase.sh` / `grid/gen_lean.py` for split certificates (formats 2 and 3 are detected from the
+`#grid_export_taylor "p.problem" : stmt` (centred-form `grid` problem file for `realfp-grid`),
+`grid/showcase.sh` / `grid/gen_lean.py` for split certificates (centred-form and second-order `grid` problems are detected from the
 problem file). Without the tool the built-in Lean search (`searchGridT`) is used.
 
 ## Design: untrusted search, checked leaves
@@ -41,11 +45,11 @@ problem file). Without the tool the built-in Lean search (`searchGridT`) is used
   (symbolic derivatives `IExpr.deriv`, compiled together so common subexpressions are
   shared) and the registers of the domain side conditions (`log`/`sqrt` arguments positive,
   divisors non-zero). CPU and CUDA engines (binary64 and binary32, JIT-compiled tapes) both
-  emit format 2; `gpu64` and `cpu` give identical certificates.
+  emit centred-form certificates; `gpu64` and `cpu` give identical certificates.
 * **Checker** (`c/grid_tape.c`, `rfg_check_tm`, trusted under `native_decide` exactly like
-  the format-1 checker): `@[implemented_by]` of the Lean specification `checkGridTSpec`
+  the plain-bisection `grid` checker): `@[implemented_by]` of the Lean specification `checkGridTSpec`
   (`RealFPGridNative/TM.lean`), which evaluates everything with realfp's binary64 interval
-  kernels. Same multithreaded walk as format 1.
+  kernels. Same multithreaded walk as plain `grid` bisection.
 * **Proof** (`RealFPGrid/TMSound.lean`, no new axioms): the specification on a `Float` box is
   shown to equal realfp's existing kernel centred form `KF.encK` (`encF_eq`), and a passing
   check becomes `KF.checkM` (`checkT3_sound`). Their soundness over `ℝ` was already proved
@@ -55,7 +59,7 @@ problem file). Without the tool the built-in Lean search (`searchGridT`) is used
 
 ## Second-order leaves: `(taylor := 2)`
 
-`interval_grid (taylor := 2)` (certificate format 3, `#grid_export_taylor2`) additionally
+`interval_grid (taylor := 2)` (second-order `grid` certificate, `#grid_export_taylor2`) additionally
 allows a **second-order leaf**. With `p` the centre of the box (binary64 midpoint of every
 non-degenerate side) and `u = x − p`,
 
@@ -91,7 +95,7 @@ operations; no matrix factorisation. Where the Hessian is diagonally dominant an
 * **Tests:** `RealFPGridExamples/Q2CheckerTests.lean` (C vs spec: mutations of five
   certificates, 2000 random expressions × 5 certificates incl. all-second-order trees, every
   build), `RealFPGridExamples/Taylor2.lean`, `grid/tests/ToolTest.lean` with `RFG_TAYLOR=2`
-  (328 problems, 200 certificates, 0 rejected), `grid/tests/TaylorToolTest.lean` (format 3
+  (328 problems, 200 certificates, 0 rejected), `grid/tests/TaylorToolTest.lean` (second-order
   threaded checker vs spec, 21.7 k hex digits, 40 mutants, 0 disagreements).
 * **Showcase** `RealFPGridShowcase/Taylor2.lean`: LSE6 with margin 0.0018, SIN5 1/128,
   Nesbitt 2⁻²⁰; `lake build RealFPGridShowcase.Taylor2` takes 7.6 s on the box (CPU search
@@ -105,7 +109,7 @@ operations; no matrix factorisation. Where the Hessian is diagonally dominant an
   `xs` in the box, `e.denote xs ∈ (encF e k (env.map toIC)).toSet`.
 * `checkGridTSpec`, `checkT3`, `decodeGridT`, `TCert`; `proveT_le/ge` (one certificate),
   `proveTopT_le/ge` and `proveTopT2_le/ge` (split certificates).
-* Format 3 (`RealFPGridNative/TM2.lean`, `RealFPGrid/TM2Sound.lean`): `checkGridQSpec`,
+* Second-order leaves (`RealFPGridNative/TM2.lean`, `RealFPGrid/TM2Sound.lean`): `checkGridQSpec`,
   `checkQ`, `decodeGridQ`, `QCert`; `proveQ_le/ge` (one certificate). Split certificates are
   **experimental** and live in `experimental/grid-split-q2` (library `RealFPGridSplitQ2`):
   `Top.toCertQ`, `Job.checkQ`, `Top.soundQ` (sub-checks), `TopQ` / `TopQ.sound` (glue),
@@ -118,7 +122,7 @@ operations; no matrix factorisation. Where the Hessian is diagonally dominant an
 
 Measured 2026-11-30 on the DGX Spark (GB10, CUDA 13; 20 CPU threads), `realfp-grid prove`,
 tool-reported search time (the GPU times include about 0.9 s of CUDA start-up and JIT).
-"Plain" is format 1 (natural leaves only), "Taylor" is format 2. Plain runs that needed more
+"Plain" is plain `grid` bisection (natural leaves only), "Taylor" is `grid` with centred-form leaves. Plain runs that needed more
 than 56 GB of host memory were stopped (each run was in a 56 GB memory cgroup; without it
 SIN5 at 1/64 was killed by the kernel's OOM killer at 78 GB).
 
@@ -148,8 +152,8 @@ Order 2 measured the same day with the same setup (one GPU process at a time, 56
 | R8, ≥ −8.25 | — | not run | 1.12·10⁹ (486 s) |
 | R8, ≥ −8.1 | — | not run | — (> 600 s) |
 
-* **Same certificates:** `cpu` and `gpu64` give identical format-2 certificates; `gpu32`
-  differs slightly (e.g. LSE6 1/32: 290288 instead of 290265 leaves), as for format 1.
+* **Same certificates:** `cpu` and `gpu64` give identical centred-form certificates; `gpu32`
+  differs slightly (e.g. LSE6 1/32: 290288 instead of 290265 leaves), as for plain `grid` bisection.
 * **R8 (order 2):** only 1.5× fewer leaves than order 1 (−9: 6.4·10⁸ vs 9.4·10⁸, 293 s vs
   308 s on the GPU); the interval Hessian of the degree-16 products is too wide on the boxes
   where the bound is tight, so only 22–25% of the leaves are second order.
@@ -166,12 +170,12 @@ Order 2 measured the same day with the same setup (one GPU process at a time, 56
 * **Built-in Lean search** (no tool, `RealFPGridExamples/Taylor.lean`): Nesbitt 1/64
   13099 → 1477 boxes, power means 54761 → 219, LSE3 1/64 326905 → 3243.
 
-## Split format-3 certificates (experimental)
+## Split second-order `grid` certificates (experimental)
 
 Moved to [`experimental/grid-split-q2`](../experimental/grid-split-q2/README.md) (library
 `RealFPGridSplitQ2`, not a default target; same definitions and proofs, see the README there for
 why). `grid/showcase.sh` / `grid/gen_lean.py` accept version-3 problems (`#grid_export_taylor2`)
-exactly as formats 1 and 2: the tool cuts the certificate at depth `K` into sub-checks
+exactly as for plain and centred-form `grid` problems: the tool cuts the certificate at depth `K` into sub-checks
 (`Job.checkQ`, one `native_decide` per group module, glued in the module by `Top.soundQ`),
 and `Main.lean` glues the groups with `TopQ` and `proveTopQ2_le/ge`. The version of the
 split certificate must match the problem file.
@@ -193,7 +197,7 @@ route for certificates too large for one process. `experimental/grid-split-q2/Re
 `#print axioms` of a `(taylor := true)` theorem: `propext`, `Classical.choice`, `Quot.sound`
 and one `…native_decide.ax_…` per check. No `sorry`. Trusted: the Lean compiler, the C
 checker (now also `leaf_cen_ok`, the iterative mirror of `encF`) and realfp's interval
-kernels, as for format 1. Tests: `RealFPGridExamples/TMCheckerTests.lean` (C versus spec:
+kernels, as for plain `grid` bisection. Tests: `RealFPGridExamples/TMCheckerTests.lean` (C versus spec:
 mutations and 3000 random expressions and boxes, every build), `grid/tests/ToolTest.lean`
 with `RFG_TAYLOR=1` (tool certificates on random elementary problems; 249 problems, 0
 rejected) and `grid/tests/TaylorToolTest.lean` (end to end, and the threaded C path against
@@ -207,7 +211,7 @@ the spec on a 37 kB certificate and 39 mutants).
   gain is 2–5× rather than the 5–7× of Nesbitt/LSE6 at margin 0.0018, and the leaf count
   still grows polynomially in `1/δ`. No scaled Gershgorin, LDLᵀ/eigenvalue bounds or
   degree > 2 multivariate models.
-* **Split format 3 is for memory, not speed** (see the table above); on the Spark a
+* **Split second-order certificates are for memory, not speed** (see the table above); on the Spark a
   single check of an 8·10⁷-leaf certificate is twice as fast as the split flow.
 * **Cost per box.** A centred leaf evaluates `d + 1` tapes (`f` and the gradient); for
   high-degree polynomials on wide boxes the gradient enclosure is poor and centring rarely

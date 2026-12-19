@@ -119,32 +119,32 @@ to the C kernels, and are attached to the Lean specifications with `@[implemente
 path trusts the C kernel). Set `REALFP_NO_GPU=1`, or use the CPU names, to keep the GPU out of a
 proof; the CPU check then gives the same answer.
 
-### Opt-in GPU certificate check: `(check := gpu)` (format 4 and 4c)
+### Opt-in GPU certificate check: `(check := gpu)` (`grid`)
 
-For very large format-4 certificates the CPU check dominates (Flyspeck 8293089898: 89.5M leaves,
+For very large `grid` (Core Grid) certificates the CPU check dominates (Flyspeck 8293089898: 89.5M leaves,
 6 minutes on 8 x86 cores, 2 minutes on 20 Arm cores). `interval_grid … (check := gpu)` checks the certificate on the GPU instead:
 the C checker walks the certificate as usual, but sends the natural and centred leaves of every
 disjunct whose expression uses only `+ − × ÷ neg pow sqrt abs inv atan acos` to a CUDA kernel in
 batches (other disjuncts, e.g. those with `matan`, second-order leaves and monotonicity nodes stay on the CPU). A single
-inequality with `(check := gpu)` is proved as a one-disjunct format-4 goal.
+inequality with `(check := gpu)` is proved as a one-disjunct `grid` goal.
 
-**Format 4c** (`(split := widest)`, `docs/CertificateFormats.md` §2.6a) is checked on the GPU
+**The widest split rule** (`(split := widest)`, `docs/CertificateFormats.md` §2.6a) is checked on the GPU
 too: with `(check := gpu)`, and with `(check := auto)` / fast mode when the certificate is big.
 The split variable of each node is chosen on the host by the same `split_var` (`sr = 1`, the
 widest variable) as in the CPU checker; the kernel only evaluates leaves, so it is unchanged. The
-proof is `RealFP.Grid.proveVGpuR as bs d sr hex` (format 4: `proveVGpu`, unchanged).
+proof is `RealFP.Grid.proveVGpuR as bs d sr hex` (rotation rule: `proveVGpu`, unchanged).
 Measured 2026-12-09 on cyber1 (Windows 11 + WSL, RTX 5090, 32 threads; Lean 4.36.0, `lake lean`)
 on `OXLZLEZ_6346351218_4_45` with the widest rule (827,774 hex digits, 827,720 centred leaves,
 1.7M boxes): the tactic's check took 3.2 s on the CPU and 0.8 s on the GPU (1.6 s on the first
 run, including the NVRTC compile; all 827,720 leaves on the GPU in 32–33 batches, 0 redone on the
 CPU). The 8-core box without a GPU: 8.9 s. Four corrupted copies (one hex digit changed at 25%,
 50%, 75% and 99.9% of the certificate, sha256 trailer recomputed) were rejected by both checkers
-with the same `native_decide` error. `RFG_GPU_VERIFY=1` on `GpuCheckerTests.lean` (format 4 and
-4c, with mutants): 0 mismatches.
+with the same `native_decide` error. `RFG_GPU_VERIFY=1` on `GpuCheckerTests.lean` (`grid`, rotation and widest
+rules, with mutants): 0 mismatches.
 
 **Trust model.** This mode *does* trust the GPU, and says so:
 
-* **Which axiom shows it.** The proof is `RealFP.Grid.proveVGpu` (format 4c: `proveVGpuR`),
+* **Which axiom shows it.** The proof is `RealFP.Grid.proveVGpu` (widest rule: `proveVGpuR`),
   which uses the axiom **`RealFP.Grid.gpu_check_trusted`**
   (`RealFPMathlib/RealFPGridNative/Gpu.lean`): for the split rule `sr` (0 the rotation, 1 the
   widest variable; `gpuCheckV` returns `false` for `sr > 1`),
@@ -168,8 +168,8 @@ with the same `native_decide` error. `RFG_GPU_VERIFY=1` on `GpuCheckerTests.lean
   returning `false` makes the axiom vacuous; it says something exactly when the GPU really returns
   `true`, and it is *true* when the GPU computes what the C code computes.
 * **How to recheck on the CPU.** Remove `(check := gpu)` and rebuild, or, without edits, elaborate
-  the file with `REALFP_GRID_CHECK=cpu` (`scripts/grid_recheck_cpu.sh`; for the built `.olean`
-  files the `leanOptions` entry `weak.realfp.grid.check = "cpu"`): the same certificate (from
+  the file with `REALFP_GRID_CHECK=c` (legacy spelling `cpu`; `scripts/grid_recheck_cpu.sh`; for the built `.olean`
+  files the `leanOptions` entry `weak.realfp.grid.check = "c"`): the same certificate (from
   `(cert := …)` or the cache) is then checked by the CPU checker under `native_decide` alone, and
   the axiom disappears from `#print axioms`. `#grid_trust_report` / `scripts/grid_trust_report.sh`
   list the theorems of a file or project that use the axiom
@@ -422,7 +422,7 @@ build/realfp-grid prove tests/data/nesbitt.problem -o /tmp/nesbitt.cert --engine
 
 The `OK:` line names the engine: `engine gpu-fp32` (or `gpu-fp64` with `--engine gpu64`) means
 the GPU ran the search. If there is no usable GPU, this command stops with
-`realfp-grid: no usable GPU (engine gpu)` and exit code 4. **Format-4 problem files are not a
+`realfp-grid: no usable GPU (engine gpu)` and exit code 4. **`grid` problem files are not a
 good test**: for them `--engine gpu` silently uses the breadth-first search on CPU threads when
 there is no GPU (`engine cpu-fp64 (format 4, breadth-first, N threads)`). The tool's
 certificate is untrusted; Lean re-checks it.
@@ -505,7 +505,7 @@ theorem nesbitt (a b c : ℝ) (ha : 1 ≤ a) (ha' : a ≤ 3) (hb : 1 ≤ b) (hb'
 
 Examples: `RealFPMathlib/RealFPGridExamples/QuickStart.lean`.
 
-### Disjunctions and monotonicity (format 4)
+### Disjunctions and monotonicity (`grid`)
 
 ```lean
 example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
@@ -515,14 +515,14 @@ example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
 
 * **Goals.** A disjunction `P₁ ∨ … ∨ Pₖ` (right-nested; each `Pᵢ` is `f ≤ c`, `c ≤ f` or
   `f ≤ g`, `≥` too) is proved directly, also inside a conjunction. A single inequality uses
-  format 4 with `(mono := true)`.
+  `grid` with `(mono := true)`.
 * **Method.** Every leaf of the certificate records **which disjunct** it proves (a few bits),
   so the checker evaluates one tape per leaf, never all `k`. One disjunct per leaf is always
   enough: a leaf that would need two is bisected further. Different regions may use different
   disjuncts (the trace reports the leaves per disjunct). The search tries disjuncts **cheapest
   first** (shortest tape). Leaves are natural, centred (`ord ≥ 1`) or second-order
   (`ord ≥ 2`), chosen **per disjunct** with `(orders := "2 0 1")` (default: `taylor`, or 1).
-* **Monotonicity nodes** (`(mono := false)` turns them off; on by default in format 4). If
+* **Monotonicity nodes** (`(mono := false)` turns them off; on by default in `grid`). If
   `∂f/∂xᵢ` has a sign on the box (interval enclosure), the goal reduces to the face
   `xᵢ = loᵢ` or `hiᵢ` where `f` is worst; the face is proved by its own subtree (one variable
   fewer; it can recurse, and the face may be a domain boundary). Soundness: the mean value
@@ -724,41 +724,41 @@ Spark's 20 cores. On the x86 dev box (8 threads) `interval_grid` checked 2.8·10
   gpu32`, which takes seconds per try (table above). For R8, c = −12, −10 and −9 succeed;
   the true minimum is −8.
 
-### Format 4 on Flyspeck inequalities (measured 2026-12-05; first table: built-in search, box with 8 CPU cores)
+### `grid` on Flyspeck inequalities (measured 2026-12-05; first table: built-in search, box with 8 CPU cores)
 
 Sources: `text_formalization/nonlinear/main_estimate_ineq.hl` and `…/ineq.hl` of
 [flyspeck/flyspeck](https://github.com/flyspeck/flyspeck) (master), definitions from
 `text_formalization/general/sphere.hl`. `dih` is Flyspeck's `dihatn_x` (equal to `dih_x` when
 `Δ > 0`); fixed edges are substituted; strict `<` is proved with the margin shown. "Leaves" are
-certificate leaves; "boxes" are boxes evaluated by the search (format 4: including failed face
+certificate leaves; "boxes" are boxes evaluated by the search (`grid`: including failed face
 attempts). Built-in search unless "tool" (`realfp-grid`, CPU, 8 threads).
 
 | inequality | vars | method | leaves (per disjunct) | boxes | search | check |
 |---|---|---|---|---|---|---|
-| 4887115291 `1.75 < dih` (as `1.751 ≤`) | 3 | format 1 | 2876 | 5751 | 0.99 s | 19 ms |
-| | | format 2 (`taylor := 1`) | 341 | 681 | 1.4 s | 22 ms |
-| | | format 3 (`taylor := 2`) | 325 | 649 | 12.1 s | 68 ms |
-| | | format 4, mono, order 0 | 128 (81 mono nodes) | 336 | 0.16 s | 24 ms |
-| | | format 4, mono, order 1 | 124 | 315 | 0.41 s | 25 ms |
-| | | format 4, mono, order 2 | 122 | 310 | 4.0 s | 72 ms |
-| 6789182745 `dih < 1.109` (as `≤ 1.1085`) | 5 | format 1, tool | 2674225 | 5348449 | 1.05 s | 1053 ms |
-| | | format 2, tool | 16498 | 32995 | 0.29 s | 70 ms |
-| | | format 4, mono, order 0 (sequential) | 82771 | 243430 | 155 s | 94 ms |
-| | | format 4, mono, order 1 (sequential) | 14978 | 30817 | 108 s | 79 ms |
-| 2485876245b `Δ4 > 0 ∨ Δ < 0` (margin 1/100) | 6 | formats 1–3 | not expressible | | | |
-| | | format 4, no mono, orders 0 0 | 189014 (179719, 9295) | 378027 | 8.5 s | 46 ms |
-| | | format 4, mono, orders 0 0 | 467 (437, 30) | 14640 | 0.95 s | 23 ms |
-| | | format 4, mono, orders 1 1 | 80 (73, 7) | 5052 | 0.63 s | 24 ms |
+| 4887115291 `1.75 < dih` (as `1.751 ≤`) | 3 | `grid`, plain | 2876 | 5751 | 0.99 s | 19 ms |
+| | | `grid`, centred (`taylor := 1`) | 341 | 681 | 1.4 s | 22 ms |
+| | | `grid`, second order (`taylor := 2`) | 325 | 649 | 12.1 s | 68 ms |
+| | | `grid`, mono, order 0 | 128 (81 mono nodes) | 336 | 0.16 s | 24 ms |
+| | | `grid`, mono, order 1 | 124 | 315 | 0.41 s | 25 ms |
+| | | `grid`, mono, order 2 | 122 | 310 | 4.0 s | 72 ms |
+| 6789182745 `dih < 1.109` (as `≤ 1.1085`) | 5 | `grid`, plain, tool | 2674225 | 5348449 | 1.05 s | 1053 ms |
+| | | `grid`, centred, tool | 16498 | 32995 | 0.29 s | 70 ms |
+| | | `grid`, mono, order 0 (sequential) | 82771 | 243430 | 155 s | 94 ms |
+| | | `grid`, mono, order 1 (sequential) | 14978 | 30817 | 108 s | 79 ms |
+| 2485876245b `Δ4 > 0 ∨ Δ < 0` (margin 1/100) | 6 | plain / centred / second-order `grid` | not expressible | | | |
+| | | `grid`, no mono, orders 0 0 | 189014 (179719, 9295) | 378027 | 8.5 s | 46 ms |
+| | | `grid`, mono, orders 0 0 | 467 (437, 30) | 14640 | 0.95 s | 23 ms |
+| | | `grid`, mono, orders 1 1 | 80 (73, 7) | 5052 | 0.63 s | 24 ms |
 
 * Monotonicity cuts leaves 4–30× where the extremum sits on a face or corner (4887115291,
   6789182745), and the disjunctive 2485876245b needs both disjuncts, in different regions,
   with a lopsided split as expected.
 * The built-in search is much slower per box than the tool (6789182745: 108 s vs 0.3 s for a
-  similar number of boxes; the 6789182745 format-4 rows above predate the tool and the parallel
+  similar number of boxes; the 6789182745 `grid` rows above predate the tool and the parallel
   top levels). The next table uses `realfp-grid` (CPU: this box, 8 cores; GPU: DGX Spark GB10 and
   its 20 ARM cores, measured 2026-12-05).
 
-#### Format 4 with `realfp-grid`, all certificates checked by the Lean checker
+#### `grid` with `realfp-grid`, all certificates checked by the Lean checker
 
 Best configuration per inequality. "CPU" = depth-first search (`prove`; 8 cores unless noted);
 "GPU" = `--engine gpu` (breadth-first, no monotonicity nodes; wall time including the JIT, with
@@ -811,15 +811,15 @@ GB10's 20 cores. Check = `native_decide` of `checkGridV` in Lean (one run, this 
   point, and `sinh`, `cosh`, `tanh`, `tan`, `asin`, `acos`, `log2`, `log10`, `atan2`, `matan` go through
   compiled Lean code (correct but slower than the C paths for `exp`, `log`, `atan`).
 * **Goals:** `≤` and `≥` (and `f ≤ g`) over boxes with rational endpoints, conjunctions
-  of these, and disjunctions of inequalities (format 4). Strict `<` / `>` goals and disjuncts are
+  of these, and disjunctions of inequalities (`grid`). Strict `<` / `>` goals and disjuncts are
   proved as `f ≤ c - δ` with `δ = 2⁻¹¹⁰⁰` (below one ulp, so the leaf test is exactly `hi < c`),
   then closed by `linarith` (`RealFPGridExamples/Strict.lean`).
-* **Format 4:** `realfp-grid` searches it on the CPU (depth first) or on the GPU (breadth
+* **`grid`:** `realfp-grid` searches it on the CPU (depth first) or on the GPU (breadth
   first: leaf tests on the GPU, monotonicity nodes and their face searches on CPU threads; the
   same certificate as the depth-first search, `--no-mono` to skip them). `atan2` and `matan` have no derivative rule, so their disjuncts get natural leaves
   and no monotonicity nodes (write `π/2 + arctan(·)` where valid).
-* **Method:** bisection (round-robin over variables; format 4 skips degenerate variables),
-  plus monotonicity nodes in format 4. Leaves use the natural interval
+* **Method:** bisection (round-robin over variables; `grid` skips degenerate variables),
+  plus monotonicity nodes in `grid`. Leaves use the natural interval
   extension, or, with `(taylor := true)`, also the first-order centred form
   ([TAYLOR.md](TAYLOR.md)); second-order leaves with `(taylor := 2)`.
 * **Size limits:** at most 32 variables (the opt-in GPU check and the static GPU engine of formats

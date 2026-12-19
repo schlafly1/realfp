@@ -95,8 +95,8 @@ build; prefer WSL or Linux for those.
 The grid certificate checkers (`RealFP.Grid`, [GPU.md](GPU.md), [wleaf.md](wleaf.md)) are separate from the
 interval kernels above, and `IV64_BACKEND=pure` / `-Kbackend=pure` does **not** replace them.
 
-* **What runs today.** `checkGridWT` (`RealFPGridX/W.lean`, extended format 5) and `checkGridXT`
-  (`RealFPGridX/X.lean`, format 5) are attached with `@[implemented_by checkGridWTImpl]` /
+* **What runs today.** `checkGridWT` (`RealFPGridX/W.lean`, `xgrid` with its extensions) and `checkGridXT`
+  (`RealFPGridX/X.lean`, basic `xgrid`) are attached with `@[implemented_by checkGridWTImpl]` /
   `@[implemented_by checkGridXTImpl]`, which call hand-written C through `@[extern "rfg_check_w"]` and
   `@[extern "rfg_check_x"]` (`c/grid_w.c`, `c/grid_x.c`, `c/grid_tape.c`). The pure-Lean specifications are
   `checkGridW` and `checkGridX`, and `checkGridWT_eq` / `checkGridXT_eq` are `rfl`: the theorems are about
@@ -139,7 +139,7 @@ more than 9 minutes and was killed: at least 3 500 times slower. Per leaf, first
 Hessian, is slower still and was not timed separately). The full tree has millions of leaves, so a
 specification run would take years of CPU time (a rough extrapolation from these numbers).
 
-*Campaign leaf (format 5, N=6 problem).* One closed leaf of root 0 of chunk `S028.C0` (`leafOKX`): C
+*Campaign leaf (basic `xgrid`, N=6 problem).* One closed leaf of root 0 of chunk `S028.C0` (`leafOKX`): C
 (`checkGridXT`) 0.55–0.69 s (this includes per-call setup); specification (`checkGridX`) 128–130 s in two runs,
 about 200 times slower or more. Scaled to the 772 campaign `native_decide` checks (the whole campaign build took about 69 min with C) that is
 hundreds of CPU-days.
@@ -213,7 +213,7 @@ interval kernels, instead of trusting `rfg_check_w`.
 ### Differential tests (C `checkGridWT` vs specification vs pure)
 
 * `RealFPGridN6Tests/WPure.lean` (`native_decide`, part of the build): the existing W test problems
-  (format-5 with tables, `auto`, conj, weighted leaf, x-cut, parameters, mono, family/fine/table leaves),
+  (basic `xgrid` with tables, `auto`, conj, weighted leaf, x-cut, parameters, mono, family/fine/table leaves),
   733 + 733 + 733 + 675 + 628 + 628 + 181 + 109 candidate trees, about 4 400 in all, with 1 to 206
   accepted per problem. **C, specification and pure agree on every case** (0 mismatches).
 * lean-n6 certificate `local25w.hex` (scratch harness, not committed): 80 complete subtrees of the first
@@ -373,7 +373,7 @@ witness has five parts:
   * `theorem … : builderValid DL (genWits DL) = true := by native_decide` takes **12.8 s** (build plus generation plus
     validation).
   * All **1 923** corrupted variants are rejected (49 s with both witnesses).
-* **X/campaign tapes** (format 5, the tree builder `tapeVOf`): same tape format. `tapeValid` with `genWit` accepts
+* **X/campaign tapes** (basic `xgrid`, the tree builder `tapeVOf`): same tape format. `tapeValid` with `genWit` accepts
   every tape of the X test problems `P` (2), `P2` (2) and `P6` (17). This was only checked, not wired into a theorem.
 
 **Applying it to a new problem.** For `P : WProb`, `Ts`, a certificate `hex` and rational boxes `bs`:
@@ -392,9 +392,9 @@ theorem holds (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : WHolds P Ts xs :=
 * Atoms containing `ext` have no tape (the builder rejects them), so they cannot occur.
 * `cert_ok` is the expensive part (see "Speed" above). The full 78 MB N6 certificate has not been run in the pure path.
 
-## Pure-Lean format-4 / 4c checker (`checkGridVPureF`, 2026-12-16, merged from wip-purecheck-vx)
+## Pure-Lean `grid` (Core Grid) checker (`checkGridVPureF`, 2026-12-16, merged from wip-purecheck-vx)
 
-An opt-in pure checker for format 4 and 4c (`checkGridV` / `checkGridVT`), built like `checkGridWPureF` and reusing its
+An opt-in pure checker for `grid` (`checkGridV` / `checkGridVT`), built like `checkGridWPureF` and reusing its
 tape machinery unchanged (`WPure.AT`, `evalTo`, `encP` / `q2P` / `monoP`, `TapeFull`, the validator `WV.tapeValid`):
 
 * RealFPGridX/VPure.lean: `buildATs` (untrusted W builder), `genWitsV` (untrusted), `validV` (validator),
@@ -407,29 +407,29 @@ tape machinery unchanged (`WPure.AT`, `evalTo`, `encP` / `q2P` / `monoP`, `TapeF
 * RealFPGridN6Tests/VPure.lean (builds under both backends; data copies in VPureData.lean) and VPureVsC.lean
   (C build only: data equality, C timings, cell-by-cell agreement on tampered certificates).
 
-Smoke timings on the box (x86-64, AVX-512), N=6 pair-table data (15 atoms, 3 variables, format 4c):
+Smoke timings on the box (x86-64, AVX-512), N=6 pair-table data (15 atoms, 3 variables, `grid` with the widest split rule):
 
-| | C grid checker | pure checker, C interval kernels (choice (3)) | pure checker, `IV64_BACKEND=pure` (choice (2)) |
+| | C grid checker | pure checker, C interval kernels (tier `iv`) | pure checker, `IV64_BACKEND=pure` (tier `lean`) |
 | --- | --- | --- | --- |
 | 10 × 200 cells (after warm-up) | 151 ms | 6.7 s (≈ 44×) | 154 s (≈ 1000×) |
 | `native_decide`, 200 cells | 0.44 s | 0.84 s | 15.9 s |
 | `native_decide`, table rows 0–1 / 60–61 | 0.52 s / – | 1.6 s / 2.7 s | 31.4 s / 61.6 s |
 
 Under `IV64_BACKEND=pure` a module whose `native_decide` runs a C grid checker fails (the C grid library then lacks the
-C interval kernels it calls), so the pure-backend smoke test imports none. Phase 3 (format 5, campaigns,
-generators): see "Pure-Lean format-5 checker" below.
+C interval kernels it calls), so the pure-backend smoke test imports none. Phase 3 (`xgrid`, campaigns,
+generators): see "Pure-Lean `xgrid` checker" below.
 
-## Pure-Lean format-5 checker (`checkGridXPureF`, 2026-12-16, merged from wip-purecheck-vx, Phase 3a/3b)
+## Pure-Lean `xgrid` (Extended Grid) checker (`checkGridXPureF`, 2026-12-16, merged from wip-purecheck-vx, Phase 3a/3b)
 
-The format-5 grid check (`checkGridXT`, tab / fine / fam / auto / cut / mono nodes) without the hand-written C grid
-checker. A format-5 problem `P` runs as the W problem `WProb.ofX P` through the proved W fuel walk
+The `xgrid` grid check (`checkGridXT`, tab / fine / fam / auto / cut / mono nodes) without the hand-written C grid
+checker. An `xgrid` problem `P` runs as the W problem `WProb.ofX P` through the proved W fuel walk
 `checkGridWPureF`; nothing new is trusted.
 
-Extended Grid (`xgrid`) is the extended format-5 checker (W), and format 5 is its compatible subset through
+Extended Grid (`xgrid`) is the checker with the extensions (legacy "extended format 5", W), and the basic `xgrid` form (legacy "format 5") is its compatible subset through
 `WProb.ofX` (docs/CertificateFormats.md §1.0). The C route has the same shape: `checkXGridOfXT`
-(`RealFPGridX/XGrid.lean`) checks a format-5 certificate with `checkGridWT` (C `rfg_check_w`) on the data of
+(`RealFPGridX/XGrid.lean`) checks a basic `xgrid` certificate with `checkGridWT` (C `rfg_check_w`) on the data of
 `WProb.ofX P`, and `proveXGridOfX` (`RealFPGridXSound/XGrid.lean`) concludes `XHolds P` through `proveW` and
-`wholds_ofX`. The older format-5 C checker `checkGridXT` (`rfg_check_x`) is kept unchanged for existing
+`wholds_ofX`. The older basic-`xgrid` C checker `checkGridXT` (`rfg_check_x`) is kept unchanged for existing
 certificates and generated modules.
 
 * `RealFPGridX/XPure.lean` (precompiled): `XPData P Ts` (W data of `WProb.ofX P`, the generated tape witnesses and the
@@ -459,12 +459,12 @@ test data exists locally; the fine leaf is the spec's `fineOK` in the W walk (as
 
 Build times of the test modules (`lake build`, incl. ~3 s import; x86-64 AVX-512 box):
 
-| module | choice (3) C intervals | choice (2) `IV64_BACKEND=pure` |
+| module | `iv`: C intervals | `lean`: `IV64_BACKEND=pure` |
 |---|---|---|
 | `RealFPGridN6Tests.XPure` (13 native_decide) | 6.5 s | 17 s |
 | `RealFPGridN6Tests.XPureND` | 3.2 s | 3.7 s |
 
-N=6 data (choice (3)): the pair table's tape validator 1.0 s; 2 rows of the table (`checkTabRowsP`) 9.5 s; 2 fine
+N=6 data (`iv`): the pair table's tape validator 1.0 s; 2 rows of the table (`checkTabRowsP`) 9.5 s; 2 fine
 records 1.1 s; the N=6 `validX Db` 1.7 s; one bulk root (B028 root 0) by `XP.ND.ndRange` **127 s** against **2.6 s**
 for the C `ndRange` (module build times). Later measurements show that this single small root understates the cost of
 the whole campaign: see "Measured cost on N=6 data" below.
@@ -477,7 +477,7 @@ Tables: `Witness.lean` (tapes `A` and the one validator native_decide `A_valid`)
 rows, `Assemble` via `rowsOK_of_checkP` / `refRecsOK_of_checkP` (theorem `cert`, same statement as the C modules).
 ND: `XPData` in `Common` / `CommonFine` over the pure table literals, `XP.ND.ndRange` / `XP.ND.ndLeafRange` checks,
 `XP.ND.nd_sound_*` certs, generic `Link` / `Final` (`ndCampaign`). `--backend-guard` (with `--pure`) adds
-`Guard.lean` (an `#eval` that fails unless `backendId () = 2`), imported by `Witness` / `Common`, so a choice (2)
+`Guard.lean` (an `#eval` that fails unless `backendId () = 2`), imported by `Witness` / `Common`, so a `lean`
 build cannot silently run with C kernels. Without `--pure` the output is byte-identical to before (checked on the
 real N=6 inputs, default and `--generic-imports`). Unit tests: `grid/tests/test_gen_pure.py` (pytest).
 
@@ -493,11 +493,11 @@ summary next to the pure-Lean backend.
 
 | tier | name | what checks the certificate | interval arithmetic that runs | trusted beyond Lean's kernel | how to get it |
 |---|---|---|---|---|---|
-| 1 | `kernel` | Lean kernel (`decide +kernel`) | Lean kernel (specification) | nothing (only `propext`, `Classical.choice`, `Quot.sound`) | plain `interval` certificates (`Cert` / `MCert`); `interval_grid (kernel := true)` for format-4 trees (small trees, no second-order leaves) |
+| 1 | `kernel` | Lean kernel (`decide +kernel`) | Lean kernel (specification) | nothing (only `propext`, `Classical.choice`, `Quot.sound`) | plain `interval` certificates (`Cert` / `MCert`); `interval_grid (kernel := true)` for `grid` trees (small trees, no second-order leaves) |
 | 2 | `lean` | pure-Lean grid checker (`checkGridVPureF`, `checkGridWPureF`, `checkGridXPureF`) under `native_decide` | pure-Lean kernels | the Lean compiler and compiled code (`native_decide`); no C | pure-checker modules, built with `IV64_BACKEND=pure`; `interval_grid (check := lean)`, `campaign_lean.py --check lean` (both verify the backend) |
 | 3 | `iv` | pure-Lean grid checker under `native_decide` | C `Interval64` kernels | `native_decide` and the C interval kernels | default build, pure-checker modules; `interval_grid (check := iv)` (legacy `(check := vpure)`), `campaign_lean.py --check iv` (legacy `--pure`) |
-| 4 | `c` | C grid checkers (`rfg_check`, `rfg_check_tm`, `rfg_check_q2`, `rfg_check_v`, `rfg_check_x`, `rfg_check_w`) under `native_decide` | C `Interval64` kernels | `native_decide`, the C grid checker and the C interval kernels | default; `interval_grid (check := cpu)` or `(check := c)`, `campaign_lean.py --check c` |
-| 5 | `gpu` | CUDA GPU checker (`gpuCheckV`, format 4 / 4c only) | GPU arithmetic, C kernels | additionally the axiom `RealFP.Grid.gpu_check_trusted` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates |
+| 4 | `c` | C grid checkers (`rfg_check`, `rfg_check_tm`, `rfg_check_q2`, `rfg_check_v`, `rfg_check_x`, `rfg_check_w`) under `native_decide` | C `Interval64` kernels | `native_decide`, the C grid checker and the C interval kernels | default; `interval_grid (check := c)` (legacy `(check := cpu)`), `campaign_lean.py --check c` |
+| 5 | `gpu` | CUDA GPU checker (`gpuCheckV`, `grid` only) | GPU arithmetic, C kernels | additionally the axiom `RealFP.Grid.gpu_check_trusted` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates |
 
 **Legacy names.** Earlier notes numbered the tiers as "choices": choice (2) = `lean`, choice (3) =
 `iv`, choice (4) = `c` (choice (1) was the kernel). `vpure` is an internal name: `V`, `W` and
@@ -520,21 +520,21 @@ built, so `lean` needs a checkout built with `IV64_BACKEND=pure`. `cpu`, `gpu`, 
 `--pure`, and `lean` is `--pure` plus a generated `Guard.lean` (imported by `Problem.lean`)
 that fails the build unless `backendId () = 2`. `--pure` stays as an alias of `--check iv`.
 
-## Pure-Lean grid checkers on `main`: overview, choices (2) / (3) / (4), and measured cost (2026-12-16)
+## Pure-Lean grid checkers on `main`: overview, tiers `lean` / `iv` / `c`, and measured cost (2026-12-16)
 
 The sections above record how the pure-Lean grid checkers were developed. This section summarizes what is on
 `main` now (merged from `wip-purecheck` and `wip-purecheck-vx`), how to choose and build a checker, and the
 measured cost; the N=6 application is the example benchmark.
 
-### The three checker choices
+### The three checker tiers
 
-| choice | grid certificate checker | interval arithmetic under `native_decide` | how to build |
+| tier | grid certificate checker | interval arithmetic under `native_decide` | how to build |
 |---|---|---|---|
-| (4) | realfp's C grid checkers (`checkGridWT`, `checkGridXT`, `checkGridVT`; `c/grid_w.c`, `c/grid_x.c`, `c/grid_tape.c`) | C kernels | default `lake build` (Linux with a C compiler) |
-| (3) | pure-Lean checkers (`checkGridWPureF`, `checkGridVPureF`, `checkGridXPureF`) | C kernels | default build, pure-checker modules / `--pure` generated modules |
-| (2) | pure-Lean checkers | pure-Lean kernels, no C | `IV64_BACKEND=pure` in a separate checkout (or after `lake clean`) |
+| `c` | realfp's C grid checkers (`checkGridWT`, `checkGridXT`, `checkGridVT`; `c/grid_w.c`, `c/grid_x.c`, `c/grid_tape.c`) | C kernels | default `lake build` (Linux with a C compiler) |
+| `iv` | pure-Lean checkers (`checkGridWPureF`, `checkGridVPureF`, `checkGridXPureF`) | C kernels | default build, pure-checker modules / `--pure` generated modules |
+| `lean` | pure-Lean checkers | pure-Lean kernels, no C | `IV64_BACKEND=pure` in a separate checkout (or after `lake clean`) |
 
-Choices (3) and (2) remove the hand-written C grid checkers from the trust base; choice (2) also removes the C
+The tiers `iv` and `lean` remove the hand-written C grid checkers from the trust base; `lean` also removes the C
 interval kernels. In both, `native_decide` still trusts the Lean compiler and the compiled code it produces.
 `IV64_BACKEND=pure` by itself only changes the interval kernels ("Grid checkers: not covered by the pure
 backend" above); the pure checkers are separate Lean functions that the modules must call explicitly.
@@ -543,9 +543,9 @@ backend" above); the pure checkers are separate Lean functions that the modules 
 
 | format | pure checker | files (under `RealFPMathlib/`) | main entry points |
 |---|---|---|---|
-| W (extended format 5, wleaf; e.g. the N=6 local certificate `local25w.hex`) | `checkGridWPureF` | `RealFPGridX/WPure.lean`, `RealFPGridX/WPureTape.lean`, `RealFPGridX/WPureProof.lean`, `RealFPGridXSound/WPure.lean`, `RealFPGridXSound/WPureValid.lean` | `checkGridWPureF`, `proveWPure_valid` |
-| 4 / 4c (pair tables, refinements, format-4 campaigns) | `checkGridVPureF` | `RealFPGridX/VPure.lean`, `RealFPGridX/VPureTab.lean`, `RealFPGridXSound/VPure.lean` | `checkGridVPureF`, `proveVPure`, `checkTabRowsP`, `checkRefRecsP`, `campaign_soundRP`, `proveCampaignRP` |
-| 5 (X, the format-5 subset of Extended Grid `xgrid`; the N=6 global campaign) | `checkGridXPureF` (runs `WProb.ofX P` through `checkGridWPureF`) | `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`, `RealFPGridND/CheckPure.lean`, `RealFPGridNDSound/NDPure.lean` | `checkGridXPureF`, `proveXPure`, the ND drivers in `RealFP.Grid.XP.ND` |
+| `xgrid` with its extensions (wleaf; e.g. the N=6 local certificate `local25w.hex`) | `checkGridWPureF` | `RealFPGridX/WPure.lean`, `RealFPGridX/WPureTape.lean`, `RealFPGridX/WPureProof.lean`, `RealFPGridXSound/WPure.lean`, `RealFPGridXSound/WPureValid.lean` | `checkGridWPureF`, `proveWPure_valid` |
+| `grid` (pair tables, refinements, `grid` campaigns) | `checkGridVPureF` | `RealFPGridX/VPure.lean`, `RealFPGridX/VPureTab.lean`, `RealFPGridXSound/VPure.lean` | `checkGridVPureF`, `proveVPure`, `checkTabRowsP`, `checkRefRecsP`, `campaign_soundRP`, `proveCampaignRP` |
+| basic `xgrid` (the subset without the extensions; the N=6 global campaign) | `checkGridXPureF` (runs `WProb.ofX P` through `checkGridWPureF`) | `RealFPGridX/XPure.lean`, `RealFPGridXSound/XPure.lean`, `RealFPGridND/CheckPure.lean`, `RealFPGridNDSound/NDPure.lean` | `checkGridXPureF`, `proveXPure`, the ND drivers in `RealFP.Grid.XP.ND` |
 
 (The prototype `checkGridWPure` in `RealFPGridX/WPure.lean`, with its unproved `checkGridWPure_eq`, now in
 `experimental/wpure-prototype/WPureUnproved.lean`, is superseded;
@@ -556,19 +556,19 @@ shard / ND drivers, use only `[propext, Classical.choice, Quot.sound]` and have 
 (`RealFP.N6.NDFullPure.n6_campaign_box0_pure`) are on `main` too; none is a default target, and no C-checker
 module imports them.
 
-### Tactic and format-4 / 4c campaigns: `(check := vpure)` and `campaign_lean.py --pure`
+### Tactic and `grid` campaigns: `(check := iv)` and `campaign_lean.py --check iv`
 
-`interval_grid` supports the pure-Lean format-4 / 4c checker directly:
+`interval_grid` supports the pure-Lean `grid` checker directly:
 
-* `interval_grid (check := vpure)` (and `(split := widest)` / `(param := …)`) checks the
+* `interval_grid (check := iv)` (legacy `(check := vpure)`; and `(split := widest)` / `(param := …)`) checks the
   certificate with `RealFP.Grid.VPure.proveVPureAuto` (building and validating the atom tapes with
   `validV` and running `checkGridVPureF` in a single `native_decide`, with no C grid checker
   `rfg_check_v` and no `libm` in the trust base).
-* `set_option realfp.grid.check "vpure"` or `REALFP_GRID_CHECK=vpure` overrides every
-  `(check := …)` without editing any `.lean` file, reusing the exact same cached format-4 / 4c
-  certificates as `cpu` / `gpu` / `auto`.
-* For large format-4 / 4c goals split into parallel shards with `realfp-grid campaign`,
-  `python3 grid/campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE --pure` validates the atom tapes once
+* `set_option realfp.grid.check "iv"` or `REALFP_GRID_CHECK=iv` (legacy `vpure`) overrides every
+  `(check := …)` without editing any `.lean` file, reusing the exact same cached `grid`
+  certificates as `c` / `gpu` / `auto`.
+* For large `grid` goals split into parallel shards with `realfp-grid campaign`,
+  `python3 grid/campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE --check iv` (legacy `--pure`) validates the atom tapes once
   in `Problem.lean` and checks each shard group in parallel with `VPure.leafOKRP` /
   `VPure.proveCampaignRP`. Close the original goal with `interval_grid (use := MODULE.holds)`.
 
@@ -585,12 +585,12 @@ The inputs and their sha256 checks are those of [n6-rebuild.md](n6-rebuild.md):
 
 Generate the table and refinement modules before the ND modules (the ND modules use the pure table literals).
 `--backend-guard` is only allowed with `--pure`. It adds a `Guard.lean` that fails the build unless
-`Interval64.Directed.backendId () = 2`, so a choice (2) build cannot silently run with the C kernels. Do not use
-`--backend-guard` for a choice (3) build, which runs with the C kernels. Then build, in `RealFPMathlib/`,
-`lake build RealFPGridN6TabCertPure RealFPGridN6FineCertPure RealFPGridN6NDFullPure` (choice (3)), or the same
-with `IV64_BACKEND=pure` in front (choice (2), modules generated with `--backend-guard`).
+`Interval64.Directed.backendId () = 2`, so a `lean` build cannot silently run with the C kernels. Do not use
+`--backend-guard` for an `iv` build, which runs with the C kernels. Then build, in `RealFPMathlib/`,
+`lake build RealFPGridN6TabCertPure RealFPGridN6FineCertPure RealFPGridN6NDFullPure` (`iv`), or the same
+with `IV64_BACKEND=pure` in front (`lean`, modules generated with `--backend-guard`).
 
-### Building with `IV64_BACKEND=pure` (choice (2))
+### Building with `IV64_BACKEND=pure` (tier `lean`)
 
 * Switching `IV64_BACKEND` changes realfp's core build flags, so Lake rebuilds the core and its dependents.
   Use a **separate checkout** for the pure build (a second clone, or a copy with its `.lake`), so the C build
@@ -609,27 +609,27 @@ with `IV64_BACKEND=pure` in front (choice (2), modules generated with `--backend
 Times are the `native_decide` interpretation times of single generated modules (`/usr/bin/time` and Lean's
 profiler), each module built on its own with `LEAN_NUM_THREADS=2`:
 
-| check | choice (3): pure checker, C kernels | choice (2): pure checker, `IV64_BACKEND=pure` | (2) / (3) |
+| check | `iv`: pure checker, C kernels | `lean`: pure checker, `IV64_BACKEND=pure` | `lean` / `iv` |
 |---|---|---|---|
 | pair table, 4 rows (4,800 cells) | 16.7 s | 342 s | ≈ 20.5× |
 | refinement, 200 records | 7.34 s | 131 s | ≈ 17.8× |
 | bulk ND shard B028, root 0 (78.5 KB) | 133 s | 374 s | ≈ 2.8× |
 | bulk ND shard B028, roots 1–2 (178 KB) | 288 s | not run | |
 
-The earlier choice (3) figure for B028 root 0 was 127 s against 2.6 s for the C checker (about 49×). That
-comparison is misleading for the campaign as a whole: root 0 is small, and the choice (3) time of a bulk root
-is dominated by a per-module fixed cost, while the C checker is far cheaper per byte. From the two choice (3)
+The earlier `iv` figure for B028 root 0 was 127 s against 2.6 s for the C checker (about 49×). That
+comparison is misleading for the campaign as a whole: root 0 is small, and the `iv` time of a bulk root
+is dominated by a per-module fixed cost, while the C checker is far cheaper per byte. From the two `iv`
 measurements the bulk cost is about **1.64 ms per byte + 0.9 s per module**, roughly 1,000–1,700× the C checker
 per byte. The "about 49×" estimate is superseded.
 
 Extrapolation to the full N=6 global campaign (all table, refinement and campaign checks; an extrapolation from
 these samples, not a run):
 
-| choice | full N=6 global campaign |
+| tier | full N=6 global campaign |
 |---|---|
-| (4) C checkers, C kernels | ≈ 1.7 CPU-hours |
-| (3) pure checkers, C kernels | ≈ 1,315 CPU-hours (≈ 21 h on 64 cores / 128 GB) |
-| (2) pure checkers, pure-Lean kernels | ≈ 3,860 CPU-hours (≈ 60 h on 64 cores / 128 GB) |
+| `c`: C checkers, C kernels | ≈ 1.7 CPU-hours |
+| `iv`: pure checkers, C kernels | ≈ 1,315 CPU-hours (≈ 21 h on 64 cores / 128 GB) |
+| `lean`: pure checkers, pure-Lean kernels | ≈ 3,860 CPU-hours (≈ 60 h on 64 cores / 128 GB) |
 
 The full pure global builds have not been run. The full pure checks of the N=6 local certificate
-(sphere-packing `lean-n6/N6Pure/`, choices (3) and (2)) were in progress on spark2 on 2026-12-16.
+(sphere-packing `lean-n6/N6Pure/`, tiers `iv` and `lean`) were in progress on spark2 on 2026-12-16.

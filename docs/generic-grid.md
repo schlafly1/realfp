@@ -1,8 +1,8 @@
-# The generic format-5 grid: what another project can use
+# The generic Extended Grid (`xgrid`): what another project can use
 
-realfp's format-5 grid checkers are generic: a format-5 problem and tree, the tab, fine and fam leaves, a
+realfp's `xgrid` (Extended Grid) checkers are generic: an `xgrid` problem and tree, the tab, fine and fam leaves, a
 refinement (fine leaf) format, sharded campaign stages, composing stages, and a `native_decide` embedding that
-turns campaign data into Lean theorems. They apply to any box-search certificate written in format 5, not to
+turns campaign data into Lean theorems. They apply to any box-search certificate written in `xgrid`, not to
 one problem. The bit layouts are in [CertificateFormats.md §2.9](CertificateFormats.md#29-format-5-box-search-certificates-with-tables-families-cuts-and-campaigns).
 
 They were first developed for the N=6 triangle-packing campaign (an application kept in
@@ -19,7 +19,7 @@ format or leaf code changed in that renaming.
 | `RealFPGridN6ND.Check` | `RealFPGridND.Check` | `RealFPGridND` (yes, Mathlib-free) |
 | `RealFPGridN6NDSound.ND` | `RealFPGridNDSound.ND` | `RealFPGridNDSound` (Mathlib) |
 
-(They are separate top-level names, not `RealFPGrid.*`: the precompiled native part must be its own library, as `RealFPGridNative` / `RealFPGrid` already are, and adding modules to those libraries would change what `lake build RealFPGrid` and the default audits cover. The format-5 libraries stay opt-in, like the N=6 ones.)
+(They are separate top-level names, not `RealFPGrid.*`: the precompiled native part must be its own library, as `RealFPGridNative` / `RealFPGrid` already are, and adding modules to those libraries would change what `lake build RealFPGrid` and the default audits cover. The `xgrid` libraries stay opt-in, like the N=6 ones.)
 The old module names still exist as one-line re-export shims
 (`import RealFPGridN6.X` imports `RealFPGridX.X`; no code was deleted).
 
@@ -32,7 +32,7 @@ Still N=6 (not moved): `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealF
 
 ## What the generic pieces do
 
-* **Problem** (`RealFPGridX/X.lean`): `XProb` = plain atoms (`GAtom`, as in format 4), pair-table atoms (`TabAtom`) and family atoms
+* **Problem** (`RealFPGridX/X.lean`): `XProb` = plain atoms (`GAtom`, as in `grid`), pair-table atoms (`TabAtom`) and family atoms
   (`FamAtoms`) over `d` search variables; `XTab` = a pair table (header, `L` literal, the witness atoms `qs` it is certified for, optional refinement
   `XRef`). A problem with plain atoms only has `tabs = []`, `fams = []` and `Ts = []`: no table is needed.
 * **Checker**: `checkX` (specification), `checkGridX`, and `checkGridXT` (C: `rfg_check_x`, `c/grid_x.c`; equal to the spec by `rfl`), the
@@ -87,11 +87,11 @@ variant for N=6 (it differs from the default output only in those import lines a
   `RealFPGridN6NDPilotAudit` 36, `RealFPGridN6NDFullAudit` 1365; `n6_campaign_box0`: 3 standard + 772 native_decide axioms (as before).
 * All 714 declaration names of the old modules still resolve (616 unchanged, 98 through aliases).
 
-For format-4 / 4c goals proved via `interval_grid`, the pure-Lean checker is also available
-directly as `interval_grid (check := iv)` (legacy spelling `(check := vpure)`) /
+For `grid` (Core Grid) goals proved via `interval_grid`, the pure-Lean checker is also available
+directly as `interval_grid (check := iv)` /
 `REALFP_GRID_CHECK=iv`; `(check := lean)` additionally requires the pure-Lean interval backend
-([PURE_LEAN.md](PURE_LEAN.md)), and large format-4 / 4c goals can be sharded into parallel Lean
-modules via `realfp-grid campaign` + `grid/campaign_lean.py [--pure | --check c|iv|lean]` and closed with
+([PURE_LEAN.md](PURE_LEAN.md)), and large `grid` goals can be sharded into parallel Lean
+modules via `realfp-grid campaign` + `grid/campaign_lean.py [--check c|iv|lean]` and closed with
 `interval_grid (use := MODULE.holds)` ([Campaign.md](Campaign.md)).
 
 See also [n6-rebuild.md](n6-rebuild.md): where the rebuild instructions of the N=6 example are now (regenerating and

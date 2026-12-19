@@ -87,7 +87,20 @@ cmp -s <(grep -v '^#' "$W/param.cpu.cert") <(grep -v '^#' "$W/noparam.cert") && 
 expect 3 "param certificate against the problem without split" "$T" verify "$W/param.cpu.cert" --problem "$W/noparam.problem"
 sed 's/^split 2/split 4/' data/param_thin.problem > "$W/badsplit.problem"
 expect 2 "split > d rejected" "$T" prove "$W/badsplit.problem" -o "$W/bad.cert"
-expect 2 "campaign init rejects parameters" "$T" campaign init "$W/pcamp" data/param_thin.problem --caps 1000
+# campaigns support problems with parameters (a split line): init, run, check --replay
+expect 0 "campaign init accepts parameters" "$T" campaign init "$W/pcamp" data/param_thin.problem --caps 1000
+expect 0 "campaign run with parameters" "$T" campaign run "$W/pcamp"
+expect 0 "campaign check --replay with parameters" "$T" campaign check "$W/pcamp" --replay
+grep -q "CHAIN OK" "$W/out" && ok "parameter campaign CHAIN OK" || bad "parameter campaign CHAIN OK"
+grep -q '^maxdepth 60$' "$W/pcamp/campaign.cfg" && ok "default maxdepth is 30 * split (ds = 2)" || bad "default maxdepth is 30 * split (ds = 2)"
+# the parameter is part of the problem: the campaign without the split line has different chunks
+expect 0 "campaign init without the split line" "$T" campaign init "$W/ncamp" "$W/noparam.problem" --caps 1000
+expect 0 "campaign run without the split line" "$T" campaign run "$W/ncamp"
+[ "$(cat "$W/pcamp"/pass*/*.chunk | grep -v '^#' | sha256sum)" != "$(cat "$W/ncamp"/pass*/*.chunk | grep -v '^#' | sha256sum)" ] && ok "parameter changes the campaign chunks" || bad "parameter changes the campaign chunks"
+cp "$W/ncamp/problem.problem" "$W/pcamp/problem.problem"
+expect 3 "parameter campaign with the problem without split rejected" "$T" campaign check "$W/pcamp" --replay
+# invalid split lines are still rejected by campaign init
+expect 2 "campaign init rejects split > d" "$T" campaign init "$W/badcamp" "$W/badsplit.problem" --caps 1000
 echo "persist_test: $pass passed, $failn failed ($W)"
 [ "$failn" = 0 ] && rm -rf "$W"
 [ "$failn" = 0 ]

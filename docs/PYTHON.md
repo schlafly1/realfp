@@ -1,5 +1,14 @@
 # Python package (`realfp` on Python)
 
+> **Two Python interfaces.** realfp has **two** Python interfaces:
+>
+> 1. **Standalone interval arithmetic, no Lean needed:** `realfp.Interval64` and the
+>    `realfp.batch_*` functions compute binary64 intervals with outward directed rounding
+>    directly in Python (optional C extension, ctypes and pure-Python fallbacks). It is documented in
+>    [PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md) (on `main`, not yet released).
+> 2. **Lean proof helper:** the package documented on this page lets Python (numpy, cvxpy, …) search for a
+>    certificate and has **Lean check it**; a result counts as proved only when Lean accepts it.
+
 A pure-Python package (numpy only; scipy, cvxpy, mpmath, sympy optional) that lets you do the
 *search* in Python and have **Lean check it**. It lives in [`python/`](../python/).
 **The released version is 0.2.0, and it is on PyPI:** `pip install realfp==0.2.0`. The `main`

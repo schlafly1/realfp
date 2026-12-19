@@ -1,9 +1,9 @@
 # Sharded campaign stages
 
-Generic: any format-5 problem `P`, tables `Ts`. (For sharding a single format-4 / 4c
-`interval_grid` goal across parallel Lean modules—with either the C checker or `--pure`
-`vpure`—see [Campaign.md](Campaign.md), `grid/campaign_lean.py --pure`, and
-`interval_grid (use := MODULE.holds)`.) Builds on `chainOpen` / `campaignOpenD` / `Stage`
+Generic: any `xgrid` (Extended Grid) problem `P`, tables `Ts`. (For sharding a single `grid`
+(Core Grid) `interval_grid` goal across parallel Lean modules—with the `c` checker or the
+pure-Lean checker (`--check iv` or `--check lean`)—see [Campaign.md](Campaign.md),
+`grid/campaign_lean.py --check c|iv|lean`, and `interval_grid (use := MODULE.holds)`.) Builds on `chainOpen` / `campaignOpenD` / `Stage`
 ([stages.md](stages.md)). No existing certificate format changes; the manifest formats below
 are new (they are what a bulk producer writes).
 

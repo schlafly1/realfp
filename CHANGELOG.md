@@ -443,7 +443,7 @@ between minor versions.
     thread's next split; same certificate (`RFG_NO_SHARE=1` disables it).
 
 - **Opt-in GPU certificate check `interval_grid … (check := gpu)`**
-  ([docs/GPU.md](docs/GPU.md#opt-in-gpu-certificate-check-check--gpu-format-4)). The format-4
+  ([docs/GPU.md](docs/GPU.md#opt-in-gpu-certificate-check-check--gpu-grid)). The format-4
   checker sends natural and centred leaves of disjuncts built from `+ − × ÷ neg pow sqrt abs inv
   atan acos` to a CUDA kernel (NVRTC, no fast math / FTZ / contraction; directed-rounding
   intrinsics; CORE-MATH `cr_atan`/`cr_acos` ported op by op). The proof `RealFP.Grid.proveVGpu`
@@ -457,7 +457,7 @@ between minor versions.
   748 s → 359 s on 8 cores); same results.
 
 - **`interval_grid`: disjunctions and monotonicity (format-4 grid certificates)**
-  ([docs/GPU.md](docs/GPU.md#disjunctions-and-monotonicity-format-4)). Goals
+  ([docs/GPU.md](docs/GPU.md#disjunctions-and-monotonicity-grid)). Goals
   `∀ x ∈ box, P₁ x ∨ … ∨ Pₖ x` are proved directly; each leaf records the disjunct it proves
   (one tape evaluated per leaf), with natural, centred or second-order leaves per disjunct
   (`(orders := "…")`), and monotonicity nodes that reduce a box to its worst face (recursively;
@@ -871,7 +871,7 @@ change since 0.1.1 in detail; the summary:
   - Benchmark `scripts/LinBench.lean`. A random 800 × 800 system is verified in 3.4 s. Naive
     interval Gaussian elimination fails beyond n ≈ 50.
 
-- **Split format-3 certificates** ([docs/TAYLOR.md](docs/TAYLOR.md#split-format-3-certificates-experimental)):
+- **Split format-3 certificates** ([docs/TAYLOR.md](docs/TAYLOR.md#split-second-order-grid-certificates-experimental)):
   `grid/gen_lean.py` / `showcase.sh` accept version-3 problems (`Top.toCertQ`, `Job.checkQ`,
   `Top.soundQ`, `TopQ`, `proveTopQ_le/ge`, `proveTopQ2_le/ge`). Showcases `LSE6Q2`
   (4.1·10⁵ leaves, 40 s total) and `M6Q2` (M6 ≥ −1/32, 8.0·10⁷ leaves, 114 s on the Spark);

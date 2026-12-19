@@ -343,7 +343,7 @@ those of format 4; a 4c certificate carries no extra bits.
   … sr`, proof `proveVGpuR as bs d sr hex`, axiom `gpu_check_trusted` (which takes `sr`;
   `docs/GPU.md`). The GPU checker walks the certificate on the host with the same `split_var`
   as the CPU checker (the GPU evaluates leaves only), so the rule needs no kernel change.
-* **Campaigns** accept 4c problems (`docs/Campaign.md`, "Format 4c campaigns"): chunk paths
+* **Campaigns** accept 4c problems (`docs/Campaign.md`, "Widest-split-rule (`grid`) campaigns"): chunk paths
   and job sub-certificates use the widest rule; Lean `leafOKR … 1`, `proveCampaignR`.
 * **Why.** On a set of Flyspeck records (`docs/SplitExperiment.md`, branch `wip-splitexp`) the
   widest rule needed 2.5× fewer tree nodes than rotation (geometric mean), up to 5× on

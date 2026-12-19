@@ -136,7 +136,7 @@ Lean 4.36). The proof then additionally trusts:
   `@[iv64_by]`): the scalar `+ − × ÷ √` use error-free transformations and are
   **tested**, not proved, against the specification; vector and matrix kernels
   run the Lean specification itself ([PURE_LEAN.md](PURE_LEAN.md)).
-- **The grid checkers, when a proof uses `checkGridWT` / `checkGridXT`** (`interval_grid`, format-5 certificates):
+- **The grid checkers, when a proof uses `checkGridWT` / `checkGridXT`** (`interval_grid`, `xgrid` certificates):
   `c/grid_w.c`, `c/grid_x.c`, `c/grid_tape.c`, which must return what the Lean specifications
   `checkGridW` / `checkGridX` return (not proved; see "Grid checkers" below).
 - That the shared library Lake loads is the one built from these sources.
@@ -147,7 +147,7 @@ example the four-body showcase); every tactic default is kernel-checked. For
 `interval_grid`, native mode is the only mode (see the table above). The core
 library's own theorems (the soundness proofs) are all kernel-checked.
 
-## Grid checkers (`RealFP.Grid`, format 5 and its extensions)
+## Grid checkers (`RealFP.Grid`, Extended Grid `xgrid`)
 
 The grid checkers are the largest piece of hand-written C that a proof can trust. `checkGridWT` and
 `checkGridXT` are `@[implemented_by]` the `@[extern "rfg_check_w"]` / `@[extern "rfg_check_x"]` checkers
@@ -161,7 +161,7 @@ tested by comparing C and specification on smaller problems, `RealFPGridN6Tests`
 * The pure backend (`IV64_BACKEND=pure`) skips this C checker rather than replacing it: grid checks are
   unavailable there.
 * Running the specification instead is not practical. Measured in the C-kernel build: on a 300-digit prefix
-  of the extended format-5 (wleaf) certificate of the N=6 application, used as an example, C took 155 ms and the specification had not finished after 9 minutes; one
+  of the `xgrid` (extended, wleaf) certificate of the N=6 application, used as an example, C took 155 ms and the specification had not finished after 9 minutes; one
   campaign leaf took about 0.6 s in C and about 129 s in the specification. The full wleaf certificate takes
   about 29 min in C. The specification recomputes derivative, Hessian and side-condition tapes at every leaf.
   Numbers and details: [PURE_LEAN.md](PURE_LEAN.md), "Grid checkers: not covered by the pure backend".

@@ -37,7 +37,7 @@ grid/showcase.sh NAME MODULE K [K1] [ENGINE]   # big certificates → Lean theor
   On the GPU, the tape is compiled with NVRTC into straight-line code. `RFG_NOJIT=1` uses
   the interpreter instead. The PTX is cached in `$RFG_JIT_CACHE` (default
   `$XDG_CACHE_HOME/realfp-grid` or `~/.cache/realfp-grid`; `off` disables it), keyed by the
-  source, the GPU architecture and the NVRTC version. Format-4 problems compile their
+  source, the GPU architecture and the NVRTC version. `grid` (Core Grid) problems compile their
   disjuncts' tapes in parallel.
 * **Batch mode:** `realfp-grid batch LIST` runs `prove` on every line of LIST
   (`PROBLEM CERT [options]`; options after LIST apply to all lines) in one process: the

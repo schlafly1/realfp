@@ -11,6 +11,6 @@ commit `5caf049`, for example:
     git show 5caf049:docs/n6-rebuild.md
     git show 5caf049:docs/N6-draft.md
 
-The generic format-5 machinery that the N=6 campaign used is documented in
+The generic `xgrid` (Extended Grid) machinery that the N=6 campaign used is documented in
 [generic-grid.md](generic-grid.md), [CertificateFormats.md §2.9](CertificateFormats.md#29-format-5-box-search-certificates-with-tables-families-cuts-and-campaigns),
 [grid-shards.md](grid-shards.md), [grid-refinement.md](grid-refinement.md) and [stages.md](stages.md).

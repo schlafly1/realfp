@@ -153,7 +153,7 @@ gradient or a Taylor bound with the right sign), and the rest of the domain by `
 ### Named constants (`(param := x)`)
 
 A real known only through an enclosure, such as Flyspeck's `hminus` (a root, ≈ 1.2317544220903,
-known to 13 digits), should not be a search variable: format 4 splits the variables in rotation,
+known to 13 digits), should not be a search variable: the `grid` (Core Grid) search splits the variables in rotation,
 so a 7th variable of width 10⁻¹³ still costs one level in seven (each one doubles the tree). Mark it
 a **parameter**: its interval is used whole in every evaluation (natural and centred enclosures)
 and never split. (The natural enclosure uses the whole interval; a centred or second-order leaf
@@ -176,7 +176,7 @@ example … : … := by
   interval_grid (param := hminus)   -- generalizes `hminus`, its bounds become the parameter's
 ```
 
-`(param := x)` can be repeated, works in and out of fast mode, and always uses format 4. The
+`(param := x)` can be repeated, works in and out of fast mode, and always uses `grid`. The
 proof is the ordinary `RealFP.Grid.proveV` (no new axiom): the certificate's `d` is the number
 of search variables, the parameters come last in the box list, and the checker never splits
 beyond `d`. The problem file for `realfp-grid` gets a line `split d`. Campaigns (`docs/Campaign.md`)
@@ -197,7 +197,7 @@ One switch selects the fastest settings for everything:
 
 In fast mode every `interval_grid`:
 
-1. **uses format 4** (disjunctions, first-order "centred" leaves, monotonicity nodes), also for
+1. **uses `grid`** (disjunctions, first-order "centred" leaves, monotonicity nodes), also for
    single inequalities;
 2. **searches with `realfp-grid prove --engine fast`**: with a usable GPU, a short CPU depth-first
    probe (2·10⁶ boxes, ≈0.5 s on 20 cores; it keeps small certificates for easy goals), then the
@@ -213,7 +213,7 @@ In fast mode every `interval_grid`:
    use the axiom `RealFP.Grid.gpu_check_trusted` (§5).
 
 Tactic options still apply and override fast mode's choices: `(orders := "2 0")`, `(mono := false)`,
-`(check := cpu)`, `(cert := "file")` (its own certificate file instead of the cache), `(tool := cpu)`
+`(check := c)`, `(cert := "file")` (its own certificate file instead of the cache), `(tool := cpu)`
 (the plain CPU search) and the rest of [GPU.md](GPU.md#workflow).
 
 Turn on `set_option trace.interval true` to see, per goal, the engine, the boxes, the certificate
@@ -301,28 +301,28 @@ the proof files are not edited.
   scripts/grid_recheck_cpu.sh MyFlyspeck/Big.lean MyFlyspeck/Other.lean
   ```
 
-  It elaborates each file with `REALFP_GRID_CHECK=cpu`. This overrides every `(check := …)`, also
+  It elaborates each file with `REALFP_GRID_CHECK=c` (legacy spelling `cpu`). This overrides every `(check := …)`, also
   an explicit `(check := gpu)`, with the CPU check. The script prints each file's trust report and
   time; the GPU axiom no longer appears. Equivalent by hand:
-  `REALFP_GRID_CHECK=cpu lake lean MyFlyspeck/Big.lean`.
+  `REALFP_GRID_CHECK=c lake lean MyFlyspeck/Big.lean`.
 * **Make the built `.olean` files CPU-checked:** add
-  `leanOptions := #[⟨`weak.realfp.grid.check, .ofString "cpu"⟩]` to the `lean_lib` (or
+  `leanOptions := #[⟨`weak.realfp.grid.check, .ofString "c"⟩]` to the `lean_lib` (or
   `package`), then run `lake build`. The changed option makes Lake rebuild the affected modules, and
   `scripts/grid_trust_report.sh` then lists no GPU theorems. Remove the line to return to fast
-  mode. In one file you can also write `set_option realfp.grid.check "cpu"`.
-* **Only some theorems:** put `(check := cpu)` on those goals, or recheck only their files. The
+  mode. In one file you can also write `set_option realfp.grid.check "c"`.
+* **Only some theorems:** put `(check := c)` on those goals, or recheck only their files. The
   CPU check of a very big certificate takes minutes (8293089898: about 2 min on 20 Arm cores, 6 min
   on 8 x86 cores), so recheck when the result matters, not in every edit-compile cycle.
 
 The reverse also works: `REALFP_GRID_CHECK=gpu` forces the GPU check everywhere, and
-`REALFP_GRID_CHECK=auto` applies fast mode's size rule to every format-4 goal.
+`REALFP_GRID_CHECK=auto` applies fast mode's size rule to every `grid` goal.
 
 ## 7. When the GPU pays: benchmarks
 
 Measured on a DGX Spark (gx10: NVIDIA GB10, 20 Arm cores, CUDA 13.0, Lean 4.36.0 aarch64) and on an
 8-core x86-64 box without a GPU.
 
-**Search** (format 4; boxes evaluated; the CPU is the depth-first search with monotonicity nodes and
+**Search** (`grid`; boxes evaluated; the CPU is the depth-first search with monotonicity nodes and
 work sharing):
 
 | Problem | CPU (20 cores) | GPU breadth-first, no monotonicity | fast mode picks |
@@ -432,7 +432,7 @@ which then only checks (about 6 min on 8 x86 cores, CPU check, no GPU axiom). Th
 | `RFG_FAST_PROBE` | 2000000 | boxes of the CPU probe before the GPU search; `0`: GPU straight away |
 | `RFG_FAST_NO_GPU=1` | – | `--engine fast` without the GPU search |
 | `REALFP_NO_GPU=1` / `realfp.grid.noGpu` | – | no GPU anywhere: search on CPU threads (fast: `--engine fast` with `RFG_FAST_NO_GPU=1`), CPU check under `(check := auto)` |
-| `RFG_GPU_MEM_CAP` | – | MiB of device memory the format-4 leaf batches may use (testing a small GPU on a big one) |
+| `RFG_GPU_MEM_CAP` | – | MiB of device memory the `grid` leaf batches may use (testing a small GPU on a big one) |
 | `(param := x)` | – | `x` is a parameter: evaluated as its whole interval, never split (§2) |
 | `RFG_JIT_CACHE` | `~/.cache/realfp-grid` | compiled-kernel cache (`off` disables) |
 | `(maxBoxes := n)`, `(depth := n)` | 10⁹, 30 per variable | search limits |
@@ -477,7 +477,7 @@ recomputes every GPU check batch on the CPU and compares bit for bit (slow; for 
   3–5·10⁶ boxes/s on 20 cores; for 10¹⁰ boxes and more use a campaign (`docs/Campaign.md`).
 * **NVRTC takes minutes or is killed**: very long tapes (second order on big expressions). Use order
   1, or `(tool := cpu)` for that goal.
-* **`lake build` does not pick up `REALFP_GRID_CHECK=cpu`**: Lake does not rebuild for environment
+* **`lake build` does not pick up `REALFP_GRID_CHECK=c`**: Lake does not rebuild for environment
   variables. Use `scripts/grid_recheck_cpu.sh`, or the `leanOptions` line of §6.
 * **"… was made for another problem; searching again"**: the statement or its bounds changed; the
   stale certificate is ignored and replaced.
@@ -605,7 +605,7 @@ realfp-grid info                          # GPU name, SMs, compute capability (n
 ```
 
 **What realfp does when the GPU runs out of memory.** `realfp-grid` allocates its GPU buffers
-with `cudaMalloc`. After the fixes for the Flyspeck report (merged into main), the format-4 leaf
+with `cudaMalloc`. After the fixes for the Flyspeck report (merged into main), the `grid` leaf
 batches use one buffer shared by all disjuncts. It is sized to about a quarter of the free device memory
 (`cudaMemGetInfo`) and is never grown: a larger batch is processed in chunks. A CUDA error in
 this path is no longer fatal. The GPU search reports a GPU failure (exit 3), and `--engine fast`

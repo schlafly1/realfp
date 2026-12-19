@@ -1,6 +1,6 @@
 # Composing certificate stages
 
-No certificate format changes: stages reuse the format-5 problem text, root list `draft 2`, chunks and job
+No certificate format changes: stages reuse the `xgrid` (Extended Grid) problem text, root list `draft 2`, chunks and job
 records as they are ([CertificateFormats.md §2.9](CertificateFormats.md#29-format-5-box-search-certificates-with-tables-families-cuts-and-campaigns)).
 Only new Lean definitions and theorems.
 
@@ -52,9 +52,9 @@ Box stages over any split system (`SplitSys`):
   of stage k is literally a root of stage k + 1**. Stage k + 1 may have extra roots (its root set
   contains stage k's open set); it does not need the same order. `rest_nil`: an empty open list.
 
-## Format 5 (`RealFPGridXSound/Stages.lean`; generic, not N=6-specific)
+## Extended Grid `xgrid` (`RealFPGridXSound/Stages.lean`; generic, not N=6-specific)
 
-* `campaignOpenD passes roots`: a format-5 campaign over depth-annotated roots (root list `draft 2`)
+* `campaignOpenD passes roots`: an `xgrid` campaign over depth-annotated roots (root list `draft 2`)
   whose last pass may keep `open` records.
 * `campaignOpen_soundXD`: on every root, `XHolds P Ts` or the point is in an open box.
 * `xStage D hT passes roots ls opens hc hl : Stage (List ℝ)` with `dom = InSome kiSys (roots.map

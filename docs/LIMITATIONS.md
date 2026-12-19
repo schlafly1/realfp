@@ -13,6 +13,21 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   checks (`lamMinGt`, `pdCheck`) are the exceptions: they are kernel-checked. Table:
   [SOUNDNESS.md](SOUNDNESS.md#which-features-the-kernel-checks).
 
+## Grid trust tiers and kernel-mode grid limits
+- Grid certificates can be checked at five trust tiers, `kernel`, `lean`, `iv`, `c` and `gpu`, which differ in
+  what is trusted beyond Lean's kernel (nothing; the Lean compiler with pure-Lean kernels; the Lean compiler
+  with the C interval kernels; those plus the C grid checker; those plus the GPU stack and the axiom
+  `RealFP.Grid.gpu_check_trusted`). `#print axioms` cannot tell `lean`, `iv` and `c` apart. See
+  [TRUST_MODELS.md](TRUST_MODELS.md).
+- The `kernel` tier for grids, `interval_grid (kernel := true)`, uses `RealFP.Grid.checkVK`
+  (`RealFPGrid/Kernel.lean`). It covers Core Grid (`grid`) only: second-order leaves are rejected, and it is
+  meant for small trees, because the decoded tree is put into the proof term and the kernel evaluates every
+  interval operation (a few hundred centred leaves already take minutes and several GB; about 1,000 nodes ran
+  out of memory at 15 GB, see [N6Prep.md](N6Prep.md)). It does not cover Extended Grid (`xgrid`) or campaign
+  chunk files, whose leaves are checked with `native_decide` (`c`, `iv` or `lean`).
+- The `gpu` tier checks `grid` certificates only (at most 16 variables and 64 atoms per GPU check); `xgrid`
+  certificates are checked in `c`, `iv` or `lean`.
+
 ## Extension registry (`Registry.lean`)
 - Registered functions must be unary (`f a`), and their derivatives must be built from built-in functions.
 - There is no C fast path for registered functions; they are evaluated through the Lean spec.

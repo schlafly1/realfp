@@ -2,7 +2,7 @@
 
 realfp's many-box proofs (`interval_grid`, the `realfp-grid` tool, [docs/GPU.md](GPU.md)) can
 run for hours or days. This page describes the parts of the tool that make long runs safe to
-kill, resume, move between machines, and audit. It is general-purpose: any format-4 goal can be
+kill, resume, move between machines, and audit. It is general-purpose: any `grid` (Core Grid) goal can be
 run as a campaign. (Acknowledgement: several ideas were first tried in the certified four-squares
 search in `schlafly1/sphere-packing`.)
 
@@ -45,7 +45,7 @@ keeps one box per level):
 1. **Integrity**: the trailer and the sidecar. Unsealed (old) files are reported as such, and
    rejected with `--sealed`.
 2. With `--problem`: the `# problem fnv` header must match the problem file (or the tactic's
-   cache key for format-4 goals), and the tree is decoded exactly as the Lean checker decodes it
+   cache key for `grid` goals), and the tree is decoded exactly as the Lean checker decodes it
    (split variable, binary64 midpoints, leaf kinds, atom indices, monotonicity faces). It reports
    the number of splits, leaves (natural, centred, second order), monotonicity nodes, jobs, open
    leaves and the maximum depth. A tree that runs past the end of its hex digits is rejected:
@@ -56,8 +56,8 @@ keeps one box per level):
    the replay can only be stricter than the checker).
 
 Exit codes: 0 valid and complete, 1 valid with open leaves (campaign chunks), 3 rejected, 2
-usage or I/O errors. It handles single certificates (formats 1–4), split certificates
-(formats 1–3) and campaign chunk files (format 4).
+usage or I/O errors. It handles single `grid` certificates (all `grid` leaf kinds), split
+certificates (the single-inequality `grid` leaf kinds) and `grid` campaign chunk files.
 
 ## Batch runs: resume and journal
 
@@ -80,7 +80,7 @@ certificates, batch resume and journal, manifests).
 
 ## Campaigns: multi-pass searches
 
-A **campaign** proves one format-4 goal (a disjunction of inequalities, `interval_grid` with
+A **campaign** proves one `grid` goal (a disjunction of inequalities, `interval_grid` with
 `(mono := true)`, a disjunction, or fast mode) in passes over many small files, so that a search
 too big for one process can be stopped, resumed, sharded over machines and audited chunk by
 chunk: pass-0 chunks, then the boxes left open split again with a bigger budget.
@@ -100,9 +100,9 @@ realfp-grid campaign manifest DIR
   cyclically from `depth mod d`; split point `midF lo hi = lo·0.5 + hi·0.5` in binary64). Its depth
   is the length of the path. Pass 0 is all `2^K` paths of length `K` (`--depth0`), in binary
   counting order.
-* A chunk's file is a format-4 search from its root box with at most `caps[p]` boxes (`--caps`,
+* A chunk's file is a `grid` search from its root box with at most `caps[p]` boxes (`--caps`,
   per pass; the last value repeats). When the budget is used up, the boxes left are **open**
-  leaves: an explicit tag in the chunk file, never a format-4 leaf, so the single-pass checker
+  leaves: an explicit tag in the chunk file, never a `grid` leaf, so the single-pass checker
   and `grid_hex%` reject a chunk file. The search splits the chunk into `2^par` subtrees with
   `caps[p] / 2^par` boxes each and no work sharing, so a chunk's file depends only on its root
   and the parameters (not on thread timing): a re-run gives the same tree.
@@ -145,10 +145,10 @@ and runs only the missing or invalid ones. A `kill -9` at any point (also betwee
 and its sidecar) loses at most the chunks in progress. The totals that `status` and `check`
 print are recomputed from the files by decoding, never read from the journal.
 
-The format-4 trees inside a chunk are specified in [CertificateFormats.md](CertificateFormats.md#2-grid-formats-1–4),
+The `grid` trees inside a chunk are specified in [CertificateFormats.md](CertificateFormats.md#2-grid-formats-1–4),
 the whole campaign layout in [its §3](CertificateFormats.md#3-campaign-files).
 
-**Chunk file** (format 4 container, sealed):
+**Chunk file** (`grid` container, sealed):
 
 ```
 # realfp-grid chunk v4
@@ -172,7 +172,7 @@ leaves).
 interval_grid (export := "goal.problem")    -- writes goal.problem and goal.problem.lean.txt
 realfp-grid campaign init C goal.problem ...  &&  realfp-grid campaign run C
 realfp-grid campaign check C --replay  &&  realfp-grid campaign manifest C
-python3 grid/campaign_lean.py C OUTDIR MODULE [--group-jobs N] [--pure]
+python3 grid/campaign_lean.py C OUTDIR MODULE [--group-jobs N] [--check c|iv|lean]
 lake build MODULE.Main
 ```
 
@@ -182,7 +182,7 @@ pure-Lean checker plus a generated `Guard.lean`, imported by `Problem.lean`, tha
 unless the interval backend is pure Lean (`IV64_BACKEND=pure`). `--pure` stays as an alias of
 `--check iv`.
 
-Pass `--pure` to check each shard group with the pure-Lean format-4 / 4c checker
+Pass `--check iv` (legacy alias `--pure`) to check each shard group with the pure-Lean `grid` checker
 (`RealFP.Grid.VPure.leafOKRP` / `proveCampaignRP`, no C grid checker `rfg_check_v` in the trust
 base; `Problem.lean` builds and validates the atom tapes once via `validV`). Campaigns also
 support problems with parameters (`(param := …)`, a `split <ds>` line in the problem file).
@@ -208,7 +208,7 @@ The Lean side (`RealFPGridNative/Campaign.lean`, `RealFPGrid/Pass.lean`,
   `PassCertified.excluded` for any dimension `n` and leaf type.
 * `kiSys`: realfp's boxes of bit patterns as a split system (a split point that is not NaN and
   below `2^64` covers the box: `RealFP.split_mem`); `campaign_sound` / `proveCampaign`: a well
-  formed chain plus `leafOK` (format-4 `checkGridV` on each closed leaf's box, soundness
+  formed chain plus `leafOK` (`grid` `checkGridV` on each closed leaf's box, soundness
   `checkV_sound`) proves `AnyHolds as xs` on the whole box.
 * Nothing about the tool is trusted: the split variables and points in the trees need not be the
   checker's `splitVar` / `midF` (any non-NaN split covers), the boxes are recomputed by the kernel
@@ -217,7 +217,7 @@ The Lean side (`RealFPGridNative/Campaign.lean`, `RealFPGrid/Pass.lean`,
 `RealFPGridExamples/CampaignDemo.lean` is a small example end to end (3 passes, 16 chunks, 14
 sub-certificates in 4 group files, `RealFPGridExamples/Campaign/`).
 
-**Format 4c campaigns** (`docs/CertificateFormats.md` §2.6a). A problem
+**Widest-split-rule (`grid`) campaigns** (`docs/CertificateFormats.md` §2.6a). A problem
 with the line `splitrule widest` (`interval_grid (split := widest) (export := …)`) gives a
 campaign whose chunk paths, chunk trees and job sub-certificates all use the widest split rule
 (`rfg_split_var`; `path_box`, the search and `verify` agree). `campaign_lean.py` then reads the
@@ -252,7 +252,7 @@ the theorem `checkV_sound`, with Mathlib's reals and the kernel's model of the C
 explicit splits, closed job leaves and open leaves). It is accepted when
 `campaignLeaves passes env0 = some ls` (checked by the kernel: pass 0 is the pre-split of the
 problem box, each later pass has one tree per open leaf of the previous pass, in order, and the
-last pass has none) and every closed leaf passes `leafOK` (the format-4 checker on the box the
+last pass has none) and every closed leaf passes `leafOK` (the `grid` checker on the box the
 kernel computed). Coverage of the box by the leaves is `chain_sound` (from `CTree.cover`).
 
 **Theorem.** `proveCampaign`: if the certificate is accepted, then for every `xs` in the
@@ -291,7 +291,7 @@ counts, replay of every chunk).
 ## Pilot: four squares without witnesses
 
 [`grid/pilot/foursq/`](../grid/pilot/foursq/README.md) redoes four squares (`R_opt(4) < RT`)
-as a campaign with 59 witness-free format-4 atoms: pair distances, centre midpoints, and vertices
+as a campaign with 59 witness-free `grid` atoms: pair distances, centre midpoints, and vertices
 inside squares. Passes 0–1 took 45.7M nodes and about 41 minutes on gx10 (20 cores), leaving 17,490
 open boxes. Four squares closed with 78.7M nodes in total, but it splits adaptively and uses
 per-box overlap witnesses and pair refinement. The atoms cover the domain with a positive margin,
@@ -299,8 +299,8 @@ so subdivision alone can close the open boxes. At these caps, though, the open c
 each pass: the cyclic split rule spends most splits on the rotation angles too slowly. The README
 has the numbers and the reasons.
 
-With the **widest split rule** (format 4c, a problem with the line `splitrule widest`, see
-"Format 4c campaigns" above) the same campaign closes in one pass: 4,096 chunks, 0
+With the **widest split rule** (a `grid` problem with the line `splitrule widest`, see
+"Widest-split-rule (`grid`) campaigns" above) the same campaign closes in one pass: 4,096 chunks, 0
 open leaves, 46.8M tree nodes and 23.2M leaves in 1 h 49 min on 32 threads (the cyclic rule, same
 settings: 740 open leaves after 362M nodes and 5 h 22 min on gx10). `campaign check --replay` and the
 chain check pass, and the generated Lean theorem builds in 1 min 46 s (standard axioms and

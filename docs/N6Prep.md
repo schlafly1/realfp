@@ -29,7 +29,7 @@ is used below as an example. Nothing here was run at N = 6.
 * **Disjuncts.** 64 → 256 (`RFG_MAXATOMS`, `gridMaxAtoms`). N = 6 with all 15 pairs and 17 atoms
   per pair is 255 atoms (`gen_sphtri.py count 6`). The GPU check keeps 16 variables and 64 atoms
   (its kernels and the 7-bit atom field of its leaf batch); `gpu_setup` returns to the CPU
-  above that. The static GPU engine of formats 1–3 (`gpu.cu`) keeps 16 (`make_gpu` returns null
+  above that. The static GPU engine of the single-inequality `grid` searches (`gpu.cu`) keeps 16 (`make_gpu` returns null
   above it); the JIT kernels size their stack arrays by `d`.
 * **Format.** None of the grammar has a field of fixed width tied to 16 or 64: a split costs one
   bit, a leaf `wOf k` bits for `k` atoms, a monotonicity variable `wOf ds` bits (`docs/CertificateFormats.md`
@@ -47,7 +47,7 @@ is used below as an example. Nothing here was run at N = 6.
 
 ## Item 5: tighter per-box bounds
 
-**What exists** (all format 4, all checked by `checkV`, none needs anything from the problem
+**What exists** (all `grid`, all checked by `checkV`, none needs anything from the problem
 format beyond `ord`):
 
 * *Centred (mean-value) leaves*, `ord ≥ 1`: `f(X) ⊆ f(m) + ∇f(X)·(X − m)` as the nested form
@@ -59,7 +59,7 @@ format beyond `ord`):
 * *Monotonicity nodes*: `∂ᵢe` has a sign on the box, so the box is replaced by the face at the
   worst end of variable `i` (`mono_face`); this is a derivative-based reduction by one dimension
   and is the main thing that keeps high-dimensional boxes small (11,875 nodes in the example).
-* *Widest split rule* (format 4c): split variable chosen per box, no bits.
+* *Widest split rule* (`grid`): split variable chosen per box, no bits.
 * `abs`, `atan2`, `matan` and `ext` have no derivative rule in `domConds`: `abs` needs `a ≠ 0`
   on the box for a centred or monotonicity step, `atan2`/`matan`/`ext` never. The min-of-terms
   atoms of item 6 use `|·|`, so a box on which an `abs` argument straddles 0 falls back to the
@@ -93,11 +93,11 @@ Everything below is selected by a **new problem line** (like `splitrule widest`)
 problem text, its fnv key and every existing certificate stay as they are, and an older tool
 rejects the problem ("expected box") instead of misreading it.
 
-1. **`leaves ext`** (a new leaf kind, e.g. slope forms): in format 4 the leaf code is `0 b b` and
+1. **`leaves ext`** (a new leaf kind, e.g. slope forms): in `grid` the leaf code is `0 b b` and
    all four values of `bb` are taken (`00` natural, `01` centred, `10` second order, `11`
    monotonicity), so a fifth kind cannot be added without re-coding. The problem line `leaves ext`
    would give every leaf / monotonicity code one more bit (`0 b b e`; `e = 1` selects the new
-   kinds), leaving format 4 and 4c as they are. Cost: +1 bit per leaf (about +25% on a
+   kinds), leaving existing `grid` certificates as they are. Cost: +1 bit per leaf (about +25% on a
    certificate with ~4 bits per leaf, less with the split bits), a new checker branch in C, CUDA
    and the Lean specification, and a soundness theorem for slopes (about the size of
    `RealFPGrid/TM2Sound.lean`). Expected gain: slopes tighten the gradient form by a factor that
