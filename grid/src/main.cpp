@@ -168,6 +168,7 @@ static void usage() {
     "       realfp-grid batch LIST [prove options]   (LIST lines: PROBLEM CERT [prove options]; '#' comments)\n"
     "                  batch also: [--resume] [--journal FILE]\n"
     "       realfp-grid verify FILE... [--problem PROBLEM] [--replay] [--sealed] [-q]\n"
+    "                          [--depth K [--count-subtrees | --begin B --end E]]\n"
     "       realfp-grid manifest -o MANIFEST FILE...\n"
     "       realfp-grid campaign init|run|status|check|manifest DIR ...   (docs/Campaign.md)\n");
   exit(2);

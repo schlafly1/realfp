@@ -15,6 +15,7 @@
    lines) and campaign chunk files (format 4, `top` + `job` / `open` records, campaign.cpp).
    Exit: 0 = valid and complete, 1 = valid but has open leaves, 3 = rejected, 2 = usage / IO.
    This is a fast pre-check only: the proofs are Lean's (`native_decide` on the C checker). */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,6 +102,17 @@ struct Walk {
   bool fail(const std::string &w, uint32_t l) { if (why.empty()) why = w + " (at depth " + std::to_string(l) + ")"; return false; }
   void depth(uint32_t l) { if ((int)l > st.maxDepth) st.maxDepth = (int)l; }
   /* formats 1-3 (decG / decT / decQ): split variable l % d */
+  bool tree13_leaf(HexIn &h, uint32_t l, double *env) {
+    int kind = 0;   /* 0 nat, 1 cen, 2 q2 */
+    if (lw == 2) kind = h.bit();
+    else if (lw == 3) { int b1 = h.bit(), b2 = h.bit(); if (b1 && b2) return fail("leaf code 11 (rejected by the checker)", l); kind = b1 ? 2 : b2; }
+    st.leaves++; st.cen += kind == 1; st.q2 += kind == 2;
+    if (o.replay) {
+      bool ok = kind == 0 ? A[0]->nat(env, R.data()) : kind == 1 ? A[0]->cen(env, R.data()) : A[0]->q2(env, R.data());
+      if (!ok) return fail("replay: leaf test fails", l);
+    }
+    return true;
+  }
   bool tree13(HexIn &h, uint32_t l, double *env) {
     depth(l);
     if (h.bit()) {
@@ -112,29 +124,11 @@ struct Walk {
       env[2 * i] = m; ok = tree13(h, l + 1, env); env[2 * i] = lo;
       return ok;
     }
-    int kind = 0;   /* 0 nat, 1 cen, 2 q2 */
-    if (lw == 2) kind = h.bit();
-    else if (lw == 3) { int b1 = h.bit(), b2 = h.bit(); if (b1 && b2) return fail("leaf code 11 (rejected by the checker)", l); kind = b1 ? 2 : b2; }
-    st.leaves++; st.cen += kind == 1; st.q2 += kind == 2;
-    if (o.replay) {
-      bool ok = kind == 0 ? A[0]->nat(env, R.data()) : kind == 1 ? A[0]->cen(env, R.data()) : A[0]->q2(env, R.data());
-      if (!ok) return fail("replay: leaf test fails", l);
-    }
-    return true;
+    return tree13_leaf(h, l, env);
   }
   uint32_t split_var(uint32_t l, const double *env) const { return rfg_split_var(P4 ? P4->sr : 0, ds, l, env); }
   /* format 4 (decV / checkV) */
-  bool tree4(HexIn &h, int act, uint32_t l, double *env) {
-    depth(l);
-    if (h.bit()) {
-      uint32_t i = split_var(l, env); double lo = env[2 * i], hi = env[2 * i + 1], m = midF_(lo, hi);
-      if (m != m) return fail("NaN split point", l);
-      st.splits++;
-      env[2 * i + 1] = m; bool ok = tree4(h, act, l + 1, env); env[2 * i + 1] = hi;
-      if (!ok) return false;
-      env[2 * i] = m; ok = tree4(h, act, l + 1, env); env[2 * i] = lo;
-      return ok;
-    }
+  bool tree4_nonsplit(HexIn &h, int act, uint32_t l, double *env) {
     int b1 = h.bit(), b2 = h.bit();
     uint32_t j = act >= 0 ? (uint32_t)act : h.num(wk);
     if (!b1) {
@@ -161,6 +155,113 @@ struct Walk {
     bool ok = tree4(h, (int)j, l, env);
     env[2 * i] = sv0; env[2 * i + 1] = sv1;
     return ok;
+  }
+  bool tree4(HexIn &h, int act, uint32_t l, double *env) {
+    depth(l);
+    if (h.bit()) {
+      uint32_t i = split_var(l, env); double lo = env[2 * i], hi = env[2 * i + 1], m = midF_(lo, hi);
+      if (m != m) return fail("NaN split point", l);
+      st.splits++;
+      env[2 * i + 1] = m; bool ok = tree4(h, act, l + 1, env); env[2 * i + 1] = hi;
+      if (!ok) return false;
+      env[2 * i] = m; ok = tree4(h, act, l + 1, env); env[2 * i] = lo;
+      return ok;
+    }
+    return tree4_nonsplit(h, act, l, env);
+  }
+  /* structural skip of one subtree outside [begin, end) without replay or float arithmetic */
+  bool skip_subtree(HexIn &h, bool firstBitZero) {
+    if (!P4) {
+      uint64_t pending = 1;
+      bool first = true;
+      while (pending) {
+        pending--;
+        int b = (first && firstBitZero) ? 0 : h.bit();
+        first = false;
+        if (b) {
+          pending += 2;
+        } else if (lw == 2) {
+          (void)h.bit();
+        } else if (lw == 3) {
+          int b1 = h.bit(), b2 = h.bit();
+          if (b1 && b2) return fail("leaf code 11 (rejected by the checker)", 0);
+        }
+      }
+      return true;
+    }
+    std::vector<int> stk;
+    stk.push_back(-1);
+    bool first = true;
+    while (!stk.empty()) {
+      int act = stk.back(); stk.pop_back();
+      int b = (first && firstBitZero) ? 0 : h.bit();
+      first = false;
+      if (b) {
+        stk.push_back(act);
+        stk.push_back(act);
+      } else {
+        int b1 = h.bit(), b2 = h.bit();
+        uint32_t j = act >= 0 ? (uint32_t)act : h.num(wk);
+        if (!b1) {
+          if (j >= k) return fail("atom index out of range", 0);
+        } else if (!b2) {
+          if (j >= k) return fail("atom index out of range", 0);
+          if (P4->ord[j] < 2) return fail("second-order leaf for an atom with ord < 2", 0);
+        } else {
+          uint32_t i = h.num(wd); (void)h.bit();
+          if (j >= k || i >= ds) return fail("monotonicity node out of range", 0);
+          stk.push_back((int)j);
+        }
+      }
+    }
+    return true;
+  }
+  /* frontier decomposition at depth o.depth: each node at depth K (and each non-split node at
+     depth < K) is one subtree unit 0 .. M-1 partitioning the domain exactly once. */
+  bool frontier(HexIn &h, uint32_t l, double *env) {
+    depth(l);
+    if (l == (uint32_t)o.depth) {
+      uint64_t idx = st.subtreesTotal++;
+      uint64_t startBit = h.used;
+      bool inRange = !o.countSubtrees &&
+                     (!o.hasBegin || idx >= (uint64_t)o.begin) &&
+                     (!o.hasEnd || idx < (uint64_t)o.end);
+      bool ok;
+      if (inRange) {
+        st.subtreesChecked++;
+        ok = P4 ? tree4(h, -1, l, env) : tree13(h, l, env);
+      } else {
+        ok = skip_subtree(h, false);
+      }
+      if (!ok) return false;
+      if (o.countSubtrees) st.subtrees.push_back({l, startBit, h.used - startBit});
+      return true;
+    }
+    if (h.bit()) {
+      uint32_t i = P4 ? split_var(l, env) : l % P->d;
+      double lo = env[2 * i], hi = env[2 * i + 1], m = midF_(lo, hi);
+      if (m != m) return fail("NaN split point", l);
+      st.topSplits++;
+      env[2 * i + 1] = m; bool ok = frontier(h, l + 1, env); env[2 * i + 1] = hi;
+      if (!ok) return false;
+      env[2 * i] = m; ok = frontier(h, l + 1, env); env[2 * i] = lo;
+      return ok;
+    }
+    uint64_t idx = st.subtreesTotal++;
+    uint64_t startBit = h.used - 1;
+    bool inRange = !o.countSubtrees &&
+                   (!o.hasBegin || idx >= (uint64_t)o.begin) &&
+                   (!o.hasEnd || idx < (uint64_t)o.end);
+    bool ok;
+    if (inRange) {
+      st.subtreesChecked++;
+      ok = P4 ? tree4_nonsplit(h, -1, l, env) : tree13_leaf(h, l, env);
+    } else {
+      ok = skip_subtree(h, true);
+    }
+    if (!ok) return false;
+    if (o.countSubtrees) st.subtrees.push_back({l, startBit, h.used - startBit});
+    return true;
   }
 };
 
@@ -277,9 +378,37 @@ int verify_file(const std::string &path, const VOpts &o, VStats &st, std::string
   Rd r(f);
   bool ok = true;
   int ret = 0;
+  if (o.hasDepth && kind != "cert") {
+    fclose(f);
+    msg = "subtree slicing (--depth/--begin/--end/--count-subtrees) requires a single certificate, got " + kind;
+    return 2;
+  }
   if (kind == "cert") {
-    ok = walk_hex(W, r, 0, env);
-    if (ok && r.word() != "") ok = W.fail("extra data after the certificate", 0);
+    if (o.hasDepth) {
+      if (!r.skip_ws()) {
+        ok = W.fail("missing certificate", 0);
+      } else {
+        HexIn h(r);
+        ok = W.frontier(h, 0, env);
+        h.finish();
+        st.bits += h.used; st.hexDigits += h.digits + h.extra;
+        if (h.used > 4 * h.digits) st.missingBits += h.used - 4 * h.digits;
+        if (h.extra) st.extraDigits += h.extra;
+        if (ok && h.used > 4 * h.digits) ok = W.fail("the tree runs past the end of its hex (truncated?)", 0);
+      }
+      if (ok && r.word() != "") ok = W.fail("extra data after the certificate", 0);
+      if (ok && !o.countSubtrees) {
+        uint64_t M = st.subtreesTotal;
+        uint64_t b = o.hasBegin ? (uint64_t)o.begin : 0;
+        uint64_t e = o.hasEnd ? (uint64_t)o.end : M;
+        if (b >= M) ok = W.fail("--begin " + std::to_string(b) + " out of range (only " + std::to_string(M) + " subtrees at depth " + std::to_string(o.depth) + ")", 0);
+        else if (e > M) ok = W.fail("--end " + std::to_string(e) + " out of range (only " + std::to_string(M) + " subtrees at depth " + std::to_string(o.depth) + ")", 0);
+        else if (b >= e) ok = W.fail("empty subtree range [" + std::to_string(b) + ", " + std::to_string(e) + ")", 0);
+      }
+    } else {
+      ok = walk_hex(W, r, 0, env);
+      if (ok && r.word() != "") ok = W.fail("extra data after the certificate", 0);
+    }
   } else {
     /* containers: the top line, then records read by a second reader */
     uint32_t l0 = 0;
@@ -342,22 +471,88 @@ int verify_file(const std::string &path, const VOpts &o, VStats &st, std::string
   fclose(f);
   if (!ok) { msg = "rejected: " + W.why; return 3; }
   if (st.open) ret = 1;
-  msg = ret ? "valid, " + std::to_string(st.open) + " open leaves (incomplete: continued by the next pass)" : "valid";
+  if (o.hasDepth && o.countSubtrees) {
+    msg = std::to_string(st.subtreesTotal) + " subtrees at depth " + std::to_string(o.depth);
+  } else if (o.hasDepth) {
+    uint64_t b = o.hasBegin ? (uint64_t)o.begin : 0;
+    uint64_t e = o.hasEnd ? (uint64_t)o.end : st.subtreesTotal;
+    msg = "valid (subtrees [" + std::to_string(b) + ", " + std::to_string(e) + ") of " + std::to_string(st.subtreesTotal) + " at depth " + std::to_string(o.depth) + ")";
+  } else {
+    msg = ret ? "valid, " + std::to_string(st.open) + " open leaves (incomplete: continued by the next pass)" : "valid";
+  }
   return ret;
+}
+
+static bool parse_i64_(const char *s, int64_t &out) {
+  if (!s || !*s) return false;
+  char *e = nullptr; errno = 0;
+  long long v = strtoll(s, &e, 10);
+  if (errno || !e || *e != '\0') return false;
+  out = (int64_t)v;
+  return true;
 }
 
 int verify_main(int argc, char **argv) {
   std::vector<std::string> files; const char *pf = nullptr; VOpts o; bool quiet = false;
   for (int i = 2; i < argc; i++) {
     std::string a = argv[i];
-    if (a == "--problem" && i + 1 < argc) pf = argv[++i];
-    else if (a == "--replay") o.replay = true;
+    if (a == "--problem") {
+      if (i + 1 >= argc) { fprintf(stderr, "realfp-grid verify: --problem needs a path\n"); return 2; }
+      pf = argv[++i];
+    } else if (a == "--replay") o.replay = true;
     else if (a == "--sealed") o.sealed = true;
     else if (a == "-q") quiet = true;
-    else if (a.size() && a[0] == '-') { fprintf(stderr, "realfp-grid verify: unknown option %s\n", a.c_str()); return 2; }
-    else files.push_back(a);
+    else if (a == "--count-subtrees") o.countSubtrees = true;
+    else if (a == "--depth") {
+      int64_t v = 0;
+      if (i + 1 >= argc || !parse_i64_(argv[i + 1], v) || v < 0 || v > 1000000) {
+        fprintf(stderr, "realfp-grid verify: --depth needs a non-negative integer\n"); return 2;
+      }
+      o.hasDepth = true; o.depth = (int)v; i++;
+    } else if (a == "--begin") {
+      int64_t v = 0;
+      if (i + 1 >= argc || !parse_i64_(argv[i + 1], v) || v < 0) {
+        fprintf(stderr, "realfp-grid verify: --begin needs a non-negative integer\n"); return 2;
+      }
+      o.hasBegin = true; o.begin = v; i++;
+    } else if (a == "--end") {
+      int64_t v = 0;
+      if (i + 1 >= argc || !parse_i64_(argv[i + 1], v) || v < 0) {
+        fprintf(stderr, "realfp-grid verify: --end needs a non-negative integer\n"); return 2;
+      }
+      o.hasEnd = true; o.end = v; i++;
+    } else if (a.size() && a[0] == '-') {
+      fprintf(stderr, "realfp-grid verify: unknown option %s\n", a.c_str()); return 2;
+    } else files.push_back(a);
   }
-  if (files.empty()) { fprintf(stderr, "usage: realfp-grid verify FILE... [--problem PROBLEM] [--replay] [--sealed] [-q]\n"); return 2; }
+  if (files.empty()) {
+    fprintf(stderr, "usage: realfp-grid verify FILE... [--problem PROBLEM] [--replay] [--sealed] [-q]\n"
+                    "                          [--depth K [--count-subtrees | --begin B --end E]]\n");
+    return 2;
+  }
+  if ((o.hasBegin || o.hasEnd) && !o.hasDepth) {
+    fprintf(stderr, "realfp-grid verify: --begin/--end require --depth K\n"); return 2;
+  }
+  if (o.countSubtrees && !o.hasDepth) {
+    fprintf(stderr, "realfp-grid verify: --count-subtrees requires --depth K\n"); return 2;
+  }
+  if (o.countSubtrees && (o.hasBegin || o.hasEnd)) {
+    fprintf(stderr, "realfp-grid verify: --count-subtrees cannot be combined with --begin/--end\n"); return 2;
+  }
+  if (o.hasDepth && !o.countSubtrees && !o.hasBegin && !o.hasEnd) {
+    fprintf(stderr, "realfp-grid verify: --depth requires --count-subtrees or --begin/--end\n"); return 2;
+  }
+  if (o.hasBegin && o.hasEnd && o.begin >= o.end) {
+    fprintf(stderr, "realfp-grid verify: invalid range --begin %lld >= --end %lld\n",
+            (long long)o.begin, (long long)o.end);
+    return 2;
+  }
+  if (o.hasEnd && !o.hasBegin && o.end == 0) {
+    fprintf(stderr, "realfp-grid verify: invalid range --end 0 (empty)\n"); return 2;
+  }
+  if (o.hasDepth && !pf) {
+    fprintf(stderr, "realfp-grid verify: --depth/--begin/--end/--count-subtrees require --problem\n"); return 2;
+  }
   Problem P; Problem4 P4; std::string err;
   if (pf) {
     if (is_problem4(pf)) { if (!read_problem4(pf, P4, err)) { fprintf(stderr, "realfp-grid: %s\n", err.c_str()); return 2; } o.P4 = &P4; }
@@ -369,10 +564,21 @@ int verify_main(int argc, char **argv) {
     VStats st; std::string msg;
     int r = verify_file(fn, o, st, msg);
     worst = std::max(worst, r == 2 ? 3 : r);
+    if (o.countSubtrees && quiet && r == 0) {
+      if (files.size() > 1) printf("%s: %llu\n", fn.c_str(), (unsigned long long)st.subtreesTotal);
+      else printf("%llu\n", (unsigned long long)st.subtreesTotal);
+      continue;
+    }
     printf("%s: %s: %s\n", fn.c_str(), r == 0 ? "OK" : r == 1 ? "OPEN" : "FAIL", msg.c_str());
     if (!quiet) {
       printf("  integrity: %s\n", st.sealMsg.c_str());
-      if (pf && r != 2 && !st.kind.empty() && (r != 3 || st.bits))
+      if (o.countSubtrees && r == 0) {
+        for (size_t idx = 0; idx < st.subtrees.size(); idx++) {
+          const auto &s = st.subtrees[idx];
+          printf("  subtree %zu: depth %u, %llu bits (offset %llu)\n",
+                 idx, s.depth, (unsigned long long)s.bits, (unsigned long long)s.bitOffset);
+        }
+      } else if (pf && r != 2 && !st.kind.empty() && (r != 3 || st.bits))
         printf("  %s v%d: %llu splits, %llu leaves (%llu centred, %llu second order), %llu monotonicity nodes, "
                "%llu jobs, %llu top splits, %llu open, max depth %d, %llu bits%s%s\n",
                st.kind.c_str(), st.fmt, (unsigned long long)st.splits, (unsigned long long)st.leaves,

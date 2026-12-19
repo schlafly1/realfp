@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **Subtree-range sharding for monolithic `grid` certificates:** `realfp-grid verify` now accepts
+  `--depth K --count-subtrees` and `--depth K --begin B --end E` to verify disjoint half-open
+  slices of a single certificate across machines without changing the binary format. New
+  `grid/shard_lean.py` slices a monolithic `grid` certificate at frontier depth `K` into
+  independent Lean shard modules (`S000.lean`, …) and a `Main.lean` combiner (`--shards S`
+  size-balanced or explicit `--ranges`, `--check c|iv|lean` with `Guard.lean` for `lean`,
+  exporting `holds` compatible with `interval_grid (use := MODULE.holds)`; `docs/grid-shards.md`).
+
 - Extended Grid (`xgrid`) folded onto the extended format-5 checker (W): format 5 (X) is its
   compatible subset through `WProb.ofX`. New format-5 entry points on that route:
   `xgridDataOfX`, `checkXGridOfX`, `checkXGridOfXT` (C checker `rfg_check_w`), `leafOKXGrid`

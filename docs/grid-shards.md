@@ -7,7 +7,79 @@ pure-Lean checker (`--check iv` or `--check lean`)—see [Campaign.md](Campaign.
 ([stages.md](stages.md)). No existing certificate format changes; the manifest formats below
 are new (they are what a bulk producer writes).
 
-## Inputs
+## Monolithic `grid` certificate sharding (`--begin`/`--end` and `grid/shard_lean.py`)
+
+When you already have a **single monolithic `grid` certificate** (version 4 / 4c, or formats 1–3
+for the CLI) and want to distribute verification across multiple cores or machines without
+changing the binary certificate format, slice it at a **frontier depth `K`**:
+
+* Walk the preorder tree down to depth `K`. Every node at depth `K`—and every non-split node
+  (leaf or monotonicity node) at depth `< K`—is one frontier subtree unit, giving `M` subtrees
+  indexed `0 .. M-1` that partition the domain box exactly once.
+
+### 1. Standalone C/CPU verification across machines (`realfp-grid verify`)
+
+Count subtrees (and inspect per-subtree bit sizes for load balancing):
+
+```sh
+# Print M and each subtree's depth, bit size, and bit offset:
+realfp-grid verify CERT --problem P.problem --depth 6 --count-subtrees
+
+# Print only M (for shell scripts):
+M=$(realfp-grid verify CERT --problem P.problem --depth 6 --count-subtrees -q)
+```
+
+Verify disjoint half-open slices `[B, E)` on separate machines using the same binary and certificate
+file:
+
+```sh
+# Machine 0: subtrees [0, 32)
+realfp-grid verify CERT --problem P.problem --depth 6 --begin 0 --end 32 --replay --sealed
+
+# Machine 1: subtrees [32, M)
+realfp-grid verify CERT --problem P.problem --depth 6 --begin 32 --end "$M" --replay --sealed
+```
+
+Each machine validates the file's SHA-256 seal (with `--sealed`), walks the top tree to compute
+the exact box bounds for every frontier root, structurally skips subtrees outside `[B, E)`, and
+replays every leaf and monotonicity test inside `[B, E)`. Invalid ranges (`B < 0`, `B >= E`,
+`E > M`, `K < 0`, missing `--depth`, or non-single certificates) exit nonzero.
+
+### 2. Sharded Lean verification and combining (`grid/shard_lean.py`)
+
+For a version-4 / 4c (`grid`) problem exported with `interval_grid (export := "P.problem")`
+(which writes `P.problem` and `P.problem.lean.txt`) and its monolithic certificate `CERT`,
+`grid/shard_lean.py` generates independent Lean shard modules and a kernel-checked combiner:
+
+```sh
+# Size-balanced into 4 shards at frontier depth 6 (trust tier c, iv, or lean):
+python3 grid/shard_lean.py P.problem CERT RealFPMathlib/MyPkg/Shards MyPkg.Shards \
+  --depth 6 --shards 4 --check iv
+
+# Or explicit contiguous ranges covering [0, M):
+python3 grid/shard_lean.py P.problem CERT RealFPMathlib/MyPkg/Shards MyPkg.Shards \
+  --depth 6 --ranges 0:16,16:32,32:48,48:64 --check c
+```
+
+Generated files:
+
+* `Problem.lean` — `as`, `bs`, `d`, `env0`, `env0_eq` (plus `A`, `ws`, `valid` for `--check iv|lean`).
+* `Guard.lean` — generated only for `--check lean` (imported by `Problem.lean`); fails the build
+  unless built with `IV64_BACKEND=pure` (`Interval64.Directed.backendId () == 2`).
+* `S000.lean`, `S001.lean`, … — independent modules (each imports only `MyPkg.Shards.Problem`)
+  checking its slice `[begin, end)` via `native_decide` (`leafOK`/`leafOKR` for `c`,
+  `VPure.leafOKRP` for `iv`/`lean`).
+* `Main.lean` — imports all `S###`, proves `campaignLeaves [[topTree]] env0 = some ls` by `rfl`,
+  combines the shard proofs via `all_append_of`, and exports `holds` (via `proveCampaign` /
+  `proveCampaignR` / `VPure.proveCampaignRP`) directly usable with
+  `interval_grid (use := MyPkg.Shards.holds)`.
+
+To distribute the Lean build across machines (same architecture, Lean toolchain, `IV64_BACKEND`,
+and generated sources): build `MyPkg.Shards.Problem` once, run `lake build MyPkg.Shards.S000` (etc.)
+on separate machines, rsync each shard's `.olean`, `.ilean`, `.c`, `.hash`, and `.trace` files
+into the combining box's `.lake/build/`, and run `lake build MyPkg.Shards.Main`.
+
+## Sharded `xgrid` campaign stages — Inputs
 
 * **Root list.** Mode A: the open leaves (preorder, with depths) of a pass-0 chunk on box0; a
   `realfp-grid-roots 1` / `draft 2` file is cross-checked bit for bit. Or a root list file alone

@@ -11,6 +11,8 @@ Nothing on this page is part of the trust base. The files are checked by Lean
 make sure that a crash, a full disk or two writers cannot leave a corrupt file that wastes a
 long Lean build, and that an audit can see exactly which files were used.
 
+> **Single monolithic certificate?** If you already have one large `grid` certificate file (rather than a multi-pass campaign) and want to slice verification across machines, see `realfp-grid verify --depth K --begin B --end E` and `grid/shard_lean.py` in [grid-shards.md](grid-shards.md).
+
 ## Crash-safe certificate files
 
 Every certificate the tool or the `interval_grid` tactic writes is **sealed**:
