@@ -28,13 +28,25 @@
 
    Rare slow path: tiny products / quotients (|a*b| < 2^-968; for / a quotient below 2^-1022,
    a subnormal divisor or |a| < 2^-968) where the fma error term could itself underflow. These use a
-   save/set/restore fesetround (MXCSR on x86, FPCR on aarch64). */
+   save/set/restore fesetround (MXCSR on x86, FPCR on aarch64); on WebAssembly (__wasm__)
+   they use exact software directed rounding instead (c/iv64_softdir.h). */
 #ifndef IV64_RNERR_H
 #define IV64_RNERR_H
 
 #include <math.h>
 #include <float.h>
+#if !defined(IV64R_SOFT_SLOW) && defined(__wasm__)
+#define IV64R_SOFT_SLOW 1
+#endif
+#if defined(IV64R_SOFT_SLOW) && IV64R_SOFT_SLOW
+/* WebAssembly has no directed rounding modes (wasi-libc defines only
+   FE_TONEAREST, and fesetround cannot change the mode).  The tiny mul/div slow
+   path below uses exact software directed rounding instead (c/iv64_softdir.h). */
+#include "iv64_softdir.h"
+#else
 #include <fenv.h>
+#define IV64R_SOFT_SLOW 0
+#endif
 #include <stdint.h>
 #include <string.h>
 
@@ -108,21 +120,29 @@ static inline double iv64r_overflow(double s, int up) {
 /* Slow path: directed rounding via the dynamic rounding mode (save / restore). */
 IV64R_NOINLINE static double iv64r_slow_mul(double a, double b, int up) {
   IV64R_SLOW_HOOK();
+#if IV64R_SOFT_SLOW
+  return iv64s_mul(a, b, up);
+#else
   int old = fegetround();
   fesetround(up ? FE_UPWARD : FE_DOWNWARD);
   volatile double va = a, vb = b, r;
   r = va * vb;
   fesetround(old);
   return r;
+#endif
 }
 IV64R_NOINLINE static double iv64r_slow_div(double a, double b, int up) {
   IV64R_SLOW_HOOK();
+#if IV64R_SOFT_SLOW
+  return iv64s_div(a, b, up);
+#else
   int old = fegetround();
   fesetround(up ? FE_UPWARD : FE_DOWNWARD);
   volatile double va = a, vb = b, r;
   r = va / vb;
   fesetround(old);
   return r;
+#endif
 }
 
 /* ---- add / sub ---------------------------------------------------------------

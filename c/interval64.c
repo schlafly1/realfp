@@ -44,7 +44,9 @@ typedef long double iv64_f128;
 #include <stdint.h>
 #include <stdarg.h>
 
+#if !defined(__wasm__)
 #pragma STDC FENV_ACCESS ON
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* bits / classification                                                        */
@@ -169,6 +171,7 @@ double iv64_dir_div_up  (double a, double b) { return IV64_DIR(div_up)(a, b); }
 double iv64_dir_sqrt_down(double a) { return IV64_DIR(sqrt_down)(a); }
 double iv64_dir_sqrt_up  (double a) { return IV64_DIR(sqrt_up)(a); }
 
+#if !defined(__wasm__)
 /* -------------------------------------------------------------------------- */
 /* fesetround save / restore (thread-local MXCSR + x87 CW)                      */
 /* -------------------------------------------------------------------------- */
@@ -212,6 +215,12 @@ double iv64_fe_sqrt_up(double a) {
   fesetround(old);
   return (double)r;
 }
+
+#else
+/* WebAssembly: no directed rounding modes.  The fesetround reference kernels are
+   provided by the software oracles below, which are exact (integer significands;
+   __float128 for multiplication, available as long double on wasm32). */
+#endif /* !__wasm__ */
 
 /* -------------------------------------------------------------------------- */
 /* Software oracles                                                             */
@@ -740,6 +749,20 @@ static double soft_sqrt(double a, int up) {
 double iv64_soft_sqrt_down(double a) { return soft_sqrt(a, 0); }
 double iv64_soft_sqrt_up  (double a) { return soft_sqrt(a, 1); }
 
+#if defined(__wasm__)
+/* fesetround reference kernels on WebAssembly: the software oracles (exact). */
+double iv64_fe_add_down(double a, double b) { return iv64_soft_add_down(a, b); }
+double iv64_fe_add_up  (double a, double b) { return iv64_soft_add_up(a, b); }
+double iv64_fe_sub_down(double a, double b) { return iv64_soft_sub_down(a, b); }
+double iv64_fe_sub_up  (double a, double b) { return iv64_soft_sub_up(a, b); }
+double iv64_fe_mul_down(double a, double b) { return iv64_soft_mul_down(a, b); }
+double iv64_fe_mul_up  (double a, double b) { return iv64_soft_mul_up(a, b); }
+double iv64_fe_div_down(double a, double b) { return iv64_soft_div_down(a, b); }
+double iv64_fe_div_up  (double a, double b) { return iv64_soft_div_up(a, b); }
+double iv64_fe_sqrt_down(double a) { return iv64_soft_sqrt_down(a); }
+double iv64_fe_sqrt_up  (double a) { return iv64_soft_sqrt_up(a); }
+#endif
+
 /* RN + 1-ulp widening. Uses current default RN (assumed nearest-even). */
 double iv64_widen_add_down(double a, double b) { volatile double r = a + b; return iv64_next_down((double)r); }
 double iv64_widen_add_up  (double a, double b) { volatile double r = a + b; return iv64_next_up((double)r); }
@@ -875,6 +898,7 @@ DEF_IV(fe)
 DEF_IV(widen)
 
 /* Batched FE_UPWARD: lower(a+b) = -up((-a)+(-b)). */
+#if !defined(__wasm__)
 void iv64_fe_up_batch_add(const double *alo, const double *ahi,
                           const double *blo, const double *bhi,
                           double *rlo, double *rhi, uint64_t n) {
@@ -888,6 +912,17 @@ void iv64_fe_up_batch_add(const double *alo, const double *ahi,
   }
   fesetround(old);
 }
+
+#else
+void iv64_fe_up_batch_add(const double *alo, const double *ahi,
+                          const double *blo, const double *bhi,
+                          double *rlo, double *rhi, uint64_t n) {
+  for (uint64_t i = 0; i < n; i++) {
+    rlo[i] = iv64_rn_add_down(alo[i], blo[i]);
+    rhi[i] = iv64_rn_add_up(ahi[i], bhi[i]);
+  }
+}
+#endif
 
 /* Layout of a[]: for each pair i, 6 endpoints: a0lo,a0hi,a1lo,a1hi,a2lo,a2hi, then b similarly.
    We store a and b as n * 6 doubles each. */
@@ -926,6 +961,7 @@ uint64_t iv64_bench_dot3_sq_cmp_widen(const double *a, const double *b, uint64_t
   return bench_dot3(a,b,n, iv64_widen_interval_mul, iv64_widen_interval_add);
 }
 
+#if !defined(__wasm__)
 uint64_t iv64_bench_dot3_sq_cmp_fe_up_batch(const double *a, const double *b, uint64_t n) {
   /* One rounding-mode switch for the whole kernel: stay in FE_UPWARD and use the
      negation trick for every lower endpoint. */
@@ -1022,6 +1058,8 @@ uint64_t iv64_bench_dot3_sq_cmp_fe_up_batch(const double *a, const double *b, ui
   fesetround(old);
   return acc;
 }
+
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* Self-test                                                                    */

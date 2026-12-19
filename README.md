@@ -136,6 +136,9 @@ The development version on `main` (not yet on PyPI) also has `realfp.Interval64`
 arithmetic from Python with the same directed kernels as Lean's `Interval64`, and batch functions over
 float64 buffers; see [docs/PYTHON_INTERVAL64.md](docs/PYTHON_INTERVAL64.md).
 
+The same kernels also build to WebAssembly, with a JavaScript/TypeScript API (`@realfp/interval`,
+Node.js and browsers); see [docs/WASM.md](docs/WASM.md).
+
 ## Usage
 
 ```lean
@@ -176,6 +179,7 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [Sum-of-squares certificates](docs/SOS.md) — `realfp_sos`: exact polynomial inequalities, global or under polynomial hypotheses, with an untrusted SDP search tool (`sos/`)
 - [Python package](docs/PYTHON.md) — search for certificates in Python (numpy, cvxpy), have Lean check them: `realfp.bound`, `solve`, `eigenvalues`, `prove_sos`, `finite_sum`, `eventually`, `python -m realfp check` (source in [`python/`](python/); `pip install realfp==0.2.0`; [releasing](docs/PYPI.md))
 - [Python `Interval64`](docs/PYTHON_INTERVAL64.md) — binary64 interval arithmetic in Python, bit-identical to Lean's `Interval64`: optional C11 CPython extension (`rn+err` or AVX-512) with ctypes and pure-Python fallbacks, tight division, `errstate(invalid=...)`, buffer-protocol `batch_*` functions (numpy optional); on `main`, not yet released
+- [JavaScript / WebAssembly](docs/WASM.md) — `@realfp/interval`: the binary64 interval kernels compiled to WebAssembly, scalar `Interval64`, `Float64Array` batch and geometry kernels, Lean's semantics; not yet released
 - [Finite sums](docs/FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: rigorous bounds on `∑ i ∈ Finset.range N, f i` (and `Icc`/`Ico`/`Ioc`/`Ioo`) for concrete `N`, kernel-checked up to hundreds of terms, `(trust := native)` up to millions, with harmonic, Basel and `exp`/`sin` examples
 - [Eventual bounds](docs/EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: bounds for all large `n : ℕ` or `x : ℝ` (`∀ n ≥ N`, `∀ᶠ … in atTop`, `∃ N`), via half-line interval certificates, substitutions and an induction step for sums and factorials; least certified cut-off with evidence; refuses false claims
 - [GPU / many-box proofs](docs/GPU.md) — opt-in `interval_grid` and the `realfp-grid` search tool (CUDA or CPU) for problems needing 10⁵–10¹⁰ boxes; when to use it, trust, showcases

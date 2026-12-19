@@ -6,6 +6,15 @@ between minor versions.
 
 ## Unreleased
 
+- **JavaScript / WebAssembly API (`@realfp/interval`, `wasm/`):** the binary64 interval kernels
+  compiled to WebAssembly (`sh wasm/build.sh`, clang `--target=wasm32-wasi`), with an ES module
+  and TypeScript declarations: scalar `Interval64` (Lean's semantics, `fromRational`),
+  `Float64Array` batch kernels (`add sub mul div sqrt sqr neg`) and fixed-order geometry kernels
+  (`dot3`, `cross3`, `plane`, `classify`). WebAssembly has no directed rounding modes, so the
+  tiny mul/div slow path of the `rn+err` kernels uses exact software directed rounding
+  (`c/iv64_softdir.h`) under `__wasm__`; native builds are unchanged. `node wasm/test.mjs`
+  checks the API and bit-for-bit parity with the native build. See `docs/WASM.md`.
+
 - **Subtree-range sharding for monolithic `grid` certificates:** `realfp-grid verify` now accepts
   `--depth K --count-subtrees` and `--depth K --begin B --end E` to verify disjoint half-open
   slices of a single certificate across machines without changing the binary format. New
