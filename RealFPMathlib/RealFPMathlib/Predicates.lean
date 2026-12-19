@@ -593,4 +593,35 @@ theorem planeSideR_neg_of_K {A B C D X Y Z : KI} {a b c d x y z : ℝ}
   obtain ⟨heq, hwf⟩ := planeSideK_toI w1 w2 w3 w4 w5 w6 w7
   exact neg_of_kiIsNeg hwf (heq ▸ planeSideR_mem_planeSideIv h1 h2 h3 h4 h5 h6 h7) hneg
 
+
+theorem le_zero_of_mem_hi_le {R : Interval64} {x : ℝ} (hx : x ∈ R) (h : R.hi ≤ (0 : Float)) : x ≤ 0 := by
+  obtain ⟨-, hh, hh'⟩ := mem_toSet_iff_toE.1 hx
+  have : R.hi.toE ≤ (0 : EReal) := (le_zero_iff_toE hh).1 h
+  exact EReal.coe_nonpos.1 (le_trans hh' this)
+
+theorem ge_zero_of_mem_lo_ge {R : Interval64} {x : ℝ} (hx : x ∈ R) (h : (0 : Float) ≤ R.lo) : 0 ≤ x := by
+  obtain ⟨⟨hl, hl'⟩, -⟩ := mem_toSet_iff_toE.1 hx
+  have : (0 : EReal) ≤ R.lo.toE := (zero_le_iff_toE hl).1 h
+  exact EReal.coe_nonneg.1 (le_trans this hl')
+
+theorem le_zero_of_kiLeZero {R : KI} (hR : WF R) {x : ℝ} (hx : x ∈ toI R)
+    (hle : (!isNaN R.lo && !isNaN R.hi && le R.hi 0) = true) : x ≤ 0 := by
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hle
+  have hle' : (toI R).hi ≤ (0 : Float) := by
+    have := Interval64.KF.le_toF hR.2 (by decide : (0 : Nat) < 2 ^ 64)
+    have h0 : toF 0 = (0 : Float) := by decide
+    rw [h0] at this
+    exact of_decide_eq_true (this.trans hle.2)
+  exact le_zero_of_mem_hi_le hx hle'
+
+theorem ge_zero_of_kiGeZero {R : KI} (hR : WF R) {x : ℝ} (hx : x ∈ toI R)
+    (hge : (!isNaN R.lo && !isNaN R.hi && le 0 R.lo) = true) : 0 ≤ x := by
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hge
+  have hge' : (0 : Float) ≤ (toI R).lo := by
+    have := Interval64.KF.le_toF (by decide : (0 : Nat) < 2 ^ 64) hR.1
+    have h0 : toF 0 = (0 : Float) := by decide
+    rw [h0] at this
+    exact of_decide_eq_true (this.trans hge.2)
+  exact ge_zero_of_mem_lo_ge hx hge'
+
 end RealFP

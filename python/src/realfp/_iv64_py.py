@@ -402,12 +402,12 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
         def min(self, o):
             b = self._need(o)
             if bad(self._lo, self._hi) or bad(*b):
-                return Interval64._mk((QNAN, QNAN))
+                return Interval64._mk((float('nan'), float('nan')))
             return Interval64._mk((min(self._lo, b[0]), min(self._hi, b[1])))
         def max(self, o):
             b = self._need(o)
             if bad(self._lo, self._hi) or bad(*b):
-                return Interval64._mk((QNAN, QNAN))
+                return Interval64._mk((float('nan'), float('nan')))
             return Interval64._mk((max(self._lo, b[0]), max(self._hi, b[1])))
         def div_whole(self, o): return Interval64._mk(k_div_whole((self._lo, self._hi), self._need(o)))
 
