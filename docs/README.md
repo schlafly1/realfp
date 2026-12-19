@@ -32,7 +32,7 @@
 - [N=6 campaign modules: rebuild instructions moved](n6-rebuild.md) — where the N=6 rebuild notes went, and the generic `xgrid` pages that stay here
 - [Pruned branches](pruned-branches.md) — merged `wip-*` branches deleted from GitHub on 2026-12-14, with tip SHAs so they can be restored
 - [Pure-Lean backend](PURE_LEAN.md) — build and run without a C compiler (native Windows); emulated directed rounding, speed, tests, trust
-- [Trust models](TRUST_MODELS.md) — the five grid trust tiers `kernel`, `lean`, `iv`, `c`, `gpu`: what each trusts, `#print axioms`, how to select it, legacy names
+- [Trust models](TRUST_MODELS.md) — the grid trust tiers `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu`, `gpu`: what each trusts, `#print axioms`, how to select it, legacy names
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI
 - [Philosophy](PHILOSOPHY.md) — design rationale
 - [API reference](#api-reference-doc-gen4) — how to generate the browsable doc-gen4 HTML locally

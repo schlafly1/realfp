@@ -68,8 +68,8 @@ the code (`RealFPMathlib/Trust.lean`, each tactic's closing step) and from
 | GPU variants (`…Gpu`: `linCheckGpu`, `eigIsPDGpu`, `countsOKGpu`, `svMinGtGpu`, `nsCheckGpu`, `sigMinGtGpu`, …) | **no** | **required** | when a GPU is used: the CUDA kernels (same source as the C kernels, compiled by NVRTC at run time), NVRTC, the CUDA driver and the GPU; otherwise the multithreaded C kernels (pure build: Lean code). Each `…Gpu` check is proved equal to its CPU check (`…Gpu_eq`), so the statement is the same |
 | `interval_grid` (`RealFPGrid`, opt in) | **no** | **always** | compiler + the C checker `RealFPMathlib/c/grid_tape.c` + scalar C kernels. The GPU search tool `realfp-grid` is never trusted ([GPU.md](GPU.md#trust-what-a-proof-depends-on)) |
 
-The five trust tiers of `interval_grid` and the grid checkers (`kernel`, `lean`, `iv`, `c`,
-`gpu`) are explained side by side in [TRUST_MODELS.md](TRUST_MODELS.md).
+The trust tiers of `interval_grid` and the grid checkers (`kernel`, `lean`, `iv`, `iv-tape`, `c`,
+`iv-gpu`, `gpu`) are explained side by side in [TRUST_MODELS.md](TRUST_MODELS.md).
 
 (¹) What runs under `native_decide` depends on the tactic. `interval` / `realfp`
 and `pos_def` run the compiled `Nat`-level kernel mirror (Lean code only, no C).

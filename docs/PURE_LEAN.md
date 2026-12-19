@@ -481,14 +481,14 @@ ND: `XPData` in `Common` / `CommonFine` over the pure table literals, `XP.ND.ndR
 build cannot silently run with C kernels. Without `--pure` the output is byte-identical to before (checked on the
 real N=6 inputs, default and `--generic-imports`). Unit tests: `grid/tests/test_gen_pure.py` (pytest).
 
-## Trust tiers: `kernel`, `lean`, `iv`, `c`, `gpu`
+## Trust tiers: `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu`, `gpu`
 
-Every realfp grid proof is checked at one of five **trust tiers**. The tier says what the proof
+Every realfp grid proof is checked at one of seven **trust tiers**. The tier says what the proof
 trusts beyond Lean's kernel; a lower tier trusts less and is usually slower. The tier names are
 the recommended names in the documentation and the aliases accepted by `interval_grid` and
 `grid/campaign_lean.py`.
 
-The main guide to the five tiers is [TRUST_MODELS.md](TRUST_MODELS.md); this section keeps the
+The main guide to the tiers is [TRUST_MODELS.md](TRUST_MODELS.md); this section keeps the
 summary next to the pure-Lean backend.
 
 | tier | name | what checks the certificate | interval arithmetic that runs | trusted beyond Lean's kernel | how to get it |
@@ -498,6 +498,8 @@ summary next to the pure-Lean backend.
 | 3 | `iv` | pure-Lean grid checker under `native_decide` | C `Interval64` kernels | `native_decide` and the C interval kernels | default build, pure-checker modules; `interval_grid (check := iv)` (legacy `(check := vpure)`), `campaign_lean.py --check iv` (legacy `--pure`) |
 | 4 | `c` | C grid checkers (`rfg_check`, `rfg_check_tm`, `rfg_check_q2`, `rfg_check_v`, `rfg_check_x`, `rfg_check_w`) under `native_decide` | C `Interval64` kernels | `native_decide`, the C grid checker and the C interval kernels | default; `interval_grid (check := c)` (legacy `(check := cpu)`), `campaign_lean.py --check c` |
 | 5 | `gpu` | CUDA GPU checker (`gpuCheckV`, `grid` only) | GPU arithmetic, C kernels | additionally the axiom `RealFP.Grid.gpu_check_trusted` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates |
+| – | `iv-tape` | Lean batched walker `walkVFBatch`; natural / centred leaves by the C flat-tape evaluator `c/iv_tape_batch.c` | C `Interval64` kernels | as `iv`, plus the flat-tape evaluator (no C tree walker) | `interval_grid (check := iv-tape)`, `REALFP_GRID_CHECK=iv-tape` |
+| – | `iv-gpu` | Lean batched walker `walkVFBatch`; natural / centred leaves by the CUDA flat-tape kernel | GPU arithmetic, C kernels | as `iv-tape`, plus the GPU stack and the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted` | `interval_grid (check := iv-gpu)`, `REALFP_GRID_CHECK=iv-gpu` |
 
 **Legacy names.** Earlier notes numbered the tiers as "choices": choice (2) = `lean`, choice (3) =
 `iv`, choice (4) = `c` (choice (1) was the kernel). `vpure` is an internal name: `V`, `W` and

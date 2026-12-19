@@ -14,10 +14,11 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   [SOUNDNESS.md](SOUNDNESS.md#which-features-the-kernel-checks).
 
 ## Grid trust tiers and kernel-mode grid limits
-- Grid certificates can be checked at five trust tiers, `kernel`, `lean`, `iv`, `c` and `gpu`, which differ in
+- Grid certificates can be checked at seven trust tiers, `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu` and `gpu`, which differ in
   what is trusted beyond Lean's kernel (nothing; the Lean compiler with pure-Lean kernels; the Lean compiler
   with the C interval kernels; those plus the C grid checker; those plus the GPU stack and the axiom
-  `RealFP.Grid.gpu_check_trusted`). `#print axioms` cannot tell `lean`, `iv` and `c` apart. See
+  `RealFP.Grid.gpu_check_trusted`; `iv-tape` adds a C flat-tape leaf evaluator but no C tree walker, and
+  `iv-gpu` adds the GPU stack and the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted`). `#print axioms` cannot tell `lean`, `iv`, `iv-tape` and `c` apart. See
   [TRUST_MODELS.md](TRUST_MODELS.md).
 - The `kernel` tier for grids, `interval_grid (kernel := true)`, uses `RealFP.Grid.checkVK`
   (`RealFPGrid/Kernel.lean`). It covers Core Grid (`grid`) only: second-order leaves are rejected, and it is

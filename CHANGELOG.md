@@ -6,6 +6,18 @@ between minor versions.
 
 ## Unreleased
 
+- **Batched leaf evaluation tiers `iv-tape` and `iv-gpu` (opt-in):** `interval_grid (check := iv-tape)`
+  and `(check := iv-gpu)`, also via `set_option realfp.grid.check` and `REALFP_GRID_CHECK`.
+  Lean's proved batched walker `RealFP.Grid.VPure.walkVFBatch` (`RealFPGridX/VPureBatch.lean`)
+  keeps certificate decoding, splitting, monotonicity nodes, second-order leaves and tape
+  validation `validV` in Lean, and sends the natural and centred leaves in bounded batches
+  (65 536) to a flat-tape evaluator (`RealFPMathlib/c/iv_tape_batch.c`, no tree walker): a
+  multithreaded CPU evaluator for `iv-tape`, the CUDA/NVRTC kernel for `iv-gpu`. Soundness
+  `proveVPureTapeAuto` (standard axioms; `native_decide` when run) and `proveVPureGpuAuto`
+  (adds the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted`, listed by `#grid_trust_report`).
+  `iv-gpu` fails with an error when no CUDA GPU is usable. `grid` (format 4 / 4c) only.
+  See `docs/TRUST_MODELS.md`.
+
 - **Python geometry batch kernels, robust predicates, `certify.enclosure`, `IntervalArray`, optional NumPy:**
   * Added C + Python geometry batch kernels (`batch_dot3`, `batch_cross3`, `batch_plane`, `batch_plane_classify`, `batch_triangle_volume`, `batch_triangle_area`, plus `realfp.interval.batch` namespace) with fixed evaluation orders matching `wasm/`.
   * Added `c/iv64_predicates.h` (vendored in `python/src/realfp/_csrc/`) and `realfp.predicates` (`orient2d`, `orient3d`, `incircle`, `insphere`, `plane_side`, interval `*_iv`, and `*_batch` / `*_iv_batch`) using an outward-rounded Interval64 filter and exact fallback for all finite binary64 inputs.
