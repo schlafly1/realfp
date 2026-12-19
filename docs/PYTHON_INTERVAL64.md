@@ -127,6 +127,25 @@ Measured on the box (x86_64, rn+err backend, Python 3.12): scalar `+` ~50 ns,
 `*` / `/` ~70 ns; batch add ~20 ns/element, mul/div ~45 ns/element (1e6 elements,
 numpy inputs, including allocation).
 
+## Geometry batch kernels, `IntervalArray`, predicates, and result certificates
+
+* **Additional scalar methods:** `x.sign()` returns `+1` (`lo > 0`), `-1` (`hi < 0`), `0` (exact `[0, 0]`), or `None` (straddles 0 or invalid); `x.rad()` returns `max(mid - lo, hi - mid)` rounded up (overflow-free on finite intervals).
+* **`IntervalArray` and `realfp.interval.batch`:** `IntervalArray(lo, hi=None)` wraps structure-of-arrays float64 buffers (numpy arrays or `array.array('d')`) with operator overloads (`+ - * / -x abs sqrt sqr div_whole hull intersect`) and scalar broadcasting. `realfp.interval.batch` exposes all elementwise and geometry batch kernels under short names (`batch.add`, `batch.dot3`, ...).
+* **Geometry batch kernels (fixed evaluation order, bit-identical across C, Python, and WASM):**
+  * `batch_dot3(ax_lo, ax_hi, ..., bz_lo, bz_hi)`: `((ax*bx) + (ay*by)) + (az*bz)`
+  * `batch_cross3(ax_lo, ax_hi, ..., bz_lo, bz_hi)`: `rx = ay*bz - az*by`, `ry = az*bx - ax*bz`, `rz = ax*by - ay*bx`
+  * `batch_plane(a_lo, a_hi, ..., z_lo, z_hi)`: `(((a*x) + (b*y)) + (c*z)) + d` (length-1 plane broadcasts)
+  * `batch_plane_classify(..., return_fraction=False)`: int8 labels `PLANE_IN (+1, lo >= 0)`, `PLANE_OUT (-1, hi < 0)`, `PLANE_UNCERTAIN (0)`, and optional fuzzy fraction `hi / (hi - lo)`
+  * `batch_triangle_volume(ax_lo, ..., cz_hi)`: `dot(a, cross(b, c)) / 6`
+  * `batch_triangle_area(ax_lo, ..., cz_hi)`: `sqrt((sqr(nx) + sqr(ny)) + sqr(nz)) * 0.5` where `n = (b - a) x (c - a)`
+* **Robust geometric predicates (`realfp.predicates` and C header `c/iv64_predicates.h`):**
+  * Point predicates `orient2d`, `orient3d`, `incircle`, `insphere`, `plane_side` return the exact sign (`-1`, `0`, `+1`) using an outward-rounded Interval64 filter in a fixed evaluation order with an exact scaled big-integer / `Fraction` fallback (handles subnormals, exact degeneracies, and extreme exponents; raises `ValueError` on NaN/Inf).
+  * Interval-input variants `orient2d_iv`, `orient3d_iv`, `incircle_iv`, `insphere_iv`, `plane_side_iv` return `+1`, `-1`, `0`, or `"uncertain"`.
+  * Batch variants `orient2d_batch`, `orient3d_batch`, `incircle_batch`, `insphere_batch` and `*_iv_batch` accept C-contiguous `(n, dim)` float64 buffers (length `dim` broadcasts) and return int8 arrays (`2` = `UNCERTAIN` in `*_iv_batch`).
+* **Lean result certificates (`realfp.certify.enclosure`):**
+  * `certify.enclosure(expr, inputs, result=None, claim=None, mode="kernel"|"native")` emits a Lean 4 file with exact IEEE bit patterns for inputs and result, proved by `decide +kernel` (`Interval64.KF.KI`, kernel-only trust) or `native_decide` (`Interval64`), with `.write(path)` and `.check()` returning a `realfp.Result`.
+* **Optional NumPy:** `numpy` is no longer a hard dependency in `python/pyproject.toml` (available as `pip install realfp[numpy]`). `import realfp`, `Interval64`, `IntervalArray`, all `batch_*` kernels, `realfp.predicates`, and `realfp.certify` work without NumPy installed.
+
 ## Backends and fallbacks
 
 `realfp.backend()` reports the active implementation:

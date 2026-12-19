@@ -6,6 +6,12 @@ between minor versions.
 
 ## Unreleased
 
+- **Python geometry batch kernels, robust predicates, `certify.enclosure`, `IntervalArray`, optional NumPy:**
+  * Added C + Python geometry batch kernels (`batch_dot3`, `batch_cross3`, `batch_plane`, `batch_plane_classify`, `batch_triangle_volume`, `batch_triangle_area`, plus `realfp.interval.batch` namespace) with fixed evaluation orders matching `wasm/`.
+  * Added `c/iv64_predicates.h` (vendored in `python/src/realfp/_csrc/`) and `realfp.predicates` (`orient2d`, `orient3d`, `incircle`, `insphere`, `plane_side`, interval `*_iv`, and `*_batch` / `*_iv_batch`) using an outward-rounded Interval64 filter and exact fallback for all finite binary64 inputs.
+  * Added `realfp.certify.enclosure` for Lean 4 result certificates (`mode="kernel"` via `Interval64.KF.KI` + `decide +kernel`, or `mode="native"` via `Interval64` + `native_decide`).
+  * Added `Interval64.sign()`, `Interval64.rad()`, and `IntervalArray`; made `numpy` an optional extra (`realfp[numpy]`) so core interval, batch, predicate, and certify APIs work without NumPy. See `docs/PYTHON_INTERVAL64.md`.
+
 - **LP: `IntLP.ofRows`, row lemmas, sparse certificates:** `IntLP.ofRows n lo hi rs`
   (`RealFPLPITree`) builds an `IntLP` from rows in linear time; `IntLP.sat_ofRows`,
   `IntLP.not_sat_of_checkInf`, `IntLP.false_of_checkInf_ofRows`, `IRow.holds_of_list` and

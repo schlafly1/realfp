@@ -42,6 +42,7 @@
 #endif
 
 #include "_csrc/iv64_rnerr.h"
+#include "_csrc/iv64_predicates.h"
 
 #if (defined(__x86_64__) || defined(_M_X64)) && defined(__AVX512F__) && !defined(REALFP_FORCE_RNERR)
 #include <immintrin.h>
@@ -481,6 +482,22 @@ static PyObject *m_width(PyObject *s, PyObject *u) { (void)u; iv a = iv_of(s); r
 static PyObject *m_mid(PyObject *s, PyObject *u) { (void)u; return PyFloat_FromDouble(k_mid(iv_of(s))); }
 static PyObject *m_mag(PyObject *s, PyObject *u) { (void)u; return PyFloat_FromDouble(k_mag(iv_of(s))); }  /* Lean mag: no NaN guard */
 static PyObject *m_mig(PyObject *s, PyObject *u) { (void)u; return PyFloat_FromDouble(k_mig(iv_of(s))); }
+static PyObject *m_rad(PyObject *s, PyObject *u) {
+  (void)u; iv a = iv_of(s);
+  if (iv_bad(a)) return PyFloat_FromDouble(qnan());
+  if (!isfinite(a.lo) || !isfinite(a.hi)) return PyFloat_FromDouble(HUGE_VAL);
+  double m = k_mid(a);
+  double r1 = d_sub(m, a.lo, 1), r2 = d_sub(a.hi, m, 1);
+  return PyFloat_FromDouble(r1 >= r2 ? r1 : r2);
+}
+static PyObject *m_sign(PyObject *s, PyObject *u) {
+  (void)u; iv a = iv_of(s);
+  if (iv_bad(a)) Py_RETURN_NONE;
+  if (a.lo > 0.0) return PyLong_FromLong(1);
+  if (a.hi < 0.0) return PyLong_FromLong(-1);
+  if (a.lo == 0.0 && a.hi == 0.0) return PyLong_FromLong(0);
+  Py_RETURN_NONE;
+}
 static PyObject *m_pown(PyObject *s, PyObject *n) { return do_pown(s, n); }
 #define METH2(name, body)                                               \
   static PyObject *m_##name(PyObject *s, PyObject *o) {                 \
@@ -602,6 +619,8 @@ static PyMethodDef Iv_methods[] = {
   {"mid", m_mid, METH_NOARGS, "A point of X (Lean mid; 0 for whole)."},
   {"mag", m_mag, METH_NOARGS, "max |x| (Lean mag)."},
   {"mig", m_mig, METH_NOARGS, "min |x| (Lean mig)."},
+  {"rad", m_rad, METH_NOARGS, "Radius max(mid - lo, hi - mid) rounded up."},
+  {"sign", m_sign, METH_NOARGS, "Certain sign: +1 (lo > 0), -1 (hi < 0), 0 (exact [0,0]), or None."},
   {"pown", m_pown, METH_O, "X ** n for an int n >= 0 (Lean pown)."},
   {"hull", m_hull, METH_O, "Interval hull (Lean hull; an invalid argument is ignored)."},
   {"intersect", m_intersect, METH_O, "Intersection (Lean intersect; empty -> invalid, silently)."},
@@ -738,6 +757,462 @@ static PyObject *py_batch(PyObject *mod, PyObject *args) {
   return PyLong_FromSsize_t(bad);
 }
 
+
+/* ---------------------------------------------------------------------------------
+   Geometry batch kernels (Sec 6) and geometric predicates (Sec 14)
+   --------------------------------------------------------------------------------- */
+
+static int is_i8_format(const char *f) {
+  if (f == NULL) return 0;
+  if (f[0] == '@' || f[0] == '=' || f[0] == '<' || f[0] == '>' || f[0] == '!') f++;
+  return f[0] == 'b' && f[1] == 0;
+}
+
+static int get_i8_buf(PyObject *o, Py_buffer *v, int writable, const char *what) {
+  int flags = PyBUF_C_CONTIGUOUS | PyBUF_FORMAT | (writable ? PyBUF_WRITABLE : 0);
+  if (PyObject_GetBuffer(o, v, flags) < 0) {
+    PyErr_Clear();
+    PyErr_Format(PyExc_TypeError, "%s must be a %sC-contiguous int8 buffer (numpy int8 array, "
+                 "array.array('b'), memoryview), got %.100s", what, writable ? "writable " : "",
+                 Py_TYPE(o)->tp_name);
+    return -1;
+  }
+  if (v->itemsize != 1 || !is_i8_format(v->format)) {
+    PyErr_Format(PyExc_TypeError, "%s must have int8 items (format 'b'), got format '%s'", what,
+                 v->format ? v->format : "B");
+    PyBuffer_Release(v);
+    return -1;
+  }
+  return 0;
+}
+
+#if !RF_AVX512
+static int check_rn_or_err(Py_ssize_t n) {
+  if (n > 0 && fegetround() != FE_TONEAREST) {
+    PyErr_SetString(PyExc_RuntimeError, "realfp: the FPU rounding mode is not round-to-nearest; "
+                    "the RN + error-term kernels would be wrong (some library changed fesetround)");
+    return -1;
+  }
+  return 0;
+}
+#else
+static int check_rn_or_err(Py_ssize_t n) { (void)n; return 0; }
+#endif
+
+typedef struct { Py_buffer v[24]; int got[24]; int count; } mbufs;
+static void release_m(mbufs *b) { for (int i = 0; i < b->count; i++) if (b->got[i]) PyBuffer_Release(&b->v[i]); }
+
+static int acquire_f64_inputs(PyObject *args, int nin, Py_ssize_t n, mbufs *B,
+                              const double **ptrs, Py_ssize_t *strides) {
+  for (int i = 0; i < nin; i++) {
+    char nm[16];
+    snprintf(nm, sizeof nm, "in[%d]", i);
+    if (get_buf(PyTuple_GET_ITEM(args, i), &B->v[i], 0, nm) < 0) return -1;
+    B->got[i] = 1;
+    Py_ssize_t m = B->v[i].len / 8;
+    if (m != n && m != 1) {
+      PyErr_Format(PyExc_ValueError, "input %d has length %zd; expected %zd (or 1 to broadcast)", i, m, n);
+      return -1;
+    }
+    ptrs[i] = (const double *)B->v[i].buf;
+    strides[i] = (m == 1) ? 0 : 1;
+  }
+  return 0;
+}
+
+/* _batch_dot3(axl, axh, ayl, ayh, azl, azh, bxl, bxh, byl, byh, bzl, bzh, rlo, rhi)
+ * Fixed order: ((ax * bx) + (ay * by)) + (az * bz) */
+static PyObject *py_batch_dot3(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 14) { PyErr_SetString(PyExc_TypeError, "_batch_dot3 expects 14 buffers"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 14;
+  if (get_buf(PyTuple_GET_ITEM(args, 12), &B.v[12], 1, "out_lo") < 0) { release_m(&B); return NULL; }
+  B.got[12] = 1;
+  if (get_buf(PyTuple_GET_ITEM(args, 13), &B.v[13], 1, "out_hi") < 0) { release_m(&B); return NULL; }
+  B.got[13] = 1;
+  Py_ssize_t n = B.v[12].len / 8;
+  if (B.v[13].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "out_lo and out_hi must have the same length"); return NULL; }
+  const double *in[12]; Py_ssize_t st[12];
+  if (acquire_f64_inputs(args, 12, n, &B, in, st) < 0) { release_m(&B); return NULL; }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  double *rlo = (double *)B.v[12].buf, *rhi = (double *)B.v[13].buf;
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv ax = iv_mk(in[0][i*st[0]], in[1][i*st[1]]);
+    iv ay = iv_mk(in[2][i*st[2]], in[3][i*st[3]]);
+    iv az = iv_mk(in[4][i*st[4]], in[5][i*st[5]]);
+    iv bx = iv_mk(in[6][i*st[6]], in[7][i*st[7]]);
+    iv by = iv_mk(in[8][i*st[8]], in[9][i*st[9]]);
+    iv bz = iv_mk(in[10][i*st[10]], in[11][i*st[11]]);
+    int in_bad = iv_bad(ax) || iv_bad(ay) || iv_bad(az) || iv_bad(bx) || iv_bad(by) || iv_bad(bz);
+    iv r = canon(k_add(k_add(k_mul(ax, bx), k_mul(ay, by)), k_mul(az, bz)));
+    if (iv_bad(r) && !in_bad) bad++;
+    rlo[i] = r.lo; rhi[i] = r.hi;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+/* _batch_cross3(axl..bzh, rxl, rxh, ryl, ryh, rzl, rzh)
+ * Fixed order: rx = ay*bz - az*by, ry = az*bx - ax*bz, rz = ax*by - ay*bx */
+static PyObject *py_batch_cross3(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 18) { PyErr_SetString(PyExc_TypeError, "_batch_cross3 expects 18 buffers"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 18;
+  for (int i = 12; i < 18; i++) {
+    char nm[16]; snprintf(nm, sizeof nm, "out[%d]", i - 12);
+    if (get_buf(PyTuple_GET_ITEM(args, i), &B.v[i], 1, nm) < 0) { release_m(&B); return NULL; }
+    B.got[i] = 1;
+  }
+  Py_ssize_t n = B.v[12].len / 8;
+  for (int i = 13; i < 18; i++) {
+    if (B.v[i].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "all output buffers must have the same length"); return NULL; }
+  }
+  const double *in[12]; Py_ssize_t st[12];
+  if (acquire_f64_inputs(args, 12, n, &B, in, st) < 0) { release_m(&B); return NULL; }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  double *rxl = (double *)B.v[12].buf, *rxh = (double *)B.v[13].buf;
+  double *ryl = (double *)B.v[14].buf, *ryh = (double *)B.v[15].buf;
+  double *rzl = (double *)B.v[16].buf, *rzh = (double *)B.v[17].buf;
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv ax = iv_mk(in[0][i*st[0]], in[1][i*st[1]]);
+    iv ay = iv_mk(in[2][i*st[2]], in[3][i*st[3]]);
+    iv az = iv_mk(in[4][i*st[4]], in[5][i*st[5]]);
+    iv bx = iv_mk(in[6][i*st[6]], in[7][i*st[7]]);
+    iv by = iv_mk(in[8][i*st[8]], in[9][i*st[9]]);
+    iv bz = iv_mk(in[10][i*st[10]], in[11][i*st[11]]);
+    int in_bad = iv_bad(ax) || iv_bad(ay) || iv_bad(az) || iv_bad(bx) || iv_bad(by) || iv_bad(bz);
+    iv rx = canon(k_sub(k_mul(ay, bz), k_mul(az, by)));
+    iv ry = canon(k_sub(k_mul(az, bx), k_mul(ax, bz)));
+    iv rz = canon(k_sub(k_mul(ax, by), k_mul(ay, bx)));
+    if (!in_bad) {
+      if (iv_bad(rx)) bad++;
+      if (iv_bad(ry)) bad++;
+      if (iv_bad(rz)) bad++;
+    }
+    rxl[i] = rx.lo; rxh[i] = rx.hi;
+    ryl[i] = ry.lo; ryh[i] = ry.hi;
+    rzl[i] = rz.lo; rzh[i] = rz.hi;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+/* _batch_plane(al, ah, bl, bh, cl, ch, dl, dh, xl, xh, yl, yh, zl, zh, rlo, rhi)
+ * Fixed order: (((a*x) + (b*y)) + (c*z)) + d */
+static PyObject *py_batch_plane(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 16) { PyErr_SetString(PyExc_TypeError, "_batch_plane expects 16 buffers"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 16;
+  if (get_buf(PyTuple_GET_ITEM(args, 14), &B.v[14], 1, "out_lo") < 0) { release_m(&B); return NULL; }
+  B.got[14] = 1;
+  if (get_buf(PyTuple_GET_ITEM(args, 15), &B.v[15], 1, "out_hi") < 0) { release_m(&B); return NULL; }
+  B.got[15] = 1;
+  Py_ssize_t n = B.v[14].len / 8;
+  if (B.v[15].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "out_lo and out_hi must have the same length"); return NULL; }
+  const double *in[14]; Py_ssize_t st[14];
+  if (acquire_f64_inputs(args, 14, n, &B, in, st) < 0) { release_m(&B); return NULL; }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  double *rlo = (double *)B.v[14].buf, *rhi = (double *)B.v[15].buf;
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv a = iv_mk(in[0][i*st[0]], in[1][i*st[1]]);
+    iv b = iv_mk(in[2][i*st[2]], in[3][i*st[3]]);
+    iv c = iv_mk(in[4][i*st[4]], in[5][i*st[5]]);
+    iv d = iv_mk(in[6][i*st[6]], in[7][i*st[7]]);
+    iv x = iv_mk(in[8][i*st[8]], in[9][i*st[9]]);
+    iv y = iv_mk(in[10][i*st[10]], in[11][i*st[11]]);
+    iv z = iv_mk(in[12][i*st[12]], in[13][i*st[13]]);
+    int in_bad = iv_bad(a) || iv_bad(b) || iv_bad(c) || iv_bad(d) || iv_bad(x) || iv_bad(y) || iv_bad(z);
+    iv r = canon(k_add(k_add(k_add(k_mul(a, x), k_mul(b, y)), k_mul(c, z)), d));
+    if (iv_bad(r) && !in_bad) bad++;
+    rlo[i] = r.lo; rhi[i] = r.hi;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+/* _batch_plane_classify(al..zh, out_lab_i8, out_frac_f64_or_None)
+ * Labels: +1 (IN, lo >= 0), -1 (OUT, hi < 0), 0 (UNCERTAIN or invalid). */
+static PyObject *py_batch_plane_classify(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 16) { PyErr_SetString(PyExc_TypeError, "_batch_plane_classify expects 16 arguments"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 16;
+  if (get_i8_buf(PyTuple_GET_ITEM(args, 14), &B.v[14], 1, "out_label") < 0) { release_m(&B); return NULL; }
+  B.got[14] = 1;
+  Py_ssize_t n = B.v[14].len;
+  double *frac = NULL;
+  PyObject *of = PyTuple_GET_ITEM(args, 15);
+  if (of != Py_None) {
+    if (get_buf(of, &B.v[15], 1, "out_frac") < 0) { release_m(&B); return NULL; }
+    B.got[15] = 1;
+    if (B.v[15].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "out_frac must match out_label length"); return NULL; }
+    frac = (double *)B.v[15].buf;
+  }
+  const double *in[14]; Py_ssize_t st[14];
+  if (acquire_f64_inputs(args, 14, n, &B, in, st) < 0) { release_m(&B); return NULL; }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  int8_t *lab = (int8_t *)B.v[14].buf;
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv a = iv_mk(in[0][i*st[0]], in[1][i*st[1]]);
+    iv b = iv_mk(in[2][i*st[2]], in[3][i*st[3]]);
+    iv c = iv_mk(in[4][i*st[4]], in[5][i*st[5]]);
+    iv d = iv_mk(in[6][i*st[6]], in[7][i*st[7]]);
+    iv x = iv_mk(in[8][i*st[8]], in[9][i*st[9]]);
+    iv y = iv_mk(in[10][i*st[10]], in[11][i*st[11]]);
+    iv z = iv_mk(in[12][i*st[12]], in[13][i*st[13]]);
+    int in_bad = iv_bad(a) || iv_bad(b) || iv_bad(c) || iv_bad(d) || iv_bad(x) || iv_bad(y) || iv_bad(z);
+    iv r = canon(k_add(k_add(k_add(k_mul(a, x), k_mul(b, y)), k_mul(c, z)), d));
+    int8_t lv = 0;
+    double fv = qnan();
+    if (iv_bad(r)) {
+      if (!in_bad) bad++;
+    } else if (r.lo >= 0.0) {
+      lv = 1; fv = 1.0;
+    } else if (r.hi < 0.0) {
+      lv = -1; fv = 0.0;
+    } else {
+      lv = 0;
+      double span = r.hi - r.lo;
+      fv = (isfinite(r.hi) && isfinite(span) && span > 0.0) ? (r.hi / span) : qnan();
+    }
+    lab[i] = lv;
+    if (frac) frac[i] = fv;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+/* _batch_triangle_volume(axl..czh, rlo, rhi)
+ * Fixed order: dot(a, cross(b, c)) / [6, 6] */
+static PyObject *py_batch_tri_vol(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 20) { PyErr_SetString(PyExc_TypeError, "_batch_triangle_volume expects 20 buffers"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 20;
+  if (get_buf(PyTuple_GET_ITEM(args, 18), &B.v[18], 1, "out_lo") < 0) { release_m(&B); return NULL; }
+  B.got[18] = 1;
+  if (get_buf(PyTuple_GET_ITEM(args, 19), &B.v[19], 1, "out_hi") < 0) { release_m(&B); return NULL; }
+  B.got[19] = 1;
+  Py_ssize_t n = B.v[18].len / 8;
+  if (B.v[19].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "out_lo and out_hi must have the same length"); return NULL; }
+  const double *in[18]; Py_ssize_t st[18];
+  if (acquire_f64_inputs(args, 18, n, &B, in, st) < 0) { release_m(&B); return NULL; }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  double *rlo = (double *)B.v[18].buf, *rhi = (double *)B.v[19].buf;
+  iv six = iv_mk(6.0, 6.0);
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv ax = iv_mk(in[0][i*st[0]], in[1][i*st[1]]);
+    iv ay = iv_mk(in[2][i*st[2]], in[3][i*st[3]]);
+    iv az = iv_mk(in[4][i*st[4]], in[5][i*st[5]]);
+    iv bx = iv_mk(in[6][i*st[6]], in[7][i*st[7]]);
+    iv by = iv_mk(in[8][i*st[8]], in[9][i*st[9]]);
+    iv bz = iv_mk(in[10][i*st[10]], in[11][i*st[11]]);
+    iv cx = iv_mk(in[12][i*st[12]], in[13][i*st[13]]);
+    iv cy = iv_mk(in[14][i*st[14]], in[15][i*st[15]]);
+    iv cz = iv_mk(in[16][i*st[16]], in[17][i*st[17]]);
+    int in_bad = iv_bad(ax) || iv_bad(ay) || iv_bad(az) || iv_bad(bx) || iv_bad(by) || iv_bad(bz)
+              || iv_bad(cx) || iv_bad(cy) || iv_bad(cz);
+    iv bcx = k_sub(k_mul(by, cz), k_mul(bz, cy));
+    iv bcy = k_sub(k_mul(bz, cx), k_mul(bx, cz));
+    iv bcz = k_sub(k_mul(bx, cy), k_mul(by, cx));
+    iv det = k_add(k_add(k_mul(ax, bcx), k_mul(ay, bcy)), k_mul(az, bcz));
+    iv r = canon(k_div(det, six));
+    if (iv_bad(r) && !in_bad) bad++;
+    rlo[i] = r.lo; rhi[i] = r.hi;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+/* _batch_triangle_area(axl..czh, rlo, rhi)
+ * Fixed order: sqrt((sqr(nx) + sqr(ny)) + sqr(nz)) * [0.5, 0.5] where n = (b-a) x (c-a) */
+static PyObject *py_batch_tri_area(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 20) { PyErr_SetString(PyExc_TypeError, "_batch_triangle_area expects 20 buffers"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 20;
+  if (get_buf(PyTuple_GET_ITEM(args, 18), &B.v[18], 1, "out_lo") < 0) { release_m(&B); return NULL; }
+  B.got[18] = 1;
+  if (get_buf(PyTuple_GET_ITEM(args, 19), &B.v[19], 1, "out_hi") < 0) { release_m(&B); return NULL; }
+  B.got[19] = 1;
+  Py_ssize_t n = B.v[18].len / 8;
+  if (B.v[19].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "out_lo and out_hi must have the same length"); return NULL; }
+  const double *in[18]; Py_ssize_t st[18];
+  if (acquire_f64_inputs(args, 18, n, &B, in, st) < 0) { release_m(&B); return NULL; }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  double *rlo = (double *)B.v[18].buf, *rhi = (double *)B.v[19].buf;
+  iv half = iv_mk(0.5, 0.5);
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv ax = iv_mk(in[0][i*st[0]], in[1][i*st[1]]);
+    iv ay = iv_mk(in[2][i*st[2]], in[3][i*st[3]]);
+    iv az = iv_mk(in[4][i*st[4]], in[5][i*st[5]]);
+    iv bx = iv_mk(in[6][i*st[6]], in[7][i*st[7]]);
+    iv by = iv_mk(in[8][i*st[8]], in[9][i*st[9]]);
+    iv bz = iv_mk(in[10][i*st[10]], in[11][i*st[11]]);
+    iv cx = iv_mk(in[12][i*st[12]], in[13][i*st[13]]);
+    iv cy = iv_mk(in[14][i*st[14]], in[15][i*st[15]]);
+    iv cz = iv_mk(in[16][i*st[16]], in[17][i*st[17]]);
+    int in_bad = iv_bad(ax) || iv_bad(ay) || iv_bad(az) || iv_bad(bx) || iv_bad(by) || iv_bad(bz)
+              || iv_bad(cx) || iv_bad(cy) || iv_bad(cz);
+    iv ux = k_sub(bx, ax), uy = k_sub(by, ay), uz = k_sub(bz, az);
+    iv vx = k_sub(cx, ax), vy = k_sub(cy, ay), vz = k_sub(cz, az);
+    iv nx = k_sub(k_mul(uy, vz), k_mul(uz, vy));
+    iv ny = k_sub(k_mul(uz, vx), k_mul(ux, vz));
+    iv nz = k_sub(k_mul(ux, vy), k_mul(uy, vx));
+    iv n2 = k_add(k_add(k_sqr(nx), k_sqr(ny)), k_sqr(nz));
+    iv r = canon(k_mul(k_sqrt(n2), half));
+    if (iv_bad(r) && !in_bad) bad++;
+    rlo[i] = r.lo; rhi[i] = r.hi;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+/* ---- Scalar & batch geometric predicates ---- */
+
+static PyObject *py_pred_orient2d(PyObject *mod, PyObject *args) {
+  (void)mod;
+  double a[2], b[2], c[2];
+  if (!PyArg_ParseTuple(args, "dddddd", &a[0], &a[1], &b[0], &b[1], &c[0], &c[1])) return NULL;
+  if (check_rn_or_err(1) < 0) return NULL;
+  return PyLong_FromLong(rf_orient2d(a, b, c));
+}
+
+static PyObject *py_pred_orient3d(PyObject *mod, PyObject *args) {
+  (void)mod;
+  double a[3], b[3], c[3], d[3];
+  if (!PyArg_ParseTuple(args, "dddddddddddd",
+                        &a[0], &a[1], &a[2], &b[0], &b[1], &b[2],
+                        &c[0], &c[1], &c[2], &d[0], &d[1], &d[2])) return NULL;
+  if (check_rn_or_err(1) < 0) return NULL;
+  return PyLong_FromLong(rf_orient3d(a, b, c, d));
+}
+
+static PyObject *py_pred_incircle(PyObject *mod, PyObject *args) {
+  (void)mod;
+  double a[2], b[2], c[2], d[2];
+  if (!PyArg_ParseTuple(args, "dddddddd", &a[0], &a[1], &b[0], &b[1], &c[0], &c[1], &d[0], &d[1])) return NULL;
+  if (check_rn_or_err(1) < 0) return NULL;
+  return PyLong_FromLong(rf_incircle(a, b, c, d));
+}
+
+static PyObject *py_pred_insphere(PyObject *mod, PyObject *args) {
+  (void)mod;
+  double a[3], b[3], c[3], d[3], e[3];
+  if (!PyArg_ParseTuple(args, "ddddddddddddddd",
+                        &a[0], &a[1], &a[2], &b[0], &b[1], &b[2],
+                        &c[0], &c[1], &c[2], &d[0], &d[1], &d[2],
+                        &e[0], &e[1], &e[2])) return NULL;
+  if (check_rn_or_err(1) < 0) return NULL;
+  return PyLong_FromLong(rf_insphere(a, b, c, d, e));
+}
+
+static PyObject *py_pred_plane_side(PyObject *mod, PyObject *args) {
+  (void)mod;
+  double p[4], x[3];
+  if (!PyArg_ParseTuple(args, "ddddddd", &p[0], &p[1], &p[2], &p[3], &x[0], &x[1], &x[2])) return NULL;
+  if (check_rn_or_err(1) < 0) return NULL;
+  return PyLong_FromLong(rf_plane_side(p, x));
+}
+
+/* _pred_batch(kind, buffers..., out_i8) -> invalid_count
+ * kind:
+ *   0 = orient2d(a, b, c, out)         (3 f64 bufs of len n*2 or 2)
+ *   1 = orient3d(a, b, c, d, out)      (4 f64 bufs of len n*3 or 3)
+ *   2 = incircle(a, b, c, d, out)      (4 f64 bufs of len n*2 or 2)
+ *   3 = insphere(a, b, c, d, e, out)   (5 f64 bufs of len n*3 or 3)
+ *   4 = orient2d_iv(alo,ahi,blo,bhi,clo,chi, out)
+ *   5 = orient3d_iv(alo,ahi,blo,bhi,clo,chi,dlo,dhi, out)
+ *   6 = incircle_iv(alo,ahi,blo,bhi,clo,chi,dlo,dhi, out)
+ *   7 = insphere_iv(alo,ahi,blo,bhi,clo,chi,dlo,dhi,elo,ehi, out)
+ */
+static PyObject *py_pred_batch(PyObject *mod, PyObject *args) {
+  (void)mod;
+  Py_ssize_t na = PyTuple_GET_SIZE(args);
+  if (na < 3) { PyErr_SetString(PyExc_TypeError, "_pred_batch(kind, ..., out)"); return NULL; }
+  int kind = (int)PyLong_AsLong(PyTuple_GET_ITEM(args, 0));
+  if (PyErr_Occurred()) return NULL;
+  static const int npts_tbl[8] = {3, 4, 4, 5, 6, 8, 8, 10};
+  static const int dim_tbl[8]  = {2, 3, 2, 3, 2, 3, 2, 3};
+  if (kind < 0 || kind >= 8) { PyErr_SetString(PyExc_ValueError, "bad predicate kind"); return NULL; }
+  int nin = npts_tbl[kind], dim = dim_tbl[kind];
+  if (na != 1 + nin + 1) {
+    PyErr_Format(PyExc_TypeError, "_pred_batch(kind=%d) expects %d input buffers and 1 output buffer", kind, nin);
+    return NULL;
+  }
+  mbufs B; memset(&B, 0, sizeof B); B.count = nin + 1;
+  if (get_i8_buf(PyTuple_GET_ITEM(args, 1 + nin), &B.v[nin], 1, "out") < 0) { release_m(&B); return NULL; }
+  B.got[nin] = 1;
+  Py_ssize_t n = B.v[nin].len;
+  const double *in[10]; Py_ssize_t st[10];
+  for (int i = 0; i < nin; i++) {
+    char nm[16]; snprintf(nm, sizeof nm, "in[%d]", i);
+    if (get_buf(PyTuple_GET_ITEM(args, 1 + i), &B.v[i], 0, nm) < 0) { release_m(&B); return NULL; }
+    B.got[i] = 1;
+    Py_ssize_t ne = B.v[i].len / 8;
+    if (ne != n * dim && ne != dim) {
+      release_m(&B);
+      PyErr_Format(PyExc_ValueError, "input %d has %zd doubles; expected %zd (n*%d) or %d", i, ne, n * dim, dim, dim);
+      return NULL;
+    }
+    in[i] = (const double *)B.v[i].buf;
+    st[i] = (ne == dim) ? 0 : dim;
+  }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  int8_t *out = (int8_t *)B.v[nin].buf;
+  Py_ssize_t invalid = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    int r = 0, st_u = 0;
+    switch (kind) {
+    case 0: r = rf_orient2d(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2]); break;
+    case 1: r = rf_orient3d(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2], in[3]+i*st[3]); break;
+    case 2: r = rf_incircle(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2], in[3]+i*st[3]); break;
+    case 3: r = rf_insphere(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2], in[3]+i*st[3], in[4]+i*st[4]); break;
+    case 4:
+      r = rf_orient2d_iv(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2], in[3]+i*st[3], in[4]+i*st[4], in[5]+i*st[5], &st_u);
+      if (st_u) r = RF_PRED_UNCERTAIN;
+      break;
+    case 5:
+      r = rf_orient3d_iv(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2], in[3]+i*st[3],
+                         in[4]+i*st[4], in[5]+i*st[5], in[6]+i*st[6], in[7]+i*st[7], &st_u);
+      if (st_u) r = RF_PRED_UNCERTAIN;
+      break;
+    case 6:
+      r = rf_incircle_iv(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2], in[3]+i*st[3],
+                         in[4]+i*st[4], in[5]+i*st[5], in[6]+i*st[6], in[7]+i*st[7], &st_u);
+      if (st_u) r = RF_PRED_UNCERTAIN;
+      break;
+    default:
+      r = rf_insphere_iv(in[0]+i*st[0], in[1]+i*st[1], in[2]+i*st[2], in[3]+i*st[3],
+                         in[4]+i*st[4], in[5]+i*st[5], in[6]+i*st[6], in[7]+i*st[7],
+                         in[8]+i*st[8], in[9]+i*st[9], &st_u);
+      if (st_u) r = RF_PRED_UNCERTAIN;
+      break;
+    }
+    if (r == RF_PRED_INVALID) invalid++;
+    out[i] = (int8_t)r;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(invalid);
+}
+
 static PyObject *py_set_helpers(PyObject *mod, PyObject *args) {
   (void)mod;
   PyObject *b, *h;
@@ -771,6 +1246,18 @@ static PyObject *py_set_gil_threshold(PyObject *m, PyObject *x) {
 
 static PyMethodDef mod_methods[] = {
   {"_batch", py_batch, METH_VARARGS, "_batch(op, inputs..., out_lo, out_hi) -> new-invalid count"},
+  {"_batch_dot3", py_batch_dot3, METH_VARARGS, NULL},
+  {"_batch_cross3", py_batch_cross3, METH_VARARGS, NULL},
+  {"_batch_plane", py_batch_plane, METH_VARARGS, NULL},
+  {"_batch_plane_classify", py_batch_plane_classify, METH_VARARGS, NULL},
+  {"_batch_triangle_volume", py_batch_tri_vol, METH_VARARGS, NULL},
+  {"_batch_triangle_area", py_batch_tri_area, METH_VARARGS, NULL},
+  {"_pred_orient2d", py_pred_orient2d, METH_VARARGS, NULL},
+  {"_pred_orient3d", py_pred_orient3d, METH_VARARGS, NULL},
+  {"_pred_incircle", py_pred_incircle, METH_VARARGS, NULL},
+  {"_pred_insphere", py_pred_insphere, METH_VARARGS, NULL},
+  {"_pred_plane_side", py_pred_plane_side, METH_VARARGS, NULL},
+  {"_pred_batch", py_pred_batch, METH_VARARGS, NULL},
   {"_set_helpers", py_set_helpers, METH_VARARGS, NULL},
   {"backend", py_backend, METH_NOARGS, "Directed-rounding backend compiled into this extension: 'avx512' or 'rn+err'."},
   {"rounding_is_nearest", py_rounding_ok, METH_NOARGS, "True if fegetround() == FE_TONEAREST in this thread."},

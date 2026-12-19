@@ -49,10 +49,13 @@ from .result import Message, Result
 from .roots import find_root, find_root_system, no_root, root, root_system
 from .sos import sos as prove_sos
 from .sos import SOS, lower_bound as sos_lower_bound
-from .interval import (Interval64, backend, batch_abs, batch_add, batch_div, batch_div_whole,
-                       batch_hull, batch_intersect, batch_mul, batch_neg, batch_sqr, batch_sqrt,
-                       batch_sub, check_rounding, errstate, get_invalid_policy,
-                       set_invalid_policy)
+from .interval import (PLANE_IN, PLANE_OUT, PLANE_UNCERTAIN, Interval64, IntervalArray,
+                       backend, batch, batch_abs, batch_add, batch_cross3, batch_div,
+                       batch_div_whole, batch_dot3, batch_hull, batch_intersect, batch_mul,
+                       batch_neg, batch_plane, batch_plane_classify, batch_sqr, batch_sqrt,
+                       batch_sub, batch_triangle_area, batch_triangle_volume, check_rounding,
+                       errstate, get_invalid_policy, set_invalid_policy)
+from . import certify, predicates
 
 __all__ = [
     "Project", "Session", "Result", "Message", "Job", "RealfpError", "LeanFile", "init",
@@ -68,6 +71,8 @@ __all__ = [
     "precheck_posdef",
     "Interval64", "backend", "check_rounding", "errstate", "get_invalid_policy", "set_invalid_policy",
     "batch_add", "batch_sub", "batch_mul", "batch_div", "batch_div_whole", "batch_sqrt", "batch_sqr",
-    "batch_neg", "batch_abs", "batch_hull", "batch_intersect",
+    "batch_neg", "batch_abs", "batch_hull", "batch_intersect", "batch_dot3", "batch_cross3", "batch_plane",
+    "batch_plane_classify", "batch_triangle_volume", "batch_triangle_area",
+    "PLANE_IN", "PLANE_OUT", "PLANE_UNCERTAIN", "batch", "IntervalArray", "certify", "predicates",
     "__version__", "LEAN_TOOLCHAIN", "REALFP_REV", "REALFP_URL",
 ]

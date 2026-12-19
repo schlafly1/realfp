@@ -7,11 +7,11 @@ untrusted certificate (``R``, ``X``, ...) is passed as raw IEEE bit patterns.
 from __future__ import annotations
 
 import math
+import numbers
 import re
+import struct
 from fractions import Fraction
 from typing import Iterable, List, Sequence, Union
-
-import numpy as np
 
 Number = Union[int, float, Fraction, str]
 
@@ -23,9 +23,9 @@ def to_fraction(x) -> Fraction:
         return x
     if isinstance(x, (bool,)):
         raise TypeError("bool is not a number here")
-    if isinstance(x, (int, np.integer)):
+    if isinstance(x, (int, numbers.Integral)):
         return Fraction(int(x))
-    if isinstance(x, (float, np.floating)):
+    if isinstance(x, (float, numbers.Real)):
         f = float(x)
         if not math.isfinite(f):
             raise ValueError(f"cannot emit non-finite number {x!r}")
@@ -55,14 +55,13 @@ def real(x) -> str:
 
 def float_bits(x: float) -> int:
     """IEEE binary64 bit pattern of ``x`` as an unsigned integer."""
-    return int(np.asarray(x, dtype=np.float64).view(np.uint64))
+    return struct.unpack("<Q", struct.pack("<d", float(x)))[0]
 
 
 def bits_string(arr: Iterable[float]) -> str:
     """Space separated decimal bit patterns (for ``realfpDecode``)."""
-    a = np.ascontiguousarray(np.asarray(list(arr) if not isinstance(arr, np.ndarray) else arr,
-                                         dtype=np.float64).ravel())
-    return " ".join(str(int(b)) for b in a.view(np.uint64))
+    flat = arr.ravel() if hasattr(arr, "ravel") else arr
+    return " ".join(str(struct.unpack("<Q", struct.pack("<d", float(v)))[0]) for v in flat)
 
 
 def ident(name: str, default: str = "x") -> str:

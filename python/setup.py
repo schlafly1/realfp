@@ -23,24 +23,26 @@ from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VENDORED = os.path.join(HERE, "src", "realfp", "_csrc", "iv64_rnerr.h")
-UPSTREAM = os.path.join(HERE, "..", "c", "iv64_rnerr.h")
+HEADERS = ("iv64_rnerr.h", "iv64_predicates.h")
 
 
-def _sync_header():
-    if os.path.isfile(UPSTREAM):
-        with open(UPSTREAM, "rb") as f:
-            up = f.read()
-        cur = None
-        if os.path.isfile(VENDORED):
-            with open(VENDORED, "rb") as f:
-                cur = f.read()
-        if cur != up:
-            os.makedirs(os.path.dirname(VENDORED), exist_ok=True)
-            shutil.copyfile(UPSTREAM, VENDORED)
+def _sync_headers():
+    for name in HEADERS:
+        vendored = os.path.join(HERE, "src", "realfp", "_csrc", name)
+        upstream = os.path.join(HERE, "..", "c", name)
+        if os.path.isfile(upstream):
+            with open(upstream, "rb") as f:
+                up = f.read()
+            cur = None
+            if os.path.isfile(vendored):
+                with open(vendored, "rb") as f:
+                    cur = f.read()
+            if cur != up:
+                os.makedirs(os.path.dirname(vendored), exist_ok=True)
+                shutil.copyfile(upstream, vendored)
 
 
-_sync_header()
+_sync_headers()
 REQUIRE = os.environ.get("REALFP_REQUIRE_EXT", "") not in ("", "0")
 AVX512 = os.environ.get("REALFP_AVX512", "") not in ("", "0")
 
@@ -67,7 +69,7 @@ ext = Extension(
     "realfp._iv64",
     sources=["src/realfp/_iv64module.c"],
     include_dirs=["src/realfp"],
-    depends=["src/realfp/_csrc/iv64_rnerr.h"],
+    depends=["src/realfp/_csrc/iv64_rnerr.h", "src/realfp/_csrc/iv64_predicates.h"],
     optional=not REQUIRE,
 )
 

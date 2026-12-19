@@ -16,7 +16,17 @@ from __future__ import annotations
 from fractions import Fraction
 from typing import List, Optional
 
-import numpy as np
+class _MissingNumpy:
+    def __getattr__(self, name):
+        raise ImportError(
+            "this realfp function requires numpy (install with: pip install realfp[numpy])"
+        )
+
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = _MissingNumpy()  # type: ignore[assignment]
 
 from .emit import LeanFile, default_project, need_mathlib
 from .lean import ident, real

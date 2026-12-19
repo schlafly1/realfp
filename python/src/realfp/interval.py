@@ -66,7 +66,10 @@ __all__ = [
     "Interval64", "backend", "check_rounding", "errstate", "get_invalid_policy",
     "set_invalid_policy", "batch_add", "batch_sub", "batch_mul", "batch_div",
     "batch_div_whole", "batch_sqrt", "batch_sqr", "batch_neg", "batch_abs",
-    "batch_hull", "batch_intersect", "available_backends", "load_backend",
+    "batch_hull", "batch_intersect", "batch_dot3", "batch_cross3", "batch_plane",
+    "batch_plane_classify", "batch_triangle_volume", "batch_triangle_area",
+    "PLANE_IN", "PLANE_OUT", "PLANE_UNCERTAIN", "batch", "IntervalArray", "certify",
+    "available_backends", "load_backend",
 ]
 
 # ------------------------------------------------------------------ invalid policy
@@ -361,3 +364,316 @@ for _op in ("sqrt", "sqr", "neg", "abs"):
         f"Elementwise interval {_op}: batch_{_op}(a_lo, a_hi, out_lo=None, out_hi=None) -> (out_lo, out_hi).\n"
         "Same buffer rules as batch_add.")
 del _op
+
+# ------------------------------------------------------------------ geometry batch kernels (Sec 6)
+
+PLANE_IN: int = 1
+PLANE_OUT: int = -1
+PLANE_UNCERTAIN: int = 0
+
+
+def _alloc_one(n, like):
+    for x in like:
+        if type(x).__module__ == "numpy" and hasattr(x, "dtype"):
+            np = sys.modules.get("numpy")
+            if np is not None:
+                if getattr(x, "size", None) == n:
+                    return np.empty(x.shape, dtype=np.float64)
+                return np.empty(n, dtype=np.float64)
+    return array.array("d", bytes(8 * n))
+
+
+def _alloc_i8(n, like):
+    for x in like:
+        if type(x).__module__ == "numpy" and hasattr(x, "dtype"):
+            np = sys.modules.get("numpy")
+            if np is not None:
+                if getattr(x, "size", None) == n:
+                    return np.empty(x.shape, dtype=np.int8)
+                return np.empty(n, dtype=np.int8)
+    return array.array("b", bytes(n))
+
+
+def batch_dot3(ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+               bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+               out_lo=None, out_hi=None):
+    """Elementwise 3D interval dot product: ((ax*bx) + (ay*by)) + (az*bz).
+
+    Fixed left-to-right evaluation order, bit-identical across C, Python, and WASM.
+    Length-1 buffers broadcast.  GIL released for n >= 256."""
+    ins = (ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_dot3(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("dot3", bad)
+    return out_lo, out_hi
+
+
+def batch_cross3(ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                 bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                 out=None):
+    """Elementwise 3D interval cross product -> (rx_lo, rx_hi, ry_lo, ry_hi, rz_lo, rz_hi).
+
+    Fixed evaluation order: rx = (ay*bz) - (az*by), ry = (az*bx) - (ax*bz),
+    rz = (ax*by) - (ay*bx).  Pass out=(rx_lo, rx_hi, ry_lo, ry_hi, rz_lo, rz_hi)
+    for caller-supplied writable buffers."""
+    ins = (ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi)
+    if out is None:
+        n = max(_nelem(b) for b in ins)
+        out = tuple(_alloc_one(n, ins) for _ in range(6))
+    elif len(out) != 6:
+        raise ValueError(f"out must be a 6-tuple of writable float64 buffers, got length {len(out)}")
+    bad = _impl._batch_cross3(*ins, *out)
+    if bad:
+        _on_invalid("cross3", bad)
+    return tuple(out)
+
+
+def batch_plane(a_lo, a_hi, b_lo, b_hi, c_lo, c_hi, d_lo, d_hi,
+                x_lo, x_hi, y_lo, y_hi, z_lo, z_hi,
+                out_lo=None, out_hi=None):
+    """Elementwise interval plane evaluation: (((a*x) + (b*y)) + (c*z)) + d.
+
+    Plane coefficients (a, b, c, d) may be length-1 buffers (one plane against n points)
+    or length-n buffers.  Fixed left-to-right evaluation order."""
+    ins = (a_lo, a_hi, b_lo, b_hi, c_lo, c_hi, d_lo, d_hi,
+           x_lo, x_hi, y_lo, y_hi, z_lo, z_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_plane(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("plane", bad)
+    return out_lo, out_hi
+
+
+def batch_plane_classify(a_lo, a_hi, b_lo, b_hi, c_lo, c_hi, d_lo, d_hi,
+                         x_lo, x_hi, y_lo, y_hi, z_lo, z_hi,
+                         out_label=None, out_frac=None, *, return_fraction: bool = False):
+    """Classify points against plane(s) using (((a*x) + (b*y)) + (c*z)) + d.
+
+    Labels (int8): +1 (PLANE_IN) if lo >= 0, -1 (PLANE_OUT) if hi < 0,
+    0 (PLANE_UNCERTAIN) otherwise (including NaN / invalid).
+    When return_fraction=True or out_frac is provided, returns (labels, frac) where frac
+    is 1.0 (IN), 0.0 (OUT), hi / (hi - lo) (UNCERTAIN, finite), or NaN (invalid / non-finite).
+    Otherwise returns labels."""
+    ins = (a_lo, a_hi, b_lo, b_hi, c_lo, c_hi, d_lo, d_hi,
+           x_lo, x_hi, y_lo, y_hi, z_lo, z_hi)
+    n = max(_nelem(b) for b in ins) if out_label is None else len(memoryview(out_label))
+    if out_label is None:
+        out_label = _alloc_i8(n, ins)
+    want_frac = return_fraction or (out_frac is not None)
+    if want_frac and out_frac is None:
+        out_frac = _alloc_one(n, ins)
+    bad = _impl._batch_plane_classify(*ins, out_label, out_frac if want_frac else None)
+    if bad:
+        _on_invalid("plane_classify", bad)
+    return (out_label, out_frac) if want_frac else out_label
+
+
+def batch_triangle_volume(ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                          bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                          cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi,
+                          out_lo=None, out_hi=None):
+    """Elementwise signed tetrahedron volume fan term: dot(a, cross(b, c)) / 6.
+
+    Fixed evaluation order: bc = cross3(b, c), det = ((ax*bcx) + (ay*bcy)) + (az*bcz),
+    vol = det / [6.0, 6.0]."""
+    ins = (ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+           cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_triangle_volume(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("triangle_volume", bad)
+    return out_lo, out_hi
+
+
+def batch_triangle_area(ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                        bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                        cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi,
+                        out_lo=None, out_hi=None):
+    """Elementwise triangle area: 0.5 * ||(b - a) x (c - a)||.
+
+    Fixed evaluation order: u = b - a, v = c - a, n = cross3(u, v),
+    n2 = (sqr(nx) + sqr(ny)) + sqr(nz), area = sqrt(n2) * [0.5, 0.5]."""
+    ins = (ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+           cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_triangle_area(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("triangle_area", bad)
+    return out_lo, out_hi
+
+
+class _BatchNamespace:
+    """Namespace realfp.interval.batch exposing all batch interval & geometry kernels."""
+    add = staticmethod(batch_add)
+    sub = staticmethod(batch_sub)
+    mul = staticmethod(batch_mul)
+    div = staticmethod(batch_div)
+    div_whole = staticmethod(batch_div_whole)
+    sqrt = staticmethod(batch_sqrt)
+    sqr = staticmethod(batch_sqr)
+    neg = staticmethod(batch_neg)
+    abs = staticmethod(batch_abs)
+    hull = staticmethod(batch_hull)
+    intersect = staticmethod(batch_intersect)
+    dot3 = staticmethod(batch_dot3)
+    cross3 = staticmethod(batch_cross3)
+    plane = staticmethod(batch_plane)
+    plane_classify = staticmethod(batch_plane_classify)
+    triangle_volume = staticmethod(batch_triangle_volume)
+    triangle_area = staticmethod(batch_triangle_area)
+
+
+batch = _BatchNamespace()
+
+
+# ------------------------------------------------------------------ IntervalArray (Sec 5)
+
+def _as_f64_buf(x):
+    if isinstance(x, array.array) and x.typecode == "d":
+        return x
+    if type(x).__module__ == "numpy" and hasattr(x, "dtype"):
+        np = sys.modules.get("numpy")
+        if np is not None:
+            return np.ascontiguousarray(x, dtype=np.float64)
+    try:
+        m = memoryview(x)
+        if m.c_contiguous and m.itemsize == 8 and m.format.lstrip("@=<>!") == "d":
+            return x
+    except TypeError:
+        pass
+    return array.array("d", (float(v) for v in x))
+
+
+def _scalar_bufs(other):
+    if isinstance(other, IntervalArray):
+        return other.lo, other.hi
+    iv = other if isinstance(other, Interval64) else Interval64(other)
+    return array.array("d", [iv.lo]), array.array("d", [iv.hi])
+
+
+class IntervalArray:
+    """Structure-of-arrays container holding (lo, hi) C-contiguous float64 buffers
+    with operator overloads built on top of batch_*.
+
+    Works with numpy float64 arrays when numpy is installed and with array.array('d')
+    otherwise; numpy is never required.
+    """
+    __slots__ = ("lo", "hi")
+
+    def __init__(self, lo, hi=None):
+        self.lo = _as_f64_buf(lo)
+        if hi is None:
+            if isinstance(self.lo, array.array):
+                self.hi = array.array("d", self.lo)
+            elif hasattr(self.lo, "copy"):
+                self.hi = self.lo.copy()
+            else:
+                self.hi = array.array("d", memoryview(self.lo).cast("B").cast("d"))
+        else:
+            self.hi = _as_f64_buf(hi)
+        if _nelem(self.lo) != _nelem(self.hi):
+            raise ValueError(f"lo and hi must have the same length ({_nelem(self.lo)} != {_nelem(self.hi)})")
+
+    @classmethod
+    def from_intervals(cls, items):
+        los = array.array("d")
+        his = array.array("d")
+        for it in items:
+            iv = it if isinstance(it, Interval64) else Interval64(it)
+            los.append(iv.lo)
+            his.append(iv.hi)
+        return cls(los, his)
+
+    @classmethod
+    def zeros(cls, n: int):
+        return cls(array.array("d", bytes(8 * n)), array.array("d", bytes(8 * n)))
+
+    def __len__(self) -> int:
+        return len(self.lo)
+
+    @property
+    def shape(self):
+        return getattr(self.lo, "shape", (len(self.lo),))
+
+    def __getitem__(self, idx):
+        if isinstance(idx, int):
+            return Interval64(float(self.lo[idx]), float(self.hi[idx]))
+        return IntervalArray(self.lo[idx], self.hi[idx])
+
+    def __iter__(self):
+        lo_m = memoryview(self.lo).cast("B").cast("d")
+        hi_m = memoryview(self.hi).cast("B").cast("d")
+        for a, b in zip(lo_m, hi_m):
+            yield Interval64(a, b)
+
+    def __repr__(self) -> str:
+        return f"IntervalArray(len={len(self)}, lo={self.lo!r}, hi={self.hi!r})"
+
+    def _binop(self, fn, other, reverse=False):
+        try:
+            olo, ohi = _scalar_bufs(other)
+        except TypeError:
+            return NotImplemented
+        if reverse:
+            lo, hi = fn(olo, ohi, self.lo, self.hi)
+        else:
+            lo, hi = fn(self.lo, self.hi, olo, ohi)
+        return IntervalArray(lo, hi)
+
+    def __add__(self, other): return self._binop(batch_add, other)
+    def __radd__(self, other): return self._binop(batch_add, other, reverse=True)
+    def __sub__(self, other): return self._binop(batch_sub, other)
+    def __rsub__(self, other): return self._binop(batch_sub, other, reverse=True)
+    def __mul__(self, other): return self._binop(batch_mul, other)
+    def __rmul__(self, other): return self._binop(batch_mul, other, reverse=True)
+    def __truediv__(self, other): return self._binop(batch_div, other)
+    def __rtruediv__(self, other): return self._binop(batch_div, other, reverse=True)
+    def __neg__(self): return IntervalArray(*batch_neg(self.lo, self.hi))
+    def __pos__(self): return IntervalArray(self.lo, self.hi)
+    def __abs__(self): return IntervalArray(*batch_abs(self.lo, self.hi))
+
+    def sqrt(self): return IntervalArray(*batch_sqrt(self.lo, self.hi))
+    def sqr(self): return IntervalArray(*batch_sqr(self.lo, self.hi))
+    def div_whole(self, other): return self._binop(batch_div_whole, other)
+    def hull(self, other): return self._binop(batch_hull, other)
+    def intersect(self, other): return self._binop(batch_intersect, other)
+
+    def same_bits(self, other: "IntervalArray") -> bool:
+        if not isinstance(other, IntervalArray) or len(self) != len(other):
+            return False
+        return all(a.same_bits(b) for a, b in zip(self, other))
+
+    def __eq__(self, other):
+        if not isinstance(other, IntervalArray):
+            return NotImplemented
+        if len(self) != len(other):
+            return False
+        return all(a == b for a, b in zip(self, other))
+
+
+def __getattr__(name: str):
+    if name == "certify":
+        from . import certify
+        return certify
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

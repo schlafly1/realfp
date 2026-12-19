@@ -376,6 +376,27 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
             return lfmax(-self._lo, self._hi)  # Lean mag (no NaN guard)
 
         def mig(self): return k_mig((self._lo, self._hi))
+
+        def rad(self):
+            if bad(self._lo, self._hi):
+                return _QNAN
+            if not (math.isfinite(self._lo) and math.isfinite(self._hi)):
+                return math.inf
+            m = k_mid((self._lo, self._hi))
+            r1 = d_sub(m, self._lo, True)
+            r2 = d_sub(self._hi, m, True)
+            return r1 if r1 >= r2 else r2
+
+        def sign(self):
+            if bad(self._lo, self._hi):
+                return None
+            if self._lo > 0.0:
+                return 1
+            if self._hi < 0.0:
+                return -1
+            if self._lo == 0.0 and self._hi == 0.0:
+                return 0
+            return None
         def hull(self, o): return Interval64._mk(k_hull((self._lo, self._hi), self._need(o)))
         def intersect(self, o): return Interval64._mk(k_intersect((self._lo, self._hi), self._need(o)))
         def div_whole(self, o): return Interval64._mk(k_div_whole((self._lo, self._hi), self._need(o)))
@@ -532,6 +553,202 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
             olo[i], ohi[i] = r
         return badn
 
+
+    def _f64_view(b, what, writable=False):
+        try:
+            m = memoryview(b)
+        except TypeError:
+            raise TypeError(f"{what} must be a {'writable ' if writable else ''}C-contiguous float64 buffer "
+                            f"(numpy float64 array, array.array('d'), memoryview cast to 'd'), "
+                            f"got {type(b).__name__}") from None
+        if m.format.lstrip("@=<>!") != "d" or m.itemsize != 8:
+            raise TypeError(f"{what} must have float64 items (format 'd'), got format '{m.format}'")
+        if not m.c_contiguous:
+            raise TypeError(f"{what} must be C-contiguous")
+        if writable and m.readonly:
+            raise TypeError(f"{what} must be a writable C-contiguous float64 buffer")
+        return m.cast("B").cast("d")
+
+    def _i8_view(b, what, writable=False):
+        try:
+            m = memoryview(b)
+        except TypeError:
+            raise TypeError(f"{what} must be a {'writable ' if writable else ''}C-contiguous int8 buffer "
+                            f"(numpy int8 array, array.array('b'), memoryview), got {type(b).__name__}") from None
+        if m.format.lstrip("@=<>!") != "b" or m.itemsize != 1:
+            raise TypeError(f"{what} must have int8 items (format 'b'), got format '{m.format}'")
+        if not m.c_contiguous:
+            raise TypeError(f"{what} must be C-contiguous")
+        if writable and m.readonly:
+            raise TypeError(f"{what} must be a writable C-contiguous int8 buffer")
+        return m.cast("b")
+
+    def _in_views(bufs, n):
+        vs = []
+        for idx, b in enumerate(bufs):
+            v = _f64_view(b, f"in[{idx}]", False)
+            if len(v) not in (n, 1):
+                raise ValueError(f"input {idx} has length {len(v)}; expected {n} (or 1 to broadcast)")
+            vs.append(v)
+        return vs
+
+    def _at(v, i):
+        return v[i if len(v) > 1 else 0]
+
+    def _batch_dot3(*bufs):
+        if len(bufs) != 14:
+            raise TypeError("_batch_dot3 expects 14 buffers")
+        olo, ohi = _f64_view(bufs[12], "out_lo", True), _f64_view(bufs[13], "out_hi", True)
+        n = len(olo)
+        if len(ohi) != n:
+            raise ValueError("out_lo and out_hi must have the same length")
+        v = _in_views(bufs[:12], n)
+        badn = 0
+        for i in range(n):
+            ax = (_at(v[0], i), _at(v[1], i)); ay = (_at(v[2], i), _at(v[3], i)); az = (_at(v[4], i), _at(v[5], i))
+            bx = (_at(v[6], i), _at(v[7], i)); by = (_at(v[8], i), _at(v[9], i)); bz = (_at(v[10], i), _at(v[11], i))
+            in_bad = bad(*ax) or bad(*ay) or bad(*az) or bad(*bx) or bad(*by) or bad(*bz)
+            r = canon(k_add(k_add(k_mul(ax, bx), k_mul(ay, by)), k_mul(az, bz)))
+            if bad(*r) and not in_bad:
+                badn += 1
+            olo[i], ohi[i] = r
+        return badn
+
+    def _batch_cross3(*bufs):
+        if len(bufs) != 18:
+            raise TypeError("_batch_cross3 expects 18 buffers")
+        outs = [_f64_view(bufs[12 + k], f"out[{k}]", True) for k in range(6)]
+        n = len(outs[0])
+        if any(len(o) != n for o in outs[1:]):
+            raise ValueError("all output buffers must have the same length")
+        v = _in_views(bufs[:12], n)
+        badn = 0
+        for i in range(n):
+            ax = (_at(v[0], i), _at(v[1], i)); ay = (_at(v[2], i), _at(v[3], i)); az = (_at(v[4], i), _at(v[5], i))
+            bx = (_at(v[6], i), _at(v[7], i)); by = (_at(v[8], i), _at(v[9], i)); bz = (_at(v[10], i), _at(v[11], i))
+            in_bad = bad(*ax) or bad(*ay) or bad(*az) or bad(*bx) or bad(*by) or bad(*bz)
+            rx = canon(k_sub(k_mul(ay, bz), k_mul(az, by)))
+            ry = canon(k_sub(k_mul(az, bx), k_mul(ax, bz)))
+            rz = canon(k_sub(k_mul(ax, by), k_mul(ay, bx)))
+            if not in_bad:
+                if bad(*rx): badn += 1
+                if bad(*ry): badn += 1
+                if bad(*rz): badn += 1
+            outs[0][i], outs[1][i] = rx
+            outs[2][i], outs[3][i] = ry
+            outs[4][i], outs[5][i] = rz
+        return badn
+
+    def _batch_plane(*bufs):
+        if len(bufs) != 16:
+            raise TypeError("_batch_plane expects 16 buffers")
+        olo, ohi = _f64_view(bufs[14], "out_lo", True), _f64_view(bufs[15], "out_hi", True)
+        n = len(olo)
+        if len(ohi) != n:
+            raise ValueError("out_lo and out_hi must have the same length")
+        v = _in_views(bufs[:14], n)
+        badn = 0
+        for i in range(n):
+            a = (_at(v[0], i), _at(v[1], i)); b = (_at(v[2], i), _at(v[3], i))
+            c = (_at(v[4], i), _at(v[5], i)); d = (_at(v[6], i), _at(v[7], i))
+            x = (_at(v[8], i), _at(v[9], i)); y = (_at(v[10], i), _at(v[11], i)); z = (_at(v[12], i), _at(v[13], i))
+            in_bad = bad(*a) or bad(*b) or bad(*c) or bad(*d) or bad(*x) or bad(*y) or bad(*z)
+            r = canon(k_add(k_add(k_add(k_mul(a, x), k_mul(b, y)), k_mul(c, z)), d))
+            if bad(*r) and not in_bad:
+                badn += 1
+            olo[i], ohi[i] = r
+        return badn
+
+    def _batch_plane_classify(*bufs):
+        if len(bufs) != 16:
+            raise TypeError("_batch_plane_classify expects 16 arguments")
+        lab = _i8_view(bufs[14], "out_label", True)
+        n = len(lab)
+        frac = None
+        if bufs[15] is not None:
+            frac = _f64_view(bufs[15], "out_frac", True)
+            if len(frac) != n:
+                raise ValueError("out_frac must match out_label length")
+        v = _in_views(bufs[:14], n)
+        badn = 0
+        for i in range(n):
+            a = (_at(v[0], i), _at(v[1], i)); b = (_at(v[2], i), _at(v[3], i))
+            c = (_at(v[4], i), _at(v[5], i)); d = (_at(v[6], i), _at(v[7], i))
+            x = (_at(v[8], i), _at(v[9], i)); y = (_at(v[10], i), _at(v[11], i)); z = (_at(v[12], i), _at(v[13], i))
+            in_bad = bad(*a) or bad(*b) or bad(*c) or bad(*d) or bad(*x) or bad(*y) or bad(*z)
+            r = canon(k_add(k_add(k_add(k_mul(a, x), k_mul(b, y)), k_mul(c, z)), d))
+            lv = 0
+            fv = _QNAN
+            if bad(*r):
+                if not in_bad:
+                    badn += 1
+            elif r[0] >= 0.0:
+                lv = 1; fv = 1.0
+            elif r[1] < 0.0:
+                lv = -1; fv = 0.0
+            else:
+                lv = 0
+                span = r[1] - r[0]
+                fv = (r[1] / span) if (math.isfinite(r[1]) and math.isfinite(span) and span > 0.0) else _QNAN
+            lab[i] = lv
+            if frac is not None:
+                frac[i] = fv
+        return badn
+
+    def _batch_triangle_volume(*bufs):
+        if len(bufs) != 20:
+            raise TypeError("_batch_triangle_volume expects 20 buffers")
+        olo, ohi = _f64_view(bufs[18], "out_lo", True), _f64_view(bufs[19], "out_hi", True)
+        n = len(olo)
+        if len(ohi) != n:
+            raise ValueError("out_lo and out_hi must have the same length")
+        v = _in_views(bufs[:18], n)
+        six = (6.0, 6.0)
+        badn = 0
+        for i in range(n):
+            ax = (_at(v[0], i), _at(v[1], i)); ay = (_at(v[2], i), _at(v[3], i)); az = (_at(v[4], i), _at(v[5], i))
+            bx = (_at(v[6], i), _at(v[7], i)); by = (_at(v[8], i), _at(v[9], i)); bz = (_at(v[10], i), _at(v[11], i))
+            cx = (_at(v[12], i), _at(v[13], i)); cy = (_at(v[14], i), _at(v[15], i)); cz = (_at(v[16], i), _at(v[17], i))
+            in_bad = (bad(*ax) or bad(*ay) or bad(*az) or bad(*bx) or bad(*by) or bad(*bz)
+                      or bad(*cx) or bad(*cy) or bad(*cz))
+            bcx = k_sub(k_mul(by, cz), k_mul(bz, cy))
+            bcy = k_sub(k_mul(bz, cx), k_mul(bx, cz))
+            bcz = k_sub(k_mul(bx, cy), k_mul(by, cx))
+            det = k_add(k_add(k_mul(ax, bcx), k_mul(ay, bcy)), k_mul(az, bcz))
+            r = canon(k_div(det, six))
+            if bad(*r) and not in_bad:
+                badn += 1
+            olo[i], ohi[i] = r
+        return badn
+
+    def _batch_triangle_area(*bufs):
+        if len(bufs) != 20:
+            raise TypeError("_batch_triangle_area expects 20 buffers")
+        olo, ohi = _f64_view(bufs[18], "out_lo", True), _f64_view(bufs[19], "out_hi", True)
+        n = len(olo)
+        if len(ohi) != n:
+            raise ValueError("out_lo and out_hi must have the same length")
+        v = _in_views(bufs[:18], n)
+        half = (0.5, 0.5)
+        badn = 0
+        for i in range(n):
+            ax = (_at(v[0], i), _at(v[1], i)); ay = (_at(v[2], i), _at(v[3], i)); az = (_at(v[4], i), _at(v[5], i))
+            bx = (_at(v[6], i), _at(v[7], i)); by = (_at(v[8], i), _at(v[9], i)); bz = (_at(v[10], i), _at(v[11], i))
+            cx = (_at(v[12], i), _at(v[13], i)); cy = (_at(v[14], i), _at(v[15], i)); cz = (_at(v[16], i), _at(v[17], i))
+            in_bad = (bad(*ax) or bad(*ay) or bad(*az) or bad(*bx) or bad(*by) or bad(*bz)
+                      or bad(*cx) or bad(*cy) or bad(*cz))
+            ux = k_sub(bx, ax); uy = k_sub(by, ay); uz = k_sub(bz, az)
+            vx = k_sub(cx, ax); vy = k_sub(cy, ay); vz = k_sub(cz, az)
+            nx = k_sub(k_mul(uy, vz), k_mul(uz, vy))
+            ny = k_sub(k_mul(uz, vx), k_mul(ux, vz))
+            nz = k_sub(k_mul(ux, vy), k_mul(uy, vx))
+            n2 = k_add(k_add(k_sqr(nx), k_sqr(ny)), k_sqr(nz))
+            r = canon(k_mul(k_sqrt(n2), half))
+            if bad(*r) and not in_bad:
+                badn += 1
+            olo[i], ohi[i] = r
+        return badn
+
     def _set_helpers(bounds, hook):
         helpers["bounds"] = bounds
         helpers["hook"] = hook
@@ -542,7 +759,10 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
         return {"add": d_add, "sub": d_sub, "mul": d_mul, "div": d_div}[op](a, b, up)
 
     ns = SimpleNamespace(
-        Interval64=Interval64, _batch=_batch, _set_helpers=_set_helpers,
+        Interval64=Interval64, _batch=_batch, _batch_dot3=_batch_dot3, _batch_cross3=_batch_cross3,
+        _batch_plane=_batch_plane, _batch_plane_classify=_batch_plane_classify,
+        _batch_triangle_volume=_batch_triangle_volume, _batch_triangle_area=_batch_triangle_area,
+        _set_helpers=_set_helpers,
         backend=lambda: backend_name, rounding_is_nearest=rounding_is_nearest, _dir=_dir,
         _set_gil_threshold=lambda n: 256, GIL_THRESHOLD=256,
     )
