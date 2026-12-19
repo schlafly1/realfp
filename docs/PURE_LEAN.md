@@ -488,6 +488,9 @@ trusts beyond Lean's kernel; a lower tier trusts less and is usually slower. The
 the recommended names in the documentation and the aliases accepted by `interval_grid` and
 `grid/campaign_lean.py`.
 
+The main guide to the five tiers is [TRUST_MODELS.md](TRUST_MODELS.md); this section keeps the
+summary next to the pure-Lean backend.
+
 | tier | name | what checks the certificate | interval arithmetic that runs | trusted beyond Lean's kernel | how to get it |
 |---|---|---|---|---|---|
 | 1 | `kernel` | Lean kernel (`decide +kernel`) | Lean kernel (specification) | nothing (only `propext`, `Classical.choice`, `Quot.sound`) | plain `interval` certificates (`Cert` / `MCert`); `interval_grid (kernel := true)` for format-4 trees (small trees, no second-order leaves) |

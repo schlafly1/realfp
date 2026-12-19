@@ -131,6 +131,9 @@ alone, and format-4 trees with `interval_grid (kernel := true)` (`checkVK`, [N6P
 certificate, decoded natively, small trees only, no second-order leaves). The GPU check exists only for format 4.
 `REALFP_GRID_CHECK=cpu` rechecks every cached certificate on the CPU without editing a file.
 
+The trust tiers of these checks (`kernel`, `lean`, `iv`, `c`, `gpu`) are compared in
+[TRUST_MODELS.md](TRUST_MODELS.md).
+
 The soundness theorems (`checkC_sound`, `checkT3_sound`, `checkQ_sound`, `checkV_sound`,
 `campaign_sound`) are proved in Lean for the specs; the C and CUDA code are tested against the
 specs (`RealFPGridExamples/*CheckerTests.lean`) but are trusted code.

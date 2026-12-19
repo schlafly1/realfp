@@ -26,6 +26,7 @@
 - [Format 5 extensions](wleaf.md) — conjunctive atoms, the weighted-combination leaf, explicit cuts, parameters
 - [High-dimensional grid searches](N6Prep.md) — variable and disjunct limits, overlap atoms, kernel-checked mode (formerly "preparing realfp for N = 6")
 - [Pure-Lean backend](PURE_LEAN.md) — build and run without a C compiler (native Windows); emulated directed rounding, speed, tests, trust
+- [Trust models](TRUST_MODELS.md) — the five grid trust tiers `kernel`, `lean`, `iv`, `c`, `gpu`: what each trusts, `#print axioms`, how to select it, legacy names
 - [Soundness](SOUNDNESS.md) — what kernel and native mode trust; axiom audit, tests and CI
 - [Philosophy](PHILOSOPHY.md) — design rationale
 - [API reference](#api-reference-doc-gen4) — how to generate the browsable doc-gen4 HTML locally

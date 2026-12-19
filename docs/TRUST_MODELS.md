@@ -1,0 +1,231 @@
+# Trust models: `kernel`, `lean`, `iv`, `c`, `gpu`
+
+realfp's grid proofs can be checked at five **trust tiers**. The tier decides *what code runs
+while the certificate is checked* and therefore *what the proof trusts beyond Lean's kernel*.
+The theorem statement never depends on the tier: the same certificate is checked, and the same
+statement is proved, at every tier that supports it. A lower tier trusts less and is usually
+slower, so you pick the point on the speed-versus-trust scale that you want.
+
+This page is the main guide to the five tiers. The pure-Lean backend itself is described in
+[PURE_LEAN.md](PURE_LEAN.md), the per-feature trust table in [SOUNDNESS.md](SOUNDNESS.md), and
+the certificate formats and their checkers in [CertificateFormats.md](CertificateFormats.md).
+
+## 1. Why the tiers exist
+
+A realfp grid proof has three parts:
+
+1. **Search (never trusted).** The `realfp-grid` tool, the built-in Lean search, or a campaign
+   driver looks for a certificate. At **no** tier is the generator or solver trusted: a wrong
+   certificate can only make the checker return `false`.
+2. **Check (the tier decides how).** A Boolean checker runs on the certificate and must return
+   `true`. The checker can be the Lean kernel itself (`decide +kernel`), a pure-Lean checker
+   compiled by Lean (`native_decide`), a C grid checker called from Lean (`native_decide`), or
+   the CUDA GPU checker (`native_decide` plus an axiom).
+3. **Soundness (always proved).** Lean theorems such as `checkV_sound` or `checkVK_sound` prove
+   that "checker returns `true`" implies the goal. These theorems use only the three standard
+   axioms, whatever the tier.
+
+Two separate pieces of code can run during the check:
+
+* the **grid checker**, which walks the certificate tree: the C grid checkers
+  (`rfg_check`, `rfg_check_tm`, `rfg_check_q2`, `rfg_check_v`, `rfg_check_x`,
+  `rfg_check_w`), the pure-Lean grid checkers (`checkGridVPureF`, `checkGridWPureF`,
+  `checkGridXPureF`), the kernel checker `checkVK`, or the GPU checker `gpuCheckV`;
+* the **interval arithmetic** that the checker calls: the `Interval64` scalar kernels, which are
+  either C kernels or the pure-Lean kernels of the pure-Lean backend. Which of the two is
+  compiled in is fixed when the core package is built, and
+  `Interval64.Directed.backendId ()` reports it: `0` AVX-512 C, `1` portable C
+  (round-to-nearest plus error term), `2` pure Lean.
+
+The tiers differ in which of these two pieces is C code, and in whether the check runs in the
+kernel or as compiled code.
+
+## 2. Summary
+
+| tier | what checks the certificate | interval arithmetic | trusted beyond Lean's kernel | `#print axioms` | C / GPU code runs? | `backendId ()` | how to select | relative speed |
+|---|---|---|---|---|---|---|---|---|
+| `kernel` | Lean kernel (`decide +kernel`) on `checkVK` or the plain `interval` certificates | Lean kernel (`Nat` mirrors of the specification) | nothing | `propext`, `Classical.choice`, `Quot.sound` only | no | any (the kernel ignores compiled code) | `interval_grid (kernel := true)` (format 4 / 4c); plain `interval` | slowest; small trees only |
+| `lean` | pure-Lean grid checker under `native_decide` | pure-Lean kernels | Lean compiler and the compiled Lean code | standard axioms + one `….native_decide.ax_…` per check | no C, no GPU | `2` (enforced) | `interval_grid (check := lean)`, `campaign_lean.py --check lean`, in an `IV64_BACKEND=pure` build | slow |
+| `iv` | pure-Lean grid checker under `native_decide` | C `Interval64` kernels | Lean compiler, compiled code, C interval kernels | same as `lean` | C interval kernels only | `0` or `1` (normally) | `interval_grid (check := iv)`, `campaign_lean.py --check iv`, default build | faster than `lean`, much slower than `c` |
+| `c` | C grid checker under `native_decide` | C `Interval64` kernels | Lean compiler, compiled code, C grid checker, C interval kernels | same as `lean` | C grid checker and C interval kernels | `0` or `1` | default; `interval_grid (check := c)`, `campaign_lean.py --check c` | fast (the default) |
+| `gpu` | CUDA GPU checker `gpuCheckV` (format 4 / 4c only) | GPU arithmetic; C kernels for the rest | everything `c` trusts, plus the CUDA kernel, NVRTC, the driver and the GPU | `native_decide` axiom(s) + `RealFP.Grid.gpu_check_trusted` | GPU (falls back to the CPU check without a GPU, same axioms) | `0` or `1` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates | fastest for large format-4 certificates |
+
+**Important:** `#print axioms` cannot tell `lean`, `iv` and `c` apart. All three close the
+check with `native_decide`, and the axiom `native_decide` records says that compiled code ran,
+not *which* compiled code. To know the tier, look at how the proof was built (the `(check := …)`
+option, the generated modules) and at `Interval64.Directed.backendId ()` of the build
+([section 5](#5-checking-which-tier-a-proof-used)).
+
+## 3. The tiers in detail
+
+### `kernel`
+
+The Lean kernel evaluates the checker itself, with `decide +kernel`. Nothing compiled is
+trusted, so `#print axioms` lists at most `propext`, `Classical.choice` and `Quot.sound`
+(checked by `#guard_msgs` in `RealFPGridExamples/KernelGrid.lean`).
+
+* Plain `interval` certificates (`Cert` / `MCert`) are kernel-checked by default.
+* For grid certificates, `interval_grid (kernel := true)` checks a format-4 / 4c certificate with
+  `RealFP.Grid.checkVK` (`RealFPGrid/Kernel.lean`). The tactic decodes the certificate
+  natively (untrusted decoding) and puts the decoded tree into the proof term, so the term grows
+  with the tree. It is meant for small trees; second-order leaves are not supported.
+
+### `lean`
+
+The pure-Lean grid checker runs under `native_decide`, and the `Interval64` kernels it calls
+are the pure-Lean kernels. No C code runs at all. The proof trusts the Lean compiler and the
+compiled Lean code that `native_decide` runs (the pure-Lean kernels are tested against the C
+kernels and the specification, not proved).
+
+Needs a core built with the pure-Lean backend (`IV64_BACKEND=pure`, or a machine without a C
+compiler, where it is the default). `(check := lean)` and `campaign_lean.py --check lean`
+verify this (`backendId () = 2`) and fail otherwise.
+
+### `iv`
+
+The same pure-Lean grid checker as `lean`, but the `Interval64` kernels are the C kernels of
+the default build (`backendId ()` = `0` or `1`). The C **grid** checker is not in the trust
+base; the C **interval** kernels are. "iv" stands for the interval FFI: the foreign (C) interval
+kernels.
+
+### `c`
+
+The default. The C grid checker (`rfg_check_v` for format 4 / 4c, `rfg_check_w` for the
+extended format 5, and so on) runs under `native_decide` and calls the C interval kernels. The
+proof trusts the Lean compiler, the C grid checker and the C interval kernels. This is the
+fastest CPU tier.
+
+### `gpu`
+
+`interval_grid (check := gpu)` proves a format-4 / 4c goal with `RealFP.Grid.proveVGpu`
+(format 4c: `proveVGpuR`), which checks the certificate with the CUDA checker `gpuCheckV`.
+The GPU result is connected to the specification only by the axiom
+`RealFP.Grid.gpu_check_trusted`, so every such theorem lists that axiom in `#print axioms`,
+and `#grid_trust_report` lists these theorems. Without a usable GPU the check runs on the CPU
+with the same proof term and the same axioms. `REALFP_GRID_CHECK=cpu` rechecks the same cached
+certificates on the CPU without editing files. See [GPU.md](GPU.md).
+
+### Common confusions
+
+* **`kernel` vs `lean`.** Both run no C code. `kernel` evaluates the checker in the Lean
+  *kernel* (`decide +kernel`), so nothing compiled is trusted. `lean` runs the compiled
+  pure-Lean checker under `native_decide`, so the Lean compiler and its output are trusted.
+  `lean` is much faster than `kernel` and handles large certificates; `kernel` gives the
+  smallest trust base.
+* **`lean` vs `iv`.** Both run the same pure-Lean grid checker, and neither runs a C grid
+  checker such as `rfg_check_v` or `rfg_check_w`. They differ only in the interval kernels:
+  pure Lean (`backendId () = 2`) for `lean`, C (`0` or `1`) for `iv`. Because the checker
+  code is the same, `(check := iv)` in a pure build would in fact run pure kernels. The name
+  `lean` therefore adds a check: `(check := lean)` and `REALFP_GRID_CHECK=lean` fail with an
+  error if `backendId () ≠ 2`, and `campaign_lean.py --check lean` generates a `Guard.lean`
+  that fails the build unless `backendId () = 2`. So `lean` never silently runs C kernels.
+  `(check := iv)` does not check the backend.
+* **`iv` vs `c`.** Both use the C interval kernels under `native_decide`. `iv` walks the
+  certificate with the pure-Lean grid checker; `c` walks it with the C grid checker
+  (`rfg_check_v`, `rfg_check_w`, …). `iv` removes the hand-written C grid checker (and
+  `libm`) from the trust base, at a large cost in speed.
+* **`c` vs `gpu`.** `c` checks on the CPU with `native_decide` and the C checker. `gpu`
+  checks format-4 / 4c certificates with the CUDA checker and adds the explicit axiom
+  `RealFP.Grid.gpu_check_trusted`, which is visible in `#print axioms`.
+* **The generator is never trusted.** At every tier only the checker matters. A buggy search
+  tool, a corrupted cache or a hand-edited certificate can only make a check fail.
+
+## 4. Selecting a tier
+
+### `interval_grid`
+
+| tier | tactic option |
+|---|---|
+| `kernel` | `interval_grid (kernel := true)` |
+| `lean` | `interval_grid (check := lean)` (requires `backendId () = 2`) |
+| `iv` | `interval_grid (check := iv)` (legacy `(check := vpure)`) |
+| `c` | default; `interval_grid (check := c)` (legacy `(check := cpu)`) |
+| `gpu` | `interval_grid (check := gpu)`; `(check := auto)` uses `gpu` for certificates of at least `realfp.grid.gpuMinHex` hex digits when a GPU is usable, else `c` |
+
+The pure-Lean checker of the tactic (`(check := iv)` / `(check := lean)`) is the format-4 / 4c
+checker `RealFP.Grid.VPure.proveVPureAuto`; these options select format 4. The certificate is
+the same as for `c`, so cached certificates are reused.
+
+Overrides for a whole file or build, without editing the tactic calls (they replace every
+`(check := …)`; the environment variable takes precedence over the option):
+
+```lean
+set_option realfp.grid.check "iv"
+```
+
+```sh
+REALFP_GRID_CHECK=lean lake build MyModule     # accepted: cpu, c, gpu, auto, vpure, iv, lean
+```
+
+The option can also be set for a whole package with
+`leanOptions := #[⟨`weak.realfp.grid.check, .ofString "iv"⟩]` on the `lean_lib` (or
+package) in `lakefile.lean`.
+
+### Campaigns: `grid/campaign_lean.py`
+
+```sh
+python3 grid/campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE --check c      # default, tier c
+python3 grid/campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE --check iv     # pure-Lean checker
+python3 grid/campaign_lean.py CAMPAIGN_DIR OUTDIR MODULE --check lean   # + Guard.lean
+```
+
+* `--check iv` is the same as the legacy `--pure`: the generated modules check each group
+  with `RealFP.Grid.VPure.leafOKRP` / `proveCampaignRP`.
+* `--check lean` is `--check iv` plus a generated `OUTDIR/Guard.lean` (imported by
+  `Problem.lean`) that fails the build unless `Interval64.Directed.backendId () = 2`.
+* `--pure` and `--check c` together are rejected.
+* `campaign_lean.py` has no `kernel` or `gpu` mode.
+
+Other generators of pure-checker modules accept `--pure`, and `--backend-guard` together with
+`--pure` adds the same `backendId () = 2` guard; see [PURE_LEAN.md](PURE_LEAN.md).
+
+### The interval backend
+
+```sh
+IV64_BACKEND=pure lake build        # pure-Lean kernels (backendId () = 2)
+lake build -Kbackend=pure           # same, when the core is the Lake root
+```
+
+* The backend is chosen when the core package is built. When the core is a dependency, set
+  `IV64_BACKEND` in the environment: Lake does not pass `-K` options to required packages.
+* Switching `IV64_BACKEND` rebuilds the core and its dependents. Use a separate checkout for
+  the pure build, or run `lake clean` in the core package before switching. If a build fails
+  with link errors after switching, run `lake clean` once.
+* In a pure build, `native_decide` that calls a C grid checker fails, so tier `c` modules and
+  pure-checker modules should not be mixed in one pure build.
+
+## 5. Checking which tier a proof used
+
+1. `#print axioms thm` (or `#grid_trust_report` for a file or module list):
+   * only `propext`, `Classical.choice`, `Quot.sound`: tier `kernel`;
+   * plus `….native_decide.ax_…`: tier `lean`, `iv` or `c` (not distinguishable here);
+   * plus `RealFP.Grid.gpu_check_trusted`: tier `gpu`.
+2. `#eval Interval64.Directed.backendId ()` in the build that checked the proof: `2` means
+   pure-Lean kernels, `0` or `1` means C kernels.
+3. The checker: a proof written with `(check := iv)` / `(check := lean)`, or generated with
+   `--check iv` / `--check lean` / `--pure`, uses the pure-Lean grid checker; otherwise the
+   C grid checker (or the GPU checker for `gpu`).
+
+So `native_decide` + pure-Lean checker + `backendId () = 2` is `lean`; `native_decide` +
+pure-Lean checker + `backendId ()` `0`/`1` is `iv`; `native_decide` + C checker is `c`.
+
+## 6. Legacy names and aliases
+
+| legacy name | where | canonical tier |
+|---|---|---|
+| `cpu` (`(check := cpu)`, `REALFP_GRID_CHECK=cpu`) | `interval_grid` | `c` |
+| `vpure` (`(check := vpure)`, `realfp.grid.check`, `REALFP_GRID_CHECK`) | `interval_grid` | `iv` in a C build, `lean` in an `IV64_BACKEND=pure` build (no backend check) |
+| `--pure` | `grid/campaign_lean.py` and other generators | `iv` in a C build, `lean` in a pure build (`--backend-guard` makes it `lean`) |
+| `auto` (`(check := auto)`) | `interval_grid` | `gpu` for large certificates with a usable GPU, otherwise `c` |
+| choice (2) / (3) / (4) | older notes in [PURE_LEAN.md](PURE_LEAN.md) | (2) = `lean`, (3) = `iv`, (4) = `c` |
+
+`vpure` is an internal name: `V`, `W` and `X` are the internal letters of the grid
+certificate formats, and `VPure` meant "the pure-Lean checker for format V" (format 4 / 4c).
+
+## 7. See also
+
+* [SOUNDNESS.md](SOUNDNESS.md): what kernel and native mode trust, per feature.
+* [PURE_LEAN.md](PURE_LEAN.md): the pure-Lean backend, the pure-Lean grid checkers, measured cost.
+* [CertificateFormats.md](CertificateFormats.md): formats, checkers, and what each check trusts.
+* [GPU.md](GPU.md): the GPU search and the opt-in GPU certificate check.
+* [Campaign.md](Campaign.md): campaigns and `grid/campaign_lean.py`.
