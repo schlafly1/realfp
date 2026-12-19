@@ -31,6 +31,7 @@ def nativeAx (a : Name) : Bool :=
   a == `Lean.ofReduceBool || a == `Lean.trustCompiler || a.components.any fun c => c == `_native
 
 def gpuAx : Name := `RealFP.Grid.gpu_check_trusted
+def gpuAxs : List Name := [`RealFP.Grid.gpu_check_trusted, `RealFP.Grid.VPure.gpu_tape_batch_trusted]
 
 /-- Equation lemmas generated for definitions (`f.eq_1`, `f.eq_def`): not user theorems. -/
 def isEqnLemma (n : Name) : Bool :=
@@ -59,10 +60,11 @@ syntax (name := gridTrustReport) "#grid_trust_report" (ppSpace ident)* : command
     unless inScope n do continue
     let ax ← liftCoreM <| collectAxioms n
     let extra := ax.toList.filter fun a => !standardAx.contains a
-    if extra.contains gpuAx then gpu := gpu.push n
-    let rest := extra.filter fun a => !nativeAx a && a != gpuAx
+    let hasGpu := extra.any (gpuAxs.contains ·)
+    if hasGpu then gpu := gpu.push n
+    let rest := extra.filter fun a => !nativeAx a && !gpuAxs.contains a
     if !rest.isEmpty then other := other.push m!"{n}: {rest}"
-    else if extra.contains gpuAx then pure ()
+    else if hasGpu then pure ()
     else if extra.isEmpty then nStd := nStd + 1
     else nNat := nNat + 1
   let total := nStd + nNat + gpu.size + other.size

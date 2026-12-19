@@ -9,7 +9,7 @@ with the environment variables, which override the options:
 * `realfp.grid.fast` / `REALFP_GRID_FAST=1`: fast mode (`docs/Flyspeck.md`): every
   `interval_grid` uses format 4, the tool's `--engine fast` (GPU breadth-first search on big
   problems, CPU depth-first search otherwise), the certificate cache, and `(check := auto)`.
-* `realfp.grid.check` / `REALFP_GRID_CHECK=cpu|c|gpu|auto|vpure|iv|lean`: overrides every `(check := …)`.
+* `realfp.grid.check` / `REALFP_GRID_CHECK=cpu|c|gpu|auto|vpure|iv|iv-tape|iv-gpu|lean`: overrides every `(check := …)`.
   `cpu` rechecks every certificate with `native_decide` only (the axiom
   `RealFP.Grid.gpu_check_trusted` disappears), with the same cached certificates.
   `vpure` checks format-4/4c certificates with the pure-Lean checker `checkGridVPureF` /
@@ -35,7 +35,7 @@ register_option realfp.grid.fast : Bool := {
 
 register_option realfp.grid.check : String := {
   defValue := ""
-  descr := "interval_grid: override every (check := …): \"cpu\" (\"c\"), \"gpu\", \"auto\", \"vpure\" (\"iv\") or \"lean\"; \
+  descr := "interval_grid: override every (check := …): \"cpu\" (\"c\"), \"gpu\", \"auto\", \"vpure\" (\"iv\"), \"iv-tape\", \"iv-gpu\" or \"lean\"; \
     \"\" = as written (env REALFP_GRID_CHECK overrides)" }
 
 register_option realfp.grid.gpuMinHex : Nat := {

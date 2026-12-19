@@ -5,6 +5,7 @@ import RealFPGrid.DisjSound
 import RealFPGrid.Kernel
 import RealFPGrid.Options
 import RealFPGridXSound.VPure
+import RealFPGridXSound.VPureBatch
 
 /-! # `interval_grid`: many-box proofs with an optional GPU search
 
@@ -135,6 +136,7 @@ structure GCfg where
 declare_syntax_cat gridOpt
 syntax "(" ident " := " num ")" : gridOpt
 syntax "(" ident " := " ident ")" : gridOpt
+syntax "(" ident " := " ident "-" ident ")" : gridOpt
 syntax "(" ident " := " str ")" : gridOpt
 /-- `export` is a keyword, so `(export := "file")` needs its own rule. -/
 syntax "(" "export" " := " str ")" : gridOpt
@@ -703,6 +705,10 @@ def proveDisj (cfg : GCfg) (Ps : Array Expr) : TacticM Unit := do
   -- format 4c (`(split := widest)`): `proveVR` / `proveVGpuR` with the split rule
   let lem := if check == `vpure then
       mkAppN (mkConst ``RealFP.Grid.VPure.proveVPureAuto) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
+    else if check == `ivTape then
+      mkAppN (mkConst ``RealFP.Grid.VPure.proveVPureTapeAuto) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
+    else if check == `ivGpu then
+      mkAppN (mkConst ``RealFP.Grid.VPure.proveVPureGpuAuto) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
     else if cfg.split != 0 then
       let lemName := if check == `gpu then ``RealFP.Grid.proveVGpuR else ``RealFP.Grid.proveVR
       mkAppN (mkConst lemName) #[asLE, bsE, toExpr ds, toExpr cfg.split, mkStrLit hex]
@@ -834,7 +840,9 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
     | "gpu" => pure `gpu
     | "auto" => pure `auto
     | "vpure" | "iv" | "lean" => pure `vpure
-    | v => throwError "interval_grid: realfp.grid.check / REALFP_GRID_CHECK must be cpu (c), gpu, auto, vpure (iv) or lean, not {v}"
+    | "iv-tape" | "iv_tape" => pure `ivTape
+    | "iv-gpu" | "iv_gpu" => pure `ivGpu
+    | v => throwError "interval_grid: realfp.grid.check / REALFP_GRID_CHECK must be cpu (c), gpu, auto, vpure (iv), iv-tape, iv-gpu or lean, not {v}"
   -- `lean` (trust tier "Lean native"): the pure-Lean checker AND the pure-Lean interval backend
   let wantLean := ov == "lean" || (ov == "" && cfg.leanCheck)
   if wantLean then checkLeanBackend
@@ -851,7 +859,7 @@ def resolveCfg (cfg : GCfg) : CoreM GCfg := do
   let useV4 := (fast && !cfg.explore && cfg.use?.isNone) || useAnyHolds ||
     cfg.mono == some true || !cfg.params.isEmpty || cfg.split != 0 || cfg.kernel ||
     (cfg.check != `default && cfg.check != `cpu) ||
-    (check == `vpure && !cfg.explore && cfg.use?.isNone)
+    ((check == `vpure || check == `ivTape || check == `ivGpu) && !cfg.explore && cfg.use?.isNone)
   let dir := match ← IO.getEnv "REALFP_GRID_CACHE" with
     | some v => v
     | none => realfp.grid.cacheDir.get opts
@@ -924,13 +932,18 @@ def parseOpts (opts : Array Syntax) : CoreM GCfg := do
         | none => if v.getId == `false then 0 else 1 }
     else if k == `mono then cfg := { cfg with mono := some (v.getId != `false) }
     else if k == `check then
-      let t := v.getId
-      unless [`cpu, `c, `gpu, `auto, `vpure, `iv, `lean].contains t do
-        throwErrorAt o "interval_grid: (check := cpu | c | gpu | auto | vpure | iv | lean)"
+      let t := if o.getNumArgs == 7 then Name.mkSimple s!"{o[3].getId}-{o[5].getId}" else v.getId
+      unless [`cpu, `c, `gpu, `auto, `vpure, `iv, `lean,
+              `«iv-tape», `iv_tape, `«iv-gpu», `iv_gpu].contains t do
+        throwErrorAt o "interval_grid: (check := cpu | c | gpu | auto | vpure | iv | iv-tape | iv-gpu | lean)"
       -- aliases: `c` = `cpu` (C checker), `iv` = `lean` = `vpure` (pure-Lean checker); `lean`
       -- additionally requires the pure-Lean interval backend (`checkLeanBackend`)
       if t == `lean then cfg := { cfg with leanCheck := true }
-      let t := if t == `c then `cpu else if t == `iv || t == `lean then `vpure else t
+      let t := if t == `c then `cpu
+        else if t == `iv || t == `lean then `vpure
+        else if t == `«iv-tape» || t == `iv_tape then `ivTape
+        else if t == `«iv-gpu» || t == `iv_gpu then `ivGpu
+        else t
       cfg := { cfg with check := t }
     else if k == `fast then cfg := { cfg with fast := some (v.getId != `false) }
     else if k == `par then cfg := { cfg with par := v.isNatLit?.getD 0 }

@@ -91,6 +91,16 @@ target grid_gpu.o pkg : System.FilePath := do
 
 /-- Crash-safe certificate files for the Lean side (`c/grid_persist.c`: SHA-256, fsync;
     `RealFPGridNative/Persist.lean`, `docs/Campaign.md`). Not used by any proof. -/
+target iv_tape_batch.o pkg : System.FilePath := do
+  let oFile := pkg.buildDir / "c" / "iv_tape_batch.o"
+  let srcJob ← inputTextFile <| pkg.dir / "c" / "iv_tape_batch.c"
+  let weakArgs := #["-I", (← getLeanIncludeDir).toString]
+  let some cc ← cCompiler?
+    | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
+  buildO oFile srcJob weakArgs
+    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    (extraDepTrace := computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h")))
+
 target grid_persist.o pkg : System.FilePath := do
   let oFile := pkg.buildDir / "c" / "grid_persist.o"
   let srcJob ← inputTextFile <| pkg.dir / "c" / "grid_persist.c"
@@ -113,7 +123,8 @@ extern_lib librealfpgrid pkg := do
   let o ← fetch <| pkg.target ``grid_tape.o
   let g ← fetch <| pkg.target ``grid_gpu.o
   let p ← fetch <| pkg.target ``grid_persist.o
-  return (← buildStaticLib lib #[o, g, p])
+  let b ← fetch <| pkg.target ``iv_tape_batch.o
+  return (← buildStaticLib lib #[o, g, p, b])
 
 /-- Native part of `RealFP.Grid` (no Mathlib), compiled to native code for `native_decide`. -/
 lean_lib RealFPGridNative where
@@ -297,44 +308,3 @@ lean_lib RealFPGridN6ND where
 /-- Shim for the old module name `RealFPGridN6NDSound.ND`. -/
 lean_lib RealFPGridN6NDSound where
   globs := #[.andSubmodules `RealFPGridN6NDSound]
-
-/-- **Generated, gitignored**: data and `native_decide` modules written by `grid/n6/gen_ndcert.py`. -/
-lean_lib RealFPGridN6NDGen where
-  globs := #[.andSubmodules `RealFPGridN6NDGen]
-
-/-- The pilot theorem (imports the generated modules) and its axiom audit. -/
-lean_lib RealFPGridN6NDPilot where
-  roots := #[`RealFPGridN6NDPilot, `RealFPGridN6NDPilotAudit]
-
-/-! ### Phase 3b (wip-purecheck-vx): `--pure` generated modules (pure-Lean checker, choices (2) and (3);
-docs/PURE_LEAN.md). Not default targets; gitignored. Written by `grid/n6/gen_tabcert.py --pure`,
-`grid/n6/gen_finecert.py --pure` and `grid/n6/gen_ndfull.py --pure`; no module imports a C grid checker. -/
-
-lean_lib RealFPGridN6TabGenPure where
-  globs := #[.andSubmodules `RealFPGridN6TabGenPure]
-
-lean_lib RealFPGridN6FineGenPure where
-  globs := #[.andSubmodules `RealFPGridN6FineGenPure]
-
-lean_lib RealFPGridN6NDGenPure where
-  globs := #[.andSubmodules `RealFPGridN6NDGenPure]
-
-
-/-- The full campaign theorem (imports all generated modules of grid/n6/gen_ndfull.py) and its axiom audit. -/
-lean_lib RealFPGridN6NDFull where
-  roots := #[`RealFPGridN6NDFull, `RealFPGridN6NDFullAudit]
-
-/-! Phase 3c (wip-purecheck-vx): the opt-in pure assemblies over the `--pure` generated modules (pure-Lean checker,
-choices (2) and (3); docs/PURE_LEAN.md). Not default targets; no C-checker file imports them. -/
-
-/-- The pair table certified by the pure table check (`RealFP.N6.TabCertD2Pure`). -/
-lean_lib RealFPGridN6TabCertPure where
-  roots := #[`RealFPGridN6TabCertPure]
-
-/-- The refined pair table certified by the pure check (`RealFP.N6.FineCertD2Pure`). -/
-lean_lib RealFPGridN6FineCertPure where
-  roots := #[`RealFPGridN6FineCertPure]
-
-/-- The N=6 campaign on box0 by the pure-Lean checker (`RealFP.N6.NDFullPure.n6_campaign_box0_pure`). -/
-lean_lib RealFPGridN6NDFullPure where
-  roots := #[`RealFPGridN6NDFullPure]
