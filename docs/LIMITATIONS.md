@@ -26,7 +26,7 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   interval operation (a few hundred centred leaves already take minutes and several GB; about 1,000 nodes ran
   out of memory at 15 GB, see [N6Prep.md](N6Prep.md)). It does not cover Extended Grid (`xgrid`) or campaign
   chunk files, whose leaves are checked with `native_decide` (`c`, `iv` or `lean`).
-- The `gpu` tier checks `grid` certificates only (at most 16 variables and 64 atoms per GPU check); `xgrid`
+- The `gpu`, `iv-tape` and `iv-gpu` tiers check `grid` certificates only (at most 16 variables and 64 atoms per GPU check); `xgrid`
   certificates are checked in `c`, `iv` or `lean`.
 
 ## Extension registry (`Registry.lean`)

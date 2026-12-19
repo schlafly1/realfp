@@ -167,6 +167,12 @@ rules, with mutants): 0 mismatches.
   knows nothing about its value, so no proof can unfold it. Interpreting it as any function
   returning `false` makes the axiom vacuous; it says something exactly when the GPU really returns
   `true`, and it is *true* when the GPU computes what the C code computes.
+* **Another GPU tier.** `(check := iv-gpu)` also runs the CUDA kernel, but only to evaluate batches
+  of natural and centred leaves for Lean's proved batched walker `walkVFBatch`, which keeps decoding,
+  splitting and monotonicity in Lean. It trusts the GPU stack through the separate axiom
+  `RealFP.Grid.VPure.gpu_tape_batch_trusted`, which `#grid_trust_report` also counts as GPU; unlike
+  `(check := gpu)`, it fails with an error when no CUDA GPU is usable. See
+  [TRUST_MODELS.md](TRUST_MODELS.md#iv-gpu).
 * **How to recheck on the CPU.** Remove `(check := gpu)` and rebuild, or, without edits, elaborate
   the file with `REALFP_GRID_CHECK=c` (legacy spelling `cpu`; `scripts/grid_recheck_cpu.sh`; for the built `.olean`
   files the `leanOptions` entry `weak.realfp.grid.check = "c"`): the same certificate (from

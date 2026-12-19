@@ -13,7 +13,9 @@ trust level:
 * **standard**: `propext`, `Classical.choice`, `Quot.sound` only (the kernel checked everything);
 * **native_decide**: also `Lean.ofReduceBool` / `Lean.trustCompiler` (the compiled C checker of
   realfp is trusted; every `interval_grid` proof is at least this);
-* **GPU**: also `RealFP.Grid.gpu_check_trusted` (a certificate was checked by the GPU kernel);
+* **GPU**: also `RealFP.Grid.gpu_check_trusted` (a certificate was checked by the GPU kernel)
+  or `RealFP.Grid.VPure.gpu_tape_batch_trusted` (leaf batches of the Lean walker were checked by
+  the GPU kernel, trust tier `iv-gpu`);
 * **sorry** / other axioms: listed separately (never produced by `interval_grid`).
 
 The GPU theorems are listed by name; rerun them on the CPU with `REALFP_GRID_CHECK=cpu`

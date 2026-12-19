@@ -426,7 +426,7 @@ which then only checks (about 6 min on 8 x86 cores, CPU check, no GPU axiom). Th
 | Setting | Default | Effect |
 |---|---|---|
 | `realfp.grid.fast` / `REALFP_GRID_FAST=1` | off | fast mode (§3) |
-| `realfp.grid.check` / `REALFP_GRID_CHECK` | as written | `cpu`, `gpu` or `auto`, overriding every `(check := …)` |
+| `realfp.grid.check` / `REALFP_GRID_CHECK` | as written | `cpu` (`c`), `gpu`, `auto`, `vpure` (`iv`), `iv-tape`, `iv-gpu` or `lean`, overriding every `(check := …)` |
 | `realfp.grid.gpuMinHex` | 2000000 | `(check := auto)`: smallest certificate (hex digits) checked on the GPU |
 | `realfp.grid.cacheDir` / `REALFP_GRID_CACHE` | `.realfp-grid-cache` in fast mode | certificate cache directory (relative to the working directory) |
 | `RFG_FAST_PROBE` | 2000000 | boxes of the CPU probe before the GPU search; `0`: GPU straight away |
