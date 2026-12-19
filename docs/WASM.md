@@ -134,7 +134,7 @@ binary64 point interval.
 | `Interval64.whole`, `invalid`, `zero` | `[-inf, +inf]`, `[NaN, NaN]`, `[+0, +0]` |
 | `x.lo`, `x.hi` | endpoints as numbers |
 | `x.bits` | `[loBits, hiBits]` as `bigint`s |
-| `add sub mul div` | `x.add(y)` etc.; `div` is Lean's division (whole if the divisor contains 0) |
+| `add sub mul div` | `x.add(y)` etc.; `div` is Lean's division (tight IEEE 1788 style when the divisor contains 0) |
 | `neg() abs() sqr() sqrt()` | unary operations (`sqr` is the dependency-aware square) |
 | `hull(y) intersect(y)` | hull; intersection (empty intersection gives invalid) |
 | `contains(v)` | `v` a number, a `bigint` integer (compared exactly) or an interval (subset) |
@@ -144,9 +144,9 @@ binary64 point interval.
 | `toString()` | `[lo, hi]`, showing `-0` |
 
 There is no string constructor; use `fromRational` for exact rationals.
-Unlike Python's `realfp.Interval64`, whose `/` is the tight (IEEE 1788 style)
-division when the divisor touches 0 at one endpoint, the JavaScript `div` follows
-Lean and returns whole whenever the divisor contains 0.
+Like Python's `realfp.Interval64` `/`, the JavaScript `div` follows Lean's
+`Interval64.div`: tight (IEEE 1788 style) division when the divisor contains 0
+(e.g. `[1,2]/[0,4] = [0.25, +inf]`; a `[0,0]` divisor gives invalid).
 
 ## Batch API
 
@@ -195,7 +195,12 @@ associative, so the order is part of the definition):
 The policies are Lean's (`Interval64/Interval.lean`):
 
 * any NaN endpoint makes the result invalid `[NaN, NaN]`;
-* a divisor containing 0, including only at an endpoint, gives whole `[-inf, +inf]`;
+* `div` is tight IEEE 1788 style when the divisor contains 0: it encloses
+  `{x / y : x in a, y in b, y != 0}`. A `[0,0]` divisor gives invalid; a divisor
+  strictly containing 0, or a numerator strictly straddling 0, gives whole
+  `[-inf, +inf]`; a `[0,0]` numerator gives `[+0,+0]`; a divisor touching 0 at one
+  endpoint with a one-signed numerator gives the corresponding half-line
+  (e.g. `[1,2]/[0,4] = [0.25, +inf]`, `[1,2]/[-4,0] = [-inf, -0.25]`);
 * `sqrt` with `hi < 0` is invalid; with `lo < 0 <= hi` the domain is clipped to `+0`;
 * `0 * inf` corners of multiplication are skipped; if all corners are skipped the
   result is whole.

@@ -21,7 +21,7 @@ export class Interval64 {
   add(o: Interval64 | number): Interval64;
   sub(o: Interval64 | number): Interval64;
   mul(o: Interval64 | number): Interval64;
-  /** Lean Interval64.div: whole whenever the divisor contains 0. */
+  /** Lean Interval64.div: tight IEEE 1788 style when the divisor contains 0. */
   div(o: Interval64 | number): Interval64;
   neg(): Interval64;
   abs(): Interval64;
@@ -71,7 +71,7 @@ export interface BatchKernels {
   add(a: IntervalBuffer, b: IntervalBuffer, r: IntervalBuffer): IntervalBuffer;
   sub(a: IntervalBuffer, b: IntervalBuffer, r: IntervalBuffer): IntervalBuffer;
   mul(a: IntervalBuffer, b: IntervalBuffer, r: IntervalBuffer): IntervalBuffer;
-  /** Lean division: whole whenever the divisor contains 0. */
+  /** Lean division: tight IEEE 1788 style when the divisor contains 0. */
   div(a: IntervalBuffer, b: IntervalBuffer, r: IntervalBuffer): IntervalBuffer;
   sqrt(a: IntervalBuffer, r: IntervalBuffer): IntervalBuffer;
   sqr(a: IntervalBuffer, r: IntervalBuffer): IntervalBuffer;

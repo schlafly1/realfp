@@ -55,9 +55,9 @@ def _to_iv(v) -> Interval64:
     return Interval64(v)
 
 
-def _eval_ast(node: ast.AST, env: Mapping[str, Interval64], use_inv_div: bool = False) -> Interval64:
+def _eval_ast(node: ast.AST, env: Mapping[str, Interval64]) -> Interval64:
     if isinstance(node, ast.Expression):
-        return _eval_ast(node.body, env, use_inv_div)
+        return _eval_ast(node.body, env)
     if isinstance(node, ast.Constant):
         if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
             raise ValueError(f"unsupported constant {node.value!r}")
@@ -67,7 +67,7 @@ def _eval_ast(node: ast.AST, env: Mapping[str, Interval64], use_inv_div: bool = 
             raise KeyError(f"unknown variable {node.id!r} (not in inputs)")
         return env[node.id]
     if isinstance(node, ast.UnaryOp):
-        v = _eval_ast(node.operand, env, use_inv_div)
+        v = _eval_ast(node.operand, env)
         if isinstance(node.op, ast.USub):
             return -v
         if isinstance(node.op, ast.UAdd):
@@ -78,9 +78,9 @@ def _eval_ast(node: ast.AST, env: Mapping[str, Interval64], use_inv_div: bool = 
             if not (isinstance(node.right, ast.Constant) and isinstance(node.right.value, int)
                     and not isinstance(node.right.value, bool) and node.right.value >= 0):
                 raise ValueError("power exponent must be a non-negative integer literal")
-            return _eval_ast(node.left, env, use_inv_div).pown(node.right.value)
-        a = _eval_ast(node.left, env, use_inv_div)
-        b = _eval_ast(node.right, env, use_inv_div)
+            return _eval_ast(node.left, env).pown(node.right.value)
+        a = _eval_ast(node.left, env)
+        b = _eval_ast(node.right, env)
         if isinstance(node.op, ast.Add):
             return a + b
         if isinstance(node.op, ast.Sub):
@@ -88,9 +88,8 @@ def _eval_ast(node: ast.AST, env: Mapping[str, Interval64], use_inv_div: bool = 
         if isinstance(node.op, ast.Mult):
             return a * b
         if isinstance(node.op, ast.Div):
-            if use_inv_div:
-                return a * Interval64(1.0).div_whole(b)
-            return a.div_whole(b)
+            # Tight IEEE 1788 style division, as Lean's KI.div / Interval64.div.
+            return a / b
         raise ValueError(f"unsupported binary operator {type(node.op).__name__}")
     if isinstance(node, ast.Call):
         if not isinstance(node.func, ast.Name) or node.keywords:
@@ -98,7 +97,7 @@ def _eval_ast(node: ast.AST, env: Mapping[str, Interval64], use_inv_div: bool = 
         fn = node.func.id
         if len(node.args) != 1:
             raise ValueError(f"{fn}() expects 1 argument")
-        a = _eval_ast(node.args[0], env, use_inv_div)
+        a = _eval_ast(node.args[0], env)
         if fn == "sqrt":
             return a.sqrt()
         if fn in ("sqr", "square"):
@@ -135,7 +134,7 @@ def _emit_ki(node: ast.AST, var_names: Mapping[str, str]) -> str:
         if isinstance(node.op, ast.Mult):
             return f"(KI.mul {a} {b})"
         if isinstance(node.op, ast.Div):
-            return f"(KI.mul {a} (KI.inv {b}))"
+            return f"(KI.div {a} {b})"
     if isinstance(node, ast.Call):
         fn = node.func.id
         a = _emit_ki(node.args[0], var_names)
@@ -271,7 +270,7 @@ def enclosure(
         raise ValueError(f"mode must be 'kernel' or 'native', got {mode!r}")
     tree = ast.parse(expr, mode="eval")
     iv_inputs: Dict[str, Interval64] = {k: _to_iv(v) for k, v in inputs.items()}
-    computed = _eval_ast(tree, iv_inputs, use_inv_div=(mode == "kernel"))
+    computed = _eval_ast(tree, iv_inputs)
     expected = computed if result is None else _to_iv(result)
     ns = ident(name, "EnclosureCert")
     var_map = {k: ident(f"v_{k}", "v") for k in iv_inputs}

@@ -26,7 +26,8 @@ Policies (differences from Lean are marked *):
 * ``x / y`` *: tight when the divisor touches 0 at one endpoint (IEEE 1788 style:
   ``[1,2]/[0,4] = [0.25, inf]``, ``[1,2]/[-4,0] = [-inf, -0.25]``), whole when it
   strictly contains 0 or when the numerator straddles 0, invalid for a ``[0, 0]``
-  divisor, ``[0,0]/y = [0,0]``.  :meth:`Interval64.div_whole` is Lean's rule (whole
+  divisor, ``[0,0]/y = [0,0]``.  Lean's ``Interval64.div`` uses the
+  same tight rule.  :meth:`Interval64.div_whole` keeps the former Lean rule (whole
   whenever 0 is in the divisor).
 * ``sqrt``: invalid if hi < 0; a negative lo is clipped to +0.
 * ``*``: four corners, ``0 * inf`` corners skipped; all skipped -> whole.
@@ -357,7 +358,7 @@ def batch_abs(a_lo, a_hi, out_lo=None, out_hi=None):
 
 
 for _op in ("add", "sub", "mul", "div", "div_whole", "hull", "intersect"):
-    globals()["batch_" + _op].__doc__ = _doc2(_op, " (div: tight rule; div_whole: Lean's rule.)"
+    globals()["batch_" + _op].__doc__ = _doc2(_op, " (div: tight rule; div_whole: former Lean rule, whole if 0 in divisor.)"
                                               if _op.startswith("div") else "")
 for _op in ("sqrt", "sqr", "neg", "abs"):
     globals()["batch_" + _op].__doc__ = (

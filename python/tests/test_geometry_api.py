@@ -400,3 +400,49 @@ def test_no_numpy_import_and_apis():
     env = dict(os.environ, PYTHONPATH=src_dir)
     proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
     assert proc.returncode == 0, f"no-numpy subprocess failed:\n{proc.stderr}"
+
+
+# ================================================================== tight IEEE 1788 div in certify.enclosure
+
+TIGHT_DIV_CASES = [
+    ((1.0, 2.0), (0.0, 4.0)),
+    ((1.0, 2.0), (-4.0, 0.0)),
+    ((-2.0, -1.0), (0.0, 4.0)),
+    ((-2.0, -1.0), (-4.0, 0.0)),
+    ((0.0, 2.0), (0.0, 4.0)),
+    ((-1.0, 2.0), (0.0, 4.0)),
+    ((1.0, 2.0), (0.0, 0.0)),
+    ((0.0, 0.0), (0.0, 4.0)),
+    ((1.0, 2.0), (-1.0, 1.0)),
+    ((1.0, 2.0), (2.0, 4.0)),
+]
+
+
+def test_certify_tight_div_source_and_eval():
+    """certify.enclosure emits KI.div / Interval64.div and evaluates Python's tight `/`."""
+    for a, b in TIGHT_DIV_CASES:
+        A, B = Interval64(*a), Interval64(*b)
+        ck = certify.enclosure("a / b", {"a": A, "b": B}, result=A / B, mode="kernel")
+        cn = certify.enclosure("a / b", {"a": A, "b": B}, result=A / B, mode="native")
+        assert "KI.div" in ck.source and "KI.inv" not in ck.source
+        assert "Interval64.div" in cn.source
+        assert ck.meta["computed_bits"] == (A / B).to_bits()
+        assert cn.meta["computed_bits"] == (A / B).to_bits()
+    q = Interval64(1.0, 2.0) / Interval64(0.0, 4.0)
+    assert (q.lo, q.hi) == (0.25, math.inf)
+
+
+@pytest.mark.lean
+@pytest.mark.parametrize("mode", ["kernel", "native"])
+def test_certify_tight_div_lean(mode):
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    try:
+        proj = realfp.Project(repo_root)
+    except Exception as e:
+        pytest.skip(f"Lean project unavailable: {e}")
+    for i, (a, b) in enumerate(TIGHT_DIV_CASES):
+        A, B = Interval64(*a), Interval64(*b)
+        c = certify.enclosure("a / b", {"a": A, "b": B}, result=A / B, mode=mode,
+                              name=f"TightDiv_{mode}_{i}")
+        r = c.check(project=proj)
+        assert r.proved, f"{mode} {a}/{b}: {r.reason}"

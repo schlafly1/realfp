@@ -206,11 +206,11 @@ def matanHornerI (X : Interval64) : List Interval64 → Interval64
   | C :: Cs => C + X * matanHornerI X Cs
 
 /-- `arctan √x / √x` (`evalI [X]` of `div (atan (sqrt x)) (sqrt x)`). -/
-def matanPosI (X : Interval64) : Interval64 := Interval64.atan (sqrtI X) * inv (sqrtI X)
+def matanPosI (X : Interval64) : Interval64 := Interval64.atan (sqrtI X) * invTotal (sqrtI X)
 
 /-- `log ((1 + s)/(1 - s)) / (2 s)`, `s = √-x`. -/
 def matanNegI (X : Interval64) : Interval64 :=
-  logI ((ofRat 1 + sqrtI (-X)) * inv (ofRat 1 - sqrtI (-X))) * inv (ofRat 2 * sqrtI (-X))
+  logI ((ofRat 1 + sqrtI (-X)) * invTotal (ofRat 1 - sqrtI (-X))) * invTotal (ofRat 2 * sqrtI (-X))
 
 /-- Series enclosure: `[lo (P - E), hi (P + E)]`, `E = (8/259) X^18`. -/
 def matanSerI (X : Interval64) : Interval64 :=
@@ -241,9 +241,9 @@ def evalI (env : List Interval64) : IExpr → Interval64
   | .add a b => evalI env a + evalI env b
   | .sub a b => evalI env a - evalI env b
   | .mul a b => evalI env a * evalI env b
-  | .div a b => evalI env a * inv (evalI env b)
+  | .div a b => evalI env a * invTotal (evalI env b)
   | .neg a => -evalI env a
-  | .inv a => inv (evalI env a)
+  | .inv a => invTotal (evalI env a)
   | .sqrt a => sqrtI (evalI env a)
   | .abs a => Interval64.abs (evalI env a)
   | .pow a n => pown (evalI env a) n
@@ -290,12 +290,12 @@ def matanHornerK (X : KI) : List KI → KI
   | [] => KI.ofRat 0
   | C :: Cs => KI.add C (KI.mul X (matanHornerK X Cs))
 
-def matanPosK (X : KI) : KI := KI.mul (KI.atan (sqrtK X)) (KI.inv (sqrtK X))
+def matanPosK (X : KI) : KI := KI.mul (KI.atan (sqrtK X)) (KI.invTotal (sqrtK X))
 
 def matanNegK (X : KI) : KI :=
   KI.mul (logK (KI.mul (KI.add (KI.ofRat 1) (sqrtK (KI.neg X)))
-      (KI.inv (KI.sub (KI.ofRat 1) (sqrtK (KI.neg X))))))
-    (KI.inv (KI.mul (KI.ofRat 2) (sqrtK (KI.neg X))))
+      (KI.invTotal (KI.sub (KI.ofRat 1) (sqrtK (KI.neg X))))))
+    (KI.invTotal (KI.mul (KI.ofRat 2) (sqrtK (KI.neg X))))
 
 def matanSerK (X : KI) : KI :=
   ⟨(KI.sub (matanHornerK X matanCoeffsK) (KI.mul (KI.ofRat matanErrC) (KI.pown X 18))).lo,
@@ -327,9 +327,9 @@ def evalK (env : List KI) : IExpr → KI
   | .add a b => KI.add (evalK env a) (evalK env b)
   | .sub a b => KI.sub (evalK env a) (evalK env b)
   | .mul a b => KI.mul (evalK env a) (evalK env b)
-  | .div a b => KI.mul (evalK env a) (KI.inv (evalK env b))
+  | .div a b => KI.mul (evalK env a) (KI.invTotal (evalK env b))
   | .neg a => KI.neg (evalK env a)
-  | .inv a => KI.inv (evalK env a)
+  | .inv a => KI.invTotal (evalK env a)
   | .sqrt a => sqrtK (evalK env a)
   | .abs a => KI.abs (evalK env a)
   | .pow a n => KI.pown (evalK env a) n

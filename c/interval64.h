@@ -95,7 +95,9 @@ double iv64_widen_sqrt_up(double a);
 /* Interval endpoints written to *rlo / *rhi.
    Policy:
      - if any endpoint is NaN: result is [NaN, NaN] (invalid)
-     - div: if 0 is in the denominator interval, result is [-Inf, +Inf] (whole)
+     - div: tight IEEE 1788 style when 0 is in the denominator interval (enclosure of
+       x / y for y != 0): [0,0] denominator -> [NaN, NaN]; denominator strictly containing 0
+       or numerator strictly straddling 0 -> [-Inf, +Inf]; numerator [0,0] -> [+0, +0]
      - sqrt: if hi < 0, result is [NaN, NaN] (empty/invalid);
              if lo < 0 <= hi, lower endpoint is +0 (or -0 if lo is -0 and hi == 0 is handled via sqrt).
 */

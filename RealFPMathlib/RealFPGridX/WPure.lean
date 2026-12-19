@@ -72,13 +72,13 @@ def evalTo [ExtTbl] (T : AT) (env : Array Interval64) (upto : Nat) : Array Inter
       | 4 => R.getD a zeroI * R.getD b zeroI
       | 5 => -R.getD a zeroI
       | 6 => pown (R.getD a zeroI) b
-      | 7 => R.getD a zeroI * inv (R.getD b zeroI)
+      | 7 => R.getD a zeroI * invTotal (R.getD b zeroI)
       | 8 => sqrtI (R.getD a zeroI)
       | 9 => match Tape.unaryFns[b]? with
         | some f => f (R.getD a zeroI)
         | none => Interval64.invalid
       | 10 => Interval64.abs (R.getD a zeroI)
-      | 11 => inv (R.getD a zeroI)
+      | 11 => invTotal (R.getD a zeroI)
       | 12 => Tape.atan2Fn (R.getD a zeroI) (R.getD b zeroI)
       | _ => Interval64.invalid
     R := R.push v

@@ -405,6 +405,24 @@ static void ivr_load(b_lean_obj_arg B, ivr_t *b) {
 static inline iv64m_t ivr_get(const ivr_t *b, size_t r, size_t c) {
   return (iv64m_t){ ivs_fg(b->lo, b->nlo, r, b->cols, c), ivs_fg(b->hi, b->nhi, r, b->cols, c) };
 }
+/* Tight division (IEEE 1788 style) when the denominator b contains 0, as Lean's
+   Interval64.divZeroWith (see c/interval64.c iv_div_zero). */
+static inline iv64m_t ivm_div_zero_spec(iv64m_t a, iv64m_t b) {
+  if (b.lo == 0.0 && b.hi == 0.0) return ivm_invalid();
+  if (b.lo < 0.0 && 0.0 < b.hi) return ((iv64m_t){ -INFINITY, INFINITY });
+  int bpos = (b.lo == 0.0);
+  double lo, hi;
+  if (a.lo == 0.0 && a.hi == 0.0) return (iv64m_t){ 0.0, 0.0 };
+  if (0.0 <= a.lo) {
+    if (bpos) { lo = div_dn(a.lo, b.hi); hi = INFINITY; }
+    else      { lo = -INFINITY; hi = div_up(a.lo, b.lo); }
+  } else if (a.hi <= 0.0) {
+    if (bpos) { lo = -INFINITY; hi = div_up(a.hi, b.hi); }
+    else      { lo = div_dn(a.hi, b.lo); hi = INFINITY; }
+  } else return ((iv64m_t){ -INFINITY, INFINITY });
+  if (isnan(lo) || isnan(hi)) return ((iv64m_t){ -INFINITY, INFINITY });
+  return (iv64m_t){ lo, hi };
+}
 /* Interval64.div, faithfully (fmin/fmax corner order, NaN-corner slow path). */
 static inline double ivs_fmin(double x, double y) { return x < y ? x : y; }
 static inline double ivs_fmax(double x, double y) { return x > y ? x : y; }
@@ -412,7 +430,7 @@ static inline double ivs_fminN(double x, double y) { return isnan(x) ? y : isnan
 static inline double ivs_fmaxN(double x, double y) { return isnan(x) ? y : isnan(y) ? x : ivs_fmax(x, y); }
 static inline iv64m_t ivm_div_spec(iv64m_t a, iv64m_t b) {
   if (ivm_any_nan(a, b)) return ivm_invalid();
-  if (b.lo <= 0.0 && 0.0 <= b.hi) return (iv64m_t){ -INFINITY, INFINITY };
+  if (b.lo <= 0.0 && 0.0 <= b.hi) return ivm_div_zero_spec(a, b);
   double d0 = div_dn(a.lo, b.lo), d1 = div_dn(a.lo, b.hi), d2 = div_dn(a.hi, b.lo), d3 = div_dn(a.hi, b.hi);
   double u0 = div_up(a.lo, b.lo), u1 = div_up(a.lo, b.hi), u2 = div_up(a.hi, b.lo), u3 = div_up(a.hi, b.hi);
   double lo = ivs_fmin(d0, ivs_fmin(d1, ivs_fmin(d2, d3)));

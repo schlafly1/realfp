@@ -2,10 +2,9 @@
    outward directed rounding) and buffer-protocol batch kernels.
 
    Semantics follow Lean's Interval64 (Interval64/Interval.lean, Interval64/Ops.lean)
-   bit for bit, except:
-     * division whose divisor touches 0 at one endpoint is tight (IEEE 1788 style,
-       e.g. [1,2]/[0,4] = [0.25, +inf]); a [0,0] divisor is invalid.  Lean's rule
-       ("whole if 0 is in the divisor") is available as div_whole.
+   bit for bit, including division (tight IEEE 1788 style when the divisor contains
+   0, e.g. [1,2]/[0,4] = [0.25, +inf]; a [0,0] divisor is invalid).  The former Lean
+   rule ("whole if 0 is in the divisor") is available as div_whole.
      * any invalid result is the canonical [qNaN, qNaN].
    The directed scalar kernels are the portable RN + exact-error kernels
    (c/iv64_rnerr.h, vendored as _csrc/iv64_rnerr.h), or AVX-512 embedded rounding
@@ -132,7 +131,7 @@ static iv div_core(iv a, iv b) {
   }
   return iv_mk(lo, hi);
 }
-/* Lean Interval64.div: whole whenever 0 is in the divisor. */
+/* Former Lean Interval64.div: whole whenever 0 is in the divisor. */
 static iv k_div_whole(iv a, iv b) {
   if (iv_bad(a) || iv_bad(b)) return iv_invalid();
   if (contains_zero(b)) return iv_whole();

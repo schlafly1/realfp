@@ -558,7 +558,9 @@ def opsTests : IO Nat := do
           chk 8 (enclQ AB (ratAbs qx)) "abs"
           chk 9 (enclQ MN (min qx qy)) "min"
           chk 10 (enclQ MX (max qx qy)) "max"
-          chk 11 (if qx == 0 then isWhole IV else enclQ IV (1 / qx)) "inv"
+          -- tight IEEE 1788 inv: an enclosure of {1/x : x in A, x != 0}
+          chk 11 (if qx == 0 then true else enclQ IV (1 / qx)) "inv"
+          chk 17 (if containsZero A then isWhole (invTotal A) else true) "invTotal"
           chk 12 (enclQ HU qx && enclQ HU qy) "hull"
           chk 13 (if enclQ B qx then enclQ IS qx else true) "intersect"
           chk 14 (leQF (ratAbs qx) mg && leFQ mi (ratAbs qx)) "mag/mig"

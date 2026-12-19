@@ -78,12 +78,22 @@ protected def max (a b : Interval64) : Interval64 :=
 instance : Min Interval64 := ⟨Interval64.min⟩
 instance : Max Interval64 := ⟨Interval64.max⟩
 
-/-- `1 / X`; `whole` if `0 ∈ X` (so `x⁻¹ ∈ inv X` holds for every `x ∈ X`, with
-    Lean's `0⁻¹ = 0`). -/
+/-- `1 / X`, tight IEEE 1788 style: an enclosure of `{x⁻¹ | x ∈ X, x ≠ 0}`.
+    `[0, 0]` gives `invalid`; `[0, d]` (`d > 0`) gives `[1 / d ↓, +∞]`; `[c, 0]` (`c < 0`)
+    gives `[-∞, 1 / c ↑]`; `lo < 0 < hi` gives `whole`. -/
 def inv (a : Interval64) : Interval64 :=
   if a.lo.isNaN || a.hi.isNaN then invalid
-  else if containsZero a then whole
-  else ⟨divDown 1 a.hi, divUp 1 a.lo⟩
+  else if !containsZero a then ⟨divDown 1 a.hi, divUp 1 a.lo⟩
+  else if a.lo == 0.0 && a.hi == 0.0 then invalid
+  else if decide (a.lo < 0.0) && decide (0.0 < a.hi) then whole
+  else if a.lo == 0.0 then orWhole (divDown 1 a.hi) Float.inf
+  else orWhole (-Float.inf) (divUp 1 a.lo)
+
+/-- Total reciprocal: `whole` if `0 ∈ X`, otherwise `inv X`. This is the former `inv`;
+    the interval evaluators and checkers use it so that `x⁻¹ ∈ invTotal X` holds for every
+    `x ∈ X` (Lean's `0⁻¹ = 0`). -/
+def invTotal (a : Interval64) : Interval64 :=
+  if containsZero a then whole else inv a
 
 /-- `X ∩ Y`. Empty intersections give `invalid` (`[NaN, NaN]`, the empty set). -/
 def intersect (a b : Interval64) : Interval64 :=

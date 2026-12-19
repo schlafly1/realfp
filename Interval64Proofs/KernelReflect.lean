@@ -402,12 +402,12 @@ theorem matanPt_toI {b : Nat} (hb : b < 2 ^ 64) (hn : isNaN b = false) :
       have hS := sqrtK_toI hN
       have hA := add_wf o1.2 hS.2
       have hB := sub_wf o1.2 hS.2
-      have hM := mul_wf hA (inv_wf hB)
+      have hM := mul_wf hA (invTotal_wf hB)
       have hL := logK_toI hM
       have hT := mul_wf o2.2 hS.2
-      refine ⟨?_, mul_wf hL.2 (inv_wf hT)⟩
+      refine ⟨?_, mul_wf hL.2 (invTotal_wf hT)⟩
       simp only [matanNegK, matanNegI]
-      rw [mul_toI hL.2 (inv_wf hT), hL.1, mul_toI hA (inv_wf hB), inv_toI hB, inv_toI hT,
+      rw [mul_toI hL.2 (invTotal_wf hT), hL.1, mul_toI hA (invTotal_wf hB), invTotal_toI hB, invTotal_toI hT,
         add_toI o1.2 hS.2, sub_toI o1.2 hS.2, mul_toI o2.2 hS.2, hS.1, neg_toI hP, o1.1, o2.1, eP]
     simp only [h2, ↓reduceIte]
     by_cases h3 : q ≤ 1/8
@@ -433,9 +433,9 @@ theorem matanPt_toI {b : Nat} (hb : b < 2 ^ 64) (hn : isNaN b = false) :
     simp only [h3, ↓reduceIte]
     have hS := sqrtK_toI hP
     have hT := atan_toI hS.2
-    refine ⟨?_, mul_wf hT.2 (inv_wf hS.2)⟩
+    refine ⟨?_, mul_wf hT.2 (invTotal_wf hS.2)⟩
     simp only [matanPosK, matanPosI]
-    rw [mul_toI hT.2 (inv_wf hS.2), hT.1, inv_toI hS.2, hS.1, eP]
+    rw [mul_toI hT.2 (invTotal_wf hS.2), hT.1, invTotal_toI hS.2, hS.1, eP]
 
 theorem matanKs_toI {Y : KI} (hY : WF Y) :
     toI (matanKs Y) = matanI (toI Y) ∧ WF (matanKs Y) := by
@@ -483,12 +483,12 @@ theorem evalK_toI {env : List KI} (h : ∀ X ∈ env, WF X) :
     exact ⟨by simp only [evalK, evalI]; rw [mul_toI iha.2 ihb.2, iha.1, ihb.1],
       mul_wf iha.2 ihb.2⟩
   | div a b iha ihb =>
-    exact ⟨by simp only [evalK, evalI]; rw [mul_toI iha.2 (inv_wf ihb.2), inv_toI ihb.2, iha.1, ihb.1],
-      mul_wf iha.2 (inv_wf ihb.2)⟩
+    exact ⟨by simp only [evalK, evalI]; rw [mul_toI iha.2 (invTotal_wf ihb.2), invTotal_toI ihb.2, iha.1, ihb.1],
+      mul_wf iha.2 (invTotal_wf ihb.2)⟩
   | neg a iha =>
     exact ⟨by simp only [evalK, evalI]; rw [neg_toI iha.2, iha.1], neg_wf iha.2⟩
   | inv a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [inv_toI iha.2, iha.1], inv_wf iha.2⟩
+    exact ⟨by simp only [evalK, evalI]; rw [invTotal_toI iha.2, iha.1], invTotal_wf iha.2⟩
   | sqrt a iha =>
     exact ⟨by simp only [evalK, evalI]; rw [(sqrtK_toI iha.2).1, iha.1], (sqrtK_toI iha.2).2⟩
   | abs a iha =>

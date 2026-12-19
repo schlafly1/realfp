@@ -306,8 +306,287 @@ theorem divUp_good {a b : Float} {p : ℝ} (ha : a.isNaN = false) (hb : b.isNaN 
   obtain ⟨-, ⟨hn, hd⟩⟩ := corner_div ha hb h.2.1 h.1
   exact ⟨hn, le_trans h.2.2 hd⟩
 
+theorem not_isNaN_of_beq_zero {f : Float} (h : (f == 0.0) = true) : f.isNaN = false := by
+  cases hn : f.isNaN
+  · rfl
+  · exfalso
+    have hc : (f == 0.0) = false := by
+      show ((unpackBits f.toBits).compare (unpackBits (0.0 : Float).toBits) == some .eq) = false
+      rw [float_isNaN] at hn
+      generalize unpackBits f.toBits = u at hn ⊢
+      cases u <;> simp_all [Float.Model.UnpackedFloat.isNaN, Float.Model.UnpackedFloat.compare]
+    rw [hc] at h; exact absurd h (by simp)
+
+theorem toE_eq_zero_of_beq {f : Float} (h : (f == 0.0) = true) : f.toE = 0 :=
+  (beq_zero_iff_toE (not_isNaN_of_beq_zero h)).1 h
+
+theorem beq_zero_of_toE {f : Float} (hf : f.isNaN = false) (h : f.toE = 0) : (f == 0.0) = true :=
+  (beq_zero_iff_toE hf).2 h
+
+/-- Membership in `orWhole lo hi`: the computed interval, or `whole` if an endpoint is NaN. -/
+theorem mem_orWhole {lo hi : Float} {z : ℝ}
+    (h : lo.isNaN = false → hi.isNaN = false → lo.toE ≤ (z : EReal) ∧ (z : EReal) ≤ hi.toE) :
+    z ∈ (orWhole lo hi).toSet := by
+  unfold orWhole
+  split
+  · exact mem_toSet_whole z
+  · rename_i hn
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hn
+    obtain ⟨h1, h2⟩ := h hn.1 hn.2
+    exact mem_toSet_of_toE hn.1 hn.2 h1 h2
+
+/-- `X.lo` is a positive real `≤ x`. -/
+theorem exists_pos_lo {X : Interval64} {x : ℝ} (hXl : X.lo.isNaN = false)
+    (hXl' : X.lo.toE ≤ (x : EReal)) (hpos : 0 < X.lo.toE) :
+    ∃ l : ℝ, X.lo.toE = (l : EReal) ∧ 0 < l ∧ l ≤ x := by
+  obtain ⟨q, -, he⟩ := exists_rat_of_toE hXl (fun hb => by rw [hb] at hpos; simp at hpos)
+    (fun ht => by rw [ht] at hXl'; simp at hXl')
+  rw [he] at hpos hXl'
+  exact ⟨q, he, by exact_mod_cast hpos, by exact_mod_cast hXl'⟩
+
+/-- `X.hi` is a negative real `≥ x`. -/
+theorem exists_neg_hi {X : Interval64} {x : ℝ} (hXh : X.hi.isNaN = false)
+    (hXh' : (x : EReal) ≤ X.hi.toE) (hneg : X.hi.toE < 0) :
+    ∃ h : ℝ, X.hi.toE = (h : EReal) ∧ h < 0 ∧ x ≤ h := by
+  obtain ⟨q, -, he⟩ := exists_rat_of_toE hXh (fun hb => by rw [hb] at hXh'; simp at hXh')
+    (fun ht => by rw [ht] at hneg; simp at hneg)
+  rw [he] at hneg hXh'
+  exact ⟨q, he, by exact_mod_cast hneg, by exact_mod_cast hXh'⟩
+
+/-- `GoodDLo` for the lower bound `0 ≤ x / y` (`0 ≤ x`, `0 < y`). -/
+theorem goodDLo_zero_pp {a : EReal} {y : ℝ} {D : EReal} (ha : a = 0) (hy : 0 < y)
+    (hyD : (y : EReal) ≤ D) : GoodDLo a D 0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · rintro ⟨h, -⟩; rw [ha] at h; simp at h
+  · intro h; rw [h] at hyD; exact absurd (EReal.coe_nonpos.1 hyD) (not_le.2 hy)
+  · rw [ha]; simp
+
+/-- `GoodDHi` for the upper bound `x / y ≤ 0` (`x ≤ 0`, `0 < y`). -/
+theorem goodDHi_zero_np {a : EReal} {y : ℝ} {D : EReal} (ha : a = 0) (hy : 0 < y)
+    (hyD : (y : EReal) ≤ D) : GoodDHi a D 0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · rintro ⟨h, -⟩; rw [ha] at h; simp at h
+  · intro h; rw [h] at hyD; exact absurd (EReal.coe_nonpos.1 hyD) (not_le.2 hy)
+  · rw [ha]; simp
+
+/-- `GoodDHi` for the upper bound `x / y ≤ 0` (`0 ≤ x`, `y < 0`). -/
+theorem goodDHi_zero_pn {a : EReal} {y : ℝ} {C : EReal} (ha : a = 0) (hy : y < 0)
+    (hCy : C ≤ (y : EReal)) : GoodDHi a C 0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · rintro ⟨h, -⟩; rw [ha] at h; simp at h
+  · intro h; rw [h] at hCy; exact absurd (EReal.coe_nonneg.1 hCy) (not_le.2 hy)
+  · rw [ha]; simp
+
+/-- `GoodDLo` for the lower bound `0 ≤ x / y` (`x ≤ 0`, `y < 0`). -/
+theorem goodDLo_zero_nn {a : EReal} {y : ℝ} {C : EReal} (ha : a = 0) (hy : y < 0)
+    (hCy : C ≤ (y : EReal)) : GoodDLo a C 0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · rintro ⟨h, -⟩; rw [ha] at h; simp at h
+  · intro h; rw [h] at hCy; exact absurd (EReal.coe_nonneg.1 hCy) (not_le.2 hy)
+  · rw [ha]; simp
+
+
+theorem div_pp_z {a x y d : ℝ} (ha : 0 < a) (hax : a ≤ x) (hy : 0 < y) (hyd : y ≤ d) :
+    a / d ≤ x / y := by
+  rw [div_le_div_iff₀ (by linarith) hy]; nlinarith
+
+theorem div_pn_z {a x y c : ℝ} (ha : 0 < a) (hax : a ≤ x) (hy : y < 0) (hcy : c ≤ y) :
+    x / y ≤ a / c := by
+  rw [← neg_div_neg_eq x y, ← neg_div_neg_eq a c, div_le_div_iff₀ (by linarith) (by linarith)]
+  nlinarith
+
+theorem div_np_z {a x y d : ℝ} (ha : a < 0) (hxa : x ≤ a) (hy : 0 < y) (hyd : y ≤ d) :
+    x / y ≤ a / d := by
+  rw [div_le_div_iff₀ hy (by linarith)]; nlinarith
+
+theorem div_nn_z {a x y c : ℝ} (ha : a < 0) (hxa : x ≤ a) (hy : y < 0) (hcy : c ≤ y) :
+    a / c ≤ x / y := by
+  rw [← neg_div_neg_eq x y, ← neg_div_neg_eq a c, div_le_div_iff₀ (by linarith) (by linarith)]
+  nlinarith
+
+
+theorem goodDLo_pp' {a x y : ℝ} {D : EReal} (ha : 0 < a) (hax : a ≤ x) (hy : 0 < y)
+    (hyD : (y : EReal) ≤ D) : GoodDLo (a : EReal) D (x / y) := by
+  refine ⟨by simp, ?_, ?_⟩
+  · intro h; rw [h] at hyD; exact absurd hyD (not_le.2 (by exact_mod_cast hy))
+  · induction D using EReal.rec with
+    | bot => exact absurd hyD (by simp)
+    | coe d =>
+      exact coe_div_le (div_pp_z ha hax hy (by exact_mod_cast hyD))
+    | top =>
+      rw [EReal.div_top]
+      exact_mod_cast (div_pos (lt_of_lt_of_le ha hax) hy).le
+
+theorem goodDHi_pn' {a x y : ℝ} {C : EReal} (ha : 0 < a) (hax : a ≤ x) (hy : y < 0)
+    (hCy : C ≤ (y : EReal)) : GoodDHi (a : EReal) C (x / y) := by
+  refine ⟨by simp, ?_, ?_⟩
+  · intro h; rw [h] at hCy; exact absurd hCy (not_le.2 (by exact_mod_cast hy))
+  · induction C using EReal.rec with
+    | bot =>
+      rw [EReal.div_bot]
+      exact_mod_cast div_nonpos_of_nonneg_of_nonpos (lt_of_lt_of_le ha hax).le hy.le
+    | coe c =>
+      exact coe_le_div (div_pn_z ha hax hy (by exact_mod_cast hCy))
+    | top => exact absurd hCy (by simp)
+
+theorem goodDHi_np' {a x y : ℝ} {D : EReal} (ha : a < 0) (hxa : x ≤ a) (hy : 0 < y)
+    (hyD : (y : EReal) ≤ D) : GoodDHi (a : EReal) D (x / y) := by
+  refine ⟨by simp, ?_, ?_⟩
+  · intro h; rw [h] at hyD; exact absurd hyD (not_le.2 (by exact_mod_cast hy))
+  · induction D using EReal.rec with
+    | bot => exact absurd hyD (by simp)
+    | coe d =>
+      exact coe_le_div (div_np_z ha hxa hy (by exact_mod_cast hyD))
+    | top =>
+      rw [EReal.div_top]
+      exact_mod_cast div_nonpos_of_nonpos_of_nonneg (le_trans hxa ha.le) hy.le
+
+theorem goodDLo_nn' {a x y : ℝ} {C : EReal} (ha : a < 0) (hxa : x ≤ a) (hy : y < 0)
+    (hCy : C ≤ (y : EReal)) : GoodDLo (a : EReal) C (x / y) := by
+  refine ⟨by simp, ?_, ?_⟩
+  · intro h; rw [h] at hCy; exact absurd hCy (not_le.2 (by exact_mod_cast hy))
+  · induction C using EReal.rec with
+    | bot =>
+      rw [EReal.div_bot]
+      exact_mod_cast div_nonneg_of_nonpos (le_trans hxa ha.le) hy.le
+    | coe c =>
+      exact coe_div_le (div_nn_z ha hxa hy (by exact_mod_cast hCy))
+    | top => exact absurd hCy (by simp)
+
+/-- Soundness of the tight division branch `divZeroWith` (directed `divDown` / `divUp`) when
+    `0 ∈ Y`, for `y ≠ 0`. -/
+theorem mem_divZeroWith {X Y : Interval64} {x y : ℝ} (hx : x ∈ X.toSet) (hy : y ∈ Y.toSet)
+    (hy0 : y ≠ 0) (hcz : containsZero Y = true) :
+    x / y ∈ (divZeroWith Directed.divDown Directed.divUp X Y).toSet := by
+  obtain ⟨⟨hXl, hXl'⟩, ⟨hXh, hXh'⟩⟩ := mem_toSet_iff_toE.1 hx
+  obtain ⟨⟨hYl, hYl'⟩, ⟨hYh, hYh'⟩⟩ := mem_toSet_iff_toE.1 hy
+  have hczY : Y.lo.toE ≤ 0 ∧ 0 ≤ Y.hi.toE := (containsZero_iff_toE hYl hYh).1 hcz
+  unfold divZeroWith
+  -- `Y = [0, 0]` is impossible since `y ∈ Y` and `y ≠ 0`
+  have hzz : (Y.lo == 0.0 && Y.hi == 0.0) = false := by
+    cases hb : (Y.lo == 0.0 && Y.hi == 0.0)
+    · rfl
+    · exfalso
+      simp only [Bool.and_eq_true] at hb
+      have h1 := toE_eq_zero_of_beq hb.1
+      have h2 := toE_eq_zero_of_beq hb.2
+      rw [h1] at hYl'; rw [h2] at hYh'
+      exact hy0 (by exact_mod_cast le_antisymm hYh' hYl')
+  simp only [hzz, Bool.false_eq_true, ↓reduceIte]
+  by_cases hstr : (decide (Y.lo < 0.0) && decide (0.0 < Y.hi)) = true
+  · simp only [hstr, ↓reduceIte]; exact mem_toSet_whole _
+  simp only [hstr, Bool.false_eq_true, ↓reduceIte]
+  -- the numerator is `[0, 0]`: then `x = 0`
+  by_cases haz : (X.lo == 0.0 && X.hi == 0.0) = true
+  · simp only [haz, ↓reduceIte]
+    simp only [Bool.and_eq_true] at haz
+    have h1 := toE_eq_zero_of_beq haz.1
+    have h2 := toE_eq_zero_of_beq haz.2
+    rw [h1] at hXl'; rw [h2] at hXh'
+    have hx0 : x = 0 := by exact_mod_cast le_antisymm hXh' hXl'
+    rw [hx0, zero_div]
+    refine mem_toSet_of_toE (I := ⟨0.0, 0.0⟩) (by decide) (by decide) ?_ ?_
+    · show (0.0 : Float).toE ≤ _; rw [show (0.0 : Float) = 0 from rfl, toE_zero]; exact le_rfl
+    · show _ ≤ (0.0 : Float).toE; rw [show (0.0 : Float) = 0 from rfl, toE_zero]; exact le_rfl
+  simp only [haz, Bool.false_eq_true, ↓reduceIte]
+  by_cases hbpos : (Y.lo == 0.0) = true
+  · -- `Y = [0, d]`, `d > 0`, so `y > 0`
+    have hYl0 : Y.lo.toE = 0 := toE_eq_zero_of_beq hbpos
+    have hyp : 0 < y := by
+      have : ((0 : ℝ) : EReal) ≤ y := by rw [hYl0] at hYl'; exact hYl'
+      exact lt_of_le_of_ne (by exact_mod_cast this) (Ne.symm hy0)
+    by_cases hapos : (decide (0.0 ≤ X.lo)) = true
+    · -- `X ≥ 0`: result `[X.lo / d ↓, +∞]`
+      simp only [hapos, hbpos, ↓reduceIte]
+      apply mem_orWhole
+      intro _ _
+      refine ⟨?_, by rw [toE_inf]; exact le_top⟩
+      have hxl0 : 0 ≤ X.lo.toE := (zero_le_iff_toE hXl).1 (of_decide_eq_true hapos)
+      have hx0 : 0 ≤ x := by
+        have : ((0 : ℝ) : EReal) ≤ x := le_trans (by simpa using hxl0) hXl'
+        exact_mod_cast this
+      rcases eq_or_lt_of_le hxl0 with h0 | hpos
+      · obtain ⟨-, d2⟩ := divDown_good (p := 0) hXl hYh (goodDLo_zero_pp h0.symm hyp hYh')
+        exact le_trans d2 (EReal.coe_le_coe_iff.2 (div_nonneg hx0 hyp.le))
+      · obtain ⟨l, hle, hl0, hlx⟩ := exists_pos_lo hXl hXl' hpos
+        obtain ⟨-, d2⟩ := divDown_good (p := x / y) hXl hYh (by
+          rw [hle]; exact goodDLo_pp' hl0 hlx hyp hYh')
+        exact d2
+    · simp only [hapos, hbpos, Bool.false_eq_true, ↓reduceIte]
+      by_cases hahi : (decide (X.hi ≤ 0.0)) = true
+      · -- `X ≤ 0`: result `[-∞, X.hi / d ↑]`
+        simp only [hahi, hbpos, ↓reduceIte]
+        apply mem_orWhole
+        intro _ _
+        refine ⟨by rw [toE_neginf]; exact bot_le, ?_⟩
+        have hxhi : X.hi.toE ≤ 0 := (le_zero_iff_toE hXh).1 (of_decide_eq_true hahi)
+        have hx0 : x ≤ 0 := by
+          have : (x : EReal) ≤ ((0 : ℝ) : EReal) := le_trans hXh' (by simpa using hxhi)
+          exact_mod_cast this
+        rcases eq_or_lt_of_le hxhi with h0 | hneg
+        · obtain ⟨-, d1⟩ := divUp_good (p := 0) hXh hYh (goodDHi_zero_np h0 hyp hYh')
+          exact le_trans (EReal.coe_le_coe_iff.2 (div_nonpos_of_nonpos_of_nonneg hx0 hyp.le)) d1
+        · obtain ⟨h, hhe, hh0, hxh⟩ := exists_neg_hi hXh hXh' hneg
+          obtain ⟨-, d1⟩ := divUp_good (p := x / y) hXh hYh (by
+            rw [hhe]; exact goodDHi_np' hh0 hxh hyp hYh')
+          exact d1
+      · -- `X.lo < 0 < X.hi`: whole
+        simp only [hahi, Bool.false_eq_true, ↓reduceIte]
+        exact mem_toSet_whole _
+  · -- `Y.lo ≠ 0`, so `Y.lo < 0`; not straddling, so `Y.hi ≤ 0`, hence `Y.hi = 0` and `y < 0`
+    have hYln : Y.lo.toE < 0 :=
+      lt_of_le_of_ne hczY.1 (fun h => hbpos (beq_zero_of_toE hYl h.symm.symm))
+    have hYh0 : Y.hi.toE = 0 := by
+      by_contra hne
+      have hpos : 0 < Y.hi.toE := lt_of_le_of_ne hczY.2 (Ne.symm hne)
+      apply hstr
+      have h1 : decide (Y.lo < 0.0) = true := decide_eq_true ((lt_zero_iff_toE hYl).2 hYln)
+      have h2 : decide (0.0 < Y.hi) = true := decide_eq_true ((zero_lt_iff_toE hYh).2 hpos)
+      simp [h1, h2]
+    have hyn : y < 0 := by
+      have : (y : EReal) ≤ ((0 : ℝ) : EReal) := by rw [hYh0] at hYh'; exact hYh'
+      exact lt_of_le_of_ne (by exact_mod_cast this) hy0
+    simp only [hbpos, Bool.false_eq_true, ↓reduceIte]
+    by_cases hapos : (decide (0.0 ≤ X.lo)) = true
+    · -- `X ≥ 0`: result `[-∞, X.lo / c ↑]`
+      simp only [hapos, ↓reduceIte]
+      apply mem_orWhole
+      intro _ _
+      refine ⟨by rw [toE_neginf]; exact bot_le, ?_⟩
+      have hxl0 : 0 ≤ X.lo.toE := (zero_le_iff_toE hXl).1 (of_decide_eq_true hapos)
+      have hx0 : 0 ≤ x := by
+        have : ((0 : ℝ) : EReal) ≤ x := le_trans (by simpa using hxl0) hXl'
+        exact_mod_cast this
+      rcases eq_or_lt_of_le hxl0 with h0 | hpos
+      · obtain ⟨-, d1⟩ := divUp_good (p := 0) hXl hYl (goodDHi_zero_pn h0.symm hyn hYl')
+        exact le_trans (EReal.coe_le_coe_iff.2 (div_nonpos_of_nonneg_of_nonpos hx0 hyn.le)) d1
+      · obtain ⟨l, hle, hl0, hlx⟩ := exists_pos_lo hXl hXl' hpos
+        obtain ⟨-, d1⟩ := divUp_good (p := x / y) hXl hYl (by
+          rw [hle]; exact goodDHi_pn' hl0 hlx hyn hYl')
+        exact d1
+    · simp only [hapos, Bool.false_eq_true, ↓reduceIte]
+      by_cases hahi : (decide (X.hi ≤ 0.0)) = true
+      · -- `X ≤ 0`: result `[X.hi / c ↓, +∞]`
+        simp only [hahi, ↓reduceIte]
+        apply mem_orWhole
+        intro _ _
+        refine ⟨?_, by rw [toE_inf]; exact le_top⟩
+        have hxhi : X.hi.toE ≤ 0 := (le_zero_iff_toE hXh).1 (of_decide_eq_true hahi)
+        have hx0 : x ≤ 0 := by
+          have : (x : EReal) ≤ ((0 : ℝ) : EReal) := le_trans hXh' (by simpa using hxhi)
+          exact_mod_cast this
+        rcases eq_or_lt_of_le hxhi with h0 | hneg
+        · obtain ⟨-, d2⟩ := divDown_good (p := 0) hXh hYl (goodDLo_zero_nn h0 hyn hYl')
+          exact le_trans d2 (EReal.coe_le_coe_iff.2 (div_nonneg_of_nonpos hx0 hyn.le))
+        · obtain ⟨h, hhe, hh0, hxh⟩ := exists_neg_hi hXh hXh' hneg
+          obtain ⟨-, d2⟩ := divDown_good (p := x / y) hXh hYl (by
+            rw [hhe]; exact goodDLo_nn' hh0 hxh hyn hYl')
+          exact d2
+      · simp only [hahi, Bool.false_eq_true, ↓reduceIte]
+        exact mem_toSet_whole _
+
 /-- `x / y ∈ X / Y` for every `x ∈ X`, `y ∈ Y` with `y ≠ 0`; no finiteness assumption
-    (if `0 ∈ Y` the result is `whole`). -/
+    (tight IEEE 1788 style when `0 ∈ Y`). -/
 theorem mem_toSet_div {X Y : Interval64} {x y : ℝ} (hx : x ∈ X.toSet) (hy : y ∈ Y.toSet)
     (_hy0 : y ≠ 0) : x / y ∈ (X / Y).toSet := by
   obtain ⟨⟨hXl, hXl'⟩, ⟨hXh, hXh'⟩⟩ := mem_toSet_iff_toE.1 hx
@@ -317,7 +596,7 @@ theorem mem_toSet_div {X Y : Interval64} {x y : ℝ} (hx : x ∈ X.toSet) (hy : 
   unfold Interval64.div
   simp only [hnan, Bool.false_eq_true, ↓reduceIte]
   cases hcz : containsZero Y with
-  | true => exact mem_toSet_whole _
+  | true => exact mem_divZeroWith hx hy _hy0 hcz
   | false =>
   simp only [Bool.false_eq_true, ↓reduceIte]
   have hsign : 0 < Y.lo.toE ∨ Y.hi.toE < 0 := by

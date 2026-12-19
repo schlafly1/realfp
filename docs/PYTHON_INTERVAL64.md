@@ -33,8 +33,8 @@ by Lean itself (`python/tests/data/iv64_lean_golden.txt.gz`, generator
 | `I(lo, hi)` | `ofRatInterval` | lo rounded down, hi up; `ValueError` if lo > hi |
 | `I.from_bits(l, h)`, `x.to_bits()`, `x.bits`, `x.lo_bits` | `Float.ofBits` | exact bit patterns, kept as given; `from_bits` does **not** check lo ≤ hi |
 | `+ - *` | `add sub mul` | `0·∞` corners skipped; all skipped → whole |
-| `/`, `x.div(y)` | — | **tight** division (below) |
-| `x.div_whole(y)` | `div` | whole whenever 0 ∈ y |
+| `/`, `x.div(y)` | `div` | tight IEEE 1788 style division (below) |
+| `x.div_whole(y)` | `invTotal` route | whole whenever 0 ∈ y (former Lean `div`) |
 | `x.sqrt()` | `sqrt` | invalid if hi < 0; lo < 0 clipped to +0; `sqrt(-0) = -0` |
 | `x.sqr()`, `x ** n`, `x.pown(n)` | `square`, `pown` | dependency-aware; n ≥ 0 |
 | `-x`, `abs(x)`, `x.abs()` | `neg`, `abs` | exact |
@@ -75,8 +75,10 @@ always encloses `{a / b : a ∈ x, b ∈ y, b ≠ 0}`:
 | x ≤ 0 | `[-d, 0]` | `[x.hi / -d ↓, +∞]` — `[-2,-1]/[-4,0] = [0.25, ∞]` |
 | x.lo < 0 < x.hi | touches 0 | whole |
 
-`x.div_whole(y)` / `batch_div_whole` is Lean's `Interval64.div` (whole whenever
-0 ∈ y), for code that must reproduce a Lean computation exactly.
+Lean's `Interval64.div` (and kernel `KI.div`) now use the same tight rule, so
+`x / y` agrees with Lean bit for bit.  `x.div_whole(y)` / `batch_div_whole` keep the
+former Lean rule (whole whenever 0 ∈ y), which Lean's interval evaluators and
+grid/tape checkers still use internally as `a * invTotal b`.
 
 ### Invalid operations (NaN)
 

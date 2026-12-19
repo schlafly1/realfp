@@ -33,7 +33,7 @@ RF_EXPORT(rf_sqrt_down) double rf_sqrt_down(double a) { return iv64r_sqrt(a, 0);
 RF_EXPORT(rf_sqrt_up)   double rf_sqrt_up(double a) { return iv64r_sqrt(a, 1); }
 
 /* ---- scalar intervals: endpoints in memory at p[0..1], p[2..3] -> p[4..5] -- */
-/* op: 0 add, 1 sub, 2 mul, 3 div (Lean: whole if 0 in divisor), 4 neg, 5 sqr,
+/* op: 0 add, 1 sub, 2 mul, 3 div (Lean: tight IEEE 1788 style if 0 in divisor), 4 neg, 5 sqr,
    6 sqrt, 7 abs, 8 hull, 9 intersect.  neg/sqr/sqrt/abs use only the first input. */
 static inline double lfmin(double x, double y) { return x < y ? x : y; }
 static inline double lfmax(double x, double y) { return x > y ? x : y; }

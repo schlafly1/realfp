@@ -48,8 +48,16 @@ const I = (lo, hi) => hi === undefined ? new Interval64(lo) : new Interval64(lo,
   ok(I(-2, -1).sqrt().isInvalid, "sqrt of negative -> invalid");
   ok(I(-1, 4).sqrt().sameBits(I(0, 2)), "sqrt clips domain: " + I(-1, 4).sqrt());
   ok(Interval64.invalid.isInvalid && Interval64.whole.isWhole && Interval64.zero.sameBits(I(0)), "constants");
-  ok(I(1, 2).div(I(0, 4)).isWhole, "[1,2]/[0,4] whole (Lean)");
-  ok(I(1, 2).div(I(-4, 0)).isWhole, "[1,2]/[-4,0] whole (Lean)");
+  // tight IEEE 1788 style division (Lean Interval64.div), enclosure of x / y for y != 0
+  ok(I(1, 2).div(I(0, 4)).sameBits(I(0.25, Infinity)), "[1,2]/[0,4] = [0.25, inf] (tight)");
+  ok(I(1, 2).div(I(-4, 0)).sameBits(I(-Infinity, -0.25)), "[1,2]/[-4,0] = [-inf, -0.25] (tight)");
+  ok(I(-2, -1).div(I(0, 4)).sameBits(I(-Infinity, -0.25)), "[-2,-1]/[0,4] = [-inf, -0.25] (tight)");
+  ok(I(-2, -1).div(I(-4, 0)).sameBits(I(0.25, Infinity)), "[-2,-1]/[-4,0] = [0.25, inf] (tight)");
+  ok(I(0, 2).div(I(0, 4)).sameBits(I(0, Infinity)), "[0,2]/[0,4] = [0, inf] (tight)");
+  ok(I(-1, 2).div(I(0, 4)).isWhole, "[-1,2]/[0,4] whole");
+  ok(I(1, 2).div(I(0, 0)).isInvalid, "[1,2]/[0,0] invalid");
+  ok(I(0, 0).div(I(0, 4)).sameBits(I(0, 0)), "[0,0]/[0,4] = [0, 0]");
+  ok(I(1, Infinity).div(I(0, Infinity)).sameBits(I(0, Infinity)), "[1,inf]/[0,inf] = [0, inf]");
   ok(I(1, 2).div(I(-1, 1)).isWhole, "divisor straddling 0 -> whole");
   ok(I(1, 2).div(I(2, 4)).sameBits(I(0.25, 1)), "normal div");
   ok(I(1, 2).div(I(-4, -2)).sameBits(I(-1, -0.25)), "negative div");
@@ -117,7 +125,7 @@ function fill(b, lo, hi) { b.lo.set(lo); b.hi.set(hi); return b; }
   for (let i = 0; i < n; i++) ok(r.get(i).sameBits(a.get(i).mul(b.get(i))), "batch mul " + i + " " + ibits(r.get(i)));
   m.batch.div(a, b, r);
   for (let i = 0; i < n; i++) ok(r.get(i).sameBits(a.get(i).div(b.get(i))), "batch div " + i);
-  ok(r.get(4).isWhole, "batch div by [0,4] whole");
+  ok(r.get(4).sameBits(I(0.25, Infinity)), "batch [1,2] / [0,4] = [0.25, inf]");
   const u = m.intervals(n);
   fill(u, [0, 1, 4, -4, 2], [1, 2, 9, -1, 3]);
   m.batch.sqrt(u, r);

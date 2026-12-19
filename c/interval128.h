@@ -315,9 +315,27 @@ static inline double iv_fmin(double x, double y) { return (x < y) ? x : y; }
 static inline double iv_fmax(double x, double y) { return (x > y) ? x : y; }
 static inline double iv_fminN(double x, double y) { return isnan(x) ? y : isnan(y) ? x : iv_fmin(x, y); }
 static inline double iv_fmaxN(double x, double y) { return isnan(x) ? y : isnan(y) ? x : iv_fmax(x, y); }
+/* Tight division (IEEE 1788 style) when the denominator b contains 0, as Lean's
+   Interval64.divZeroWith (see c/interval64.c iv_div_zero). */
+static inline i128_iv64 iv_div_zero(i128_iv64 a, i128_iv64 b) {
+  if (b.lo == 0.0 && b.hi == 0.0) return iv_nan();
+  if (b.lo < 0.0 && 0.0 < b.hi) return iv_whole();
+  int bpos = (b.lo == 0.0);
+  double lo, hi;
+  if (a.lo == 0.0 && a.hi == 0.0) return (i128_iv64){ 0.0, 0.0 };
+  if (0.0 <= a.lo) {
+    if (bpos) { lo = div_dn(a.lo, b.hi); hi = INFINITY; }
+    else      { lo = -INFINITY; hi = div_up(a.lo, b.lo); }
+  } else if (a.hi <= 0.0) {
+    if (bpos) { lo = -INFINITY; hi = div_up(a.hi, b.hi); }
+    else      { lo = div_dn(a.hi, b.lo); hi = INFINITY; }
+  } else return iv_whole();
+  if (isnan(lo) || isnan(hi)) return iv_whole();
+  return (i128_iv64){ lo, hi };
+}
 static inline i128_iv64 iv_div(i128_iv64 a, i128_iv64 b) {
   if (iv_anynan(a, b)) return iv_nan();
-  if (b.lo <= 0 && 0 <= b.hi) return iv_whole();
+  if (b.lo <= 0 && 0 <= b.hi) return iv_div_zero(a, b);
   double d0 = div_dn(a.lo, b.lo), d1 = div_dn(a.lo, b.hi), d2 = div_dn(a.hi, b.lo), d3 = div_dn(a.hi, b.hi);
   double u0 = div_up(a.lo, b.lo), u1 = div_up(a.lo, b.hi), u2 = div_up(a.hi, b.lo), u3 = div_up(a.hi, b.hi);
   double lo = iv_fmin(d0, iv_fmin(d1, iv_fmin(d2, d3)));

@@ -110,7 +110,7 @@ def evalFE [ExtTbl] (env : List Interval64) : FExpr → Interval64
   | .add a b => evalFE env a + evalFE env b
   | .sub a b => evalFE env a - evalFE env b
   | .mul a b => evalFE env a * evalFE env b
-  | .div a b => evalFE env a * inv (evalFE env b)
+  | .div a b => evalFE env a * invTotal (evalFE env b)
   | .neg a => -evalFE env a
   | .pow a n => pown (evalFE env a) n
   | .sqrt a => sqrtI (evalFE env a)

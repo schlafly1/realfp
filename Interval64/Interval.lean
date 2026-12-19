@@ -6,8 +6,10 @@ Binary64 intervals with outward directed rounding.
 
 Policy (documented, not IEEE 1788 decorations):
 * If any endpoint is NaN, the result is the invalid interval `[NaN, NaN]`.
-* `div`: if the denominator contains `0` (including `±0`), the result is
-  the whole line `[-∞, +∞]`.
+* `div`: tight IEEE 1788 style division (enclosure of `{x / y | x ∈ a, y ∈ b, y ≠ 0}`):
+  denominator `[0, 0]` gives `invalid`; a denominator strictly containing `0`, or a numerator
+  strictly straddling `0`, gives `whole`; a numerator `[0, 0]` gives `[+0, +0]`; otherwise, if the
+  denominator is `[0, d]` (`d > 0`) or `[c, 0]` (`c < 0`), the result is the corresponding half-line.
 * `sqrt`: if `hi < 0`, the result is invalid. If `lo < 0 ≤ hi`, the domain
   is clipped to `[+0, hi]`. `sqrt(-0)` is `-0`, so `sqrt [-0, +0] = [-0, +0]`.
 * Multiplication uses the four-corner rule. A `0 * ∞` corner is skipped;
@@ -110,10 +112,32 @@ def fmaxN (x y : Float) : Float := if x.isNaN then y else if y.isNaN then x else
   let hi := fmaxN u0 (fmaxN u1 (fmaxN u2 u3))
   if lo.isNaN || hi.isNaN then whole else ⟨lo, hi⟩
 
-/-- Division. If `0` lies in `b`, returns `whole`. -/
+/-- A computed endpoint `[lo, hi]`, or `whole` if an endpoint is NaN (an `∞ / ∞` corner). -/
+def orWhole (lo hi : Float) : Interval64 :=
+  if lo.isNaN || hi.isNaN then whole else ⟨lo, hi⟩
+
+/-- Tight division (IEEE 1788 style) when the denominator `b` contains `0`: an enclosure of
+    `{x / y | x ∈ a, y ∈ b, y ≠ 0}`. `b = [0, 0]` gives `invalid`; `b.lo < 0 < b.hi` gives `whole`;
+    `a = [0, 0]` gives `[+0, +0]`; `a ≥ 0`, `b = [0, d]` gives `[a.lo / d ↓, +∞]`;
+    `a ≥ 0`, `b = [c, 0]` gives `[-∞, a.lo / c ↑]`; `a ≤ 0`, `b = [0, d]` gives `[-∞, a.hi / d ↑]`;
+    `a ≤ 0`, `b = [c, 0]` gives `[a.hi / c ↓, +∞]`; `a.lo < 0 < a.hi` gives `whole`.
+    `dn` / `up` are the directed scalar divisions (`divDown` / `divUp`, or the fesetround ones). -/
+def divZeroWith (dn up : Float → Float → Float) (a b : Interval64) : Interval64 :=
+  if b.lo == 0.0 && b.hi == 0.0 then invalid
+  else if decide (b.lo < 0.0) && decide (0.0 < b.hi) then whole
+  else
+    let bpos := b.lo == 0.0
+    if a.lo == 0.0 && a.hi == 0.0 then ⟨0.0, 0.0⟩
+    else if decide (0.0 ≤ a.lo) then
+      if bpos then orWhole (dn a.lo b.hi) Float.inf else orWhole (-Float.inf) (up a.lo b.lo)
+    else if decide (a.hi ≤ 0.0) then
+      if bpos then orWhole (-Float.inf) (up a.hi b.hi) else orWhole (dn a.hi b.lo) Float.inf
+    else whole
+
+/-- Division, tight IEEE 1788 style when `0` lies in `b` (see `divZeroWith`). -/
 def div (a b : Interval64) : Interval64 :=
   if anyNan a b then invalid
-  else if containsZero b then whole
+  else if containsZero b then divZeroWith divDown divUp a b
   else
     let d0 := divDown a.lo b.lo
     let d1 := divDown a.lo b.hi
@@ -164,7 +188,7 @@ def feMul (a b : Interval64) : Interval64 :=
 /-- fesetround-backed interval division (same policies as `div`). -/
 def feDiv (a b : Interval64) : Interval64 :=
   if anyNan a b then invalid
-  else if containsZero b then whole
+  else if containsZero b then divZeroWith feDivDown feDivUp a b
   else
     let d0 := feDivDown a.lo b.lo
     let d1 := feDivDown a.lo b.hi

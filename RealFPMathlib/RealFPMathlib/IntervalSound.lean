@@ -213,21 +213,21 @@ theorem atan2I_mem {X Y : Interval64} {x y : ℝ} (hx : x ∈ X.toSet) (hy : y �
     have h0 : (0 : EReal) < X.lo.toE := (zero_lt_iff_toE hXl).1 h1
     have hxp : 0 < x := EReal.coe_pos.1 (lt_of_lt_of_le h0 hXl')
     rw [arg_right hxp, div_eq_mul_inv]
-    exact atan_mem_toSet (mem_toSet_mul hy (mem_inv hx))
+    exact atan_mem_toSet (mem_toSet_mul hy (mem_inv hx hxp.ne'))
   · simp only [h1, decide_false, Bool.false_eq_true, ↓reduceIte]
     by_cases h2 : 0 < Y.lo
     · simp only [h2, decide_true, ↓reduceIte]
       have h0 : (0 : EReal) < Y.lo.toE := (zero_lt_iff_toE hYl).1 h2
       have hyp : 0 < y := EReal.coe_pos.1 (lt_of_lt_of_le h0 hYl')
       rw [arg_upper hyp, div_eq_mul_inv]
-      exact sub_mem_toSet halfPi_mem_toSet (atan_mem_toSet (mem_toSet_mul hx (mem_inv hy)))
+      exact sub_mem_toSet halfPi_mem_toSet (atan_mem_toSet (mem_toSet_mul hx (mem_inv hy hyp.ne')))
     · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte]
       by_cases h3 : Y.hi < 0
       · simp only [h3, decide_true, ↓reduceIte]
         have h0 : Y.hi.toE < (0 : EReal) := (lt_zero_iff_toE hYh).1 h3
         have hyn : y < 0 := EReal.coe_neg'.1 (lt_of_le_of_lt hYh' h0)
         rw [arg_lower hyn, div_eq_mul_inv]
-        exact sub_mem_toSet negHalfPi_mem_toSet (atan_mem_toSet (mem_toSet_mul hx (mem_inv hy)))
+        exact sub_mem_toSet negHalfPi_mem_toSet (atan_mem_toSet (mem_toSet_mul hx (mem_inv hy hyn.ne)))
       · simp only [h3, decide_false, Bool.false_eq_true, ↓reduceIte]
         exact arg_mem_argHull _
 
@@ -356,7 +356,7 @@ theorem matanPtI_mem {x : Float} {q : ℚ} (hq : Spec.bitsToRat? x.toBits = some
     have m2 := mem_toSet_ofRat 2
     rw [h1'] at m1; rw [h2'] at m2
     exact mem_toSet_mul (logI_mem (mem_toSet_mul (add_mem_toSet m1 hs)
-      (mem_inv (sub_mem_toSet m1 hs)))) (mem_inv (mem_toSet_mul m2 hs))
+      (mem_invTotal (sub_mem_toSet m1 hs)))) (mem_invTotal (mem_toSet_mul m2 hs))
   · -- `|q| ≤ 1/8`: the series
     have q1 : (-1/8 : ℝ) ≤ q := by exact_mod_cast not_lt.1 h2
     have q2 : (q : ℝ) ≤ 1/8 := by
@@ -384,7 +384,7 @@ theorem matanPtI_mem {x : Float} {q : ℚ} (hq : Spec.bitsToRat? x.toBits = some
         have := (Rat.cast_lt (K := ℝ)).2 (not_le.1 h3); push_cast at this; exact this
       linarith
     rw [matan_of_pos q0, div_eq_mul_inv]
-    exact mem_toSet_mul (atan_mem_toSet (sqrtI_mem hx')) (mem_inv (sqrtI_mem hx'))
+    exact mem_toSet_mul (atan_mem_toSet (sqrtI_mem hx')) (mem_invTotal (sqrtI_mem hx'))
 
 omit [ExtSem] in
 theorem matanI_mem {X : Interval64} {x : ℝ} (hx : x ∈ X.toSet) :
@@ -425,9 +425,9 @@ theorem eval_sound {xs : List ℝ} {env : List Interval64}
   | mul a b iha ihb => exact mem_toSet_mul iha ihb
   | div a b iha ihb =>
     show a.denote xs / b.denote xs ∈ _
-    rw [div_eq_mul_inv]; exact mem_toSet_mul iha (mem_inv ihb)
+    rw [div_eq_mul_inv]; exact mem_toSet_mul iha (mem_invTotal ihb)
   | neg a iha => exact mem_neg iha
-  | inv a iha => exact mem_inv iha
+  | inv a iha => exact mem_invTotal iha
   | sqrt a iha => exact sqrtI_mem iha
   | abs a iha => exact mem_abs iha
   | pow a n iha => exact mem_pown iha n

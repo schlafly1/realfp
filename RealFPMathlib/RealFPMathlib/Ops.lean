@@ -286,52 +286,115 @@ theorem real_of_toE {f : Float} (hn : f.isNaN = false) (hb : f.toE ≠ ⊥) (ht 
   obtain ⟨q, -, he⟩ := exists_rat_of_toE hn hb ht
   exact ⟨q, he⟩
 
-/-- `x⁻¹ ∈ inv X` for every `x ∈ X` (if `0 ∈ X` the result is `whole`). -/
-theorem mem_inv {X : Interval64} {x : ℝ} (hx : x ∈ X) : x⁻¹ ∈ inv X := by
+/-- `x⁻¹ ∈ inv X` for every `x ∈ X` with `x ≠ 0` (tight IEEE 1788 `inv`). -/
+theorem mem_inv {X : Interval64} {x : ℝ} (hx : x ∈ X) (hx0 : x ≠ 0) : x⁻¹ ∈ inv X := by
   obtain ⟨⟨hl, hl'⟩, ⟨hh, hh'⟩⟩ := mem_toSet_iff_toE.1 hx
   show x⁻¹ ∈ (inv X).toSet
   unfold inv
   simp only [hl, hh, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-  cases hcz : containsZero X with
-  | true => exact mem_whole _
-  | false =>
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  have hsign : 0 < X.lo.toE ∨ X.hi.toE < 0 := by
-    by_contra hc
-    push Not at hc
-    rw [(containsZero_iff_toE hl hh).2 ⟨hc.1, hc.2⟩] at hcz
-    exact absurd hcz (by simp)
   rw [inv_eq_one_div]
   have h1 : ((1 : ℝ) : EReal) = (1 : Float).toE := by simp
-  rcases hsign with hp | hn
-  · have hxp : 0 < x := by have := lt_of_lt_of_le hp hl'; exact_mod_cast this
-    obtain ⟨l, hle⟩ := real_of_toE hl (fun h => by rw [h] at hp; simp at hp)
-      (fun h => by rw [h] at hl'; simp at hl')
-    rw [hle] at hp hl'
-    have hl0 : 0 < l := by exact_mod_cast hp
-    have hlx : l ≤ x := by exact_mod_cast hl'
-    obtain ⟨d1, d2⟩ := divDown_good isNaN_one hh (by
-      rw [← h1]; exact goodDLo_pp one_pos le_rfl hxp hh')
-    obtain ⟨u1, u2⟩ := divUp_good (p := 1 / x) isNaN_one hl (by
-      rw [← h1, hle]
-      refine ⟨by simp, by exact_mod_cast hl0.ne', coe_le_div ?_⟩
-      exact one_div_le_one_div_of_le hl0 hlx)
-    exact mem_toSet_of_toE (I := ⟨_, _⟩) d1 u1 d2 u2
-  · have hxn : x < 0 := by have := lt_of_le_of_lt hh' hn; exact_mod_cast this
-    obtain ⟨h, hhe⟩ := real_of_toE hh (fun h => by rw [h] at hh'; simp at hh')
-      (fun h => by rw [h] at hn; simp at hn)
-    rw [hhe] at hn hh'
-    have hh0 : h < 0 := by exact_mod_cast hn
-    have hxh : x ≤ h := by exact_mod_cast hh'
-    obtain ⟨d1, d2⟩ := divDown_good (p := 1 / x) isNaN_one hh (by
-      rw [← h1, hhe]
-      refine ⟨by simp, by exact_mod_cast hh0.ne, coe_div_le ?_⟩
-      exact one_div_le_one_div_of_neg_of_le hh0 hxh)
-    obtain ⟨u1, u2⟩ := divUp_good isNaN_one hl (by
-      rw [← h1]; exact goodDHi_pn one_pos le_rfl hxn hl')
-    exact mem_toSet_of_toE (I := ⟨_, _⟩) d1 u1 d2 u2
+  cases hcz : containsZero X with
+  | false =>
+    simp only [Bool.not_false, ↓reduceIte]
+    have hsign : 0 < X.lo.toE ∨ X.hi.toE < 0 := by
+      by_contra hc
+      push Not at hc
+      rw [(containsZero_iff_toE hl hh).2 ⟨hc.1, hc.2⟩] at hcz
+      exact absurd hcz (by simp)
+    rcases hsign with hp | hn
+    · have hxp : 0 < x := by have := lt_of_lt_of_le hp hl'; exact_mod_cast this
+      obtain ⟨l, hle⟩ := real_of_toE hl (fun h => by rw [h] at hp; simp at hp)
+        (fun h => by rw [h] at hl'; simp at hl')
+      rw [hle] at hp hl'
+      have hl0 : 0 < l := by exact_mod_cast hp
+      have hlx : l ≤ x := by exact_mod_cast hl'
+      obtain ⟨d1, d2⟩ := divDown_good isNaN_one hh (by
+        rw [← h1]; exact goodDLo_pp one_pos le_rfl hxp hh')
+      obtain ⟨u1, u2⟩ := divUp_good (p := 1 / x) isNaN_one hl (by
+        rw [← h1, hle]
+        refine ⟨by simp, by exact_mod_cast hl0.ne', coe_le_div ?_⟩
+        exact one_div_le_one_div_of_le hl0 hlx)
+      exact mem_toSet_of_toE (I := ⟨_, _⟩) d1 u1 d2 u2
+    · have hxn : x < 0 := by have := lt_of_le_of_lt hh' hn; exact_mod_cast this
+      obtain ⟨h, hhe⟩ := real_of_toE hh (fun h => by rw [h] at hh'; simp at hh')
+        (fun h => by rw [h] at hn; simp at hn)
+      rw [hhe] at hn hh'
+      have hh0 : h < 0 := by exact_mod_cast hn
+      have hxh : x ≤ h := by exact_mod_cast hh'
+      obtain ⟨d1, d2⟩ := divDown_good (p := 1 / x) isNaN_one hh (by
+        rw [← h1, hhe]
+        refine ⟨by simp, by exact_mod_cast hh0.ne, coe_div_le ?_⟩
+        exact one_div_le_one_div_of_neg_of_le hh0 hxh)
+      obtain ⟨u1, u2⟩ := divUp_good isNaN_one hl (by
+        rw [← h1]; exact goodDHi_pn one_pos le_rfl hxn hl')
+      exact mem_toSet_of_toE (I := ⟨_, _⟩) d1 u1 d2 u2
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have hczX : X.lo.toE ≤ 0 ∧ 0 ≤ X.hi.toE := (containsZero_iff_toE hl hh).1 hcz
+    -- `X = [0, 0]` is impossible
+    have hzz : (X.lo == 0.0 && X.hi == 0.0) = false := by
+      cases hb : (X.lo == 0.0 && X.hi == 0.0)
+      · rfl
+      · exfalso
+        simp only [Bool.and_eq_true] at hb
+        have h1 := toE_eq_zero_of_beq hb.1
+        have h2 := toE_eq_zero_of_beq hb.2
+        rw [h1] at hl'; rw [h2] at hh'
+        exact hx0 (by exact_mod_cast le_antisymm hh' hl')
+    simp only [hzz, Bool.false_eq_true, ↓reduceIte]
+    by_cases hstr : (decide (X.lo < 0.0) && decide (0.0 < X.hi)) = true
+    · simp only [hstr, ↓reduceIte]; exact mem_whole _
+    simp only [hstr, Bool.false_eq_true, ↓reduceIte]
+    by_cases hlz : (X.lo == 0.0) = true
+    · -- `X = [0, d]`, `d > 0`: `x > 0`, result `[1 / d ↓, +∞]`
+      simp only [hlz, ↓reduceIte]
+      have hl0 : X.lo.toE = 0 := toE_eq_zero_of_beq hlz
+      have hxp : 0 < x := by
+        have : ((0 : ℝ) : EReal) ≤ x := by rw [hl0] at hl'; exact hl'
+        exact lt_of_le_of_ne (by exact_mod_cast this) (Ne.symm hx0)
+      apply mem_orWhole
+      intro _ _
+      refine ⟨?_, by rw [toE_inf]; exact le_top⟩
+      obtain ⟨-, d2⟩ := divDown_good isNaN_one hh (by
+        rw [← h1]; exact goodDLo_pp one_pos le_rfl hxp hh')
+      exact d2
+    · -- `X.hi = 0`, `X.lo < 0`: `x < 0`, result `[-∞, 1 / c ↑]`
+      simp only [hlz, Bool.false_eq_true, ↓reduceIte]
+      have hln : X.lo.toE < 0 :=
+        lt_of_le_of_ne hczX.1 (fun h => hlz (beq_zero_of_toE hl h.symm.symm))
+      have hh0 : X.hi.toE = 0 := by
+        by_contra hne
+        have hpos : 0 < X.hi.toE := lt_of_le_of_ne hczX.2 (Ne.symm hne)
+        apply hstr
+        have e1 : decide (X.lo < 0.0) = true := decide_eq_true ((lt_zero_iff_toE hl).2 hln)
+        have e2 : decide (0.0 < X.hi) = true := decide_eq_true ((zero_lt_iff_toE hh).2 hpos)
+        simp [e1, e2]
+      have hxn : x < 0 := by
+        have : (x : EReal) ≤ ((0 : ℝ) : EReal) := by rw [hh0] at hh'; exact hh'
+        exact lt_of_le_of_ne (by exact_mod_cast this) hx0
+      apply mem_orWhole
+      intro _ _
+      refine ⟨by rw [toE_neginf]; exact bot_le, ?_⟩
+      obtain ⟨-, u2⟩ := divUp_good isNaN_one hl (by
+        rw [← h1]; exact goodDHi_pn one_pos le_rfl hxn hl')
+      exact u2
 
-/-! ### `intersect`, `hull` -/
+/-- `x⁻¹ ∈ invTotal X` for every `x ∈ X` (unconditional: `invTotal X = whole` if `0 ∈ X`,
+    and Lean's `0⁻¹ = 0`). -/
+theorem mem_invTotal {X : Interval64} {x : ℝ} (hx : x ∈ X) : x⁻¹ ∈ invTotal X := by
+  unfold invTotal
+  split
+  · exact mem_whole _
+  · rename_i hcz
+    have hx0 : x ≠ 0 := by
+      intro h0
+      subst h0
+      obtain ⟨⟨hl, hl'⟩, ⟨hh, hh'⟩⟩ := mem_toSet_iff_toE.1 hx
+      have : containsZero X = true := (containsZero_iff_toE hl hh).2
+        ⟨by simpa using hl', by simpa using hh'⟩
+      exact hcz this
+    exact mem_inv hx hx0
 
 /-- `intersect` is exactly the set intersection (empty ↦ `invalid`). -/
 theorem toSet_intersect (X Y : Interval64) :

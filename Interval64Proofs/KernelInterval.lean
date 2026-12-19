@@ -167,20 +167,62 @@ theorem containsZero_toI {a : KI} (ha : WF a) : containsZero (toI a) = KI.contai
   unfold containsZero KI.containsZero isInvalid KI.isInvalid
   simp only [toI, isNaN_toF ha.1, isNaN_toF ha.2, ← toF_zero, le_toF ha.1 zero_lt, le_toF zero_lt ha.2]
 
+theorem infBits_lt : infBits < 2 ^ 64 := by decide
+theorem negInfBits_lt : KI.negInfBits < 2 ^ 64 := by decide
+theorem isNaN_infBits : isNaN infBits = false := by decide
+theorem isNaN_negInfBits : isNaN KI.negInfBits = false := by decide
+
+theorem orWhole_toI {lo hi : Nat} (hlo : lo < 2 ^ 64) (hhi : hi < 2 ^ 64) :
+    toI (KI.orWhole lo hi) = orWhole (toF lo) (toF hi) := by
+  unfold KI.orWhole Interval64.orWhole
+  rw [toI_cond]
+  simp only [isNaN_toF hlo, isNaN_toF hhi, toI_whole, toI_mk]
+
+theorem orWhole_wf {lo hi : Nat} (hlo : lo < 2 ^ 64) (hhi : hi < 2 ^ 64) : WF (KI.orWhole lo hi) := by
+  unfold KI.orWhole
+  cases isNaN lo || isNaN hi
+  · exact ⟨hlo, hhi⟩
+  · exact wf_whole
+
+theorem toI_orWhole' {lo hi : Nat} (hlo : lo < 2 ^ 64) (hhi : hi < 2 ^ 64) :
+    (⟨toF (KI.orWhole lo hi).lo, toF (KI.orWhole lo hi).hi⟩ : Interval64) = orWhole (toF lo) (toF hi) :=
+  orWhole_toI hlo hhi
+
 theorem inv_toI {a : KI} (ha : WF a) : toI (KI.inv a) = inv (toI a) := by
   unfold inv KI.inv
   rw [containsZero_toI ha]
   simp only [toI_cond, toI_mk, toI_invalid, toI_whole]
-  simp only [toI, isNaN_toF ha.1, isNaN_toF ha.2, ← toF_one, divDown_toF oneBits_lt ha.2,
-    divUp_toF oneBits_lt ha.1]
+  simp only [isNaN_toF ha.1, isNaN_toF ha.2, ← toF_one, ← toF_zero, ← toF_zero',
+    divDown_toF oneBits_lt ha.2, divUp_toF oneBits_lt ha.1, beq_toF ha.1 zero_lt,
+    beq_toF ha.2 zero_lt, lt_toF ha.1 zero_lt, lt_toF zero_lt ha.2,
+    orWhole_toI (div_lt oneBits_lt ha.2 false) infBits_lt,
+    orWhole_toI negInfBits_lt (div_lt oneBits_lt ha.1 true), toF_inf, toF_negInf, toI_mk, toI,
+    toI_orWhole' (div_lt oneBits_lt ha.2 false) infBits_lt,
+    toI_orWhole' negInfBits_lt (div_lt oneBits_lt ha.1 true)]
 
 theorem inv_wf {a : KI} (ha : WF a) : WF (KI.inv a) := by
   unfold KI.inv
   cases isNaN a.lo || isNaN a.hi
   · cases KI.containsZero a
     · exact ⟨div_lt oneBits_lt ha.2 _, div_lt oneBits_lt ha.1 _⟩
-    · exact wf_whole
+    · cases beq a.lo 0 && beq a.hi 0
+      · cases lt a.lo 0 && lt 0 a.hi
+        · cases beq a.lo 0
+          · exact orWhole_wf negInfBits_lt (div_lt oneBits_lt ha.1 true)
+          · exact orWhole_wf (div_lt oneBits_lt ha.2 false) infBits_lt
+        · exact wf_whole
+      · exact wf_invalid
   · exact wf_invalid
+
+theorem invTotal_toI {a : KI} (ha : WF a) : toI (KI.invTotal a) = invTotal (toI a) := by
+  unfold invTotal KI.invTotal
+  rw [containsZero_toI ha, toI_cond, toI_whole, inv_toI ha]
+
+theorem invTotal_wf {a : KI} (ha : WF a) : WF (KI.invTotal a) := by
+  unfold KI.invTotal
+  cases KI.containsZero a
+  · exact inv_wf ha
+  · exact wf_whole
 
 theorem abs_toI {a : KI} (ha : WF a) : toI (KI.abs a) = Interval64.abs (toI a) := by
   unfold Interval64.abs KI.abs

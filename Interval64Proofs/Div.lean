@@ -1472,6 +1472,333 @@ theorem not_nan_of_hiEncloses {f : Float} {z : Rat}
     `memIv_whole`). `y ≠ 0` is required because `x / 0` is not a
     meaningful quotient (Lean would send it to `0`). An invalid
     interval has no rational members (`not_memIv_invalid`). -/
+theorem beq_zero_iff_rat {f : Float} {q : Rat} (h : bitsToRat? f.toBits = some q) :
+    (f == 0.0) = true ↔ q = 0 := by
+  have hz : unpackBits (0.0 : Float).toBits = .zero .positive := rfl
+  constructor
+  · intro hb
+    have hb' : ((unpackBits f.toBits).compare (unpackBits (0.0 : Float).toBits) == some .eq) = true := hb
+    simp only [beq_iff_eq] at hb'
+    rw [hz] at hb'
+    rcases bitsToRat?_cases h with ⟨s, hu, hq⟩ | ⟨s, m, e, hm, hu, hq, -⟩
+    · exact hq
+    · rw [hu] at hb'
+      cases s <;> simp [Float.Model.UnpackedFloat.compare] at hb'
+  · intro hq
+    subst hq
+    show ((unpackBits f.toBits).compare (unpackBits (0.0 : Float).toBits) == some .eq) = true
+    rw [hz]
+    rcases bitsToRat?_cases h with ⟨s, hu, -⟩ | ⟨s, m, e, hm, hu, hq, -⟩
+    · rw [hu]; cases s <;> rfl
+    · exfalso
+      have hp := mag_pos (m := m) (e := e) hm
+      cases s
+      · have hn : -mag m e < 0 := by
+          have := Rat.neg_lt_neg hp
+          simpa using this
+        simp [signedVal] at hq
+        rw [← hq] at hn; exact absurd hn (Rat.not_lt.2 (Rat.le_refl : (0 : Rat) ≤ 0))
+      · simp [signedVal] at hq; rw [← hq] at hp; exact absurd hp (Rat.not_lt.2 (Rat.le_refl : (0 : Rat) ≤ 0))
+
+open Interval64.Spec
+open Interval64Proofs.AddBits
+open Interval64Proofs.ExactAdd
+open Interval64Proofs.FloatBits
+open Float.Model
+open Float.Model.UnpackedFloat
+
+theorem float_lt_compare_iff (a b : Float) :
+    decide (a < b) = ((unpackBits a.toBits).compare (unpackBits b.toBits) == some .lt) := rfl
+
+theorem lt_zero_iff_rat {f : Float} {q : Rat} (h : bitsToRat? f.toBits = some q) :
+    decide (f < 0.0) = true ↔ q < 0 := by
+  have hz : unpackBits (0.0 : Float).toBits = .zero .positive := rfl
+  rw [float_lt_compare_iff, hz]
+  rcases bitsToRat?_cases h with ⟨s, hu, hq⟩ | ⟨s, m, e, hm, hu, hq, -⟩
+  · rw [hu, hq]; cases s <;> simp [UnpackedFloat.compare]
+  · rw [hu]
+    cases s
+    · have hn : Pow2.signedVal .negative m e < 0 := by
+        have := Interval64Proofs.ExactAdd.mag_pos (m := m) (e := e) hm
+        simp [Pow2.signedVal]
+        have := Rat.neg_lt_neg this
+        simpa using this
+      simp [UnpackedFloat.compare, hq, hn]
+    · have hp : 0 < Pow2.signedVal .positive m e := by
+        have := Interval64Proofs.ExactAdd.mag_pos (m := m) (e := e) hm
+        simpa [Pow2.signedVal] using this
+      simp [UnpackedFloat.compare, hq]
+      exact Rat.not_lt.2 (Rat.le_of_lt hp)
+
+theorem zero_lt_iff_rat {f : Float} {q : Rat} (h : bitsToRat? f.toBits = some q) :
+    decide (0.0 < f) = true ↔ 0 < q := by
+  have hz : unpackBits (0.0 : Float).toBits = .zero .positive := rfl
+  rw [float_lt_compare_iff, hz]
+  rcases bitsToRat?_cases h with ⟨s, hu, hq⟩ | ⟨s, m, e, hm, hu, hq, -⟩
+  · rw [hu, hq]; cases s <;> simp [UnpackedFloat.compare]
+  · rw [hu]
+    cases s
+    · have hn : Pow2.signedVal .negative m e < 0 := by
+        have := Interval64Proofs.ExactAdd.mag_pos (m := m) (e := e) hm
+        simp [Pow2.signedVal]
+        have := Rat.neg_lt_neg this
+        simpa using this
+      simp [UnpackedFloat.compare, hq]
+      exact Rat.not_lt.2 (Rat.le_of_lt hn)
+    · have hp : 0 < Pow2.signedVal .positive m e := by
+        have := Interval64Proofs.ExactAdd.mag_pos (m := m) (e := e) hm
+        simpa [Pow2.signedVal] using this
+      simp [UnpackedFloat.compare, hq, hp]
+
+
+theorem z_div_pp {a x y d : Rat} (ha : 0 < a) (hax : a ≤ x) (hy : 0 < y) (hyd : y ≤ d) :
+    a / d ≤ x / y := by
+  have hd : 0 < d := rat_lt_of_lt_of_le hy hyd
+  rw [Rat.div_def, Rat.div_def]
+  have h1 : a * d⁻¹ ≤ x * d⁻¹ := Rat.mul_le_mul_of_nonneg_right hax (Rat.le_of_lt (Rat.inv_pos.2 hd))
+  have h2 : x * d⁻¹ ≤ x * y⁻¹ :=
+    Rat.mul_le_mul_of_nonneg_left (inv_le_inv_of_pos hy hyd) (Rat.le_trans (Rat.le_of_lt ha) hax)
+  exact Rat.le_trans h1 h2
+
+theorem neg_le_neg_iff_rat {a b : Rat} : -a ≤ -b ↔ b ≤ a := ⟨fun h => by have := Rat.neg_le_neg h; simpa [Rat.neg_neg] using this, Rat.neg_le_neg⟩
+
+theorem z_div_pn {a x y c : Rat} (ha : 0 < a) (hax : a ≤ x) (hy : y < 0) (hcy : c ≤ y) :
+    x / y ≤ a / c := by
+  have h := z_div_pp (a := a) (x := x) (y := -y) (d := -c) ha hax
+    (by have := Rat.neg_lt_neg hy; simpa using this) (Rat.neg_le_neg hcy)
+  rw [div_neg, div_neg] at h
+  exact neg_le_neg_iff_rat.1 h
+
+theorem z_div_np {a x y d : Rat} (ha : a < 0) (hxa : x ≤ a) (hy : 0 < y) (hyd : y ≤ d) :
+    x / y ≤ a / d := by
+  have h := z_div_pp (a := -a) (x := -x) (y := y) (d := d)
+    (by have := Rat.neg_lt_neg ha; simpa using this) (Rat.neg_le_neg hxa) hy hyd
+  rw [neg_div, neg_div] at h
+  exact neg_le_neg_iff_rat.1 h
+
+theorem z_div_nn {a x y c : Rat} (ha : a < 0) (hxa : x ≤ a) (hy : y < 0) (hcy : c ≤ y) :
+    a / c ≤ x / y := by
+  have h := z_div_pp (a := -a) (x := -x) (y := -y) (d := -c)
+    (by have := Rat.neg_lt_neg ha; simpa using this) (Rat.neg_le_neg hxa)
+    (by have := Rat.neg_lt_neg hy; simpa using this) (Rat.neg_le_neg hcy)
+  rw [neg_div, neg_div, div_neg, div_neg, Rat.neg_neg, Rat.neg_neg] at h
+  exact h
+
+theorem z_div_nonneg {x y : Rat} (hx : 0 ≤ x) (hy : 0 < y) : 0 ≤ x / y := by
+  rw [Rat.div_def]; exact Rat.mul_nonneg hx (Rat.le_of_lt (Rat.inv_pos.2 hy))
+theorem z_div_nonpos_np {x y : Rat} (hx : x ≤ 0) (hy : 0 < y) : x / y ≤ 0 := by
+  have h := z_div_nonneg (x := -x) (y := y) (by simpa using Rat.neg_le_neg hx) hy
+  rw [neg_div] at h
+  have := Rat.neg_le_neg h; simpa using this
+theorem z_div_nonpos_pn {x y : Rat} (hx : 0 ≤ x) (hy : y < 0) : x / y ≤ 0 := by
+  have h := z_div_nonneg (x := x) (y := -y) hx (by have := Rat.neg_lt_neg hy; simpa using this)
+  rw [div_neg] at h
+  have := Rat.neg_le_neg h; simpa using this
+theorem z_div_nonneg_nn {x y : Rat} (hx : x ≤ 0) (hy : y < 0) : 0 ≤ x / y := by
+  have h := z_div_nonneg (x := -x) (y := -y) (by simpa using Rat.neg_le_neg hx)
+    (by have := Rat.neg_lt_neg hy; simpa using this)
+  rw [neg_div, div_neg, Rat.neg_neg] at h; exact h
+open Interval64.Spec
+open Interval64Proofs.FloatBits Interval64Proofs.Value
+open Float.Model
+
+theorem memIv_orWhole {lo hi : Float} {z : Rat}
+    (hlo : lo.isNaN = false → loEncloses? (bitsToEVal lo.toBits) z)
+    (hhi : hi.isNaN = false → hiEncloses? (bitsToEVal hi.toBits) z) :
+    MemIv z (Interval64.orWhole lo hi) := by
+  unfold Interval64.orWhole
+  cases hl : lo.isNaN <;> cases hh : hi.isNaN
+  · simp only [Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨hlo hl, hhi hh⟩
+  all_goals (simp only [Bool.or_true, Bool.true_or, ↓reduceIte]; exact memIv_whole z)
+
+open Interval64.Spec Interval64Proofs.Value Interval64Proofs.FloatBits
+
+theorem zero_dot_eq : (0.0 : Float) = (0 : Float) :=
+  congrArg Float.ofBits (by decide : (0.0 : Float).toBits = (0 : Float).toBits)
+
+theorem lo_of_divDown {a b : Float} {qa qb : Rat} {z : Rat}
+    (ha : bitsToRat? a.toBits = some qa) (hb : bitsToRat? b.toBits = some qb) (hqb : qb ≠ 0)
+    (hle : qa / qb ≤ z) : loEncloses? (bitsToEVal (Interval64.Directed.divDown a b).toBits) z := by
+  have h := loEncloses_divDown ha hb hqb
+  cases he : bitsToEVal (Interval64.Directed.divDown a b).toBits with
+  | none => rw [he] at h; exact h.elim
+  | some v =>
+    rw [he] at h
+    cases v with
+    | negInf => trivial
+    | posInf => exact h.elim
+    | rat q => exact Rat.le_trans h hle
+
+theorem hi_of_divUp {a b : Float} {qa qb : Rat} {z : Rat}
+    (ha : bitsToRat? a.toBits = some qa) (hb : bitsToRat? b.toBits = some qb) (hqb : qb ≠ 0)
+    (hle : z ≤ qa / qb) : hiEncloses? (bitsToEVal (Interval64.Directed.divUp a b).toBits) z := by
+  have h := hiEncloses_divUp ha hb hqb
+  cases he : bitsToEVal (Interval64.Directed.divUp a b).toBits with
+  | none => rw [he] at h; exact h.elim
+  | some v =>
+    rw [he] at h
+    cases v with
+    | posInf => trivial
+    | negInf => exact h.elim
+    | rat q => exact Rat.le_trans hle h
+
+theorem lo_neginf (z : Rat) : loEncloses? (bitsToEVal (-Float.inf).toBits) z := by
+  rw [negInf_toBits, bitsToEVal_negInf]; trivial
+theorem hi_inf (z : Rat) : hiEncloses? (bitsToEVal (Float.inf).toBits) z := by
+  rw [inf_toBits, bitsToEVal_posInf]; trivial
+
+open Interval64.Spec Interval64Proofs.Value Interval64Proofs.FloatBits
+
+theorem div_mem_iv_zero {x y : Rat} {X Y : Interval64}
+    (hx : MemIv x X) (hy : MemIv y Y) (hy0 : y ≠ 0)
+    {alo ahi blo bhi : Rat}
+    (hAlo : bitsToRat? X.lo.toBits = some alo)
+    (hAhi : bitsToRat? X.hi.toBits = some ahi)
+    (hBlo : bitsToRat? Y.lo.toBits = some blo)
+    (hBhi : bitsToRat? Y.hi.toBits = some bhi)
+    (hnan : Interval64.anyNan X Y = false)
+    (hcz : Interval64.containsZero Y = true) :
+    MemIv (x / y) (X / Y) := by
+  have hxl : alo ≤ x := by
+    have := hx.1
+    simp [loEncloses?, loEncloses, bitsToEVal_rat_of_bitsToRat? hAlo] at this
+    exact this
+  have hxh : x ≤ ahi := by
+    have := hx.2
+    simp [hiEncloses?, hiEncloses, bitsToEVal_rat_of_bitsToRat? hAhi] at this
+    exact this
+  have hyl : blo ≤ y := by
+    have := hy.1
+    simp [loEncloses?, loEncloses, bitsToEVal_rat_of_bitsToRat? hBlo] at this
+    exact this
+  have hyh : y ≤ bhi := by
+    have := hy.2
+    simp [hiEncloses?, hiEncloses, bitsToEVal_rat_of_bitsToRat? hBhi] at this
+    exact this
+  obtain ⟨hblo0, hbhi0⟩ := (containsZero_iff hBlo hBhi).1 hcz
+  have heq : X / Y = Interval64.divZeroWith Interval64.Directed.divDown Interval64.Directed.divUp X Y := by
+    change Interval64.div X Y = _
+    unfold Interval64.div
+    simp [hnan, hcz]
+  rw [heq]
+  unfold Interval64.divZeroWith
+  -- Y = [0, 0] is impossible
+  have hzz : (Y.lo == 0.0 && Y.hi == 0.0) = false := by
+    cases hb : (Y.lo == 0.0 && Y.hi == 0.0)
+    · rfl
+    · exfalso
+      simp only [Bool.and_eq_true] at hb
+      have h1 := (beq_zero_iff_rat hBlo).1 hb.1
+      have h2 := (beq_zero_iff_rat hBhi).1 hb.2
+      rw [h1] at hyl; rw [h2] at hyh
+      exact hy0 (Rat.le_antisymm hyh hyl)
+  simp only [hzz, Bool.false_eq_true, ↓reduceIte]
+  by_cases hstr : (decide (Y.lo < 0.0) && decide (0.0 < Y.hi)) = true
+  · simp only [hstr, ↓reduceIte]; exact memIv_whole _
+  simp only [hstr, Bool.false_eq_true, ↓reduceIte]
+  by_cases haz : (X.lo == 0.0 && X.hi == 0.0) = true
+  · simp only [haz, ↓reduceIte]
+    simp only [Bool.and_eq_true] at haz
+    have h1 := (beq_zero_iff_rat hAlo).1 haz.1
+    have h2 := (beq_zero_iff_rat hAhi).1 haz.2
+    rw [h1] at hxl; rw [h2] at hxh
+    have hx0 : x = 0 := Rat.le_antisymm hxh hxl
+    rw [hx0, Rat.div_def, Rat.zero_mul]
+    refine ⟨?_, ?_⟩
+    · show loEncloses? (bitsToEVal (0.0 : Float).toBits) 0
+      rw [zero_dot_eq, bitsToEVal_rat_of_bitsToRat? bitsToRat?_float_zero]; exact Rat.le_refl
+    · show hiEncloses? (bitsToEVal (0.0 : Float).toBits) 0
+      rw [zero_dot_eq, bitsToEVal_rat_of_bitsToRat? bitsToRat?_float_zero]; exact Rat.le_refl
+  simp only [haz, Bool.false_eq_true, ↓reduceIte]
+  -- sign of Y
+  by_cases hbpos : (Y.lo == 0.0) = true
+  · have hbl : blo = 0 := (beq_zero_iff_rat hBlo).1 hbpos
+    have hbhipos : 0 < bhi := by
+      refine Rat.lt_of_le_of_ne hbhi0 (fun h => ?_)
+      have : (Y.hi == 0.0) = true := (beq_zero_iff_rat hBhi).2 h.symm
+      have : (Y.lo == 0.0 && Y.hi == 0.0) = true := by simp [hbpos, this]
+      rw [hzz] at this; exact Bool.noConfusion this
+    have hyp : 0 < y := by rw [hbl] at hyl; exact Rat.lt_of_le_of_ne hyl (Ne.symm hy0)
+    by_cases hapos : decide (0.0 ≤ X.lo) = true
+    · simp only [hapos, hbpos, ↓reduceIte]
+      have hal : 0 ≤ alo := by
+        have := of_decide_eq_true hapos; rw [zero_dot_eq] at this
+        exact (zero_le_iff_rat hAlo).1 this
+      have hxnn : 0 ≤ x := Rat.le_trans hal hxl
+      apply memIv_orWhole
+      · intro _
+        by_cases ha0 : alo = 0
+        · have hz := z_div_nonneg hxnn hyp
+          have hz2 : alo / bhi ≤ x / y := by rw [show alo = 0 from ha0]; simpa only [Rat.div_def, Rat.zero_mul] using hz
+          exact lo_of_divDown hAlo hBhi (ne_of_pos_rat hbhipos) hz2
+        · have halp : 0 < alo := Rat.lt_of_le_of_ne hal (Ne.symm ha0)
+          exact lo_of_divDown hAlo hBhi (ne_of_pos_rat hbhipos) (z_div_pp halp hxl hyp hyh)
+      · intro _; exact hi_inf _
+    · simp only [hapos, hbpos, Bool.false_eq_true, ↓reduceIte]
+      by_cases hahi : decide (X.hi ≤ 0.0) = true
+      · simp only [hahi, ↓reduceIte]
+        have hah : ahi ≤ 0 := by
+          have := of_decide_eq_true hahi; rw [zero_dot_eq] at this
+          exact (le_zero_iff_rat hAhi).1 this
+        have hxnp : x ≤ 0 := Rat.le_trans hxh hah
+        apply memIv_orWhole
+        · intro _; exact lo_neginf _
+        · intro _
+          by_cases ha0 : ahi = 0
+          · have hz := z_div_nonpos_np hxnp hyp
+            have hz2 : x / y ≤ ahi / bhi := by rw [show ahi = 0 from ha0]; simpa only [Rat.div_def, Rat.zero_mul] using hz
+            exact hi_of_divUp hAhi hBhi (ne_of_pos_rat hbhipos) hz2
+          · have hahn : ahi < 0 := Rat.lt_of_le_of_ne hah ha0
+            exact hi_of_divUp hAhi hBhi (ne_of_pos_rat hbhipos) (z_div_np hahn hxh hyp hyh)
+      · simp only [hahi, Bool.false_eq_true, ↓reduceIte]; exact memIv_whole _
+  · have hbln : blo < 0 := Rat.lt_of_le_of_ne hblo0 (fun h => hbpos ((beq_zero_iff_rat hBlo).2 h))
+    have hbh : bhi = 0 := by
+      apply Classical.byContradiction
+      intro hne
+      have hp : 0 < bhi := Rat.lt_of_le_of_ne hbhi0 (Ne.symm hne)
+      apply hstr
+      have h1 : decide (Y.lo < 0.0) = true := by
+        rw [zero_dot_eq] at *; exact (lt_zero_iff_rat hBlo).2 hbln
+      have h2 : decide (0.0 < Y.hi) = true := by
+        exact (zero_lt_iff_rat hBhi).2 hp
+      simp [h1, h2]
+    have hyn : y < 0 := by rw [hbh] at hyh; exact Rat.lt_of_le_of_ne hyh hy0
+    simp only [hbpos, Bool.false_eq_true, ↓reduceIte]
+    by_cases hapos : decide (0.0 ≤ X.lo) = true
+    · simp only [hapos, ↓reduceIte]
+      have hal : 0 ≤ alo := by
+        have := of_decide_eq_true hapos; rw [zero_dot_eq] at this
+        exact (zero_le_iff_rat hAlo).1 this
+      have hxnn : 0 ≤ x := Rat.le_trans hal hxl
+      apply memIv_orWhole
+      · intro _; exact lo_neginf _
+      · intro _
+        by_cases ha0 : alo = 0
+        · have hz := z_div_nonpos_pn hxnn hyn
+          have hz2 : x / y ≤ alo / blo := by rw [show alo = 0 from ha0]; simpa only [Rat.div_def, Rat.zero_mul] using hz
+          exact hi_of_divUp hAlo hBlo (ne_of_neg_rat hbln) hz2
+        · have halp : 0 < alo := Rat.lt_of_le_of_ne hal (Ne.symm ha0)
+          exact hi_of_divUp hAlo hBlo (ne_of_neg_rat hbln) (z_div_pn halp hxl hyn hyl)
+    · simp only [hapos, Bool.false_eq_true, ↓reduceIte]
+      by_cases hahi : decide (X.hi ≤ 0.0) = true
+      · simp only [hahi, ↓reduceIte]
+        have hah : ahi ≤ 0 := by
+          have := of_decide_eq_true hahi; rw [zero_dot_eq] at this
+          exact (le_zero_iff_rat hAhi).1 this
+        have hxnp : x ≤ 0 := Rat.le_trans hxh hah
+        apply memIv_orWhole
+        · intro _
+          by_cases ha0 : ahi = 0
+          · have hz := z_div_nonneg_nn hxnp hyn
+            have hz2 : ahi / blo ≤ x / y := by rw [show ahi = 0 from ha0]; simpa only [Rat.div_def, Rat.zero_mul] using hz
+            exact lo_of_divDown hAhi hBlo (ne_of_neg_rat hbln) hz2
+          · have hahn : ahi < 0 := Rat.lt_of_le_of_ne hah ha0
+            exact lo_of_divDown hAhi hBlo (ne_of_neg_rat hbln) (z_div_nn hahn hxh hyn hyl)
+        · intro _; exact hi_inf _
+      · simp only [hahi, Bool.false_eq_true, ↓reduceIte]; exact memIv_whole _
+
+
 theorem div_mem_iv {x y : Rat} {X Y : Interval64}
     (hx : MemIv x X) (hy : MemIv y Y) (hy0 : y ≠ 0)
     (hXlo : ∃ q, bitsToRat? X.lo.toBits = some q)
@@ -1486,12 +1813,7 @@ theorem div_mem_iv {x y : Rat} {X Y : Interval64}
   have hnan : Interval64.anyNan X Y = false := anyNan_eq_false hx hy
   cases hcz : Interval64.containsZero Y with
   | true =>
-    have heq : X / Y = Interval64.whole := by
-      change Interval64.div X Y = Interval64.whole
-      unfold Interval64.div
-      simp [hnan, hcz]
-    rw [heq]
-    exact memIv_whole _
+    exact div_mem_iv_zero hx hy hy0 hAlo hAhi hBlo hBhi hnan hcz
   | false =>
     have hs : 0 < blo ∨ bhi < 0 := not_containsZero_same_sign hBlo hBhi hcz
     have hxl : alo ≤ x := by

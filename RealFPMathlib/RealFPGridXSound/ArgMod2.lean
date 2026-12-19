@@ -32,8 +32,9 @@ theorem sqrt_one_add_pos (t : ℝ) : 0 < √(1 + t ^ 2) := Real.sqrt_pos.2 (by p
 theorem sqrt_one_add_ne (t : ℝ) : √(1 + t ^ 2) ≠ 0 := (sqrt_one_add_pos t).ne'
 
 /-- `y / x ∈ Y * inv X` (the quotient `argMod2` uses). -/
-theorem qmem {X Y : Interval64} {x y : ℝ} (hy : y ∈ Y) (hx : x ∈ X) : y / x ∈ (Y * inv X).toSet := by
-  rw [div_eq_mul_inv]; exact RealFP.mem_toSet_mul hy (RealFP.mem_inv hx)
+theorem qmem {X Y : Interval64} {x y : ℝ} (hy : y ∈ Y) (hx : x ∈ X) (hx0 : x ≠ 0) :
+    y / x ∈ (Y * inv X).toSet := by
+  rw [div_eq_mul_inv]; exact RealFP.mem_toSet_mul hy (RealFP.mem_inv hx hx0)
 
 /-- **Soundness of `argMod2`.** -/
 theorem argMod2_mem {X Y A : Interval64} {x y : ℝ} (h : argMod2 Y X = some A) (hx : x ∈ X)
@@ -43,7 +44,7 @@ theorem argMod2_mem {X Y A : Interval64} {x y : ℝ} (h : argMod2 Y X = some A) 
   · -- x > 0: θ = arctan (y / x)
     have x0 := RealFP.Mat.pos_of_mem_lo hx h1
     have hm : Real.arctan (y / x) ∈ atan (Y * inv X) :=
-      RealFP.InvTrig.atan_mem_toSet ((qmem hy hx))
+      RealFP.InvTrig.atan_mem_toSet ((qmem hy hx x0.ne'))
     obtain ⟨k, hk⟩ := arg_polar (x := x) (y := y) (r := x * √(1 + (y / x) ^ 2)) (θ := Real.arctan (y / x))
       (mul_pos x0 (sqrt_one_add_pos _))
       (by rw [Real.cos_arctan]; (have hs := sqrt_one_add_ne (y / x); generalize √(1 + (y / x) ^ 2) = s at hs ⊢; field_simp))
@@ -52,7 +53,7 @@ theorem argMod2_mem {X Y A : Interval64} {x y : ℝ} (h : argMod2 Y X = some A) 
   · -- x < 0: θ = arctan (y / x) + π
     have x0 := neg_of_mem_hi hx h2
     have hm : Real.arctan (y / x) + Real.pi ∈ atan (Y * inv X) + pi :=
-      RealFP.add_mem_toSet (RealFP.InvTrig.atan_mem_toSet ((qmem hy hx)))
+      RealFP.add_mem_toSet (RealFP.InvTrig.atan_mem_toSet ((qmem hy hx x0.ne)))
         RealFP.InvTrig.pi_mem_toSet
     obtain ⟨k, hk⟩ := arg_polar (x := x) (y := y) (r := -x * √(1 + (y / x) ^ 2)) (θ := Real.arctan (y / x) + Real.pi)
       (mul_pos (neg_pos.2 x0) (sqrt_one_add_pos _))
@@ -63,7 +64,7 @@ theorem argMod2_mem {X Y A : Interval64} {x y : ℝ} (h : argMod2 Y X = some A) 
     have y0 := RealFP.Mat.pos_of_mem_lo hy h3
     have hm : Real.pi / 2 - Real.arctan (x / y) ∈ halfPi - atan (X * inv Y) :=
       RealFP.sub_mem_toSet RealFP.InvTrig.halfPi_mem_toSet
-        (RealFP.InvTrig.atan_mem_toSet ((qmem hx hy)))
+        (RealFP.InvTrig.atan_mem_toSet ((qmem hx hy y0.ne')))
     obtain ⟨k, hk⟩ := arg_polar (x := x) (y := y) (r := y * √(1 + (x / y) ^ 2))
       (θ := Real.pi / 2 - Real.arctan (x / y)) (mul_pos y0 (sqrt_one_add_pos _))
       (by rw [Real.cos_pi_div_two_sub, Real.sin_arctan]; (have hs := sqrt_one_add_ne (x / y); generalize √(1 + (x / y) ^ 2) = s at hs ⊢; field_simp))
@@ -73,7 +74,7 @@ theorem argMod2_mem {X Y A : Interval64} {x y : ℝ} (h : argMod2 Y X = some A) 
     have y0 := neg_of_mem_hi hy h4
     have hm : Real.pi / 2 - Real.arctan (x / y) - Real.pi ∈ halfPi - atan (X * inv Y) - pi :=
       RealFP.sub_mem_toSet (RealFP.sub_mem_toSet RealFP.InvTrig.halfPi_mem_toSet
-        (RealFP.InvTrig.atan_mem_toSet ((qmem hx hy))))
+        (RealFP.InvTrig.atan_mem_toSet ((qmem hx hy y0.ne))))
         RealFP.InvTrig.pi_mem_toSet
     obtain ⟨k, hk⟩ := arg_polar (x := x) (y := y) (r := -y * √(1 + (x / y) ^ 2))
       (θ := Real.pi / 2 - Real.arctan (x / y) - Real.pi) (mul_pos (neg_pos.2 y0) (sqrt_one_add_pos _))

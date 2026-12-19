@@ -844,19 +844,55 @@ static void iv_mul(double alo, double ahi, double blo, double bhi,
   *rlo = lo; *rhi = hi;
 }
 
+/* Tight division (IEEE 1788 style) when the denominator b contains 0, as Lean's
+   Interval64.divZeroWith: enclosure of {x / y : x in a, y in b, y != 0}.
+     b = [0, 0]                 -> invalid
+     blo < 0 < bhi              -> whole
+     a = [0, 0]                 -> [+0, +0]
+     a >= 0, b = [0, bhi]       -> [alo / bhi (down), +inf]
+     a >= 0, b = [blo, 0]       -> [-inf, alo / blo (up)]
+     a <= 0, b = [0, bhi]       -> [-inf, ahi / bhi (up)]
+     a <= 0, b = [blo, 0]       -> [ahi / blo (down), +inf]
+     alo < 0 < ahi              -> whole
+   A NaN endpoint (an inf/inf corner) gives whole. */
+static void iv_div_zero(double alo, double ahi, double blo, double bhi,
+                        double *rlo, double *rhi, binop_t div_dn, binop_t div_up) {
+  if (blo == 0.0 && bhi == 0.0) { *rlo = QNAN; *rhi = QNAN; return; }
+  if (blo < 0.0 && 0.0 < bhi) { *rlo = -INFINITY; *rhi = INFINITY; return; }
+  int bpos = (blo == 0.0);
+  double lo, hi;
+  if (alo == 0.0 && ahi == 0.0) { *rlo = 0.0; *rhi = 0.0; return; }
+  if (0.0 <= alo) {
+    if (bpos) { lo = div_dn(alo, bhi); hi = INFINITY; }
+    else      { lo = -INFINITY; hi = div_up(alo, blo); }
+  } else if (ahi <= 0.0) {
+    if (bpos) { lo = -INFINITY; hi = div_up(ahi, bhi); }
+    else      { lo = div_dn(ahi, blo); hi = INFINITY; }
+  } else { *rlo = -INFINITY; *rhi = INFINITY; return; }
+  if (isnan(lo) || isnan(hi)) { *rlo = -INFINITY; *rhi = INFINITY; return; }
+  *rlo = lo; *rhi = hi;
+}
+
+static double lfmin_(double x, double y) { return x < y ? x : y; }
+static double lfmax_(double x, double y) { return x > y ? x : y; }
+static double lfminN_(double x, double y) { return isnan(x) ? y : isnan(y) ? x : lfmin_(x, y); }
+static double lfmaxN_(double x, double y) { return isnan(x) ? y : isnan(y) ? x : lfmax_(x, y); }
+
+/* Lean Interval64.div when 0 is not in b: eight directed quotients; if the min or max is
+   NaN (a +-inf / +-inf corner), NaN corners are skipped (Lean divNaNCorners); all NaN -> whole. */
 static void iv_div(double alo, double ahi, double blo, double bhi,
                    double *rlo, double *rhi, binop_t div_dn, binop_t div_up) {
   if (iv_nan(alo, ahi, blo, bhi)) { *rlo = QNAN; *rhi = QNAN; return; }
-  if (contains_zero(blo, bhi)) { *rlo = -INFINITY; *rhi = INFINITY; return; }
-  /* Four-corner division, no zero in denominator. */
-  int have = 0, saw = 0;
-  double lo = 0, hi = 0;
-  /* Reuse acc_corner with div ops.  x/0 already excluded. x/Inf is 0. */
-  acc_corner(alo, blo, div_dn, div_up, &lo, &hi, &have, &saw);
-  acc_corner(alo, bhi, div_dn, div_up, &lo, &hi, &have, &saw);
-  acc_corner(ahi, blo, div_dn, div_up, &lo, &hi, &have, &saw);
-  acc_corner(ahi, bhi, div_dn, div_up, &lo, &hi, &have, &saw);
-  if (!have) { *rlo = QNAN; *rhi = QNAN; return; }
+  if (contains_zero(blo, bhi)) { iv_div_zero(alo, ahi, blo, bhi, rlo, rhi, div_dn, div_up); return; }
+  double d0 = div_dn(alo, blo), d1 = div_dn(alo, bhi), d2 = div_dn(ahi, blo), d3 = div_dn(ahi, bhi);
+  double u0 = div_up(alo, blo), u1 = div_up(alo, bhi), u2 = div_up(ahi, blo), u3 = div_up(ahi, bhi);
+  double lo = lfmin_(d0, lfmin_(d1, lfmin_(d2, d3)));
+  double hi = lfmax_(u0, lfmax_(u1, lfmax_(u2, u3)));
+  if (isnan(lo) || isnan(hi)) {
+    lo = lfminN_(d0, lfminN_(d1, lfminN_(d2, d3)));
+    hi = lfmaxN_(u0, lfmaxN_(u1, lfmaxN_(u2, u3)));
+    if (isnan(lo) || isnan(hi)) { *rlo = -INFINITY; *rhi = INFINITY; return; }
+  }
   *rlo = lo; *rhi = hi;
 }
 

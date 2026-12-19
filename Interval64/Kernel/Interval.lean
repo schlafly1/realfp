@@ -64,10 +64,61 @@ def mul (a b : KI) : KI :=
 
 def neg (a : KI) : KI := ⟨negBits a.hi, negBits a.lo⟩
 
+/-- A computed endpoint [lo, hi], or whole if an endpoint is NaN. -/
+def orWhole (lo hi : Nat) : KI := bif isNaN lo || isNaN hi then whole else ⟨lo, hi⟩
+
+/-- Interval64.divZeroWith on bit patterns. -/
+def divZero (a b : KI) : KI :=
+  bif beq b.lo 0 && beq b.hi 0 then invalid
+  else bif lt b.lo 0 && lt 0 b.hi then whole
+  else
+    let bpos := beq b.lo 0
+    bif beq a.lo 0 && beq a.hi 0 then ⟨0, 0⟩
+    else bif le 0 a.lo then
+      bif bpos then orWhole (KF.div a.lo b.hi false) infBits
+      else orWhole negInfBits (KF.div a.lo b.lo true)
+    else bif le a.hi 0 then
+      bif bpos then orWhole negInfBits (KF.div a.hi b.hi true)
+      else orWhole (KF.div a.hi b.lo false) infBits
+    else whole
+
+def fminN (x y : Nat) : Nat := bif isNaN x then y else bif isNaN y then x else fmin x y
+def fmaxN (x y : Nat) : Nat := bif isNaN x then y else bif isNaN y then x else fmax x y
+
+/-- Interval64.divNaNCorners on bit patterns. -/
+def divNaNCorners (d0 d1 d2 d3 u0 u1 u2 u3 : Nat) : KI :=
+  let lo := fminN d0 (fminN d1 (fminN d2 d3))
+  let hi := fmaxN u0 (fmaxN u1 (fmaxN u2 u3))
+  bif isNaN lo || isNaN hi then whole else ⟨lo, hi⟩
+
+/-- Interval64.div on bit patterns (tight IEEE 1788 style when 0 ∈ b). -/
+def div (a b : KI) : KI :=
+  bif anyNan a b then invalid
+  else bif containsZero b then divZero a b
+  else
+    let d0 := KF.div a.lo b.lo false
+    let d1 := KF.div a.lo b.hi false
+    let d2 := KF.div a.hi b.lo false
+    let d3 := KF.div a.hi b.hi false
+    let u0 := KF.div a.lo b.lo true
+    let u1 := KF.div a.lo b.hi true
+    let u2 := KF.div a.hi b.lo true
+    let u3 := KF.div a.hi b.hi true
+    let lo := fmin d0 (fmin d1 (fmin d2 d3))
+    let hi := fmax u0 (fmax u1 (fmax u2 u3))
+    bif isNaN lo || isNaN hi then divNaNCorners d0 d1 d2 d3 u0 u1 u2 u3 else ⟨lo, hi⟩
+
+/-- Interval64.inv on bit patterns (tight IEEE 1788 style). -/
 def inv (a : KI) : KI :=
   bif isNaN a.lo || isNaN a.hi then invalid
-  else bif containsZero a then whole
-  else ⟨KF.div oneBits a.hi false, KF.div oneBits a.lo true⟩
+  else bif !containsZero a then ⟨KF.div oneBits a.hi false, KF.div oneBits a.lo true⟩
+  else bif beq a.lo 0 && beq a.hi 0 then invalid
+  else bif lt a.lo 0 && lt 0 a.hi then whole
+  else bif beq a.lo 0 then orWhole (KF.div oneBits a.hi false) infBits
+  else orWhole negInfBits (KF.div oneBits a.lo true)
+
+/-- Interval64.invTotal on bit patterns (whole if 0 ∈ a). -/
+def invTotal (a : KI) : KI := bif containsZero a then whole else inv a
 
 def sqrt (a : KI) : KI :=
   bif isNaN a.lo || isNaN a.hi then invalid

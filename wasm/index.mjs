@@ -2,7 +2,8 @@
 // from the realfp C kernels compiled to WebAssembly.  See docs/WASM.md.
 //
 // Semantics follow Lean's Interval64 bit for bit (including signed zeros):
-// any NaN endpoint -> invalid [NaN, NaN]; divisor containing 0 -> whole;
+// any NaN endpoint -> invalid [NaN, NaN]; div is tight IEEE 1788 style when the
+// divisor contains 0 ([1,2]/[0,4] = [0.25, inf]; [0,0] divisor -> invalid);
 // sqrt of hi < 0 -> invalid; sqrt with lo < 0 <= hi clips the domain to +0;
 // 0 * inf corners of mul are skipped (all skipped -> whole).
 // Copyright Roger Schlafly.  Apache-2.0.
@@ -139,7 +140,7 @@ export class Interval64 {
   add(o) { return this._bin(OP.add, o); }
   sub(o) { return this._bin(OP.sub, o); }
   mul(o) { return this._bin(OP.mul, o); }
-  /** Lean Interval64.div: whole whenever the divisor contains 0. */
+  /** Lean Interval64.div: tight IEEE 1788 style when the divisor contains 0. */
   div(o) { return this._bin(OP.div, o); }
   hull(o) { return this._bin(OP.hull, o); }
   intersect(o) { return this._bin(OP.intersect, o); }
@@ -298,7 +299,7 @@ function makeModule(instance) {
   const P = (x) => x.ptr, L = (x) => x.length;
   mod.batch = {
     add: bin("batch_add"), sub: bin("batch_sub"), mul: bin("batch_mul"),
-    /** Lean division: whole whenever the divisor contains 0. */
+    /** Lean division: tight IEEE 1788 style when the divisor contains 0. */
     div: bin("batch_div"),
     sqrt: un("batch_sqrt"), sqr: un("batch_sqr"), neg: un("batch_neg"),
     /** (ax*bx + ay*by) + az*bz */
