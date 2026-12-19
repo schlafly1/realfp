@@ -44,11 +44,11 @@ kernel or as compiled code.
 
 | tier | what checks the certificate | interval arithmetic | trusted beyond Lean's kernel | `#print axioms` | C / GPU code runs? | `backendId ()` | how to select | relative speed |
 |---|---|---|---|---|---|---|---|---|
-| `kernel` | Lean kernel (`decide +kernel`) on `checkVK` or the plain `interval` certificates | Lean kernel (`Nat` mirrors of the specification) | nothing | `propext`, `Classical.choice`, `Quot.sound` only | no | any (the kernel ignores compiled code) | `interval_grid (kernel := true)` (format 4 / 4c); plain `interval` | slowest; small trees only |
+| `kernel` | Lean kernel (`decide +kernel`) on `checkVK` or the plain `interval` certificates | Lean kernel (`Nat` mirrors of the specification) | nothing | `propext`, `Classical.choice`, `Quot.sound` only | no | any (the kernel ignores compiled code) | `interval_grid (kernel := true)` (`grid`); plain `interval` | slowest; small trees only |
 | `lean` | pure-Lean grid checker under `native_decide` | pure-Lean kernels | Lean compiler and the compiled Lean code | standard axioms + one `….native_decide.ax_…` per check | no C, no GPU | `2` (enforced) | `interval_grid (check := lean)`, `campaign_lean.py --check lean`, in an `IV64_BACKEND=pure` build | slow |
 | `iv` | pure-Lean grid checker under `native_decide` | C `Interval64` kernels | Lean compiler, compiled code, C interval kernels | same as `lean` | C interval kernels only | `0` or `1` (normally) | `interval_grid (check := iv)`, `campaign_lean.py --check iv`, default build | faster than `lean`, much slower than `c` |
 | `c` | C grid checker under `native_decide` | C `Interval64` kernels | Lean compiler, compiled code, C grid checker, C interval kernels | same as `lean` | C grid checker and C interval kernels | `0` or `1` | default; `interval_grid (check := c)`, `campaign_lean.py --check c` | fast (the default) |
-| `gpu` | CUDA GPU checker `gpuCheckV` (format 4 / 4c only) | GPU arithmetic; C kernels for the rest | everything `c` trusts, plus the CUDA kernel, NVRTC, the driver and the GPU | `native_decide` axiom(s) + `RealFP.Grid.gpu_check_trusted` | GPU (falls back to the CPU check without a GPU, same axioms) | `0` or `1` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates | fastest for large format-4 certificates |
+| `gpu` | CUDA GPU checker `gpuCheckV` (`grid` only) | GPU arithmetic; C kernels for the rest | everything `c` trusts, plus the CUDA kernel, NVRTC, the driver and the GPU | `native_decide` axiom(s) + `RealFP.Grid.gpu_check_trusted` | GPU (falls back to the CPU check without a GPU, same axioms) | `0` or `1` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates | fastest for large `grid` certificates |
 
 **Important:** `#print axioms` cannot tell `lean`, `iv` and `c` apart. All three close the
 check with `native_decide`, and the axiom `native_decide` records says that compiled code ran,
@@ -65,7 +65,7 @@ trusted, so `#print axioms` lists at most `propext`, `Classical.choice` and `Quo
 (checked by `#guard_msgs` in `RealFPGridExamples/KernelGrid.lean`).
 
 * Plain `interval` certificates (`Cert` / `MCert`) are kernel-checked by default.
-* For grid certificates, `interval_grid (kernel := true)` checks a format-4 / 4c certificate with
+* For grid certificates, `interval_grid (kernel := true)` checks a `grid` certificate with
   `RealFP.Grid.checkVK` (`RealFPGrid/Kernel.lean`). The tactic decodes the certificate
   natively (untrusted decoding) and puts the decoded tree into the proof term, so the term grows
   with the tree. It is meant for small trees; second-order leaves are not supported.
@@ -90,19 +90,19 @@ kernels.
 
 ### `c`
 
-The default. The C grid checker (`rfg_check_v` for format 4 / 4c, `rfg_check_w` for the
-extended format 5, and so on) runs under `native_decide` and calls the C interval kernels. The
+The default. The C grid checker (`rfg_check_v` for `grid`, `rfg_check_w` for
+`xgrid`, and so on) runs under `native_decide` and calls the C interval kernels. The
 proof trusts the Lean compiler, the C grid checker and the C interval kernels. This is the
 fastest CPU tier.
 
 ### `gpu`
 
-`interval_grid (check := gpu)` proves a format-4 / 4c goal with `RealFP.Grid.proveVGpu`
-(format 4c: `proveVGpuR`), which checks the certificate with the CUDA checker `gpuCheckV`.
+`interval_grid (check := gpu)` proves a `grid` goal with `RealFP.Grid.proveVGpu`
+(widest split rule: `proveVGpuR`), which checks the certificate with the CUDA checker `gpuCheckV`.
 The GPU result is connected to the specification only by the axiom
 `RealFP.Grid.gpu_check_trusted`, so every such theorem lists that axiom in `#print axioms`,
 and `#grid_trust_report` lists these theorems. Without a usable GPU the check runs on the CPU
-with the same proof term and the same axioms. `REALFP_GRID_CHECK=cpu` rechecks the same cached
+with the same proof term and the same axioms. `REALFP_GRID_CHECK=c` rechecks the same cached
 certificates on the CPU without editing files. See [GPU.md](GPU.md).
 
 ### Common confusions
@@ -125,7 +125,7 @@ certificates on the CPU without editing files. See [GPU.md](GPU.md).
   (`rfg_check_v`, `rfg_check_w`, …). `iv` removes the hand-written C grid checker (and
   `libm`) from the trust base, at a large cost in speed.
 * **`c` vs `gpu`.** `c` checks on the CPU with `native_decide` and the C checker. `gpu`
-  checks format-4 / 4c certificates with the CUDA checker and adds the explicit axiom
+  checks `grid` certificates with the CUDA checker and adds the explicit axiom
   `RealFP.Grid.gpu_check_trusted`, which is visible in `#print axioms`.
 * **The generator is never trusted.** At every tier only the checker matters. A buggy search
   tool, a corrupted cache or a hand-edited certificate can only make a check fail.
@@ -142,8 +142,8 @@ certificates on the CPU without editing files. See [GPU.md](GPU.md).
 | `c` | default; `interval_grid (check := c)` (legacy `(check := cpu)`) |
 | `gpu` | `interval_grid (check := gpu)`; `(check := auto)` uses `gpu` for certificates of at least `realfp.grid.gpuMinHex` hex digits when a GPU is usable, else `c` |
 
-The pure-Lean checker of the tactic (`(check := iv)` / `(check := lean)`) is the format-4 / 4c
-checker `RealFP.Grid.VPure.proveVPureAuto`; these options select format 4. The certificate is
+The pure-Lean checker of the tactic (`(check := iv)` / `(check := lean)`) is the `grid`
+checker `RealFP.Grid.VPure.proveVPureAuto`; these options select `grid`. The certificate is
 the same as for `c`, so cached certificates are reused.
 
 Overrides for a whole file or build, without editing the tactic calls (they replace every
@@ -220,7 +220,7 @@ pure-Lean checker + `backendId ()` `0`/`1` is `iv`; `native_decide` + C checker 
 | choice (2) / (3) / (4) | older notes in [PURE_LEAN.md](PURE_LEAN.md) | (2) = `lean`, (3) = `iv`, (4) = `c` |
 
 `vpure` is an internal name: `V`, `W` and `X` are the internal letters of the grid
-certificate formats, and `VPure` meant "the pure-Lean checker for format V" (format 4 / 4c).
+certificate formats, and `VPure` meant "the pure-Lean checker for format V" (legacy Format 4 / 4c, now `grid`; legacy Format 5W / 5X is now `xgrid`).
 
 ## 7. See also
 
