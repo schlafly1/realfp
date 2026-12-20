@@ -6,6 +6,12 @@ between minor versions.
 
 ## Unreleased
 
+- **Kernel-mode division in `certify` real-number lifting:** `certify.enclosure(..., lift_real=True)` and
+  `certify.trace(..., lift_real=True)` now support division in `mode="kernel"` as well as `mode="native"`.
+  New bridge lemmas `Interval64.KF.div_toI` (`toI (KI.div a b) = toI a / toI b`) and `div_wf` in
+  `Interval64Proofs/KernelInterval.lean` (standard axioms only) rewrite the kernel division to
+  `Interval64.div` before `RealFP.mem_toSet_div`, with the same `denominator ≠ 0` side hypothesis.
+
 - **Batched leaf evaluation tiers `iv-tape` and `iv-gpu` (opt-in):** `interval_grid (check := iv-tape)`
   and `(check := iv-gpu)`, also via `set_option realfp.grid.check` and `REALFP_GRID_CHECK`.
   Lean's proved batched walker `RealFP.Grid.VPure.walkVFBatch` (`RealFPGridX/VPureBatch.lean`)

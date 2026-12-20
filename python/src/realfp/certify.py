@@ -455,14 +455,16 @@ class _RealProofBuilder:
                 self.lines.append(f"  have {hm} := RealFP.mem_toSet_mul {ha} {hb}")
                 return (hm, None)
             if isinstance(node.op, ast.Div):
-                if self.mode == "kernel":
-                    raise ValueError(
-                        "lift_real=True with division is currently supported in mode='native' "
-                        "(KI.div toI bridge is not yet in KernelInterval)"
-                    )
                 rden = _emit_real(node.right, self.rvar_map)
                 hside = self._fresh("hne")
                 self.side_hyps.append((hside, f"{rden} ≠ 0"))
+                if self.mode == "kernel":
+                    hw = self._fresh("wf")
+                    self.lines.append(f"  have {hw} := div_wf {wa} {wb}")
+                    self.lines.append(
+                        f"  have {hm} := (div_toI {wa} {wb}).symm ▸ RealFP.mem_toSet_div {ha} {hb} {hside}"
+                    )
+                    return (hm, hw)
                 self.lines.append(f"  have {hm} := RealFP.mem_toSet_div {ha} {hb} {hside}")
                 return (hm, None)
         if isinstance(node, ast.Call):
@@ -905,8 +907,6 @@ class TraceRecorder:
                 elif st.op == "mul":
                     real_expr_by_idx[st.idx] = f"({real_expr_by_idx[st.args[0]]} * {real_expr_by_idx[st.args[1]]})"
                 elif st.op == "div":
-                    if m == "kernel":
-                        raise ValueError("lift_real=True with division in trace requires mode='native'")
                     real_expr_by_idx[st.idx] = f"({real_expr_by_idx[st.args[0]]} / {real_expr_by_idx[st.args[1]]})"
                     side_hyps.append((f"hne_{st.idx}", f"{real_expr_by_idx[st.args[1]]} ≠ 0"))
                 elif st.op == "neg":
@@ -974,6 +974,9 @@ class TraceRecorder:
                     elif st.op == "mul":
                         b = st.args[1]
                         lines.append(f"  have h_{st.idx} := step_{st.idx} ▸ ((mul_toI wf_{a} wf_{b}).symm ▸ RealFP.mem_toSet_mul h_{a} h_{b})")
+                    elif st.op == "div":
+                        b = st.args[1]
+                        lines.append(f"  have h_{st.idx} := step_{st.idx} ▸ ((div_toI wf_{a} wf_{b}).symm ▸ RealFP.mem_toSet_div h_{a} h_{b} hne_{st.idx})")
                     elif st.op == "neg":
                         lines.append(f"  have h_{st.idx} := step_{st.idx} ▸ ((neg_toI wf_{a}).symm ▸ RealFP.mem_neg h_{a})")
                     elif st.op == "abs":

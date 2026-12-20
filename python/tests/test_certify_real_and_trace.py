@@ -112,3 +112,76 @@ def test_trace_native_with_div():
     res = cert.check(project=_project())
     assert res.proved, res.stderr or res.stdout
     assert "sorryAx" not in res.axioms
+
+
+def _std_axioms(res):
+    """No sorryAx and no native_decide (Lean.ofReduceBool / Lean.ofReduceNat) in any declaration."""
+    for decl, axs in res.axioms.items():
+        for bad in ("sorryAx", "Lean.ofReduceBool", "Lean.ofReduceNat"):
+            assert bad not in axs, (decl, axs)
+
+
+def test_enclosure_lift_real_kernel_div():
+    A = Interval64(1.0, 2.0)
+    B = Interval64(2.0, 4.0)
+    cert = certify.enclosure(
+        expr="a / b + 1",
+        inputs={"a": A, "b": B},
+        claim="lo >= 0",
+        mode="kernel",
+        name="DivLiftKernel",
+        lift_real=True,
+    )
+    assert "div_toI" in cert.source
+    assert "theorem real_enclosure" in cert.source
+    assert "theorem real_claim" in cert.source
+    assert "(hne_" in cert.source
+    res = cert.check(project=_project())
+    assert res.proved, res.stderr or res.stdout
+    _std_axioms(res)
+
+
+def test_enclosure_lift_real_kernel_div_no_claim():
+    A = Interval64(-3.0, 3.0)
+    B = Interval64(-4.0, -1.0)
+    cert = certify.enclosure(
+        expr="(a + 1) / b",
+        inputs={"a": A, "b": B},
+        mode="kernel",
+        name="DivLiftKernelNoClaim",
+        lift_real=True,
+    )
+    assert "div_toI" in cert.source
+    assert "theorem real_enclosure" in cert.source
+    assert "theorem real_claim" not in cert.source
+    res = cert.check(project=_project())
+    assert res.proved, res.stderr or res.stdout
+    _std_axioms(res)
+
+
+def test_trace_kernel_lift_real_with_div():
+    with certify.tape("DivTraceKernel", mode="kernel", lift_real=True) as tr:
+        a = tr.input("a", Interval64(1.0, 2.0))
+        b = tr.input("b", Interval64(0.0, 4.0))
+        q = a / b               # tight IEEE 1788: [0.25, +inf]
+    cert = tr.certificate(q, claim="lo > 0")
+    assert "div_toI" in cert.source
+    assert "theorem real_enclosure" in cert.source
+    assert "theorem real_claim" in cert.source
+    res = cert.check(project=_project())
+    assert res.proved, res.stderr or res.stdout
+    _std_axioms(res)
+
+
+def test_trace_kernel_lift_real_shared_with_div():
+    with certify.trace("SharedDivTraceKernel", mode="kernel", lift_real=True) as tr:
+        a = tr.input("a", Interval64(1.0, 2.0))
+        b = tr.input("b", Interval64(2.0, 4.0))
+        t = a * b + 1           # shared subexpression
+        out = t / b + t / a     # t used twice, two divisions
+    cert = tr.certificate(out, claim="lo > 0")
+    assert cert.source.count("div_toI") == 2
+    assert "theorem real_claim" in cert.source
+    res = cert.check(project=_project())
+    assert res.proved, res.stderr or res.stdout
+    _std_axioms(res)
