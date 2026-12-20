@@ -601,6 +601,23 @@ def _frows(A, n: int) -> List[List[Tuple[int, float]]]:
     return out
 
 
+def _fast_matrix(A):
+    """A scipy sparse matrix or a 2-D numpy array, which HiGHS can take as is (``None`` for
+    other inputs, or when numpy / scipy is missing)."""
+    if A is None:
+        return None
+    try:
+        import numpy as np
+        import scipy.sparse as sp
+    except ImportError:
+        return None
+    if sp.issparse(A):
+        return A.tocsr()
+    if isinstance(A, np.ndarray) and A.ndim == 2:
+        return A
+    return None
+
+
 def _fvec(b, m: int, name: str) -> List[float]:
     if b is None:
         if m:
@@ -617,6 +634,16 @@ def _fvec(b, m: int, name: str) -> List[float]:
 
 
 def _fb(v, sign: int) -> Optional[float]:
+    if type(v) is float:                      # fast path (same rules as _infinite)
+        if v != v:
+            raise ValueError("NaN bound")
+        if v == float("inf") or v == float("-inf"):
+            if (v > 0) != (sign > 0):
+                raise ValueError("a lower bound of +inf or an upper bound of -inf")
+            return None
+        return v
+    if v is None:
+        return None
     return None if _infinite(v, sign) else float(v)
 
 
@@ -683,10 +710,16 @@ def lp_solve(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None, bounds=(0, None),
     cf, n = _objective(c, n)
     if len(cf) != n:
         raise ValueError(f"c has {len(cf)} entries, n = {n}")
-    ub = _frows(A_ub, n)
-    eq = _frows(A_eq, n)
-    bu = _fvec(b_ub, len(ub), "b_ub")
-    be = _fvec(b_eq, len(eq), "b_eq")
+    fub, feq = _fast_matrix(A_ub), _fast_matrix(A_eq)
+    ub = None if fub is not None else _frows(A_ub, n)
+    eq = None if feq is not None else _frows(A_eq, n)
+    mub = fub.shape[0] if fub is not None else len(ub)
+    meq = feq.shape[0] if feq is not None else len(eq)
+    for M in (fub, feq):
+        if M is not None and M.shape[1] > n:
+            raise ValueError(f"a constraint matrix has {M.shape[1]} columns, n = {n}")
+    bu = _fvec(b_ub, mub, "b_ub")
+    be = _fvec(b_eq, meq, "b_eq")
     lo, hi = _fbounds(bounds, n)
     for j in range(n):
         if lo[j] is not None and hi[j] is not None and lo[j] > hi[j]:
@@ -709,19 +742,31 @@ def lp_solve(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None, bounds=(0, None),
                     for j, a in r:
                         rr.append(i); cc.append(j); vv.append(a)
                 return csr_matrix((vv, (rr, cc)), shape=(len(rows), n))
+
+            def pad(M):
+                if M is not None and M.shape[1] < n:      # trailing zero columns
+                    M = csr_matrix(M)
+                    M.resize((M.shape[0], n))
+                return M
             sgn = 1.0 if sense == "min" else -1.0
+            Aub = pad(fub) if fub is not None else (mat(ub) if ub else None)
+            Aeq = pad(feq) if feq is not None else (mat(eq) if eq else None)
             res = linprog(np.array([sgn * t for t in cf]),
-                          A_ub=mat(ub) if ub else None, b_ub=np.array(bu) if ub else None,
-                          A_eq=mat(eq) if eq else None, b_eq=np.array(be) if eq else None,
+                          A_ub=Aub if mub else None, b_ub=np.array(bu) if mub else None,
+                          A_eq=Aeq if meq else None, b_eq=np.array(be) if meq else None,
                           bounds=list(zip(lo, hi)), method="highs")
             if res.status == 0:
                 return LPSolution("optimal", sgn * float(res.fun), [float(t) for t in res.x],
-                                  [-float(t) for t in res.ineqlin.marginals] if ub else [],
-                                  [-float(t) for t in res.eqlin.marginals] if eq else [],
+                                  [-float(t) for t in res.ineqlin.marginals] if mub else [],
+                                  [-float(t) for t in res.eqlin.marginals] if meq else [],
                                   "highs", sense, str(res.message))
             st = {2: "infeasible", 3: "unbounded"}.get(int(res.status), "error")
             return LPSolution(st, solver="highs", sense=sense, message=str(res.message))
 
+    if ub is None:
+        ub = _frows(fub, n)
+    if eq is None:
+        eq = _frows(feq, n)
     t = load_tool("lp", project)
     d = t.LPData(n)
     # floats throughout when every bound is finite; the tool's boxed() fallback for missing
