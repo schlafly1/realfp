@@ -173,6 +173,18 @@ rules, with mutants): 0 mismatches.
   `RealFP.Grid.VPure.gpu_tape_batch_trusted`, which `#grid_trust_report` also counts as GPU; unlike
   `(check := gpu)`, it fails with an error when no CUDA GPU is usable. See
   [TRUST_MODELS.md](TRUST_MODELS.md#iv-gpu).
+  `iv-gpu` also checks Extended Grid (`xgrid`, format 5W / 5X) certificates, with Lean's batched
+  walkers `walkWFBatch` / `leavesOKBatch` (`RealFPGridX/WPureBatch.lean`,
+  `RealFPGridX/XPureBatch.lean`) and the campaign drivers `XP.ND.Gpu.ndRange` /
+  `XP.ND.Gpu.ndLeafRange` (`RealFPGridND/CheckBatch.lean`), which batch leaves across trees and
+  roots (at most 65 536 per batch). The kernel (`c/grid_gpu_kernel.cu`) supports `sin` / `cos`
+  with 4-ULP outward widening; GPU leaves from the first rejected leaf on are re-evaluated by the
+  CPU flat-tape evaluator, so a leaf that the GPU `sin` / `cos` rejects but the CPU accepts still
+  passes. The kernel handles at most 16 variables: for larger problems the batched leaves run on
+  the CPU flat-tape evaluator, but a usable CUDA GPU is still required (without one the check
+  returns `false`). `xgrid` `iv-gpu` uses the same axiom
+  `RealFP.Grid.VPure.gpu_tape_batch_trusted`. See
+  [TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu).
 * **How to recheck on the CPU.** Remove `(check := gpu)` and rebuild, or, without edits, elaborate
   the file with `REALFP_GRID_CHECK=c` (legacy spelling `cpu`; `scripts/grid_recheck_cpu.sh`; for the built `.olean`
   files the `leanOptions` entry `weak.realfp.grid.check = "c"`): the same certificate (from

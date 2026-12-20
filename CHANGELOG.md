@@ -6,6 +6,20 @@ between minor versions.
 
 ## Unreleased
 
+- **`iv-tape` and `iv-gpu` for Extended Grid (`xgrid`, format 5W / 5X):** batched walkers
+  `RealFPGridX/WPureBatch.lean` (`walkWFBatch`, `checkGridWPureBatchF`, `checkGridWPureTape`,
+  `checkGridWPureGpu`) and `RealFPGridX/XPureBatch.lean` (`XPDataB`, `checkGridXPureTape`,
+  `checkGridXPureGpu`, cross-tree `leavesOKTape` / `leavesOKGpu`), and campaign range drivers
+  `RealFPGridND/CheckBatch.lean` (`XP.ND.Tape.ndRange` / `ndLeafRange`, `XP.ND.Gpu.ndRange` /
+  `ndLeafRange`), with soundness in `RealFPGridXSound/WPureBatch.lean` and
+  `RealFPGridXSound/XPureBatch.lean`. Leaves are batched across trees and roots (up to 65 536 per
+  batch). `c/iv_tape_batch.c` and `c/grid_gpu_kernel.cu` support `sin` / `cos`; GPU leaves from the
+  first rejected leaf on are re-checked by the CPU flat-tape evaluator. Problems with more than 16
+  variables have their batched leaves evaluated on the CPU under `iv-gpu` (a usable GPU is still
+  required). `iv-gpu` reuses the single axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted`; `iv-tape`
+  adds none beyond `native_decide`. `grid/n6/gen_ndfull.py --iv-tape` / `--iv-gpu` generates the
+  campaign modules. See `docs/TRUST_MODELS.md`.
+
 - **Batched leaf evaluation tiers `iv-tape` and `iv-gpu` (opt-in):** `interval_grid (check := iv-tape)`
   and `(check := iv-gpu)`, also via `set_option realfp.grid.check` and `REALFP_GRID_CHECK`.
   Lean's proved batched walker `RealFP.Grid.VPure.walkVFBatch` (`RealFPGridX/VPureBatch.lean`)

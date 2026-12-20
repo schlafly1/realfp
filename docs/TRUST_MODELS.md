@@ -47,9 +47,9 @@ kernel or as compiled code.
 | `kernel` | Lean kernel (`decide +kernel`) on `checkVK` or the plain `interval` certificates | Lean kernel (`Nat` mirrors of the specification) | nothing | `propext`, `Classical.choice`, `Quot.sound` only | no | any (the kernel ignores compiled code) | `interval_grid (kernel := true)` (`grid`); plain `interval` | slowest; small trees only |
 | `lean` | pure-Lean grid checker under `native_decide` | pure-Lean kernels | Lean compiler and the compiled Lean code | standard axioms + one `….native_decide.ax_…` per check | no C, no GPU | `2` (enforced) | `interval_grid (check := lean)`, `campaign_lean.py --check lean`, in an `IV64_BACKEND=pure` build | slow |
 | `iv` | pure-Lean grid checker under `native_decide` | C `Interval64` kernels | Lean compiler, compiled code, C interval kernels | same as `lean` | C interval kernels only | `0` or `1` (normally) | `interval_grid (check := iv)`, `campaign_lean.py --check iv`, default build | faster than `lean`, much slower than `c` |
-| `iv-tape` | Lean batched walker `walkVFBatch` (decoding, splitting, monotonicity and second-order leaves in Lean); natural and centred leaves evaluated in batches by the C flat-tape evaluator `c/iv_tape_batch.c`; under `native_decide` | C `Interval64` kernels | same as `iv`, plus the flat-tape batch evaluator (no C tree walker) | same as `lean` | C flat-tape evaluator, pthreads and C interval kernels | `0` or `1` | `interval_grid (check := iv-tape)`, `REALFP_GRID_CHECK=iv-tape` | about `c` |
+| `iv-tape` | Lean batched walker `walkVFBatch` (`grid`) or `walkWFBatch` (`xgrid`) (decoding, splitting, monotonicity and second-order leaves in Lean); natural and centred leaves evaluated in batches by the C flat-tape evaluator `c/iv_tape_batch.c`; under `native_decide` | C `Interval64` kernels | same as `iv`, plus the flat-tape batch evaluator (no C tree walker) | same as `lean` | C flat-tape evaluator, pthreads and C interval kernels | `0` or `1` | `grid`: `interval_grid (check := iv-tape)`, `REALFP_GRID_CHECK=iv-tape`; `xgrid`: `checkGridWPureTape` / `checkGridXPureTape`, generated campaign modules | about `c` |
 | `c` | C grid checker under `native_decide` | C `Interval64` kernels | Lean compiler, compiled code, C grid checker, C interval kernels | same as `lean` | C grid checker and C interval kernels | `0` or `1` | default; `interval_grid (check := c)`, `campaign_lean.py --check c` | fast (the default) |
-| `iv-gpu` | Lean batched walker `walkVFBatch`; natural and centred leaves evaluated in batches by the CUDA kernel (NVRTC) through `c/iv_tape_batch.c`; under `native_decide` | GPU arithmetic; C kernels for the rest | same as `iv-tape`, plus the CUDA kernel, NVRTC, the driver and the GPU, through the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted` | `native_decide` axiom(s) + `RealFP.Grid.VPure.gpu_tape_batch_trusted` | GPU flat-tape kernel (fails without a usable GPU) | `0` or `1` | `interval_grid (check := iv-gpu)`, `REALFP_GRID_CHECK=iv-gpu` | fastest for large `grid` certificates |
+| `iv-gpu` | Lean batched walker `walkVFBatch` (`grid`) or `walkWFBatch` (`xgrid`); natural and centred leaves evaluated in batches by the CUDA kernel (NVRTC) through `c/iv_tape_batch.c`; under `native_decide` | GPU arithmetic; C kernels for the rest | same as `iv-tape`, plus the CUDA kernel, NVRTC, the driver and the GPU, through the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted` | `native_decide` axiom(s) + `RealFP.Grid.VPure.gpu_tape_batch_trusted` | GPU flat-tape kernel (fails without a usable GPU) | `0` or `1` | `grid`: `interval_grid (check := iv-gpu)`, `REALFP_GRID_CHECK=iv-gpu`; `xgrid`: `checkGridWPureGpu` / `checkGridXPureGpu`, generated campaign modules | fastest for large `grid` certificates |
 | `gpu` | CUDA GPU checker `gpuCheckV` (`grid` only) | GPU arithmetic; C kernels for the rest | everything `c` trusts, plus the CUDA kernel, NVRTC, the driver and the GPU | `native_decide` axiom(s) + `RealFP.Grid.gpu_check_trusted` | GPU (falls back to the CPU check without a GPU, same axioms) | `0` or `1` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates | fastest for large `grid` certificates |
 
 **Important:** `#print axioms` cannot tell `lean`, `iv`, `iv-tape` and `c` apart. All four close the
@@ -110,7 +110,9 @@ batched check to `checkGridVPureF` and `checkV`, with only the three standard ax
 with `iv-gpu`) instead of Lean's own leaf evaluation. Like `iv`, it keeps the C tree walker
 (`rfg_check_v`) out of the trust base. `#print axioms` is the same as for `lean`, `iv` and `c`.
 
-`iv-tape` checks `grid` (format 4 / 4c) certificates, the ones `iv` checks.
+`iv-tape` checks `grid` (format 4 / 4c) certificates, the ones `iv` checks, and Extended Grid
+(`xgrid`, format 5W / 5X) certificates; see [`xgrid`: batched walkers for `iv-tape` and
+`iv-gpu`](#xgrid-batched-walkers-for-iv-tape-and-iv-gpu) below.
 
 ### `iv-gpu`
 
@@ -131,6 +133,58 @@ the check prints an error and returns `false`, so the proof fails rather than si
 another tier. Recheck with `REALFP_GRID_CHECK=iv-tape`, `iv` or `c` to remove the axiom.
 
 Like `gpu`, `iv-gpu` trusts the GPU stack; unlike `gpu`, the certificate walk stays in Lean.
+
+`iv-gpu` also checks `xgrid` certificates, with the same shared GPU axiom; see the next
+subsection.
+
+### `xgrid`: batched walkers for `iv-tape` and `iv-gpu`
+
+Extended Grid (`xgrid`, format 5W / 5X) has the same two batched tiers. As for `grid`, Lean's
+batched walker does all the certificate work: it decodes the certificate bits, splits boxes, and
+checks the table, fine, family, cut, monotonicity, weighted-combination and second-order leaves.
+Only the natural and centred leaves (on plain atoms, inside monotonicity subtrees and on the
+components of conjunctive atoms) are collected into bounded batches and handed to the flat-tape
+evaluator in `c/iv_tape_batch.c`: the multithreaded CPU evaluator `rfg_iv_tape_batch_cpu` for
+`iv-tape`, or the CUDA/NVRTC kernel `rfg_iv_tape_batch_gpu` for `iv-gpu`.
+
+| file | contents |
+|---|---|
+| `RealFPGridX/WPureBatch.lean` | batched format-5W walker `walkWFBatch` (inside monotonicity nodes: `walkWVFBatch`); checker `checkGridWPureBatchF` parameterized by the batch evaluator; `packWData`; `checkGridWPureTape` (`iv-tape`) and `checkGridWPureGpu` (`iv-gpu`); Mathlib-free soundness `walkWFBatch_sound`, `checkGridWPureBatchF_sound`, `checkGridWPureTape_sound`, `checkGridWPureGpu_sound`, reducing an accepted batched check to `checkGridWPureF` |
+| `RealFPGridX/XPureBatch.lean` | `XPDataB P Ts` (`XPData P Ts` plus the prepacked tapes, built once by `XPDataB.build`); single-tree format-5X checks `checkGridXPureTape` / `checkGridXPureGpu`; cross-tree checks `leavesOKBatch`, `leavesOKTape`, `leavesOKGpu` of a list of `(box, CLeaf)` pairs; soundness `checkGridXPureTape_sound`, `checkGridXPureGpu_sound`, `leavesOKBatch_sound`, `leavesOKTape_sound`, `leavesOKGpu_sound`, reducing to `checkGridXPureF` / `leafOKXP` |
+| `RealFPGridND/CheckBatch.lean` | campaign range drivers in `RealFP.Grid.XP.ND`: `collectRangeLeaves`; `Tape.ndRange` / `Tape.ndLeafRange` (`iv-tape`) and `Gpu.ndRange` / `Gpu.ndLeafRange` (`iv-gpu`), with Mathlib-free soundness `Tape.ndRange_sound`, `Tape.ndLeafRange_sound`, `Gpu.ndRange_sound`, `Gpu.ndLeafRange_sound`, reducing to `XP.ND.ndRange` / `XP.ND.ndLeafRange` |
+| `RealFPGridXSound/WPureBatch.lean` | Mathlib soundness `proveWPureTape_valid` (`iv-tape`) and `proveWPureGpu_valid` (`iv-gpu`) for format 5W, through `proveWPure_valid` |
+| `RealFPGridXSound/XPureBatch.lean` | Mathlib soundness `proveXPureTape` / `proveXPureGpu` (single tree) and `proveCampaignXTape` / `proveCampaignXGpu` (cross-tree campaign leaves) for format 5X |
+
+* **Cross-tree and cross-root batching.** A single tree may have few natural or centred leaves.
+  `leavesOKBatch` therefore threads one `Array LeafTask` through all the trees of a leaf list, and
+  `collectRangeLeaves` gathers the closed leaves of all roots in a root range (`ndRange`) into one
+  list, so small trees and roots still fill large batches. A batch holds at most `batchCap` =
+  65 536 leaves (`RealFPGridX/VPureBatch.lean`), which keeps memory bounded.
+* **`sin` / `cos`.** Both `c/iv_tape_batch.c` and the GPU kernel `c/grid_gpu_kernel.cu` evaluate
+  `sin` and `cos`. The CPU evaluator uses the directed C kernels `iv64_dir_sin_*` / `iv64_dir_cos_*`
+  when a fast test shows that the interval avoids the extrema, and otherwise calls Lean's own
+  `sin` / `cos`. The GPU kernel uses CUDA's `sin` / `cos`, widened outward by 4 ULPs, and returns
+  the trivial bound `±1` on an endpoint it cannot decide. The GPU batch is sorted by atom, and the
+  kernel reports the first failing leaf; every GPU leaf from that index on is then re-evaluated by
+  the CPU flat-tape evaluator, so a leaf that the 4-ULP GPU `sin` / `cos` rejects but that passes
+  on the CPU is still accepted. For `iv-tape`, if the parallel CPU pass fails, the whole batch is
+  re-checked single-threaded with the Lean fallback available.
+* **Dimension.** The GPU kernel handles at most 16 variables (`RFG_GPU_MAXD` in `c/grid_gpu.h`).
+  For a problem with more than 16 variables (up to `gridMaxD` = 32), under `iv-gpu` every batched
+  leaf is evaluated by the CPU flat-tape evaluator instead. A usable CUDA GPU is still required at
+  run time: without one, `rfg_iv_tape_batch_gpu` returns `false`.
+* **Axioms.** `iv-gpu` for `xgrid` uses the same single GPU axiom as `iv-gpu` for `grid`,
+  `RealFP.Grid.VPure.gpu_tape_batch_trusted`; no new axiom is added. `iv-tape` adds no axiom
+  beyond `native_decide`.
+* **Generators.** `grid/gen_nd.py` accepts a config key `batch_ndq` and then writes check modules
+  that run `XP.ND.Tape.*` or `XP.ND.Gpu.*` under `native_decide` and turn the result into the
+  `XP.ND.*` statement with the `*_sound` lemmas. `grid/n6/gen_ndfull.py --iv-tape` /
+  `--iv-gpu` (or `--mode iv-tape|iv-gpu`) uses this to write the campaign modules
+  `RealFPGridN6NDGenTape` / `RealFPGridN6NDGenGpu` (gitignored), checked by the libraries
+  `RealFPGridN6NDFullTape` / `RealFPGridN6NDFullGpu`.
+* **Selection.** The `interval_grid` options `(check := iv-tape)` / `(check := iv-gpu)` and
+  `REALFP_GRID_CHECK` select the `grid` walker `walkVFBatch`. For `xgrid`, call the checkers or
+  drivers above, or build the generated campaign modules.
 
 ### Speed versus trust
 
