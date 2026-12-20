@@ -999,6 +999,47 @@ duals.txt] [--sparse]` (one process; `--duals` is concatenated `y` lines, used a
 bound is negative, else the solver runs), or `realfp lp-batch …`. `lp/widen_lp.py data.lp --rel 1e-12 -o wide.lp`
 writes interval data.
 
+### In-process float solve (`realfp.lp_solve`)
+
+Search loops (branch-and-bound, case splits) often solve many LPs in floating point and certify only
+some of them (the leaves). `LP.certificate()` is not meant for that inner loop: it converts the data to
+exact rationals and returns a certificate. `realfp.lp_solve` solves one LP in floating point in the
+current process and returns the primal point and the duals:
+
+```python
+import realfp
+r = realfp.lp_solve(c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=bounds,
+                   sense="min", solver="auto")
+r.status      # "optimal", "infeasible", "unbounded" or "error"
+r.value, r.x  # optimal value of c·x (in the requested sense) and optimal point, lists of floats
+r.y_ub, r.y_eq  # dual multipliers of the <= rows and of the equality rows
+r.solver      # "highs" or "simplex"
+```
+
+* Inputs are the same forms as for `LP` (dense lists / arrays, scipy sparse matrices, rows as dicts
+  `{j: a}` or lists of `(j, a)`), but kept as floats: no `Fraction` conversion, no text format, no
+  subprocess.
+* `sense="min"` (default, as `scipy.optimize.linprog`) or `"max"`. Default bounds `(0, None)`
+  (`x >= 0`, as scipy).
+* `solver="auto"` uses HiGHS through scipy when scipy is installed, otherwise the built-in bounded
+  simplex of `lp/realfp_lp.py`; `"highs"` and `"simplex"` select one. The built-in simplex is a dense
+  pure-Python tableau and replaces missing bounds by a large finite box, so it does not report
+  `"unbounded"`.
+* **Dual signs:** `y_ub` and `y_eq` are the Neumaier–Shcherbina multipliers used by
+  `LP.certificate` (`y_ub >= 0`): for `sense="max"` they certify an upper bound of `c·x` (as
+  `certificate("le")`), for `sense="min"` a lower bound (as `certificate("ge")`). They are the
+  negatives of the marginals that `scipy.optimize.linprog` reports for the minimization it solves
+  (`-c` when `sense="max"`).
+* Nothing is certified by `lp_solve`; certify with `LP.certificate` / `LP.verify` and Lean.
+
+`LP.solve_float(sense="max", solver="auto")` is the same solve for an existing `LP` (its stored
+rationals are converted to floats).
+
+`LP.certificate()` now runs the `realfp-lp` search in the current process instead of starting a
+subprocess for every call; the certificate text, messages and errors are unchanged. It still uses the
+subprocess when `$REALFP_LP` names an executable, or when `$REALFP_LP_PYTHON` names another
+interpreter. The `timeout` argument is only enforced on that subprocess path.
+
 ## Limitations
 
 * Linear arithmetic over `ℝ` only (`ℚ`, `ℤ`, `ℕ` goals are not handled; cast them first).

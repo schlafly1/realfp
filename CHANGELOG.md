@@ -6,6 +6,16 @@ between minor versions.
 
 ## Unreleased
 
+- **In-process float LP solve and in-process `LP.certificate()`:** `realfp.lp_solve(c, A_ub, b_ub,
+  A_eq, b_eq, bounds, sense="min"|"max", solver="auto"|"highs"|"simplex")` (also `realfp.lp.lp_solve`)
+  solves one LP in floating point in the current process and returns an `LPSolution` (`status`,
+  `value`, `x`, `y_ub`, `y_eq`, `solver`), for search loops that solve many LPs. No `Fraction`
+  conversion, text format or subprocess; duals use the Neumaier–Shcherbina sign convention of
+  `LP.certificate`. `LP.solve_float()` does the same for an existing `LP`. `LP.certificate()` now
+  calls the LP tool in process (same certificates, messages and errors) instead of starting a
+  subprocess per call, unless `$REALFP_LP` names an executable or `$REALFP_LP_PYTHON` another
+  interpreter. See `docs/LP.md`.
+
 - **Batched leaf evaluation tiers `iv-tape` and `iv-gpu` (opt-in):** `interval_grid (check := iv-tape)`
   and `(check := iv-gpu)`, also via `set_option realfp.grid.check` and `REALFP_GRID_CHECK`.
   Lean's proved batched walker `RealFP.Grid.VPure.walkVFBatch` (`RealFPGridX/VPureBatch.lean`)

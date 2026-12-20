@@ -348,6 +348,7 @@ lp.prove(sense="ge")              # lower bound of c·x;  sense="inf": the LP is
 lp = realfp.LP(c=[1, 1], A_ub=[[1, -1], [-1, 2]], b_ub=[4, 6], bounds=(0, None))
 lp.certificate("le")              # dual bound; reduced costs of x ≥ 0 are rigorously ≤ 0
 lp.prove(sense="encl")            # optVal ∈ [a, b]: feasible point (exact) + dual (float)
+r = realfp.lp_solve(c, A_ub, b_ub, bounds=bounds, sense="max")   # float solve in this process: r.status, r.value, r.x, r.y_ub, r.y_eq (docs/LP.md)
 lp2 = realfp.LP(c=[1, 0], A_ub=[[-1, 1]], b_ub=[1], bounds=(0, None))
 cert = lp2.certificate("unb")     # LPPointCertificate: point x and ray d
 lp2.prove(cert).proved            # ∀ M, ∃ x feasible, M < c·x  (sense "unb-min": below)

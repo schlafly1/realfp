@@ -678,16 +678,17 @@ def boxed(d: LPData, big=None) -> LPData:
     return e
 
 
-def bounded_simplex(d: LPData, obj, tol=1e-9, max_iter=None):
+def bounded_simplex(d: LPData, obj, tol=1e-9, max_iter=None, return_x=False):
     """Maximize obj·x over the box and rows. Returns ('optimal', y) or ('infeasible', y) with
-    y the row duals (for 'infeasible', the duals of the phase-1 problem: a Farkas vector)."""
+    y the row duals (for 'infeasible', the duals of the phase-1 problem: a Farkas vector).
+    With return_x=True the result is (status, y, x): x the primal point (None unless optimal)."""
     n, m = d.n, len(d.rows)
     if any(t is None for t in d.lo + d.hi):
         d = boxed(d)
     lo = [float(t) for t in d.lo]
     w = [float(h - l) for l, h in zip(d.lo, d.hi)]
     if any(t < 0 for t in w):
-        return "infeasible-box", None
+        return ("infeasible-box", None, None) if return_x else ("infeasible-box", None)
     # columns: z_0..z_{n-1}, slack s_i (one per row), artificial a_i (one per row)
     N = n + 2 * m
     INF = math.inf
@@ -811,12 +812,17 @@ def bounded_simplex(d: LPData, obj, tol=1e-9, max_iter=None):
         dd = run(cost1, U, allowed)
         infeas = sum(beta[i] for i, k in enumerate(basis) if k >= n + m)
         if infeas > 1e-7 * (1 + max((abs(b) for b in beta), default=0)):
-            return "infeasible", duals(dd, cost1)
+            return ("infeasible", duals(dd, cost1), None) if return_x else ("infeasible", duals(dd, cost1))
     U2 = U[: n + m] + [0.0] * m
     for k in range(n + m, N):
         allowed[k] = False
     cost2 = [-float(c) for c in dense_obj(d, obj)] + [0.0] * (2 * m)
     dd = run(cost2, U2, allowed)
+    if return_x:
+        z = [U2[k] if at_upper[k] else 0.0 for k in range(N)]
+        for i, k in enumerate(basis):
+            z[k] = beta[i]
+        return "optimal", duals(dd, cost2), [lo[j] + z[j] for j in range(n)]
     return "optimal", duals(dd, cost2)
 
 

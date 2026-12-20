@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
+from . import _search
 from ._search import load_tool, run_tool, tool_error
 from .emit import LeanFile, default_project, need_mathlib
 from .lean import ident, lean_string, rat, to_fraction
@@ -222,10 +223,15 @@ class LP:
         (a point and a ray: unbounded above / below) give an :class:`LPPointCertificate` with
         exact rationals.  ``solver``: ``"auto"`` (exact simplex for small problems, HiGHS when
         scipy is installed, else the built-in simplex), ``"highs"``, ``"simplex"`` or ``"exact"``
-        (point senses).  Raises :class:`~realfp.RealfpError` when there is none."""
+        (point senses).  Raises :class:`~realfp.RealfpError` when there is none.  The search runs
+        in this process (same result as the ``realfp-lp`` command line); it runs in a subprocess,
+        where ``timeout`` is enforced, when ``$REALFP_LP`` names an executable or
+        ``$REALFP_LP_PYTHON`` another interpreter."""
         _check_sense(sense)
         import time
         t0 = time.time()
+        if _in_process("lp", project):
+            return self._certificate_here(sense, solver, project, t0)
         rc, out, err = run_tool("lp", ["--sense", sense, "--solver", solver], self.to_text(), project, timeout)
         if rc != 0:
             raise RealfpError("no LP certificate: " + tool_error("lp", err))
@@ -236,6 +242,77 @@ class LP:
                                       time.time() - t0, err)
         s, bound, y = tool.parse_lpf_cert(out)
         return LPCertificate(sense, out, y, Fraction(bound), time.time() - t0, err)
+
+    def _data_here(self, tool):
+        """This LP as the tool's ``LPData`` (no text round trip)."""
+        d = tool.LPData(self.n)
+        d.obj = list(self.obj)
+        d.rows = [(e, list(r), b) for e, r, b in self.rows]
+        d.lo, d.hi = list(self.lo), list(self.hi)
+        return d
+
+    def _certificate_here(self, sense, solver, project, t0):
+        """What the ``realfp-lp`` command line does for float data (:func:`main_float` /
+        :func:`main_point` of ``lp/realfp_lp.py``), run in this process: same certificate text,
+        same messages."""
+        import time
+        tool = load_tool("lp", project)
+        d = self._data_here(tool)
+
+        def fail(msg):
+            raise RealfpError("no LP certificate: " + tool_error("lp", "realfp-lp: " + msg))
+
+        if sense in POINT_SENSES:
+            try:
+                x, ray, val = tool.point_certificate(d, sense, solver)
+                y = bound = None
+                if sense == "encl":
+                    _, y, bound = tool.float_certificate(
+                        d, "le", "highs" if solver == "highs" else
+                        "auto" if solver != "simplex" else "simplex")
+            except (tool.NoCertificate, tool.SimplexFail) as e:
+                fail(f"no certificate: {e}")
+            except SystemExit as e:
+                fail(str(e.code) if isinstance(e.code, str) else "error")
+            msg = {"feas": "feasible point", "opt": f"optimal point, objective {tool.fmt(val)}",
+                   "encl": f"optimum in [{tool.fmt(val)}, {tool.fmt(bound) if bound is not None else '?'}]",
+                   "unb": "unbounded above (point and ray)", "unb-min": "unbounded below (point and ray)"}
+            out = tool.lpp_cert_text(sense, x, ray, val if sense in ("opt", "encl") else None, y, bound)
+            c = tool.parse_lpp_cert(out)
+            return LPPointCertificate(sense, out, c["x"], c["d"], c["y"], c["bound"], c["value"],
+                                      time.time() - t0, f"realfp-lp: {msg[sense]}\n")
+        try:
+            status, y, bound = tool.float_certificate(d, sense, solver)
+        except (tool.NoCertificate, tool.SimplexFail) as e:
+            fail(f"no certificate: {e}")
+        except SystemExit as e:
+            fail(str(e.code) if isinstance(e.code, str) else "error")
+        if status == "infeasible" and sense != "inf":
+            fail("the LP is infeasible; use --sense inf")
+        rel = "<=" if sense == "le" else ">="
+        msg = "infeasible" if status == "infeasible" else f"objective {rel} {tool.fmt(bound)} (~{float(bound):.12g})"
+        out = tool.lpf_cert_text(sense, y, bound)
+        s_, b_, y_ = tool.parse_lpf_cert(out)
+        return LPCertificate(sense, out, y_, Fraction(b_), time.time() - t0, f"realfp-lp: {msg}\n")
+
+    def solve_float(self, sense: str = "max", solver: str = "auto",
+                    project: Optional[Project] = None) -> "LPSolution":
+        """Solve this LP in floating point, in this process (:func:`lp_solve`): an
+        :class:`LPSolution` with the primal point and the duals.  Not a certificate.  The stored
+        data are exact rationals; they are converted to floats here."""
+        nub = sum(1 for e, _, _ in self.rows if not e)
+        ub = [[(j, float(a)) for j, a in r] for e, r, _ in self.rows if not e]
+        eq = [[(j, float(a)) for j, a in r] for e, r, _ in self.rows if e]
+        bu = [float(b) for e, _, b in self.rows if not e]
+        be = [float(b) for e, _, b in self.rows if e]
+        c = [0.0] * self.n
+        for j, a in self.obj:
+            c[j] += float(a)
+        bounds = [(None if l is None else float(l), None if h is None else float(h))
+                  for l, h in zip(self.lo, self.hi)]
+        del nub
+        return lp_solve(c, ub, bu, eq, be, bounds, sense=sense, solver=solver, n=self.n,
+                        project=project)
 
     def verify(self, cert, bound=None, sense: Optional[str] = None,
                project: Optional[Project] = None) -> Check:
@@ -442,6 +519,251 @@ def prove_linear(goal: str, hyps: Sequence[str] = (), project: Optional[Project]
     r.statement = f.statement
     r.extra["certificate"] = out
     return r
+
+
+# ---------------------------------------------------------------------------------------------
+# in-process float solve (no certificate, no exact arithmetic): for search loops such as
+# branch-and-bound, which solve many LPs and only certify some of them.
+
+@dataclass
+class LPSolution:
+    """Result of :func:`lp_solve`.
+
+    Attributes:
+        status: `"optimal"`, `"infeasible"`, `"unbounded"` or `"error"` (solver failure;
+            `message` says why).
+        value: the optimal value of the objective `c·x` in the requested sense (`None` unless
+            optimal).
+        x: the optimal point as a list of floats (`None` unless optimal).
+        y_ub: multipliers of the rows `A_ub x <= b_ub` (`None` unless optimal).
+        y_eq: multipliers of the rows `A_eq x = b_eq` (`None` unless optimal).
+        solver: `"highs"` or `"simplex"`, the solver that ran.
+        sense: `"min"` or `"max"`, as requested.
+        message: the solver's message (`""` when optimal).
+
+    Dual signs: `y_ub` and `y_eq` are the *Neumaier–Shcherbina multipliers* of the solved
+    LP, the convention of :meth:`LP.certificate` (`y_ub >= 0`): for `sense="max"` they
+    certify an upper bound of `c·x` (as `certificate("le")`), for `sense="min"` a lower
+    bound (as `certificate("ge")`).  They are the negatives of the marginals that
+    `scipy.optimize.linprog` reports for the minimization it solves (`linprog` minimizes, so
+    for `sense="max"` that is `-c`): `y_ub = -res.ineqlin.marginals` and
+    `y_eq = -res.eqlin.marginals` of that call.
+    """
+    status: str
+    value: Optional[float] = None
+    x: Optional[List[float]] = None
+    y_ub: Optional[List[float]] = None
+    y_eq: Optional[List[float]] = None
+    solver: str = ""
+    sense: str = "min"
+    message: str = ""
+
+    @property
+    def success(self) -> bool:
+        return self.status == "optimal"
+
+
+def _frows(A, n: int) -> List[List[Tuple[int, float]]]:
+    """Sparse float rows from a scipy sparse matrix, a dense array / list of lists, a list of
+    `{j: a}` dicts or a list of `[(j, a), ...]`; no exact conversion."""
+    if A is None:
+        return []
+    if hasattr(A, "tocoo"):
+        coo = A.tocoo()
+        rows: List[Dict[int, float]] = [dict() for _ in range(coo.shape[0])]
+        for i, j, v in zip(coo.row, coo.col, coo.data):
+            i, j = int(i), int(j)
+            rows[i][j] = rows[i].get(j, 0.0) + float(v)
+        out = [sorted(r.items()) for r in rows]
+    else:
+        if hasattr(A, "tolist"):
+            A = A.tolist()
+        out = []
+        for r in A:
+            if isinstance(r, dict):
+                acc: Dict[int, float] = {}
+                for j, a in r.items():
+                    acc[int(j)] = acc.get(int(j), 0.0) + float(a)
+                out.append(sorted(acc.items()))
+            else:
+                r = list(r)
+                if r and isinstance(r[0], (tuple, list)):
+                    acc = {}
+                    for j, a in r:
+                        acc[int(j)] = acc.get(int(j), 0.0) + float(a)
+                    out.append(sorted(acc.items()))
+                else:
+                    out.append([(j, float(a)) for j, a in enumerate(r) if float(a) != 0.0])
+    for r in out:
+        for j, _ in r:
+            if not 0 <= j < n:
+                raise ValueError(f"column index {j} out of range 0..{n - 1}")
+    return out
+
+
+def _fvec(b, m: int, name: str) -> List[float]:
+    if b is None:
+        if m:
+            raise ValueError(f"{name} is missing")
+        return []
+    if hasattr(b, "tolist"):
+        b = b.tolist()
+    if isinstance(b, (int, float)):
+        b = [b]
+    v = [float(t) for t in b]
+    if len(v) != m:
+        raise ValueError(f"{name} has {len(v)} entries for {m} rows")
+    return v
+
+
+def _fb(v, sign: int) -> Optional[float]:
+    return None if _infinite(v, sign) else float(v)
+
+
+def _fbounds(bounds, n: int):
+    if hasattr(bounds, "tolist"):
+        bounds = bounds.tolist()
+    if bounds is None:
+        bounds = (0, None)
+    if len(bounds) == 2 and not isinstance(bounds[0], (tuple, list)):
+        bounds = [tuple(bounds)] * n
+    if len(bounds) != n:
+        raise ValueError(f"bounds: need a (lo, hi) pair or {n} pairs")
+    pairs = [(_fb(lo, -1), _fb(hi, 1)) for lo, hi in bounds]
+    return [p[0] for p in pairs], [p[1] for p in pairs]
+
+
+def _objective(c, n: Optional[int]):
+    if isinstance(c, dict) or (len(c) and isinstance(c[0], (tuple, list))):
+        items = c.items() if isinstance(c, dict) else c
+        items = [(int(j), float(a)) for j, a in items]
+        n = n if n is not None else max((j for j, _ in items), default=-1) + 1
+        v = [0.0] * n
+        for j, a in items:
+            if not 0 <= j < n:
+                raise ValueError(f"column index {j} out of range 0..{n - 1}")
+            v[j] += a
+        return v, n
+    if hasattr(c, "tolist"):
+        c = c.tolist()
+    v = [float(t) for t in c]
+    return v, (len(v) if n is None else n)
+
+
+def lp_solve(c, A_ub=None, b_ub=None, A_eq=None, b_eq=None, bounds=(0, None),
+             sense: str = "min", solver: str = "auto", n: Optional[int] = None,
+             project: Optional[Project] = None) -> LPSolution:
+    """Solve `min c·x` (`sense="min"`, the default as in `scipy.optimize.linprog`) or
+    `max c·x` (`sense="max"`) over `A_ub x <= b_ub`, `A_eq x = b_eq` and the box
+    `bounds`, in this process, in floating point.
+
+    Meant for search loops (branch-and-bound, case splits) that solve many LPs: no `Fraction`
+    conversion, no text format and no subprocess.  Nothing is certified; certify a result with
+    :meth:`LP.certificate` / :meth:`LP.verify` (the duals use the same sign convention, see
+    :class:`LPSolution`).
+
+    Args:
+        c: objective, length `n` (dense), or `{j: a}` / `[(j, a), ...]`.
+        A_ub, A_eq: dense arrays / lists of lists, scipy sparse matrices, or lists of rows given
+            as dicts `{j: a}` or lists of `(j, a)`.
+        bounds: `(lo, hi)` for all variables or one pair per variable; `None` or `±inf`
+            means unbounded on that side.  Default `(0, None)` (`x >= 0`, as in scipy).
+        sense: `"min"` or `"max"`.
+        solver: `"auto"` (HiGHS through scipy when scipy is installed, else the built-in
+            bounded simplex of `lp/realfp_lp.py`), `"highs"` or `"simplex"`.
+
+    Returns an :class:`LPSolution`.  The built-in simplex is a dense pure-Python tableau (slow
+    for large LPs) and replaces missing bounds by a large finite box, so it cannot report
+    `"unbounded"` for a variable without a bound on that side.
+    """
+    if sense not in ("min", "max"):
+        raise ValueError("sense must be 'min' or 'max'")
+    if solver not in ("auto", "highs", "simplex"):
+        raise ValueError("solver must be 'auto', 'highs' or 'simplex'")
+    cf, n = _objective(c, n)
+    if len(cf) != n:
+        raise ValueError(f"c has {len(cf)} entries, n = {n}")
+    ub = _frows(A_ub, n)
+    eq = _frows(A_eq, n)
+    bu = _fvec(b_ub, len(ub), "b_ub")
+    be = _fvec(b_eq, len(eq), "b_eq")
+    lo, hi = _fbounds(bounds, n)
+    for j in range(n):
+        if lo[j] is not None and hi[j] is not None and lo[j] > hi[j]:
+            return LPSolution("infeasible", solver="", sense=sense, message="a bound has lo > hi")
+
+    if solver in ("auto", "highs"):
+        np = None
+        try:
+            import numpy as np
+            from scipy.optimize import linprog
+            from scipy.sparse import csr_matrix
+        except ImportError:
+            np = None
+            if solver == "highs":
+                raise RealfpError("lp_solve(solver='highs') needs scipy") from None
+        if np is not None:
+            def mat(rows):
+                rr, cc, vv = [], [], []
+                for i, r in enumerate(rows):
+                    for j, a in r:
+                        rr.append(i); cc.append(j); vv.append(a)
+                return csr_matrix((vv, (rr, cc)), shape=(len(rows), n))
+            sgn = 1.0 if sense == "min" else -1.0
+            res = linprog(np.array([sgn * t for t in cf]),
+                          A_ub=mat(ub) if ub else None, b_ub=np.array(bu) if ub else None,
+                          A_eq=mat(eq) if eq else None, b_eq=np.array(be) if eq else None,
+                          bounds=list(zip(lo, hi)), method="highs")
+            if res.status == 0:
+                return LPSolution("optimal", sgn * float(res.fun), [float(t) for t in res.x],
+                                  [-float(t) for t in res.ineqlin.marginals] if ub else [],
+                                  [-float(t) for t in res.eqlin.marginals] if eq else [],
+                                  "highs", sense, str(res.message))
+            st = {2: "infeasible", 3: "unbounded"}.get(int(res.status), "error")
+            return LPSolution(st, solver="highs", sense=sense, message=str(res.message))
+
+    t = load_tool("lp", project)
+    d = t.LPData(n)
+    # floats throughout when every bound is finite; the tool's boxed() fallback for missing
+    # bounds mixes them with a Fraction, so use Fractions of the exact float values then
+    if any(v is None for v in lo + hi):
+        d.lo = [None if v is None else Fraction(v) for v in lo]
+        d.hi = [None if v is None else Fraction(v) for v in hi]
+        conv = Fraction
+    else:
+        d.lo, d.hi = list(lo), list(hi)
+        conv = float
+    d.rows = [(False, [(j, conv(a)) for j, a in r], conv(b)) for r, b in zip(ub, bu)] + \
+             [(True, [(j, conv(a)) for j, a in r], conv(b)) for r, b in zip(eq, be)]
+    obj = [(j, conv(a if sense == "max" else -a)) for j, a in enumerate(cf) if a]
+    try:
+        status, y, x = t.bounded_simplex(d, obj, return_x=True)
+    except t.SimplexFail as e:
+        st = "unbounded" if "nbounded" in str(e) else "error"
+        return LPSolution(st, solver="simplex", sense=sense, message=str(e))
+    if status != "optimal":
+        return LPSolution("infeasible", solver="simplex", sense=sense, message=str(status))
+    y = [float(v) for v in y]
+    val = sum(a * b for a, b in zip(cf, x))
+    return LPSolution("optimal", val, [float(v) for v in x], y[:len(ub)], y[len(ub):],
+                      "simplex", sense, "")
+
+
+def _in_process(kind: str, project: Optional[Project] = None) -> bool:
+    """Whether the search tool can run in this interpreter with the same result as the
+    subprocess: it is found as a ``.py`` file (not an executable named by ``$REALFP_LP``), and
+    ``$REALFP_LP_PYTHON`` is unset or this interpreter (otherwise the subprocess keeps using the
+    configured Python, its packages and its error messages)."""
+    import os
+    import sys
+    from pathlib import Path
+    env = os.environ.get("REALFP_LP")
+    if env and Path(env).suffix != ".py" and Path(env).exists():
+        return False
+    py = os.environ.get("REALFP_LP_PYTHON")
+    if py and os.path.realpath(py) != os.path.realpath(sys.executable):
+        return False
+    return _search.find_script(kind, project) is not None
 
 
 # ---------------------------------------------------------------------------------------------
