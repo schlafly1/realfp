@@ -13,6 +13,7 @@ reference and for reproducing measurements quoted in the docs.
 | `bench/leancert/` | The goal statements of the LeanCert comparison, each closed by `realfp`, and a rerun script (`run.sh`, needs a built `RealFPMathlib`). Results are summarised in [docs/COMPARISONS.md](../docs/COMPARISONS.md). |
 | `grid-split-q2/` | Split format-3 (second-order) certificates for `interval_grid`: the `Top` / `TopQ` glue, its soundness theorems, tests and the showcases `LSE6Q2` / `M6Q2`, moved out of `RealFPGridNative` / `RealFPGrid`. Lake library `RealFPGridSplitQ2` (not a default target). See `grid-split-q2/README.md`. |
 | `gpu/` | CUDA prototype of interval evaluation on the GPU, with a Lean FFI demo; built by its own `build.sh`, not by Lake. See `gpu/README.md`. |
+| `iv-gpu-opt/` | Dec 2026 `iv-gpu` FP32-vs-FP64 and speedup prototype benchmarks (register reuse, larger/async batches, `Task.spawn` tree walk) on `aegis`. See `iv-gpu-opt/README.md`. |
 | `pilot-foursq/` | Four-squares pilot campaign (branch `wip-pilot`, tip `93800c5`): generator, format-4 problem, coverage and sanity checks, results. See `pilot-foursq/README.md`. |
 | `splitexp/` | Split-rule experiment (branch `wip-splitexp`, tip `61efdb1`): runner scripts, `SplitExperiment.md`, and the grid C changes as patches (not applied to `grid/`). See `splitexp/README.md`. |
 
