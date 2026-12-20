@@ -26,3 +26,5 @@ RealFPMathlib/RealFPGridN6NDGen
 RealFPMathlib/RealFPGridN6TabGenPure
 RealFPMathlib/RealFPGridN6FineGenPure
 RealFPMathlib/RealFPGridN6NDGenPure
+RealFPMathlib/RealFPGridN6NDGenTape
+RealFPMathlib/RealFPGridN6NDGenGpu

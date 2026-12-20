@@ -186,6 +186,40 @@ static iv call2(lean_object *f, iv x, iv y) {
   lean_dec(res);
   return r;
 }
+#define RFG_TWO_OVER_PI 0x1.45f306dc9c883p-1
+#define RFG_DELTA 0x1p-20
+static inline int avoids_fast(double x, double y, int c, int *res) {
+  volatile double u1 = (x * RFG_TWO_OVER_PI - (double)c) * 0.25;
+  volatile double u2 = (y * RFG_TWO_OVER_PI - (double)c) * 0.25;
+  double n = floor(u1), f = u1 - n;
+  if (!(f >= RFG_DELTA && f <= 1.0 - RFG_DELTA)) return 0;
+  if (u2 <= n + 1.0 - RFG_DELTA) { *res = 1; return 1; }
+  if (u2 >= n + 1.0 + RFG_DELTA) { *res = 0; return 1; }
+  return 0;
+}
+static iv iv_trig(int cosine, iv a, lean_object *f) {
+  if (isnan(a.lo) || isnan(a.hi)) return IV_INVALID;
+  if (isinf(a.lo) || isinf(a.hi)) { iv r = {-1.0, 1.0}; return r; }
+  int okl = 0, oku = 0;
+  int ok_fast = (fabs(a.lo) <= 0x1p20 && fabs(a.hi) <= 0x1p20) &&
+                avoids_fast(a.lo, a.hi, cosine ? 2 : 3, &okl) &&
+                avoids_fast(a.lo, a.hi, cosine ? 0 : 1, &oku);
+  if (!ok_fast) {
+    if (f) return call1(f, a);
+    iv w = {-1.0, 1.0};
+    return w;
+  }
+  iv r;
+  if (cosine) {
+    r.lo = okl ? fmin_l(iv64_dir_cos_down(a.lo), iv64_dir_cos_down(a.hi)) : -1.0;
+    r.hi = oku ? fmax_l(iv64_dir_cos_up(a.lo), iv64_dir_cos_up(a.hi)) : 1.0;
+  } else {
+    r.lo = okl ? fmin_l(iv64_dir_sin_down(a.lo), iv64_dir_sin_down(a.hi)) : -1.0;
+    r.hi = oku ? fmax_l(iv64_dir_sin_up(a.lo), iv64_dir_sin_up(a.hi)) : 1.0;
+  }
+  return r;
+}
+
 
 /* KF bit-pattern comparisons */
 static inline uint64_t magB(uint64_t n) { return n & 0x7FFFFFFFFFFFFFFFull; }
@@ -271,7 +305,7 @@ static int ivtb_parse_atoms(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj
     if (ncond > ncondAll) return 0;
     for (uint32_t t = 0; t < nouts; t++) if (outs[t] >= n) return 0;
     for (uint32_t t = 0; t < ncondAll; t++) if (conds[2 * t + 1] >= n) return 0;
-    int pure_c = 1, gpu_ok = (d <= RFG_GPU_MAXD && na <= 64);
+    int pure_c = 1, gpu_ok = (d <= RFG_GPU_MAXD && na <= 128);
     size_t nk = ksz / 2;
     for (uint32_t t = 0; t < n; t++) {
       uint32_t op = code[3 * t], a = code[3 * t + 1], b = code[3 * t + 2];
@@ -281,8 +315,8 @@ static int ivtb_parse_atoms(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj
       if (op > 12) return 0;
       if (op == 12) { pure_c = 0; gpu_ok = 0; }
       if (op == 9) {
-        if (b != 0 && b != 1 && b != 4 && b != 12) pure_c = 0;
-        if (b != 4 && b != 12) gpu_ok = 0;
+        if (b != 0 && b != 1 && b != 2 && b != 3 && b != 4 && b != 12) pure_c = 0;
+        if (b != 2 && b != 3 && b != 4 && b != 12) gpu_ok = 0;
       }
     }
     A[j].code = code; A[j].n = n; A[j].k = k; A[j].nk = nk;
@@ -344,6 +378,8 @@ static inline int ivtb_eval_reg(const ivtb_atom *A, const iv *E, uint32_t d, iv 
       switch (b) {
         case 0: R[k] = iv_exp(R[a]); break;
         case 1: R[k] = iv_logI(R[a]); break;
+        case 2: R[k] = iv_trig(0, R[a], fns ? lean_array_get_core(fns, 2) : NULL); break;
+        case 3: R[k] = iv_trig(1, R[a], fns ? lean_array_get_core(fns, 3) : NULL); break;
         case 4: R[k] = iv_atan(R[a]); break;
         case 12: R[k] = iv_acos(R[a]); break;
         default:
@@ -573,6 +609,21 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_cpu(
     }
     cpu_worker(&w[0]);
     for (uint32_t i = 1; i < nth; i++) pthread_join(th[i], NULL);
+    if (failed) {
+      /* Re-check single-threaded with exact Lean trig fallback in case avoids_fast was uncertain */
+      failed = 0;
+      iv *R = (iv *)malloc(sizeof(iv) * maxn);
+      if (!R) { failed = 1; }
+      else {
+        iv E[IVTB_MAXD];
+        for (size_t t = 0; t < ntasks; t++) {
+          uint32_t tag = tags[t];
+          memcpy(E, boxes + t * d, sizeof(iv) * d);
+          if (!ivtb_eval_leaf(&A[tag >> 1], E, d, tag & 1, R, fns, atan2fn)) { failed = 1; break; }
+        }
+        free(R);
+      }
+    }
   }
 
   double t2 = P.on ? ivtb_now_s() : 0.0;
@@ -674,9 +725,9 @@ static void sort_gpu_batch(double *env, uint8_t *meta, size_t n, uint32_t d) {
   int sorted = 1;
   for (size_t t = 1; t < n && sorted; t++) sorted = meta[t - 1] <= meta[t];
   if (sorted) return;
-  size_t cnt[129] = {0};
+  size_t cnt[257] = {0};
   for (size_t t = 0; t < n; t++) cnt[meta[t] + 1]++;
-  for (int k = 0; k < 128; k++) cnt[k + 1] += cnt[k];
+  for (int k = 0; k < 256; k++) cnt[k + 1] += cnt[k];
   size_t *perm = (size_t *)malloc(sizeof(size_t) * n);
   double *col = (double *)malloc(sizeof(double) * n);
   uint8_t *m2 = (uint8_t *)malloc(n);
@@ -767,8 +818,25 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
       P.unpack_time += (t1 - t0);
       P.gpu_time += (t2 - t1);
     }
+    if (!ran) {
+      ok = 0;
+    } else if (fail < ngpu) {
+      iv *R = (iv *)malloc(sizeof(iv) * maxn);
+      if (!R) { ok = 0; }
+      else {
+        iv E[IVTB_MAXD];
+        for (size_t i = (size_t)fail; i < ngpu && ok; i++) {
+          uint32_t tag = gmeta[i];
+          for (uint32_t j = 0; j < d; j++) {
+            E[j].lo = genv[(2 * j) * ngpu + i];
+            E[j].hi = genv[(2 * j + 1) * ngpu + i];
+          }
+          if (!ivtb_eval_leaf(&A[tag >> 1], E, d, tag & 1, R, fns, atan2fn)) ok = 0;
+        }
+        free(R);
+      }
+    }
     free(genv); free(gmeta);
-    if (!ran || fail < ngpu) ok = 0;
   }
 
   /* Any leaves whose atom uses GPU-unsupported opcodes run on the CPU flat-tape evaluator */
