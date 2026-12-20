@@ -1,6 +1,4 @@
-# Draft GitHub Actions workflow for building and testing @realfp/interval (WASM).
-# Copy to .github/workflows/wasm.yml when ready (kept in scripts/ci-drafts/
-# because OAuth tokens without workflow scope cannot push .github/workflows/).
+# GitHub Actions workflow for building and testing @realfp/interval (WASM).
 name: WASM build and parity tests
 
 on:

@@ -1,5 +1,4 @@
-# DRAFT (not active). Build realfp wheels with the realfp._iv64 C extension.
-# To activate: copy to .github/workflows/wheels.yml (needs a token with the workflow scope).
+# Build realfp wheels with the realfp._iv64 C extension (manual workflow_dispatch).
 # See docs/PYTHON_INTERVAL64.md.
 name: Wheels
 
