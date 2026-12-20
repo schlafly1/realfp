@@ -224,6 +224,195 @@ theorem invTotal_wf {a : KI} (ha : WF a) : WF (KI.invTotal a) := by
   · exact inv_wf ha
   · exact wf_whole
 
+
+/-! ### Division -/
+
+theorem fminN_toF {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
+    fminN (toF x) (toF y) = toF (KI.fminN x y) := by
+  unfold fminN KI.fminN
+  simp only [isNaN_toF hx, isNaN_toF hy]
+  cases isNaN x
+  · cases isNaN y
+    · simp [cond, fmin_toF hx hy]
+    · simp [cond]
+  · simp [cond]
+
+theorem fmaxN_toF {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
+    fmaxN (toF x) (toF y) = toF (KI.fmaxN x y) := by
+  unfold fmaxN KI.fmaxN
+  simp only [isNaN_toF hx, isNaN_toF hy]
+  cases isNaN x
+  · cases isNaN y
+    · simp [cond, fmax_toF hx hy]
+    · simp [cond]
+  · simp [cond]
+
+theorem fminN_lt {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) : KI.fminN x y < 2 ^ 64 := by
+  unfold KI.fminN
+  cases isNaN x
+  · cases isNaN y
+    · exact fmin_lt hx hy
+    · exact hx
+  · exact hy
+
+theorem fmaxN_lt {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) : KI.fmaxN x y < 2 ^ 64 := by
+  unfold KI.fmaxN
+  cases isNaN x
+  · cases isNaN y
+    · exact fmax_lt hx hy
+    · exact hx
+  · exact hy
+
+/-- `divNaNCorners` with the eight corner bit patterns abbreviated. -/
+theorem divNaNCorners_toI_of {d0 d1 d2 d3 u0 u1 u2 u3 : Nat}
+    (h0 : d0 < 2 ^ 64) (h1 : d1 < 2 ^ 64) (h2 : d2 < 2 ^ 64) (h3 : d3 < 2 ^ 64)
+    (g0 : u0 < 2 ^ 64) (g1 : u1 < 2 ^ 64) (g2 : u2 < 2 ^ 64) (g3 : u3 < 2 ^ 64) :
+    toI (KI.divNaNCorners d0 d1 d2 d3 u0 u1 u2 u3) =
+      divNaNCorners (toF d0) (toF d1) (toF d2) (toF d3) (toF u0) (toF u1) (toF u2) (toF u3) := by
+  have m3 := fminN_lt h2 h3
+  have m2 := fminN_lt h1 m3
+  have m1 := fminN_lt h0 m2
+  have n3 := fmaxN_lt g2 g3
+  have n2 := fmaxN_lt g1 n3
+  have n1 := fmaxN_lt g0 n2
+  unfold divNaNCorners KI.divNaNCorners
+  dsimp only
+  simp only [fminN_toF h2 h3, fminN_toF h1 m3, fminN_toF h0 m2, fmaxN_toF g2 g3, fmaxN_toF g1 n3,
+    fmaxN_toF g0 n2, isNaN_toF m1, isNaN_toF n1]
+  generalize KI.fminN d0 (KI.fminN d1 (KI.fminN d2 d3)) = lo at *
+  generalize KI.fmaxN u0 (KI.fmaxN u1 (KI.fmaxN u2 u3)) = hi at *
+  cases isNaN lo || isNaN hi
+  · simp [cond, toI_mk]
+  · simp [cond, toI_whole]
+
+theorem divNaNCorners_wf_of {d0 d1 d2 d3 u0 u1 u2 u3 : Nat}
+    (h0 : d0 < 2 ^ 64) (h1 : d1 < 2 ^ 64) (h2 : d2 < 2 ^ 64) (h3 : d3 < 2 ^ 64)
+    (g0 : u0 < 2 ^ 64) (g1 : u1 < 2 ^ 64) (g2 : u2 < 2 ^ 64) (g3 : u3 < 2 ^ 64) :
+    WF (KI.divNaNCorners d0 d1 d2 d3 u0 u1 u2 u3) := by
+  unfold KI.divNaNCorners
+  dsimp only
+  cases isNaN (KI.fminN d0 (KI.fminN d1 (KI.fminN d2 d3))) ||
+      isNaN (KI.fmaxN u0 (KI.fmaxN u1 (KI.fmaxN u2 u3)))
+  · exact ⟨fminN_lt h0 (fminN_lt h1 (fminN_lt h2 h3)), fmaxN_lt g0 (fmaxN_lt g1 (fmaxN_lt g2 g3))⟩
+  · exact wf_whole
+
+theorem divZero_toI {a b : KI} (ha : WF a) (hb : WF b) :
+    toI (KI.divZero a b) = divZeroWith Directed.divDown Directed.divUp (toI a) (toI b) := by
+  unfold divZeroWith KI.divZero
+  simp only [toI, toI_cond]
+  simp only [← toF_zero', beq_toF hb.1 zero_lt, beq_toF hb.2 zero_lt, lt_toF hb.1 zero_lt,
+    lt_toF zero_lt hb.2, beq_toF ha.1 zero_lt, beq_toF ha.2 zero_lt, le_toF zero_lt ha.1,
+    le_toF ha.2 zero_lt, divDown_toF ha.1 hb.2, divUp_toF ha.1 hb.1, divUp_toF ha.2 hb.2,
+    divDown_toF ha.2 hb.1, toF_inf, toF_negInf]
+  show toI _ = _
+  rw [toI_cond]
+  cases c1 : (beq b.lo 0 && beq b.hi 0)
+  · simp only [Bool.false_eq_true, ite_false, toI_cond]
+    cases c2 : (lt b.lo 0 && lt 0 b.hi)
+    · simp only [Bool.false_eq_true, ite_false, toI_cond]
+      cases c3 : (beq a.lo 0 && beq a.hi 0)
+      · simp only [Bool.false_eq_true, ite_false, toI_cond]
+        cases c4 : (le 0 a.lo)
+        · simp only [Bool.false_eq_true, ite_false, toI_cond]
+          cases c5 : (le a.hi 0)
+          · simp only [Bool.false_eq_true, ite_false]; exact toI_whole
+          · simp only [ite_true, toI_cond]
+            cases c6 : (beq b.lo 0)
+            · simp only [Bool.false_eq_true, ite_false]
+              exact orWhole_toI (div_lt ha.2 hb.1 false) infBits_lt
+            · simp only [ite_true]
+              exact orWhole_toI negInfBits_lt (div_lt ha.2 hb.2 true)
+        · simp only [ite_true, toI_cond]
+          cases c6 : (beq b.lo 0)
+          · simp only [Bool.false_eq_true, ite_false]
+            exact orWhole_toI negInfBits_lt (div_lt ha.1 hb.1 true)
+          · simp only [ite_true]
+            exact orWhole_toI (div_lt ha.1 hb.2 false) infBits_lt
+      · simp only [ite_true]
+        rfl
+    · simp only [ite_true]; exact toI_whole
+  · simp only [ite_true]; exact toI_invalid
+
+theorem divZero_wf {a b : KI} (ha : WF a) (hb : WF b) : WF (KI.divZero a b) := by
+  unfold KI.divZero
+  cases beq b.lo 0 && beq b.hi 0
+  · cases lt b.lo 0 && lt 0 b.hi
+    · dsimp only
+      cases beq a.lo 0 && beq a.hi 0
+      · cases le 0 a.lo
+        · cases le a.hi 0
+          · exact wf_whole
+          · cases beq b.lo 0
+            · exact orWhole_wf (div_lt ha.2 hb.1 false) infBits_lt
+            · exact orWhole_wf negInfBits_lt (div_lt ha.2 hb.2 true)
+        · cases beq b.lo 0
+          · exact orWhole_wf negInfBits_lt (div_lt ha.1 hb.1 true)
+          · exact orWhole_wf (div_lt ha.1 hb.2 false) infBits_lt
+      · exact ⟨zero_lt, zero_lt⟩
+    · exact wf_whole
+  · exact wf_invalid
+
+theorem div_toI {a b : KI} (ha : WF a) (hb : WF b) : toI (KI.div a b) = toI a / toI b := by
+  show _ = Interval64.div _ _
+  unfold Interval64.div KI.div
+  rw [anyNan_toI ha hb, toI_cond]
+  cases KI.anyNan a b
+  · simp only [Bool.false_eq_true, ite_false, containsZero_toI hb, toI_cond]
+    cases KI.containsZero b
+    · simp only [Bool.false_eq_true, ite_false]
+      have d0 := div_lt ha.1 hb.1 false
+      have d1 := div_lt ha.1 hb.2 false
+      have d2 := div_lt ha.2 hb.1 false
+      have d3 := div_lt ha.2 hb.2 false
+      have u0 := div_lt ha.1 hb.1 true
+      have u1 := div_lt ha.1 hb.2 true
+      have u2 := div_lt ha.2 hb.1 true
+      have u3 := div_lt ha.2 hb.2 true
+      simp only [toI, divDown_toF ha.1 hb.1, divDown_toF ha.1 hb.2, divDown_toF ha.2 hb.1,
+        divDown_toF ha.2 hb.2, divUp_toF ha.1 hb.1, divUp_toF ha.1 hb.2, divUp_toF ha.2 hb.1,
+        divUp_toF ha.2 hb.2, fmin_toF d2 d3, fmin_toF d1 (fmin_lt d2 d3), fmin_toF d0 (fmin_lt d1 (fmin_lt d2 d3)),
+        fmax_toF u2 u3, fmax_toF u1 (fmax_lt u2 u3), fmax_toF u0 (fmax_lt u1 (fmax_lt u2 u3)),
+        isNaN_toF (fmin_lt d0 (fmin_lt d1 (fmin_lt d2 d3))),
+        isNaN_toF (fmax_lt u0 (fmax_lt u1 (fmax_lt u2 u3)))]
+      generalize KF.div a.lo b.lo false = d0' at *
+      generalize KF.div a.lo b.hi false = d1' at *
+      generalize KF.div a.hi b.lo false = d2' at *
+      generalize KF.div a.hi b.hi false = d3' at *
+      generalize KF.div a.lo b.lo true = u0' at *
+      generalize KF.div a.lo b.hi true = u1' at *
+      generalize KF.div a.hi b.lo true = u2' at *
+      generalize KF.div a.hi b.hi true = u3' at *
+      cases hn : (isNaN (KI.fmin d0' (KI.fmin d1' (KI.fmin d2' d3'))) ||
+          isNaN (KI.fmax u0' (KI.fmax u1' (KI.fmax u2' u3'))))
+      · simp only [Bool.false_eq_true, ite_false]
+      · simp only [ite_true]
+        exact divNaNCorners_toI_of d0 d1 d2 d3 u0 u1 u2 u3
+    · simp only [ite_true]
+      exact divZero_toI ha hb
+  · exact toI_invalid
+
+theorem div_wf {a b : KI} (ha : WF a) (hb : WF b) : WF (KI.div a b) := by
+  unfold KI.div
+  cases KI.anyNan a b
+  · cases KI.containsZero b
+    · dsimp only
+      have d0 := div_lt ha.1 hb.1 false
+      have d1 := div_lt ha.1 hb.2 false
+      have d2 := div_lt ha.2 hb.1 false
+      have d3 := div_lt ha.2 hb.2 false
+      have u0 := div_lt ha.1 hb.1 true
+      have u1 := div_lt ha.1 hb.2 true
+      have u2 := div_lt ha.2 hb.1 true
+      have u3 := div_lt ha.2 hb.2 true
+      cases isNaN (KI.fmin (KF.div a.lo b.lo false) (KI.fmin (KF.div a.lo b.hi false)
+          (KI.fmin (KF.div a.hi b.lo false) (KF.div a.hi b.hi false)))) ||
+        isNaN (KI.fmax (KF.div a.lo b.lo true) (KI.fmax (KF.div a.lo b.hi true)
+          (KI.fmax (KF.div a.hi b.lo true) (KF.div a.hi b.hi true))))
+      · exact ⟨fmin_lt d0 (fmin_lt d1 (fmin_lt d2 d3)), fmax_lt u0 (fmax_lt u1 (fmax_lt u2 u3))⟩
+      · exact divNaNCorners_wf_of d0 d1 d2 d3 u0 u1 u2 u3
+    · exact divZero_wf ha hb
+  · exact wf_invalid
+
 theorem abs_toI {a : KI} (ha : WF a) : toI (KI.abs a) = Interval64.abs (toI a) := by
   unfold Interval64.abs KI.abs
   simp only [toI_cond, toI_mk, toI_invalid]
