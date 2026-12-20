@@ -28,9 +28,9 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   chunk files, whose leaves are checked with `native_decide` (`c`, `iv` or `lean`).
 - The `gpu` tier checks `grid` certificates only (at most 16 variables and 64 atoms per GPU check).
 - The `iv-tape` and `iv-gpu` tiers check both `grid` and `xgrid` certificates, with batches of at most
-  65 536 leaves. The `iv-gpu` kernel handles at most 16 variables; for `xgrid` problems with more
-  variables the batched leaves run on the CPU flat-tape evaluator, but `iv-gpu` still needs a usable
-  CUDA GPU at run time and returns `false` without one. The `xgrid` checkers are called directly or
+  65 536 leaves. The `iv-gpu` kernel handles up to 32 variables, the limit of the checkers
+  (`gridMaxD`); only leaves of atoms with opcodes the kernel lacks run on the CPU flat-tape
+  evaluator. `iv-gpu` needs a usable CUDA GPU at run time and returns `false` without one. The `xgrid` checkers are called directly or
   through generated campaign modules; `interval_grid (check := iv-tape)` / `(check := iv-gpu)` select
   the `grid` walker. See [TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu).
 

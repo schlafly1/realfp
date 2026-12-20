@@ -180,9 +180,10 @@ rules, with mutants): 0 mismatches.
   roots (at most 65 536 per batch). The kernel (`c/grid_gpu_kernel.cu`) supports `sin` / `cos`
   with 4-ULP outward widening; GPU leaves from the first rejected leaf on are re-evaluated by the
   CPU flat-tape evaluator, so a leaf that the GPU `sin` / `cos` rejects but the CPU accepts still
-  passes. The kernel handles at most 16 variables: for larger problems the batched leaves run on
-  the CPU flat-tape evaluator, but a usable CUDA GPU is still required (without one the check
-  returns `false`). `xgrid` `iv-gpu` uses the same axiom
+  passes. The kernel handles up to 32 variables, the limit of the checkers (`gridMaxD`); leaves of
+  atoms with opcodes the kernel lacks run on the CPU flat-tape evaluator, but a usable CUDA GPU is
+  still required (without one the check returns `false`). The legacy `gpu` tier keeps its own
+  limit of 16 variables. `xgrid` `iv-gpu` uses the same axiom
   `RealFP.Grid.VPure.gpu_tape_batch_trusted`. See
   [TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu).
 * **How to recheck on the CPU.** Remove `(check := gpu)` and rebuild, or, without edits, elaborate

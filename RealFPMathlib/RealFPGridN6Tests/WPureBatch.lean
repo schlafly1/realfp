@@ -87,6 +87,39 @@ def trigLeaves : List (List KI × CLeaf) :=
 
 theorem trig_leaves_tape : leavesOKTape trigData trigLeaves = true := by native_decide
 
+/-! ### More than 16 variables (`gridMaxD` = 32)
+
+18-, 20- and 32-variable problems: `Σᵢ (xᵢ - xᵢ²) ≤ 4d/5` on `[0, 1]^d`. The natural interval
+evaluation gives `Σᵢ ([0, 1] - [0, 1]) = [-d, d]`, so the natural leaf `"0"` fails. The centred
+leaf `"2"` (bits `001`) passes: with midpoints `1/2` and derivatives `1 - 2xᵢ ∈ [-1, 1]` it
+encloses the sum in `d/4 + [-d/2, d/2] = [-d/4, 3d/4]`. `iv-tape` must agree with the pure checker
+`checkGridWPureF` on both. (Under `iv-gpu` these leaves now go to the GPU kernel, whose
+variable arrays hold `RFG_MAXD` = 32 variables.) -/
+
+def bigSum (n : Nat) : IExpr :=
+  (List.range n).foldl (fun acc i => .add acc (.sub (.var i) (.pow (.var i) 2))) (.rat 0)
+
+def bigProb (n : Nat) : WProb :=
+  WProb.ofX { d := n, sr := 0, as := [{ e := bigSum n, upper := true, c := 4 * (n : ℚ) / 5, ord := 1 }] }
+
+def bigEnv (n : Nat) : List Interval64 := (boxes (List.replicate n ((0, 1) : ℚ × ℚ))).map toIC
+
+/-- `(pure, iv-tape)` verdicts of the natural leaf `"0"` and the centred leaf `"2"`. -/
+def bigVerdicts (n : Nat) : (Bool × Bool) × (Bool × Bool) :=
+  let Q := bigProb n
+  let D : WData Q [] := WData.build Q []
+  let pt := packWData D
+  let env := bigEnv n
+  ((checkGridWPureF D 0 "0" env, checkGridWPureTape D pt 0 "0" env),
+   (checkGridWPureF D 0 "2" env, checkGridWPureTape D pt 0 "2" env))
+
+theorem big18_iv_tape : bigVerdicts 18 = ((false, false), (true, true)) := by native_decide
+theorem big20_iv_tape : bigVerdicts 20 = ((false, false), (true, true)) := by native_decide
+theorem big32_iv_tape : bigVerdicts 32 = ((false, false), (true, true)) := by native_decide
+
+#print axioms big18_iv_tape
+#print axioms big32_iv_tape
+
 /-! ### Axiom audits -/
 
 #print axioms RealFP.Grid.WPure.walkWFBatch_sound

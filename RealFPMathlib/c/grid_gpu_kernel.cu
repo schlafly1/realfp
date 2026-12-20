@@ -1,4 +1,5 @@
-/* realfp grid: GPU leaf kernel for the format-4 GPU check (`rfg_gpu_check_v`, grid_gpu.c).
+/* realfp grid: GPU leaf kernel for the format-4 GPU check (`rfg_gpu_check_v`, grid_gpu.c) and the
+   `iv-gpu` flat-tape leaf batches (`rfg_iv_tape_batch_gpu`, iv_tape_batch.c).
    Compiled at run time by NVRTC (no fast math, -fmad=false, no FTZ). It is a port of the C
    checker's leaf code (grid_tape.c: iv_* , eval_tape, leaf_nat_ok, leaf_cen_ok, goal_ok) with
    every directed operation written as the CUDA intrinsic with the same IEEE rounding
@@ -13,7 +14,13 @@ typedef unsigned int u32;
 #ifndef RFG_MAXN
 #define RFG_MAXN 4096
 #endif
-#define RFG_MAXD 16
+/* variables of a box: the checker's limit `RFG_MAXD` = 32 (`gridMaxD`). Sizes the per-atom
+   centred-form lists (`lstOff` / `lstN`) and the per-thread arrays `E`, `save`, `Ds`, `Xs`, `Ms`
+   (5 arrays of `iv` = 5 * 16 * RFG_MAXD bytes of local memory per thread). Must equal
+   `RFG_GPU_ATOMD` in grid_gpu.h (the host struct `rfg_atom_g` has the same layout as `AtomG`). */
+#ifndef RFG_MAXD
+#define RFG_MAXD 32
+#endif
 struct iv { double lo, hi; };
 struct AtomG {
   u32 codeOff, n, kOff, outsOff, condsOff, ncond, upper, ord;

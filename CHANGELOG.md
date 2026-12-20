@@ -6,6 +6,16 @@ between minor versions.
 
 ## Unreleased
 
+- **`iv-gpu` handles up to 32 variables (was 16):** the GPU leaf kernel `rfg_leaves`
+  (`c/grid_gpu_kernel.cu`, shared by the legacy `gpu` tier and `iv-gpu`) now sizes its per-atom
+  centred-form lists and per-thread variable arrays for `RFG_MAXD` = 32 variables, the limit of
+  the checkers (`gridMaxD`). `iv-gpu` (`rfg_iv_tape_batch_gpu`, `c/iv_tape_batch.c`) sends leaves
+  of problems with up to 32 variables to the GPU (`RFG_IVGPU_MAXD` in `c/grid_gpu.h`); only atoms
+  with opcodes the kernel lacks still run on the CPU flat-tape evaluator. The legacy `gpu` tier
+  (`rfg_gpu_check_v`) still falls back to the CPU above 16 variables (`RFG_GPU_MAXD` stays 16).
+  `RealFPGridN6Tests/WPureBatch.lean` adds 18-, 20- and 32-variable `iv-tape` tests (natural and
+  centred leaves) that agree with the pure checker.
+
 - **`iv-tape` and `iv-gpu` for Extended Grid (`xgrid`, format 5W / 5X):** batched walkers
   `RealFPGridX/WPureBatch.lean` (`walkWFBatch`, `checkGridWPureBatchF`, `checkGridWPureTape`,
   `checkGridWPureGpu`) and `RealFPGridX/XPureBatch.lean` (`XPDataB`, `checkGridXPureTape`,
@@ -14,9 +24,8 @@ between minor versions.
   `ndLeafRange`), with soundness in `RealFPGridXSound/WPureBatch.lean` and
   `RealFPGridXSound/XPureBatch.lean`. Leaves are batched across trees and roots (up to 65 536 per
   batch). `c/iv_tape_batch.c` and `c/grid_gpu_kernel.cu` support `sin` / `cos`; GPU leaves from the
-  first rejected leaf on are re-checked by the CPU flat-tape evaluator. Problems with more than 16
-  variables have their batched leaves evaluated on the CPU under `iv-gpu` (a usable GPU is still
-  required). `iv-gpu` reuses the single axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted`; `iv-tape`
+  first rejected leaf on are re-checked by the CPU flat-tape evaluator. `iv-gpu` reuses the single axiom
+  `RealFP.Grid.VPure.gpu_tape_batch_trusted`; `iv-tape`
   adds none beyond `native_decide`. `grid/n6/gen_ndfull.py --iv-tape` / `--iv-gpu` generates the
   campaign modules. See `docs/TRUST_MODELS.md`.
 

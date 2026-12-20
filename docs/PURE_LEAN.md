@@ -511,8 +511,8 @@ checks `checkGridXPureTape` / `checkGridXPureGpu` and the cross-tree leaf-list c
 `proveCampaignXTape` / `proveCampaignXGpu` (`RealFPGridXSound/XPureBatch.lean`). `grid/n6/gen_ndfull.py
 --iv-tape` / `--iv-gpu` generates campaign modules for these drivers. Leaves are batched across trees and
 roots, at most 65 536 per batch; `sin` / `cos` are supported, with a CPU re-check of GPU-rejected leaves;
-problems with more than 16 variables have their batched leaves evaluated on the CPU even under `iv-gpu`
-(a usable GPU is still required). `iv-gpu` uses the shared axiom
+the GPU kernel handles up to 32 variables, the limit of the checkers
+(`gridMaxD`), and `iv-gpu` still requires a usable GPU. `iv-gpu` uses the shared axiom
 `RealFP.Grid.VPure.gpu_tape_batch_trusted`. Details:
 [TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu).
 

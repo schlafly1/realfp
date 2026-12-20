@@ -3,12 +3,18 @@
 #define RFG_GPU_H
 #include <stddef.h>
 #include <stdint.h>
+/* the format-4 GPU check (`rfg_gpu_check_v`, grid_tape.c) falls back to the CPU above this */
 #define RFG_GPU_MAXD 16
+/* `iv-gpu` (`rfg_iv_tape_batch_gpu`, iv_tape_batch.c) sends leaves with up to this many variables
+   to the GPU; above it (and for atoms with opcodes the kernel lacks) they run on the CPU */
+#define RFG_IVGPU_MAXD 32
+/* size of the per-atom centred-form lists: the kernel's `RFG_MAXD` (grid_gpu_kernel.cu) */
+#define RFG_GPU_ATOMD 32
 /* one atom as the kernel sees it (layout shared with grid_gpu_kernel.cu: struct AtomG) */
 typedef struct {
   uint32_t codeOff, n, kOff, outsOff, condsOff, ncond, upper, ord;
   uint64_t c;
-  uint32_t lstOff[RFG_GPU_MAXD], lstN[RFG_GPU_MAXD];
+  uint32_t lstOff[RFG_GPU_ATOMD], lstN[RFG_GPU_ATOMD];
 } rfg_atom_g;
 typedef struct rfg_gpu_job rfg_gpu_job;
 /* 1 if a CUDA device and NVRTC are usable (initialises once; thread safe) */

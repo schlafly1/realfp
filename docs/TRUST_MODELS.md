@@ -169,10 +169,13 @@ evaluator in `c/iv_tape_batch.c`: the multithreaded CPU evaluator `rfg_iv_tape_b
   the CPU flat-tape evaluator, so a leaf that the 4-ULP GPU `sin` / `cos` rejects but that passes
   on the CPU is still accepted. For `iv-tape`, if the parallel CPU pass fails, the whole batch is
   re-checked single-threaded with the Lean fallback available.
-* **Dimension.** The GPU kernel handles at most 16 variables (`RFG_GPU_MAXD` in `c/grid_gpu.h`).
-  For a problem with more than 16 variables (up to `gridMaxD` = 32), under `iv-gpu` every batched
-  leaf is evaluated by the CPU flat-tape evaluator instead. A usable CUDA GPU is still required at
-  run time: without one, `rfg_iv_tape_batch_gpu` returns `false`.
+* **Dimension.** Under `iv-gpu` the GPU kernel handles up to 32 variables, the limit of the
+  checkers (`gridMaxD`; `RFG_MAXD` in `c/grid_gpu_kernel.cu`, `RFG_IVGPU_MAXD` in `c/grid_gpu.h`),
+  so every problem the checkers accept can have its batched leaves evaluated on the GPU, except
+  leaves of atoms with opcodes the kernel lacks (`exp`, `log`, `atan2`, ...), which run on the CPU
+  flat-tape evaluator. A usable CUDA GPU is still required at run time: without one,
+  `rfg_iv_tape_batch_gpu` returns `false`. The legacy `gpu` tier still uses the CPU above 16
+  variables (`RFG_GPU_MAXD` = 16).
 * **Axioms.** `iv-gpu` for `xgrid` uses the same single GPU axiom as `iv-gpu` for `grid`,
   `RealFP.Grid.VPure.gpu_tape_batch_trusted`; no new axiom is added. `iv-tape` adds no axiom
   beyond `native_decide`.

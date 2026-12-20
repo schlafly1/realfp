@@ -305,7 +305,7 @@ static int ivtb_parse_atoms(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj
     if (ncond > ncondAll) return 0;
     for (uint32_t t = 0; t < nouts; t++) if (outs[t] >= n) return 0;
     for (uint32_t t = 0; t < ncondAll; t++) if (conds[2 * t + 1] >= n) return 0;
-    int pure_c = 1, gpu_ok = (d <= RFG_GPU_MAXD && na <= 128);
+    int pure_c = 1, gpu_ok = (d <= RFG_IVGPU_MAXD && na <= 128);
     size_t nk = ksz / 2;
     for (uint32_t t = 0; t < n; t++) {
       uint32_t op = code[3 * t], a = code[3 * t + 1], b = code[3 * t + 2];
