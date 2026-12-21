@@ -1376,6 +1376,45 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
     def _batch_ray_triangle_intersect(*bufs):
         return _do_batch_tri_intersect(bufs, True)
 
+
+    def _centered_form(f_mid, g_lo, g_hi, x_lo, x_hi, m, direct):
+        fm = _need_pair(f_mid)
+        gl = _f64_view(g_lo, "g_lo", False)
+        gh = _f64_view(g_hi, "g_hi", False)
+        xl = _f64_view(x_lo, "x_lo", False)
+        xh = _f64_view(x_hi, "x_hi", False)
+        n = len(xl)
+        if not (len(gl) == len(gh) == len(xh) == n):
+            raise ValueError("g_lo, g_hi, x_lo and x_hi must have the same length")
+        mv = None
+        if m is not None:
+            mv = _f64_view(m, "mid", False)
+            if len(mv) != n:
+                raise ValueError("mid must have the same length as x_lo")
+        dv = None if direct is None else _need_pair(direct)
+        acc = fm
+        in_bad = bad(*fm)
+        for k in range(n):
+            x = (xl[k], xh[k])
+            if mv is not None:
+                mk = mv[k]
+                if not math.isfinite(mk):
+                    return (None, 0, 1, k)
+                if not bad(*x) and not (x[0] <= mk <= x[1]):
+                    return (None, 0, 3, k)
+            else:
+                mk = k_mid(x)
+            g = (gl[k], gh[k])
+            if bad(*g) or bad(*x):
+                in_bad = True
+            acc = k_add(acc, k_mul(g, k_sub(x, (mk, mk))))
+        if dv is not None:
+            if bad(*dv):
+                in_bad = True
+            acc = k_intersect(acc, dv)
+        acc = canon(acc)
+        return (Interval64._mk(acc), 1 if (bad(*acc) and not in_bad) else 0, 0, -1)
+
     def _set_helpers(bounds, hook):
         helpers["bounds"] = bounds
         helpers["hook"] = hook
@@ -1393,7 +1432,7 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
         _point_segment_dist2=_point_segment_dist2, _point_triangle_dist2=_point_triangle_dist2,
         _segment_triangle_intersect=_segment_triangle_intersect, _ray_triangle_intersect=_ray_triangle_intersect,
         _batch_norm2=_batch_norm2, _batch_hypot3=_batch_hypot3, _batch_det3x3=_batch_det3x3,
-        _batch_sum=_batch_sum, _batch_point_segment_dist2=_batch_point_segment_dist2,
+        _batch_sum=_batch_sum, _centered_form=_centered_form, _batch_point_segment_dist2=_batch_point_segment_dist2,
         _batch_point_triangle_dist2=_batch_point_triangle_dist2,
         _batch_segment_triangle_intersect=_batch_segment_triangle_intersect,
         _batch_ray_triangle_intersect=_batch_ray_triangle_intersect,

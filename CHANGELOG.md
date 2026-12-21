@@ -6,6 +6,8 @@ between minor versions.
 
 ## Unreleased
 
+- **Python centered (mean-value) form:** `centered_form(f_mid, grad, x, *, mid=None, direct=None)` (alias `mean_value_form`) and the fused buffer kernel `batch_centered_form(f_mid, g_lo, g_hi, x_lo, x_hi, mid=None, direct=None)` (alias `batch_mean_value_form`) compute `f(m) + sum_k G_k * (X_k - m_k)`, optionally intersected with a direct evaluation, in one C / pure-Python loop. Useful for dependency reduction on widened inputs. See `docs/PYTHON_INTERVAL64.md`.
+
 - **Python `Interval64` trig/arc primitives, exact export helpers, and 3D geometry kernels:**
   * Added outward-rounded `sin`, `cos`, `acos`, `atan2`, and `hypot` (scalar functions, `Interval64.sin/cos/acos`, `IntervalArray` methods, and `batch_sin` / `batch_cos` / `batch_acos` / `batch_atan2` / `batch_hypot` in both C and pure-Python backends). `acos` matches `sqrt` / IEEE-1788 bare decoration (intersects overlapping intervals with `[-1, 1]`; signals invalid only when completely outside `[-1, 1]`), `atan2` is sound across the `(-pi, pi]` branch cut, and `hypot` is overflow/underflow-safe.
   * Added exact export methods `Interval64.to_scaled_int(scale)` and `Interval64.to_rat_bounds()` using exact binary-float rational arithmetic.

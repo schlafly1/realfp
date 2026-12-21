@@ -2068,6 +2068,83 @@ static PyObject *py_batch_ray_triangle_intersect(PyObject *mod, PyObject *args) 
   (void)mod; return do_batch_tri_intersect(args, 1);
 }
 
+
+/* ---------------------------------------------------------------------------------
+   Centered (mean-value) form:  f(m) + sum_k G_k * (X_k - m_k)
+   Status: 0 ok; 1 center not finite; 3 center not in X_k.  *culprit = offending index.
+   m == NULL: m_k = mid(X_k) (invalid X_k propagates to an invalid result).
+   --------------------------------------------------------------------------------- */
+static int k_centered_form(iv fm, const double *gl, const double *gh,
+                           const double *xl, const double *xh, const double *m,
+                           Py_ssize_t n, iv direct, int have_direct,
+                           iv *out, int *newbad, Py_ssize_t *culprit) {
+  iv acc = fm;
+  int in_bad = iv_bad(fm);
+  *newbad = 0;
+  for (Py_ssize_t k = 0; k < n; k++) {
+    iv x = iv_mk(xl[k], xh[k]);
+    double mk;
+    if (m) {
+      mk = m[k];
+      if (!isfinite(mk)) { *culprit = k; return 1; }
+      if (!iv_bad(x) && !(x.lo <= mk && mk <= x.hi)) { *culprit = k; return 3; }
+    } else {
+      mk = k_mid(x);
+    }
+    iv g = iv_mk(gl[k], gh[k]);
+    if (iv_bad(g) || iv_bad(x)) in_bad = 1;
+    iv d = k_sub(x, iv_mk(mk, mk));
+    acc = k_add(acc, k_mul(g, d));
+  }
+  if (have_direct) {
+    if (iv_bad(direct)) in_bad = 1;
+    acc = k_intersect(acc, direct);
+  }
+  acc = canon(acc);
+  if (iv_bad(acc) && !in_bad) *newbad = 1;
+  *out = acc;
+  return 0;
+}
+
+/* _centered_form(f_mid, g_lo, g_hi, x_lo, x_hi, m_or_None, direct_or_None)
+ * -> (result or None, new-invalid count, status, culprit index) */
+static PyObject *py_centered_form(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 7) { PyErr_SetString(PyExc_TypeError, "_centered_form expects 7 arguments"); return NULL; }
+  iv fm, direct = iv_mk(0.0, 0.0);
+  if (!need_iv(PyTuple_GET_ITEM(args, 0), &fm)) return NULL;
+  int have_direct = PyTuple_GET_ITEM(args, 6) != Py_None;
+  if (have_direct && !need_iv(PyTuple_GET_ITEM(args, 6), &direct)) return NULL;
+  mbufs B; memset(&B, 0, sizeof B); B.count = 7;
+  for (int i = 1; i <= 4; i++) {
+    static const char *nm[5] = {"", "g_lo", "g_hi", "x_lo", "x_hi"};
+    if (get_buf(PyTuple_GET_ITEM(args, i), &B.v[i], 0, nm[i]) < 0) { release_m(&B); return NULL; }
+    B.got[i] = 1;
+  }
+  Py_ssize_t n = B.v[3].len / 8;
+  for (int i = 1; i <= 4; i++) {
+    if (B.v[i].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "g_lo, g_hi, x_lo and x_hi must have the same length"); return NULL; }
+  }
+  const double *m = NULL;
+  PyObject *mo = PyTuple_GET_ITEM(args, 5);
+  if (mo != Py_None) {
+    if (get_buf(mo, &B.v[5], 0, "mid") < 0) { release_m(&B); return NULL; }
+    B.got[5] = 1;
+    if (B.v[5].len / 8 != n) { release_m(&B); PyErr_SetString(PyExc_ValueError, "mid must have the same length as x_lo"); return NULL; }
+    m = (const double *)B.v[5].buf;
+  }
+  if (check_rn_or_err(n) < 0) { release_m(&B); return NULL; }
+  iv out; int newbad = 0; Py_ssize_t culprit = -1;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  int st = k_centered_form(fm, (const double *)B.v[1].buf, (const double *)B.v[2].buf,
+                           (const double *)B.v[3].buf, (const double *)B.v[4].buf, m, n,
+                           direct, have_direct, &out, &newbad, &culprit);
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  if (st) return Py_BuildValue("(Oinn)", Py_None, 0, st, culprit);
+  return Py_BuildValue("(Ninn)", iv_box(out), newbad, 0, (Py_ssize_t)-1);
+}
+
 static PyObject *py_set_helpers(PyObject *mod, PyObject *args) {
   (void)mod;
   PyObject *b, *h;
@@ -2117,6 +2194,7 @@ static PyMethodDef mod_methods[] = {
   {"_batch_hypot3", py_batch_hypot3, METH_VARARGS, NULL},
   {"_batch_det3x3", py_batch_det3x3, METH_VARARGS, NULL},
   {"_batch_sum", py_batch_sum, METH_VARARGS, NULL},
+  {"_centered_form", py_centered_form, METH_VARARGS, NULL},
   {"_batch_point_segment_dist2", py_batch_point_segment_dist2, METH_VARARGS, NULL},
   {"_batch_point_triangle_dist2", py_batch_point_triangle_dist2, METH_VARARGS, NULL},
   {"_batch_segment_triangle_intersect", py_batch_segment_triangle_intersect, METH_VARARGS, NULL},

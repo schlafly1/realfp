@@ -78,6 +78,7 @@ __all__ = [
     "point_triangle_dist2", "batch_point_triangle_dist2",
     "segment_triangle_intersect", "batch_segment_triangle_intersect",
     "ray_triangle_intersect", "batch_ray_triangle_intersect",
+    "centered_form", "mean_value_form", "batch_centered_form", "batch_mean_value_form",
     "batch", "IntervalArray", "certify",
     "available_backends", "load_backend",
 ]
@@ -826,6 +827,110 @@ def batch_ray_triangle_intersect(ox_lo, ox_hi, oy_lo, oy_hi, oz_lo, oz_hi,
     return _batch_tri_intersect(_impl._batch_ray_triangle_intersect, ins,
                                 out_label, out_t_lo, out_t_hi, return_t)
 
+
+# ------------------------------------------------------------------ centered (mean-value) form
+
+def _cf_is_array(x):
+    return isinstance(x, IntervalArray)
+
+
+def _cf_pairs(seq, name):
+    if _cf_is_array(seq):
+        return seq.lo, seq.hi
+    los, his = array.array("d"), array.array("d")
+    for v in seq:
+        iv = v if isinstance(v, Interval64) else Interval64(v)
+        los.append(iv.lo)
+        his.append(iv.hi)
+    return los, his
+
+
+def _cf_mid_float(v, k):
+    if isinstance(v, Interval64):
+        if not (v.lo == v.hi):
+            raise TypeError(f"mid[{k}] must be a point (a number or a point Interval64), got {v!r}")
+        return float(v.lo)
+    if isinstance(v, float):
+        return v
+    b = _exact_bounds(v)
+    if b is None:
+        raise TypeError(f"mid[{k}] must be a number, got {type(v).__name__}")
+    if not (b[0] == b[1]):
+        raise ValueError(f"mid[{k}] = {v!r} is not exactly representable as a binary64 point; "
+                         "pass a float (for example float(m)) instead")
+    return float(b[0])
+
+
+def centered_form(f_mid, grad, x, *, mid=None, direct=None) -> Interval64:
+    """Centered (mean-value) form  f(m) + sum_k G_k * (X_k - m_k), optionally intersected with direct.
+
+    f_mid: Interval64 (or number) enclosing f(m) at the center m.
+    grad: sequence / IntervalArray of Interval64 enclosures G_k of df/dx_k over the box X.
+    x: sequence / IntervalArray of the box components X_k (same length as grad).
+    mid: optional sequence of center points m_k (float, int, Fraction, Decimal, decimal string
+         or point Interval64), each exactly representable in binary64 and inside X_k.
+         Default: m_k = X_k.mid().
+    direct: optional Interval64 direct evaluation over X; the result is intersected with it.
+    X_k - m_k is computed with outward rounding.  Empty grad/x returns f_mid (intersected
+    with direct if given).  Raises ValueError if len(grad) != len(x), if mid has the wrong
+    length, or if a center is not finite or not in X_k."""
+    gl, gh = _cf_pairs(grad, "grad")
+    xl, xh = _cf_pairs(x, "x")
+    mb = None
+    if mid is not None:
+        if _cf_is_array(mid):
+            mb = _as_f64_buf(mid.lo)
+            if not all(a == b for a, b in zip(mid.lo, mid.hi)):
+                raise TypeError("mid IntervalArray must contain point intervals")
+        else:
+            mb = array.array("d", (_cf_mid_float(v, k) for k, v in enumerate(mid)))
+        if _nelem(mb) != _nelem(xl):
+            raise ValueError(f"mid must have the same length as x ({_nelem(mb)} != {_nelem(xl)})")
+    dv = None if direct is None else _as_iv(direct)
+    res, bad, st, k = _impl._centered_form(_as_iv(f_mid), gl, gh, xl, xh, mb, dv)
+    if st == 1:
+        raise ValueError(f"centered_form: mid[{k}] is not finite")
+    if st == 3:
+        raise ValueError(f"centered_form: mid[{k}] is not in x[{k}]")
+    if bad:
+        _on_invalid("centered_form", bad)
+    return res
+
+
+def batch_centered_form(f_mid, g_lo, g_hi=None, x_lo=None, x_hi=None, mid=None, direct=None) -> Interval64:
+    """Fused buffer-protocol centered form f_mid + sum_k [g_lo_k, g_hi_k] * ([x_lo_k, x_hi_k] - m_k).
+
+    g_*, x_* (and mid, if given) are C-contiguous float64 buffers of equal length N, or
+    IntervalArray objects (g / x: their .lo/.hi; mid: a point IntervalArray or a float64 buffer).
+    Shorthand with two IntervalArray arguments: batch_centered_form(f_mid, grad, x, mid=..., direct=...).
+    mid=None uses m_k = mid(X_k).  Same semantics as centered_form.  One C loop, no per-element
+    Python objects; the GIL is released for N >= 256."""
+    if x_lo is None and _cf_is_array(g_lo) and _cf_is_array(g_hi):
+        g_lo, g_hi, x_lo, x_hi = g_lo.lo, g_lo.hi, g_hi.lo, g_hi.hi   # batch_centered_form(f_mid, grad, x)
+    if _cf_is_array(g_lo):
+        g_lo, g_hi = g_lo.lo, g_lo.hi
+    if _cf_is_array(x_lo):
+        x_lo, x_hi = x_lo.lo, x_lo.hi
+    if g_hi is None or x_lo is None or x_hi is None:
+        raise TypeError("batch_centered_form(f_mid, g_lo, g_hi, x_lo, x_hi) or batch_centered_form(f_mid, grad, x)")
+    if mid is not None and _cf_is_array(mid):
+        if not all(a == b for a, b in zip(mid.lo, mid.hi)):
+            raise TypeError("mid IntervalArray must contain point intervals")
+        mid = _as_f64_buf(mid.lo)
+    dv = None if direct is None else _as_iv(direct)
+    res, bad, st, k = _impl._centered_form(_as_iv(f_mid), g_lo, g_hi, x_lo, x_hi, mid, dv)
+    if st == 1:
+        raise ValueError(f"batch_centered_form: mid[{k}] is not finite")
+    if st == 3:
+        raise ValueError(f"batch_centered_form: mid[{k}] is not in x[{k}]")
+    if bad:
+        _on_invalid("centered_form", bad)
+    return res
+
+
+mean_value_form = centered_form
+batch_mean_value_form = batch_centered_form
+
 class _BatchNamespace:
     """Namespace realfp.interval.batch exposing all batch interval & geometry kernels."""
     add = staticmethod(batch_add)
@@ -855,6 +960,8 @@ class _BatchNamespace:
     det3x3 = staticmethod(batch_det3x3)
     triple_product = staticmethod(batch_triple_product)
     sum = staticmethod(batch_sum)
+    centered_form = staticmethod(batch_centered_form)
+    mean_value_form = staticmethod(batch_centered_form)
     point_segment_dist2 = staticmethod(batch_point_segment_dist2)
     point_triangle_dist2 = staticmethod(batch_point_triangle_dist2)
     segment_triangle_intersect = staticmethod(batch_segment_triangle_intersect)
