@@ -1,9 +1,12 @@
 # Releasing `realfp` (Lean tag, GitHub release, PyPI)
 
 The Python package is on PyPI: <https://pypi.org/project/realfp/>. Version 0.2.0 was the first
-upload (3 December 2026). `pip install realfp==0.2.0` installs it. The wheel contains **only the
-Python side**; users still need [elan](https://github.com/leanprover/elan) and a Lean project that
-depends on realfp (`realfp.init` scaffolds one, pinned to the matching tag).
+upload (3 December 2026). `pip install realfp==0.2.0` installs it. That release is **pure Python**.
+Since then the package gained an optional C extension, `realfp._iv64` (the `realfp.Interval64`
+kernels): it is compiled at install time when a C compiler is available, and otherwise realfp falls
+back to ctypes or exact pure Python (`realfp.backend()` says which). Either way the package does
+**not** include Lean or Mathlib; certificate checking still needs [elan](https://github.com/leanprover/elan)
+and a Lean project that depends on realfp (`realfp.init` scaffolds one, pinned to the matching tag).
 
 ## Day to day: nothing is published
 
@@ -15,9 +18,15 @@ Keep entries for the next release under `## Unreleased` in `CHANGELOG.md` as you
 ## Making a release (for example 0.2.1)
 
 1. Rename `## Unreleased` in `CHANGELOG.md` to `## [0.2.1] — date`, and add a new empty `## Unreleased`.
-2. Bump the version everywhere it appears: `version` in `python/pyproject.toml`,
-   `__version__` in `python/src/realfp/_version.py`, the `@v0.2.0` pins in the lakefiles and docs
-   (`rg "0\.2\.0"` finds them), and the default pin used by `realfp.init`.
+2. Bump the version everywhere it appears:
+   * `python/pyproject.toml` (`version`),
+   * `python/src/realfp/_version.py` (`__version__` and `REALFP_REV`, the tag `realfp.init` pins by default),
+   * `lakefile.lean` (`version := v!"..."`),
+   * `wasm/package.json` (`"version"`),
+   * `CITATION.cff` (`version`; the frozen `paper/realfp-v0.2.0.*` file names stay as they are),
+   * `README.md` (the `v0.2.0` release notes heading, `pip install realfp==0.2.0`, and the `@ "v0.2.0"` dependency pin),
+   * `CHANGELOG.md` (promote `## Unreleased`, step 1),
+   * the other `@v0.2.0` pins in docs and lakefiles (`rg "0\.2\.0"` finds them).
 3. Run the tests (Lean core and Mathlib builds, `interval64_tests`, `python -m pytest`,
    `realfp doctor`), and rebuild the paper.
 4. Merge to `main`, then tag: `git tag -a v0.2.1 -m "realfp v0.2.1" && git push origin v0.2.1`.
@@ -49,8 +58,32 @@ can be yanked but never re-uploaded, so a broken release needs a new version num
 | `license` | Apache-2.0 |
 | `readme` | `python/README.md` (the PyPI long description) |
 | `requires-python` | `>=3.9` |
-| `dependencies` | `numpy>=1.22`; extras `scipy`, `sos`, `mpmath`, `sympy`, `all`, `test` |
-| package data | none: the package is pure Python and does not include Lean |
+| `dependencies` | none; extras `numpy`, `scipy`, `lp`, `sdp`, `sos`, `mpmath`, `sympy`, `all`, `test` |
+| package data | `realfp/_csrc/*.h` (the vendored kernel headers for the C extension); Lean is not included |
+| C extension | optional `realfp._iv64`, declared in `python/setup.py`; `REALFP_REQUIRE_EXT=1` makes a build failure fatal |
+
+## Wheels for different platforms
+
+Wheels are built on GitHub Actions. [`.github/workflows/wheels.yml`](../.github/workflows/wheels.yml)
+("Wheels", started by hand with workflow_dispatch) runs `pypa/cibuildwheel` on six runners:
+`ubuntu-latest` and `ubuntu-24.04-arm` (Linux x86_64 and aarch64, manylinux), `macos-13` and
+`macos-14` (macOS), and `windows-latest` and `windows-11-arm` (Windows x64 and ARM64). The
+`[tool.cibuildwheel]` settings in `python/pyproject.toml` build CPython 3.9 to 3.13 wheels for
+x86_64 and aarch64 on Linux, x86_64 and arm64 on macOS, and AMD64 and ARM64 on Windows (32-bit,
+PyPy and musllinux are skipped), with `REALFP_REQUIRE_EXT=1`, so a wheel without the compiled
+extension fails the build; each wheel is tested with `tests/test_interval64.py`. A separate job
+builds the sdist, which contains the C sources and vendored headers, so `pip install` from the
+sdist compiles the extension where a compiler exists and otherwise installs the pure-Python
+fallback. The wheels are uploaded as workflow artifacts; the workflow does not publish to PyPI.
+
+**Before publishing binary wheels to PyPI:** the live release workflow
+[`.github/workflows/pypi-release.yml`](../.github/workflows/pypi-release.yml) currently runs
+`python -m build` on `ubuntu-latest` only. With the C extension compiled, that produces a single
+`linux_x86_64` wheel that is not a manylinux wheel (pip on other Linux machines ignores it), plus
+the sdist; if the extension fails to build there, the wheel is pure Python. To ship multi-platform
+wheels, the release workflow should build them with `cibuildwheel` the same way `wheels.yml` does
+(the six runners above), build the sdist separately, and upload all of them together. Changing
+`.github/workflows/` needs a token with the `workflow` scope (see above).
 
 ## Manual build check (no upload)
 
