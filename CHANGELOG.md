@@ -6,6 +6,11 @@ between minor versions.
 
 ## Unreleased
 
+- **Python `Interval64` trig/arc primitives, exact export helpers, and 3D geometry kernels:**
+  * Added outward-rounded `sin`, `cos`, `acos`, `atan2`, and `hypot` (scalar functions, `Interval64.sin/cos/acos`, `IntervalArray` methods, and `batch_sin` / `batch_cos` / `batch_acos` / `batch_atan2` / `batch_hypot` in both C and pure-Python backends). `acos` matches `sqrt` / IEEE-1788 bare decoration (intersects overlapping intervals with `[-1, 1]`; signals invalid only when completely outside `[-1, 1]`), `atan2` is sound across the `(-pi, pi]` branch cut, and `hypot` is overflow/underflow-safe.
+  * Added exact export methods `Interval64.to_scaled_int(scale)` and `Interval64.to_rat_bounds()` using exact binary-float rational arithmetic.
+  * Added 3D geometry kernels `batch_norm2`, `batch_hypot3`, `batch_det3x3` (alias `batch_triple_product`), `batch_sum` / `IntervalArray.sum()`, `point_segment_dist2` / `batch_point_segment_dist2`, `point_triangle_dist2` / `batch_point_triangle_dist2`, `segment_triangle_intersect` / `batch_segment_triangle_intersect`, and `ray_triangle_intersect` / `batch_ray_triangle_intersect` with 3-state constants `DISJOINT (-1)`, `INDETERMINATE (0)`, `INTERSECTS (+1)`. See `docs/PYTHON_INTERVAL64.md`.
+
 - **In-process float LP solve and in-process `LP.certificate()`:** `realfp.lp_solve(c, A_ub, b_ub,
   A_eq, b_eq, bounds, sense="min"|"max", solver="auto"|"highs"|"simplex")` (also `realfp.lp.lp_solve`)
   solves one LP in floating point in the current process and returns an `LPSolution` (`status`,

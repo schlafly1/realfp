@@ -49,12 +49,19 @@ from .result import Message, Result
 from .roots import find_root, find_root_system, no_root, root, root_system
 from .sos import sos as prove_sos
 from .sos import SOS, lower_bound as sos_lower_bound
-from .interval import (PLANE_IN, PLANE_OUT, PLANE_UNCERTAIN, Interval64, IntervalArray,
-                       backend, batch, batch_abs, batch_add, batch_cross3, batch_div,
-                       batch_div_whole, batch_dot3, batch_hull, batch_intersect, batch_mul,
-                       batch_neg, batch_plane, batch_plane_classify, batch_sqr, batch_sqrt,
-                       batch_sub, batch_triangle_area, batch_triangle_volume, check_rounding,
-                       errstate, get_invalid_policy, set_invalid_policy)
+from .interval import (DISJOINT, INDETERMINATE, INTERSECTS, Interval64, IntervalArray,
+                       PLANE_IN, PLANE_OUT, PLANE_UNCERTAIN, acos, atan2, backend, batch,
+                       batch_abs, batch_acos, batch_add, batch_atan2, batch_cos, batch_cross3,
+                       batch_det3x3, batch_div, batch_div_whole, batch_dot3, batch_hull,
+                       batch_hypot, batch_hypot3, batch_intersect, batch_mul, batch_neg,
+                       batch_norm2, batch_plane, batch_plane_classify,
+                       batch_point_segment_dist2, batch_point_triangle_dist2,
+                       batch_ray_triangle_intersect, batch_segment_triangle_intersect,
+                       batch_sin, batch_sqr, batch_sqrt, batch_sub, batch_sum,
+                       batch_triangle_area, batch_triangle_volume, batch_triple_product,
+                       check_rounding, cos, errstate, get_invalid_policy, hypot,
+                       point_segment_dist2, point_triangle_dist2, ray_triangle_intersect,
+                       segment_triangle_intersect, set_invalid_policy, sin)
 from . import certify, predicates
 
 __all__ = [
@@ -73,6 +80,15 @@ __all__ = [
     "batch_add", "batch_sub", "batch_mul", "batch_div", "batch_div_whole", "batch_sqrt", "batch_sqr",
     "batch_neg", "batch_abs", "batch_hull", "batch_intersect", "batch_dot3", "batch_cross3", "batch_plane",
     "batch_plane_classify", "batch_triangle_volume", "batch_triangle_area",
-    "PLANE_IN", "PLANE_OUT", "PLANE_UNCERTAIN", "batch", "IntervalArray", "certify", "predicates",
+    "PLANE_IN", "PLANE_OUT", "PLANE_UNCERTAIN",
+    "DISJOINT", "INDETERMINATE", "INTERSECTS",
+    "sin", "cos", "acos", "atan2", "hypot",
+    "batch_sin", "batch_cos", "batch_acos", "batch_atan2", "batch_hypot",
+    "batch_norm2", "batch_hypot3", "batch_det3x3", "batch_triple_product", "batch_sum",
+    "point_segment_dist2", "batch_point_segment_dist2",
+    "point_triangle_dist2", "batch_point_triangle_dist2",
+    "segment_triangle_intersect", "batch_segment_triangle_intersect",
+    "ray_triangle_intersect", "batch_ray_triangle_intersect",
+    "batch", "IntervalArray", "certify", "predicates",
     "__version__", "LEAN_TOOLCHAIN", "REALFP_REV", "REALFP_URL",
 ]

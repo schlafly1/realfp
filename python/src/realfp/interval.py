@@ -69,7 +69,16 @@ __all__ = [
     "batch_div_whole", "batch_sqrt", "batch_sqr", "batch_neg", "batch_abs",
     "batch_hull", "batch_intersect", "batch_dot3", "batch_cross3", "batch_plane",
     "batch_plane_classify", "batch_triangle_volume", "batch_triangle_area",
-    "PLANE_IN", "PLANE_OUT", "PLANE_UNCERTAIN", "batch", "IntervalArray", "certify",
+    "PLANE_IN", "PLANE_OUT", "PLANE_UNCERTAIN",
+    "DISJOINT", "INDETERMINATE", "INTERSECTS",
+    "sin", "cos", "acos", "atan2", "hypot",
+    "batch_sin", "batch_cos", "batch_acos", "batch_atan2", "batch_hypot",
+    "batch_norm2", "batch_hypot3", "batch_det3x3", "batch_triple_product", "batch_sum",
+    "point_segment_dist2", "batch_point_segment_dist2",
+    "point_triangle_dist2", "batch_point_triangle_dist2",
+    "segment_triangle_intersect", "batch_segment_triangle_intersect",
+    "ray_triangle_intersect", "batch_ray_triangle_intersect",
+    "batch", "IntervalArray", "certify",
     "available_backends", "load_backend",
 ]
 
@@ -356,6 +365,70 @@ def batch_neg(a_lo, a_hi, out_lo=None, out_hi=None):
 def batch_abs(a_lo, a_hi, out_lo=None, out_hi=None):
     return _run("abs", (a_lo, a_hi), out_lo, out_hi)
 
+# ------------------------------------------------------------------ trig & arc primitives
+
+def _as_iv(x):
+    return x if isinstance(x, Interval64) else Interval64(x)
+
+
+def sin(x) -> Interval64:
+    """Outward-rounded interval sine."""
+    return _as_iv(x).sin()
+
+
+def cos(x) -> Interval64:
+    """Outward-rounded interval cosine."""
+    return _as_iv(x).cos()
+
+
+def acos(x) -> Interval64:
+    """Outward-rounded interval arccosine.
+
+    Matches realfp's sqrt / IEEE-1788 bare-decoration convention:
+    intersects x with [-1, 1] when x overlaps [-1, 1] (no invalid signal),
+    and returns invalid ([nan, nan]) + errstate(invalid=...) only when x is
+    completely outside [-1, 1]."""
+    return _as_iv(x).acos()
+
+
+def atan2(y, x) -> Interval64:
+    """Outward-rounded interval atan2(y, x) on (-pi, pi].
+
+    Strictly sound across the negative-x branch cut: whenever the box x * y
+    meets {y = 0, x <= 0} (including the origin), returns [-pi_up, pi_up]."""
+    return _impl._atan2(_as_iv(y), _as_iv(x))
+
+
+def hypot(x, y) -> Interval64:
+    """Overflow/underflow-safe outward-rounded interval hypot(x, y) = sqrt(x^2 + y^2) >= 0."""
+    return _impl._hypot(_as_iv(x), _as_iv(y))
+
+
+def batch_sin(a_lo, a_hi, out_lo=None, out_hi=None):
+    """Elementwise interval sin over structure-of-arrays float64 buffers."""
+    return _run("sin", (a_lo, a_hi), out_lo, out_hi)
+
+
+def batch_cos(a_lo, a_hi, out_lo=None, out_hi=None):
+    """Elementwise interval cos over structure-of-arrays float64 buffers."""
+    return _run("cos", (a_lo, a_hi), out_lo, out_hi)
+
+
+def batch_acos(a_lo, a_hi, out_lo=None, out_hi=None):
+    """Elementwise interval acos over structure-of-arrays float64 buffers."""
+    return _run("acos", (a_lo, a_hi), out_lo, out_hi)
+
+
+def batch_atan2(y_lo, y_hi, x_lo, x_hi, out_lo=None, out_hi=None):
+    """Elementwise interval atan2(y, x) over structure-of-arrays float64 buffers."""
+    return _run("atan2", (y_lo, y_hi, x_lo, x_hi), out_lo, out_hi)
+
+
+def batch_hypot(x_lo, x_hi, y_lo, y_hi, out_lo=None, out_hi=None):
+    """Elementwise interval hypot(x, y) over structure-of-arrays float64 buffers."""
+    return _run("hypot", (x_lo, x_hi, y_lo, y_hi), out_lo, out_hi)
+
+
 
 for _op in ("add", "sub", "mul", "div", "div_whole", "hull", "intersect"):
     globals()["batch_" + _op].__doc__ = _doc2(_op, " (div: tight rule; div_whole: former Lean rule, whole if 0 in divisor.)"
@@ -524,6 +597,235 @@ def batch_triangle_area(ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
     return out_lo, out_hi
 
 
+
+DISJOINT: int = -1
+INDETERMINATE: int = 0
+INTERSECTS: int = 1
+
+
+def _check_iv_pt3(p, name: str):
+    if len(p) != 3:
+        raise ValueError(f"{name} must have length 3, got {len(p)}")
+    out = []
+    for v in p:
+        if isinstance(v, Interval64):
+            out.append(v)
+        elif isinstance(v, tuple) and len(v) == 2:
+            out.append(Interval64(v[0], v[1]))
+        else:
+            out.append(Interval64(v))
+    return tuple(out)
+
+
+def batch_norm2(vx_lo, vx_hi, vy_lo, vy_hi, vz_lo, vz_hi, out_lo=None, out_hi=None):
+    """Elementwise 3D squared norm: (sqr(vx) + sqr(vy)) + sqr(vz) (lo >= 0.0)."""
+    ins = (vx_lo, vx_hi, vy_lo, vy_hi, vz_lo, vz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_norm2(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("norm2", bad)
+    return out_lo, out_hi
+
+
+def batch_hypot3(vx_lo, vx_hi, vy_lo, vy_hi, vz_lo, vz_hi, out_lo=None, out_hi=None):
+    """Elementwise overflow/underflow-safe 3D Euclidean norm sqrt(vx^2 + vy^2 + vz^2) >= 0."""
+    ins = (vx_lo, vx_hi, vy_lo, vy_hi, vz_lo, vz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_hypot3(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("hypot3", bad)
+    return out_lo, out_hi
+
+
+def batch_det3x3(ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                 bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                 cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi,
+                 out_lo=None, out_hi=None):
+    """Elementwise 3x3 determinant / scalar triple product: a . (b x c)."""
+    ins = (ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+           cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_det3x3(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("det3x3", bad)
+    return out_lo, out_hi
+
+
+batch_triple_product = batch_det3x3
+
+
+def batch_sum(a_lo, a_hi) -> Interval64:
+    """Outward-rounded 1D interval reduction over C-contiguous float64 buffers (empty -> [0, 0])."""
+    res, bad = _impl._batch_sum(a_lo, a_hi)
+    if bad:
+        _on_invalid("sum", bad)
+    return res
+
+
+def point_segment_dist2(p, a, b) -> Interval64:
+    """Sound non-negative Interval64 enclosure of min_{q in seg(a, b)} ||p - q||^2.
+
+    Handles degenerate / zero-length segments without NaN or division by zero."""
+    px, py, pz = _check_iv_pt3(p, "p")
+    ax, ay, az = _check_iv_pt3(a, "a")
+    bx, by, bz = _check_iv_pt3(b, "b")
+    return _impl._point_segment_dist2(px, py, pz, ax, ay, az, bx, by, bz)
+
+
+def batch_point_segment_dist2(px_lo, px_hi, py_lo, py_hi, pz_lo, pz_hi,
+                              ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                              bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                              out_lo=None, out_hi=None):
+    """Elementwise sound squared distance from point p to segment ab (lo >= 0.0)."""
+    ins = (px_lo, px_hi, py_lo, py_hi, pz_lo, pz_hi,
+           ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_point_segment_dist2(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("point_segment_dist2", bad)
+    return out_lo, out_hi
+
+
+def point_triangle_dist2(p, a, b, c) -> Interval64:
+    """Sound non-negative Interval64 enclosure of min_{q in tri(a, b, c)} ||p - q||^2.
+
+    Handles degenerate / collinear / zero-area triangles without NaN or division by zero."""
+    px, py, pz = _check_iv_pt3(p, "p")
+    ax, ay, az = _check_iv_pt3(a, "a")
+    bx, by, bz = _check_iv_pt3(b, "b")
+    cx, cy, cz = _check_iv_pt3(c, "c")
+    return _impl._point_triangle_dist2(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz)
+
+
+def batch_point_triangle_dist2(px_lo, px_hi, py_lo, py_hi, pz_lo, pz_hi,
+                               ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                               bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                               cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi,
+                               out_lo=None, out_hi=None):
+    """Elementwise sound squared distance from point p to triangle abc (lo >= 0.0)."""
+    ins = (px_lo, px_hi, py_lo, py_hi, pz_lo, pz_hi,
+           ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+           cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi)
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in ins)
+        out_lo, out_hi = _alloc(n, ins)
+    bad = _impl._batch_point_triangle_dist2(*ins, out_lo, out_hi)
+    if bad:
+        _on_invalid("point_triangle_dist2", bad)
+    return out_lo, out_hi
+
+
+def segment_triangle_intersect(p0, p1, a, b, c, *, return_t: bool = False):
+    """3-state interval classification of segment p0..p1 vs triangle abc.
+
+    Returns DISJOINT (-1), INDETERMINATE (0), or INTERSECTS (+1).
+    Coplanar, grazing, or zero-determinant hits are conservatively classified as
+    INDETERMINATE.  When return_t=True, returns (label, t) where t is None for
+    DISJOINT and an enclosing Interval64 parameter in [0, 1] otherwise."""
+    p0x, p0y, p0z = _check_iv_pt3(p0, "p0")
+    p1x, p1y, p1z = _check_iv_pt3(p1, "p1")
+    ax, ay, az = _check_iv_pt3(a, "a")
+    bx, by, bz = _check_iv_pt3(b, "b")
+    cx, cy, cz = _check_iv_pt3(c, "c")
+    cls, t_iv = _impl._segment_triangle_intersect(
+        p0x, p0y, p0z, p1x, p1y, p1z, ax, ay, az, bx, by, bz, cx, cy, cz
+    )
+    return (cls, t_iv) if return_t else cls
+
+
+def ray_triangle_intersect(origin, direction, a, b, c, *, return_t: bool = False):
+    """3-state interval classification of ray origin + t * direction (t >= 0) vs triangle abc.
+
+    Returns DISJOINT (-1), INDETERMINATE (0), or INTERSECTS (+1).
+    Coplanar, grazing, or zero-determinant hits are conservatively classified as
+    INDETERMINATE.  When return_t=True, returns (label, t) where t is None for
+    DISJOINT and an enclosing Interval64 parameter in [0, +inf) otherwise."""
+    ox, oy, oz = _check_iv_pt3(origin, "origin")
+    dx, dy, dz = _check_iv_pt3(direction, "direction")
+    ax, ay, az = _check_iv_pt3(a, "a")
+    bx, by, bz = _check_iv_pt3(b, "b")
+    cx, cy, cz = _check_iv_pt3(c, "c")
+    cls, t_iv = _impl._ray_triangle_intersect(
+        ox, oy, oz, dx, dy, dz, ax, ay, az, bx, by, bz, cx, cy, cz
+    )
+    return (cls, t_iv) if return_t else cls
+
+
+def _batch_tri_intersect(fn, ins, out_label, out_t_lo, out_t_hi, return_t):
+    if (out_t_lo is None) != (out_t_hi is None):
+        raise ValueError("give both out_t_lo and out_t_hi, or neither")
+    n = max(_nelem(b) for b in ins) if out_label is None else len(memoryview(out_label))
+    if out_label is None:
+        out_label = _alloc_i8(n, ins)
+    want_t = return_t or (out_t_lo is not None)
+    if want_t and out_t_lo is None:
+        out_t_lo, out_t_hi = _alloc(n, ins)
+    fn(*ins, out_label, out_t_lo if want_t else None, out_t_hi if want_t else None)
+    return (out_label, out_t_lo, out_t_hi) if want_t else out_label
+
+
+def batch_segment_triangle_intersect(p0x_lo, p0x_hi, p0y_lo, p0y_hi, p0z_lo, p0z_hi,
+                                     p1x_lo, p1x_hi, p1y_lo, p1y_hi, p1z_lo, p1z_hi,
+                                     ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                                     bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                                     cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi,
+                                     out_label=None, out_t_lo=None, out_t_hi=None,
+                                     *, return_t: bool = False):
+    """Elementwise 3-state interval segment-triangle intersection.
+
+    Labels (int8): DISJOINT (-1), INDETERMINATE (0), INTERSECTS (+1).
+    When return_t=True or out_t_lo/out_t_hi are provided, returns
+    (labels, t_lo, t_hi) with NaN for DISJOINT entries."""
+    ins = (p0x_lo, p0x_hi, p0y_lo, p0y_hi, p0z_lo, p0z_hi,
+           p1x_lo, p1x_hi, p1y_lo, p1y_hi, p1z_lo, p1z_hi,
+           ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+           cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi)
+    return _batch_tri_intersect(_impl._batch_segment_triangle_intersect, ins,
+                                out_label, out_t_lo, out_t_hi, return_t)
+
+
+def batch_ray_triangle_intersect(ox_lo, ox_hi, oy_lo, oy_hi, oz_lo, oz_hi,
+                                 dx_lo, dx_hi, dy_lo, dy_hi, dz_lo, dz_hi,
+                                 ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+                                 bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+                                 cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi,
+                                 out_label=None, out_t_lo=None, out_t_hi=None,
+                                 *, return_t: bool = False):
+    """Elementwise 3-state interval ray-triangle intersection (t >= 0).
+
+    Labels (int8): DISJOINT (-1), INDETERMINATE (0), INTERSECTS (+1).
+    When return_t=True or out_t_lo/out_t_hi are provided, returns
+    (labels, t_lo, t_hi) with NaN for DISJOINT entries."""
+    ins = (ox_lo, ox_hi, oy_lo, oy_hi, oz_lo, oz_hi,
+           dx_lo, dx_hi, dy_lo, dy_hi, dz_lo, dz_hi,
+           ax_lo, ax_hi, ay_lo, ay_hi, az_lo, az_hi,
+           bx_lo, bx_hi, by_lo, by_hi, bz_lo, bz_hi,
+           cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi)
+    return _batch_tri_intersect(_impl._batch_ray_triangle_intersect, ins,
+                                out_label, out_t_lo, out_t_hi, return_t)
+
 class _BatchNamespace:
     """Namespace realfp.interval.batch exposing all batch interval & geometry kernels."""
     add = staticmethod(batch_add)
@@ -543,6 +845,20 @@ class _BatchNamespace:
     plane_classify = staticmethod(batch_plane_classify)
     triangle_volume = staticmethod(batch_triangle_volume)
     triangle_area = staticmethod(batch_triangle_area)
+    sin = staticmethod(batch_sin)
+    cos = staticmethod(batch_cos)
+    acos = staticmethod(batch_acos)
+    atan2 = staticmethod(batch_atan2)
+    hypot = staticmethod(batch_hypot)
+    norm2 = staticmethod(batch_norm2)
+    hypot3 = staticmethod(batch_hypot3)
+    det3x3 = staticmethod(batch_det3x3)
+    triple_product = staticmethod(batch_triple_product)
+    sum = staticmethod(batch_sum)
+    point_segment_dist2 = staticmethod(batch_point_segment_dist2)
+    point_triangle_dist2 = staticmethod(batch_point_triangle_dist2)
+    segment_triangle_intersect = staticmethod(batch_segment_triangle_intersect)
+    ray_triangle_intersect = staticmethod(batch_ray_triangle_intersect)
 
 
 batch = _BatchNamespace()
@@ -656,6 +972,12 @@ class IntervalArray:
 
     def sqrt(self): return IntervalArray(*batch_sqrt(self.lo, self.hi))
     def sqr(self): return IntervalArray(*batch_sqr(self.lo, self.hi))
+    def sin(self): return IntervalArray(*batch_sin(self.lo, self.hi))
+    def cos(self): return IntervalArray(*batch_cos(self.lo, self.hi))
+    def acos(self): return IntervalArray(*batch_acos(self.lo, self.hi))
+    def atan2(self, other): return self._binop(batch_atan2, other)
+    def hypot(self, other): return self._binop(batch_hypot, other)
+    def sum(self) -> Interval64: return batch_sum(self.lo, self.hi)
     def div_whole(self, other): return self._binop(batch_div_whole, other)
     def hull(self, other): return self._binop(batch_hull, other)
     def intersect(self, other): return self._binop(batch_intersect, other)
