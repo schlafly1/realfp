@@ -6,6 +6,16 @@ between minor versions.
 
 ## Unreleased
 
+- **Multivariate argmin/argmax localisation:** `realfp` now proves
+  `∃ p ∈ B', ∀ r ∈ B, f p ≤ f r` (and `f r ≤ f p` for argmax) when `B'` and `B` are product boxes
+  `Set.Icc a₁ b₁ ×ˢ … ×ˢ Set.Icc aₙ bₙ` (any nesting; `fun p : ℝ × ℝ => …` or `fun (x, y) => …`).
+  It takes a minimiser of `f` on `B'` (compactness), a rational witness `q ∈ B'` found by branch
+  and bound and a level `M ≥ f q`, and proves `M ≤ f` on up to `2n` slabs covering `B \ B'` with
+  `interval` (options such as `(precision := 128)` are passed on). Boundary minima (inner box
+  touching the outer box, empty slabs) are handled. New lemmas `RealFP.Opt.exists_isMin_in_of` /
+  `exists_isMax_in_of`. The one-variable path is unchanged. Examples:
+  `RealFPMathlib/Examples/Optimization.lean`.
+
 - **In-process float LP solve and in-process `LP.certificate()`:** `realfp.lp_solve(c, A_ub, b_ub,
   A_eq, b_eq, bounds, sense="min"|"max", solver="auto"|"highs"|"simplex")` (also `realfp.lp.lp_solve`)
   solves one LP in floating point in the current process and returns an `LPSolution` (`status`,
