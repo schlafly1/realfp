@@ -621,6 +621,306 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
                     return _RF_DISJOINT, _INV
         return _RF_INDETERMINATE, tdom
 
+
+
+    # ------------------------------------------------------------------ Phase 3 kernels
+
+    def _p3_pos(a): return (not bad(*a)) and a[0] > 0.0
+    def _p3_neg(a): return (not bad(*a)) and a[1] < 0.0
+    def _p3_nozero(a): return _p3_pos(a) or _p3_neg(a)
+    def _p3_haszero(a): return bad(*a) or (a[0] <= 0.0 <= a[1])
+    def _p3_nonfinite(a): return not (math.isfinite(a[0]) and math.isfinite(a[1]))
+
+    def _v3_dot(a, b): return k_dot_3(a[0], a[1], a[2], b[0], b[1], b[2])
+    def _v3_sub(a, b): return tuple(k_sub(a[i], b[i]) for i in range(3))
+    def _v3_cross(a, b):
+        return (k_sub(k_mul(a[1], b[2]), k_mul(a[2], b[1])),
+                k_sub(k_mul(a[2], b[0]), k_mul(a[0], b[2])),
+                k_sub(k_mul(a[0], b[1]), k_mul(a[1], b[0])))
+    def _v3_norm2(a): return k_norm2_3(a[0], a[1], a[2])
+    def _v3_def_nonzero(a): return _p3_pos(_v3_norm2(a))
+
+    def k_segment_segment_dist2(a0, a1, b0, b1):
+        ea = k_point_segment_dist2(a0[0], a0[1], a0[2], b0[0], b0[1], b0[2], b1[0], b1[1], b1[2])
+        eb = k_point_segment_dist2(a1[0], a1[1], a1[2], b0[0], b0[1], b0[2], b1[0], b1[1], b1[2])
+        ec = k_point_segment_dist2(b0[0], b0[1], b0[2], a0[0], a0[1], a0[2], a1[0], a1[1], a1[2])
+        ed = k_point_segment_dist2(b1[0], b1[1], b1[2], a0[0], a0[1], a0[2], a1[0], a1[1], a1[2])
+        if bad(*ea) or bad(*eb) or bad(*ec) or bad(*ed):
+            return _INV
+        lo = min(ea[0], eb[0], ec[0], ed[0])
+        hi = min(ea[1], eb[1], ec[1], ed[1])
+        u, v, w = _v3_sub(a1, a0), _v3_sub(b1, b0), _v3_sub(a0, b0)
+        A, B_, C = _v3_dot(u, u), _v3_dot(u, v), _v3_dot(v, v)
+        E, F = _v3_dot(u, w), _v3_dot(v, w)
+        det = k_sub(k_mul(A, C), k_sqr(B_))
+        finite = all(math.isfinite(p[i][0]) and math.isfinite(p[i][1]) for p in (a0, a1, b0, b1) for i in range(3))
+        if _p3_pos(det) and finite:
+            sn = k_sub(k_mul(B_, F), k_mul(C, E))
+            tn = k_sub(k_mul(A, F), k_mul(B_, E))
+            ss, tt = k_div(sn, det), k_div(tn, det)
+            inside = (not bad(*ss)) and (not bad(*tt)) and ss[0] >= 0.0 and ss[1] <= 1.0 and tt[0] >= 0.0 and tt[1] <= 1.0
+            outside = ((not bad(*ss)) and (ss[1] < 0.0 or ss[0] > 1.0)) or ((not bad(*tt)) and (tt[1] < 0.0 or tt[0] > 1.0))
+            if not outside:
+                n = _v3_cross(u, v)
+                n2 = _v3_norm2(n)
+                if _p3_pos(n2):
+                    h = _v3_dot(w, n)
+                    ld = k_div(k_sqr(h), n2)
+                    ilo = 0.0 if bad(*ld) else ld[0]
+                else:
+                    ilo = 0.0
+                if inside:
+                    lo = ilo
+                elif ilo < lo:
+                    lo = ilo
+                sm = 0.5 * (max(0.0, min(1.0, ss[0])) + max(0.0, min(1.0, ss[1])))
+                tm = 0.5 * (max(0.0, min(1.0, tt[0])) + max(0.0, min(1.0, tt[1])))
+                if math.isfinite(sm) and math.isfinite(tm):
+                    S, T = (sm, sm), (tm, tm)
+                    d2 = (0.0, 0.0)
+                    for i in range(3):
+                        p = k_add(a0[i], k_mul(S, u[i]))
+                        q = k_add(b0[i], k_mul(T, v[i]))
+                        d2 = k_add(d2, k_sqr(k_sub(p, q)))
+                    if not bad(*d2) and d2[1] < hi:
+                        hi = d2[1]
+        else:
+            blo = 0.0
+            for i in range(3):
+                ha, hb = k_hull(a0[i], a1[i]), k_hull(b0[i], b1[i])
+                if ha[0] > hb[1]:
+                    gap = k_sub(ha, hb)
+                elif hb[0] > ha[1]:
+                    gap = k_sub(hb, ha)
+                else:
+                    continue
+                if bad(*gap):
+                    continue
+                g2 = k_sqr(gap)
+                if not bad(*g2) and g2[0] > blo:
+                    blo = g2[0]
+            lo = blo
+        if lo < 0.0:
+            lo = 0.0
+        if math.isnan(lo) or math.isnan(hi):
+            return _INV
+        if lo > hi:
+            lo = hi
+        return (lo, hi)
+
+
+    def _cross2(ax, ay, bx, by): return k_sub(k_mul(ax, by), k_mul(ay, bx))
+
+    def _clamp01(t):
+        if bad(*t):
+            return (0.0, 1.0)
+        lo, hi = lfmax(0.0, t[0]), lfmin(1.0, t[1])
+        if lo > hi:
+            return (0.0, 1.0)
+        return (lo, hi)
+
+    def k_segment_segment_intersect_2d(a0x, a0y, a1x, a1y, b0x, b0y, b1x, b1y):
+        if any(bad(*v) for v in (a0x, a0y, a1x, a1y, b0x, b0y, b1x, b1y)):
+            return _RF_INDETERMINATE, _INV, _INV
+        hax, hay = k_hull(a0x, a1x), k_hull(a0y, a1y)
+        hbx, hby = k_hull(b0x, b1x), k_hull(b0y, b1y)
+        if hax[1] < hbx[0] or hbx[1] < hax[0] or hay[1] < hby[0] or hby[1] < hay[0]:
+            return _RF_DISJOINT, _INV, _INV
+        rx, ry = k_sub(a1x, a0x), k_sub(a1y, a0y)
+        sx, sy = k_sub(b1x, b0x), k_sub(b1y, b0y)
+        qx, qy = k_sub(b0x, a0x), k_sub(b0y, a0y)
+        d = _cross2(rx, ry, sx, sy)
+        if _p3_nozero(d):
+            t = k_div(_cross2(qx, qy, sx, sy), d)
+            u = k_div(_cross2(qx, qy, rx, ry), d)
+            if not bad(*t) and (t[1] < 0.0 or t[0] > 1.0):
+                return _RF_DISJOINT, _INV, _INV
+            if not bad(*u) and (u[1] < 0.0 or u[0] > 1.0):
+                return _RF_DISJOINT, _INV, _INV
+            ct, cu = _clamp01(t), _clamp01(u)
+            if not bad(*t) and not bad(*u) and t[0] > 0.0 and t[1] < 1.0 and u[0] > 0.0 and u[1] < 1.0:
+                return _RF_INTERSECTS, ct, cu
+            return _RF_INDETERMINATE, ct, cu
+        o1 = _cross2(qx, qy, rx, ry)
+        o2 = _cross2(k_sub(b1x, a0x), k_sub(b1y, a0y), rx, ry)
+        if (_p3_pos(o1) and _p3_pos(o2)) or (_p3_neg(o1) and _p3_neg(o2)):
+            return _RF_DISJOINT, _INV, _INV
+        p1 = _cross2(k_sub(a0x, b0x), k_sub(a0y, b0y), sx, sy)
+        p2 = _cross2(k_sub(a1x, b0x), k_sub(a1y, b0y), sx, sy)
+        if (_p3_pos(p1) and _p3_pos(p2)) or (_p3_neg(p1) and _p3_neg(p2)):
+            return _RF_DISJOINT, _INV, _INV
+        return _RF_INDETERMINATE, (0.0, 1.0), (0.0, 1.0)
+
+
+    def _tri_plane_separated(p0, n, q0, q1, q2):
+        s0 = _v3_dot(n, _v3_sub(q0, p0))
+        s1 = _v3_dot(n, _v3_sub(q1, p0))
+        s2 = _v3_dot(n, _v3_sub(q2, p0))
+        return ((_p3_pos(s0) and _p3_pos(s1) and _p3_pos(s2)) or
+                (_p3_neg(s0) and _p3_neg(s1) and _p3_neg(s2)))
+
+    def _aabb_separated(A, B):
+        for i in range(3):
+            ha = k_hull(k_hull(A[0][i], A[1][i]), A[2][i])
+            hb = k_hull(k_hull(B[0][i], B[1][i]), B[2][i])
+            if not bad(*ha) and not bad(*hb) and (ha[1] < hb[0] or hb[1] < ha[0]):
+                return True
+        return False
+
+    def _tri_line_interval(T, o, n, D, mode):
+        d, p = [], []
+        for i in range(3):
+            di = _v3_dot(n, _v3_sub(T[i], o))
+            pi = _v3_dot(D, T[i])
+            if bad(*di) or bad(*pi) or _p3_nonfinite(di) or _p3_nonfinite(pi):
+                return None
+            d.append(di); p.append(pi)
+        mn, mx, cnt = _INF, -_INF, 0
+        imn, imx = _INF, -_INF
+        for i in range(3):
+            j = (i + 1) % 3
+            di, dj = d[i], d[j]
+            if mode == 0:
+                if _p3_haszero(di):
+                    mn = min(mn, p[i][0]); mx = max(mx, p[i][1]); cnt += 1
+                may_cross = not ((di[0] > 0.0 and dj[0] > 0.0) or (di[1] < 0.0 and dj[1] < 0.0))
+                if may_cross:
+                    den = k_sub(di, dj)
+                    if _p3_nozero(den):
+                        tt = k_div(di, den)
+                        if not bad(*tt) and tt[1] >= 0.0 and tt[0] <= 1.0:
+                            tc = _clamp01(tt)
+                            q = k_add(p[i], k_mul(tc, k_sub(p[j], p[i])))
+                            if not bad(*q):
+                                mn = min(mn, q[0]); mx = max(mx, q[1]); cnt += 1
+                    else:
+                        mn = min(mn, p[i][0], p[j][0]); mx = max(mx, p[i][1], p[j][1]); cnt += 1
+            else:
+                if (di[1] < 0.0 and dj[0] > 0.0) or (di[0] > 0.0 and dj[1] < 0.0):
+                    den = k_sub(di, dj)
+                    tt = k_div(di, den)
+                    if bad(*tt):
+                        return None
+                    q = k_add(p[i], k_mul(tt, k_sub(p[j], p[i])))
+                    if bad(*q) or _p3_nonfinite(q):
+                        return None
+                    imn = min(imn, q[1]); imx = max(imx, q[0])
+                    cnt += 1
+                elif _p3_haszero(di):
+                    return None
+        if cnt < 1:
+            return None
+        if mode == 0:
+            if mn > mx:
+                return None
+            return (mn, mx)
+        return (imn, imx)
+
+    def k_triangle_triangle_intersect(a0, a1, a2, b0, b1, b2):
+        A, B = (a0, a1, a2), (b0, b1, b2)
+        if any(bad(*p[i]) for p in A + B for i in range(3)):
+            return _RF_INDETERMINATE
+        if _aabb_separated(A, B):
+            return _RF_DISJOINT
+        nA = _v3_cross(_v3_sub(a1, a0), _v3_sub(a2, a0))
+        nB = _v3_cross(_v3_sub(b1, b0), _v3_sub(b2, b0))
+        if _tri_plane_separated(a0, nA, b0, b1, b2) or _tri_plane_separated(b0, nB, a0, a1, a2):
+            return _RF_DISJOINT
+        all_disjoint = True
+        for (p0, p1), tri in (((a0, a1), B), ((a1, a2), B), ((a2, a0), B),
+                              ((b0, b1), A), ((b1, b2), A), ((b2, b0), A)):
+            dx, dy, dz = k_sub(p1[0], p0[0]), k_sub(p1[1], p0[1]), k_sub(p1[2], p0[2])
+            c, _t = k_ray_or_seg_tri_intersect(False, p0[0], p0[1], p0[2], dx, dy, dz,
+                                               tri[0][0], tri[0][1], tri[0][2], tri[1][0], tri[1][1], tri[1][2],
+                                               tri[2][0], tri[2][1], tri[2][2])
+            if c == _RF_INTERSECTS:
+                return _RF_INTERSECTS
+            if c != _RF_DISJOINT:
+                all_disjoint = False
+        if all_disjoint:
+            return _RF_DISJOINT
+        D = _v3_cross(nA, nB)
+        if _v3_def_nonzero(nA) and _v3_def_nonzero(nB) and _v3_def_nonzero(D):
+            ra = _tri_line_interval(A, b0, nB, D, 0)
+            rb = _tri_line_interval(B, a0, nA, D, 0)
+            if ra is not None and rb is not None and (ra[1] < rb[0] or rb[1] < ra[0]):
+                return _RF_DISJOINT
+            ia = _tri_line_interval(A, b0, nB, D, 1)
+            ib = _tri_line_interval(B, a0, nA, D, 1)
+            if ia is not None and ib is not None and ia[0] < ib[1] and ib[0] < ia[1]:
+                return _RF_INTERSECTS
+        return _RF_INDETERMINATE
+
+
+    def k_solve2x2(A, b):
+        if any(bad(*v) or _p3_nonfinite(v) for v in tuple(A) + tuple(b)):
+            return None
+        det = k_sub(k_mul(A[0], A[3]), k_mul(A[1], A[2]))
+        if not _p3_nozero(det) or _p3_nonfinite(det):
+            return None
+        xc0 = k_div(k_sub(k_mul(A[3], b[0]), k_mul(A[1], b[1])), det)
+        xc1 = k_div(k_sub(k_mul(A[0], b[1]), k_mul(A[2], b[0])), det)
+        if bad(*xc0) or bad(*xc1):
+            return None
+        x = [xc0, xc1]
+        if _p3_nonfinite(xc0) or _p3_nonfinite(xc1):
+            return tuple(x)
+        m0, m1 = k_mid(xc0), k_mid(xc1)
+        if not (math.isfinite(m0) and math.isfinite(m1)):
+            return tuple(x)
+        X0, X1 = (m0, m0), (m1, m1)
+        r0 = k_sub(b[0], k_add(k_mul(A[0], X0), k_mul(A[1], X1)))
+        r1 = k_sub(b[1], k_add(k_mul(A[2], X0), k_mul(A[3], X1)))
+        y0 = k_div(k_sub(k_mul(A[3], r0), k_mul(A[1], r1)), det)
+        y1 = k_div(k_sub(k_mul(A[0], r1), k_mul(A[2], r0)), det)
+        z0, z1 = k_add(X0, y0), k_add(X1, y1)
+        if not bad(*z0):
+            x[0] = k_intersect(xc0, z0)
+        if not bad(*z1):
+            x[1] = k_intersect(xc1, z1)
+        return tuple(x)
+
+    def _m3_adj(A):
+        return [k_sub(k_mul(A[4], A[8]), k_mul(A[5], A[7])),
+                k_sub(k_mul(A[2], A[7]), k_mul(A[1], A[8])),
+                k_sub(k_mul(A[1], A[5]), k_mul(A[2], A[4])),
+                k_sub(k_mul(A[5], A[6]), k_mul(A[3], A[8])),
+                k_sub(k_mul(A[0], A[8]), k_mul(A[2], A[6])),
+                k_sub(k_mul(A[2], A[3]), k_mul(A[0], A[5])),
+                k_sub(k_mul(A[3], A[7]), k_mul(A[4], A[6])),
+                k_sub(k_mul(A[1], A[6]), k_mul(A[0], A[7])),
+                k_sub(k_mul(A[0], A[4]), k_mul(A[1], A[3]))]
+
+    def _m3_apply(J, v, det):
+        return [k_div(k_add(k_add(k_mul(J[3*i], v[0]), k_mul(J[3*i+1], v[1])), k_mul(J[3*i+2], v[2])), det) for i in range(3)]
+
+    def k_solve3x3(A, b):
+        if any(bad(*v) or _p3_nonfinite(v) for v in tuple(A) + tuple(b)):
+            return None
+        J = _m3_adj(A)
+        det = k_add(k_add(k_mul(A[0], J[0]), k_mul(A[1], J[3])), k_mul(A[2], J[6]))
+        if not _p3_nozero(det) or _p3_nonfinite(det):
+            return None
+        xc = _m3_apply(J, b, det)
+        if any(bad(*v) for v in xc):
+            return None
+        x = list(xc)
+        if any(_p3_nonfinite(v) for v in xc):
+            return tuple(x)
+        m = [k_mid(v) for v in xc]
+        if not all(math.isfinite(t) for t in m):
+            return tuple(x)
+        X = [(t, t) for t in m]
+        r = [k_sub(b[i], k_add(k_add(k_mul(A[3*i], X[0]), k_mul(A[3*i+1], X[1])), k_mul(A[3*i+2], X[2]))) for i in range(3)]
+        y = _m3_apply(J, r, det)
+        for i in range(3):
+            z = k_add(X[i], y[i])
+            if not bad(*z):
+                it = k_intersect(xc[i], z)
+                if not bad(*it):
+                    x[i] = it
+        return tuple(x)
+
     def k_mig(a):
         if bad(*a):
             return _QNAN
@@ -1415,6 +1715,106 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
         acc = canon(acc)
         return (Interval64._mk(acc), 1 if (bad(*acc) and not in_bad) else 0, 0, -1)
 
+
+    def _p3_ivs(args):
+        return [_need_pair(a) for a in args]
+
+    def _triangle_triangle_intersect(*args):
+        v = _p3_ivs(args)
+        pts = [tuple(v[3*k:3*k+3]) for k in range(6)]
+        return k_triangle_triangle_intersect(*pts)
+
+    def _segment_segment_intersect_2d(*args):
+        c, t, u = k_segment_segment_intersect_2d(*_p3_ivs(args))
+        if c == _RF_DISJOINT:
+            return (c, None, None)
+        return (c, Interval64._mk(t), Interval64._mk(u))
+
+    def _segment_segment_dist2(*args):
+        v = _p3_ivs(args)
+        return Interval64._mk(k_segment_segment_dist2(tuple(v[0:3]), tuple(v[3:6]), tuple(v[6:9]), tuple(v[9:12])))
+
+    def _solve2x2(*args):
+        v = _p3_ivs(args)
+        r = k_solve2x2(v[0:4], v[4:6])
+        return None if r is None else tuple(Interval64._mk(x) for x in r)
+
+    def _solve3x3(*args):
+        v = _p3_ivs(args)
+        r = k_solve3x3(v[0:9], v[9:12])
+        return None if r is None else tuple(Interval64._mk(x) for x in r)
+
+    def _batch_triangle_triangle_intersect(*bufs):
+        lab = _i8_view(bufs[36], "out_label", True)
+        n = len(lab)
+        ins = _in_views(bufs[:36], n)
+        for i in range(n):
+            v = [_at(ins[k], i) for k in range(36)]
+            vv = [(v[2*k], v[2*k+1]) for k in range(18)]
+            pts = [tuple(vv[3*k:3*k+3]) for k in range(6)]
+            lab[i] = k_triangle_triangle_intersect(*pts)
+        return 0
+
+    def _batch_segment_segment_intersect_2d(*bufs):
+        lab = _i8_view(bufs[16], "out_label", True)
+        n = len(lab)
+        outs = None
+        if bufs[17] is not None:
+            outs = [_f64_view(bufs[j], "out", True) for j in range(17, 21)]
+            if any(len(o) != n for o in outs):
+                raise ValueError("output buffers must have the same length")
+        ins = _in_views(bufs[:16], n)
+        for i in range(n):
+            v = [(_at(ins[2*k], i), _at(ins[2*k+1], i)) for k in range(8)]
+            c, t, u = k_segment_segment_intersect_2d(*v)
+            lab[i] = c
+            if outs is not None:
+                t, u = canon(t), canon(u)
+                outs[0][i], outs[1][i], outs[2][i], outs[3][i] = t[0], t[1], u[0], u[1]
+        return 0
+
+    def _batch_segment_segment_dist2(*bufs):
+        olo = _f64_view(bufs[24], "out_lo", True)
+        ohi = _f64_view(bufs[25], "out_hi", True)
+        n = len(olo)
+        if len(ohi) != n:
+            raise ValueError("out_lo and out_hi must have the same length")
+        ins = _in_views(bufs[:24], n)
+        badn = 0
+        for i in range(n):
+            v = [(_at(ins[2*k], i), _at(ins[2*k+1], i)) for k in range(12)]
+            in_bad = any(bad(*x) for x in v)
+            r = canon(k_segment_segment_dist2(tuple(v[0:3]), tuple(v[3:6]), tuple(v[6:9]), tuple(v[9:12])))
+            if bad(*r) and not in_bad:
+                badn += 1
+            olo[i], ohi[i] = r
+        return badn
+
+    def _p3_batch_solve(bufs, dim):
+        nin = 2 * (dim * dim + dim)
+        outs = [_f64_view(bufs[nin + j], "out", True) for j in range(2 * dim)]
+        n = len(outs[0])
+        if any(len(o) != n for o in outs):
+            raise ValueError("output buffers must have the same length")
+        ins = _in_views(bufs[:nin], n)
+        badn = 0
+        for i in range(n):
+            v = [(_at(ins[2*k], i), _at(ins[2*k+1], i)) for k in range(nin // 2)]
+            r = k_solve2x2(v[0:4], v[4:6]) if dim == 2 else k_solve3x3(v[0:9], v[9:12])
+            if r is None:
+                badn += 1
+                r = [_INV] * dim
+            for j in range(dim):
+                x = canon(r[j])
+                outs[2*j][i], outs[2*j+1][i] = x
+        return badn
+
+    def _batch_solve2x2(*bufs):
+        return _p3_batch_solve(bufs, 2)
+
+    def _batch_solve3x3(*bufs):
+        return _p3_batch_solve(bufs, 3)
+
     def _set_helpers(bounds, hook):
         helpers["bounds"] = bounds
         helpers["hook"] = hook
@@ -1432,7 +1832,14 @@ def make(prims, backend_name: str, rounding_is_nearest=lambda: True):
         _point_segment_dist2=_point_segment_dist2, _point_triangle_dist2=_point_triangle_dist2,
         _segment_triangle_intersect=_segment_triangle_intersect, _ray_triangle_intersect=_ray_triangle_intersect,
         _batch_norm2=_batch_norm2, _batch_hypot3=_batch_hypot3, _batch_det3x3=_batch_det3x3,
-        _batch_sum=_batch_sum, _centered_form=_centered_form, _batch_point_segment_dist2=_batch_point_segment_dist2,
+        _batch_sum=_batch_sum, _centered_form=_centered_form,
+        _triangle_triangle_intersect=_triangle_triangle_intersect,
+        _segment_segment_intersect_2d=_segment_segment_intersect_2d,
+        _segment_segment_dist2=_segment_segment_dist2, _solve2x2=_solve2x2, _solve3x3=_solve3x3,
+        _batch_triangle_triangle_intersect=_batch_triangle_triangle_intersect,
+        _batch_segment_segment_intersect_2d=_batch_segment_segment_intersect_2d,
+        _batch_segment_segment_dist2=_batch_segment_segment_dist2,
+        _batch_solve2x2=_batch_solve2x2, _batch_solve3x3=_batch_solve3x3, _batch_point_segment_dist2=_batch_point_segment_dist2,
         _batch_point_triangle_dist2=_batch_point_triangle_dist2,
         _batch_segment_triangle_intersect=_batch_segment_triangle_intersect,
         _batch_ray_triangle_intersect=_batch_ray_triangle_intersect,

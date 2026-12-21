@@ -60,6 +60,7 @@ from .interval import (DISJOINT, INDETERMINATE, INTERSECTS, Interval64, Interval
                        batch_sin, batch_sqr, batch_sqrt, batch_sub, batch_sum,
                        batch_triangle_area, batch_triangle_volume, batch_triple_product,
                        batch_centered_form, batch_mean_value_form, centered_form, mean_value_form,
+                       triangle_triangle_intersect, batch_triangle_triangle_intersect, segment_segment_intersect_2d, batch_segment_segment_intersect_2d, segment_segment_dist2, batch_segment_segment_dist2, solve2x2, solve3x3, batch_solve2x2, batch_solve3x3,
                        check_rounding, cos, errstate, get_invalid_policy, hypot,
                        point_segment_dist2, point_triangle_dist2, ray_triangle_intersect,
                        segment_triangle_intersect, set_invalid_policy, sin)
@@ -91,6 +92,7 @@ __all__ = [
     "segment_triangle_intersect", "batch_segment_triangle_intersect",
     "ray_triangle_intersect", "batch_ray_triangle_intersect",
     "centered_form", "mean_value_form", "batch_centered_form", "batch_mean_value_form",
+    "triangle_triangle_intersect", "batch_triangle_triangle_intersect", "segment_segment_intersect_2d", "batch_segment_segment_intersect_2d", "segment_segment_dist2", "batch_segment_segment_dist2", "solve2x2", "solve3x3", "batch_solve2x2", "batch_solve3x3",
     "batch", "IntervalArray", "certify", "predicates",
     "__version__", "LEAN_TOOLCHAIN", "REALFP_REV", "REALFP_URL",
 ]

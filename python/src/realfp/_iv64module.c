@@ -1335,7 +1335,7 @@ static int check_rn_or_err(Py_ssize_t n) {
 static int check_rn_or_err(Py_ssize_t n) { (void)n; return 0; }
 #endif
 
-typedef struct { Py_buffer v[36]; int got[36]; int count; } mbufs;
+typedef struct { Py_buffer v[48]; int got[48]; int count; } mbufs;
 static void release_m(mbufs *b) { for (int i = 0; i < b->count; i++) if (b->got[i]) PyBuffer_Release(&b->v[i]); }
 
 static int acquire_f64_inputs(PyObject *args, int nin, Py_ssize_t n, mbufs *B,
@@ -2145,6 +2145,545 @@ static PyObject *py_centered_form(PyObject *mod, PyObject *args) {
   return Py_BuildValue("(Ninn)", iv_box(out), newbad, 0, (Py_ssize_t)-1);
 }
 
+
+/* ---------------------------------------------------------------------------------
+   Phase 3: triangle-triangle, 2D segment-segment, segment-segment distance, small solves
+   --------------------------------------------------------------------------------- */
+
+static inline int iv_def_pos(iv a) { return !iv_bad(a) && a.lo > 0.0; }
+static inline int iv_def_neg(iv a) { return !iv_bad(a) && a.hi < 0.0; }
+static inline int iv_no_zero(iv a) { return iv_def_pos(a) || iv_def_neg(a); }
+static inline int iv_has_zero(iv a) { return iv_bad(a) || (a.lo <= 0.0 && 0.0 <= a.hi); }
+static inline int iv_nonfinite(iv a) { return !isfinite(a.lo) || !isfinite(a.hi); }
+static inline iv iv_point(double x) { return iv_mk(x, x); }
+
+static inline iv v3_dot(const iv *a, const iv *b) { return k_dot_3(a[0], a[1], a[2], b[0], b[1], b[2]); }
+static void v3_sub(const iv *a, const iv *b, iv *r) { for (int i = 0; i < 3; i++) r[i] = k_sub(a[i], b[i]); }
+static void v3_cross(const iv *a, const iv *b, iv *r) {
+  r[0] = k_sub(k_mul(a[1], b[2]), k_mul(a[2], b[1]));
+  r[1] = k_sub(k_mul(a[2], b[0]), k_mul(a[0], b[2]));
+  r[2] = k_sub(k_mul(a[0], b[1]), k_mul(a[1], b[0]));
+}
+static inline iv v3_norm2(const iv *a) { return k_norm2_3(a[0], a[1], a[2]); }
+static inline int v3_def_nonzero(const iv *a) { return iv_def_pos(v3_norm2(a)); }
+
+static inline iv iv_min4(iv a, iv b, iv c, iv d) {
+  return iv_mk(lfmin(lfmin(a.lo, b.lo), lfmin(c.lo, d.lo)), lfmin(lfmin(a.hi, b.hi), lfmin(c.hi, d.hi)));
+}
+
+/* ---------------- segment-segment squared distance (3D) ---------------- */
+
+static iv k_segment_segment_dist2(const iv *a0, const iv *a1, const iv *b0, const iv *b1) {
+  iv ea = k_point_segment_dist2(a0[0], a0[1], a0[2], b0[0], b0[1], b0[2], b1[0], b1[1], b1[2]);
+  iv eb = k_point_segment_dist2(a1[0], a1[1], a1[2], b0[0], b0[1], b0[2], b1[0], b1[1], b1[2]);
+  iv ec = k_point_segment_dist2(b0[0], b0[1], b0[2], a0[0], a0[1], a0[2], a1[0], a1[1], a1[2]);
+  iv ed = k_point_segment_dist2(b1[0], b1[1], b1[2], a0[0], a0[1], a0[2], a1[0], a1[1], a1[2]);
+  if (iv_bad(ea) || iv_bad(eb) || iv_bad(ec) || iv_bad(ed)) return iv_invalid();
+  iv bnd = iv_min4(ea, eb, ec, ed);
+  double lo = bnd.lo, hi = bnd.hi;
+
+  iv u[3], v[3], w[3];
+  v3_sub(a1, a0, u); v3_sub(b1, b0, v); v3_sub(a0, b0, w);
+  iv A = v3_dot(u, u), B = v3_dot(u, v), C = v3_dot(v, v);
+  iv E = v3_dot(u, w), F = v3_dot(v, w);
+  iv det = k_sub(k_mul(A, C), k_sqr(B));
+  int finite = 1;
+  const iv *all[4] = {a0, a1, b0, b1};
+  for (int k = 0; k < 4; k++) for (int i = 0; i < 3; i++) if (iv_nonfinite(all[k][i])) finite = 0;
+
+  if (iv_def_pos(det) && finite) {
+    /* unconstrained minimizer s = (B F - C E)/det, t = (A F - B E)/det */
+    iv sn = k_sub(k_mul(B, F), k_mul(C, E));
+    iv tn = k_sub(k_mul(A, F), k_mul(B, E));
+    iv ss = k_div(sn, det), tt = k_div(tn, det);
+    int inside = !iv_bad(ss) && !iv_bad(tt) && ss.lo >= 0.0 && ss.hi <= 1.0 && tt.lo >= 0.0 && tt.hi <= 1.0;
+    int outside = (!iv_bad(ss) && (ss.hi < 0.0 || ss.lo > 1.0)) || (!iv_bad(tt) && (tt.hi < 0.0 || tt.lo > 1.0));
+    if (!outside) {
+      /* line-line squared distance (w . (u x v))^2 / ||u x v||^2 ; 0 if u x v may vanish */
+      iv n[3]; v3_cross(u, v, n);
+      iv n2 = v3_norm2(n);
+      double ilo;
+      if (iv_def_pos(n2)) {
+        iv h = v3_dot(w, n);
+        iv ld = k_div(k_sqr(h), n2);
+        ilo = iv_bad(ld) ? 0.0 : ld.lo;
+      } else {
+        ilo = 0.0;
+      }
+      if (inside) lo = ilo;
+      else if (ilo < lo) lo = ilo;
+      /* upper bound from a feasible interior point (midpoint of the clipped minimizer) */
+      double sm = 0.5 * (lfmax(0.0, lfmin(1.0, ss.lo)) + lfmax(0.0, lfmin(1.0, ss.hi)));
+      double tm = 0.5 * (lfmax(0.0, lfmin(1.0, tt.lo)) + lfmax(0.0, lfmin(1.0, tt.hi)));
+      if (isfinite(sm) && isfinite(tm)) {
+        iv S = iv_point(sm), T = iv_point(tm), d2 = iv_point(0.0);
+        for (int i = 0; i < 3; i++) {
+          iv p = k_add(a0[i], k_mul(S, u[i]));
+          iv q = k_add(b0[i], k_mul(T, v[i]));
+          d2 = k_add(d2, k_sqr(k_sub(p, q)));
+        }
+        if (!iv_bad(d2) && d2.hi < hi) hi = d2.hi;
+      }
+    }
+  } else {
+    /* det may be zero (parallel / degenerate / wide): guaranteed global lower bound from AABB separation */
+    double blo = 0.0;
+    for (int i = 0; i < 3; i++) {
+      iv ha = k_hull(a0[i], a1[i]), hb = k_hull(b0[i], b1[i]);
+      iv gap;
+      if (ha.lo > hb.hi) gap = k_sub(ha, hb);
+      else if (hb.lo > ha.hi) gap = k_sub(hb, ha);
+      else continue;
+      if (iv_bad(gap)) continue;
+      iv g2 = k_sqr(gap);
+      if (!iv_bad(g2) && g2.lo > blo) blo = g2.lo;
+    }
+    lo = blo;
+  }
+  if (lo < 0.0) lo = 0.0;
+  if (is_nan(lo) || is_nan(hi)) return iv_invalid();
+  if (lo > hi) lo = hi;
+  return iv_mk(lo, hi);
+}
+
+/* ---------------- 2D segment-segment intersection ---------------- */
+
+static inline iv cross2(iv ax, iv ay, iv bx, iv by) { return k_sub(k_mul(ax, by), k_mul(ay, bx)); }
+
+static iv clamp01(iv t) {
+  if (iv_bad(t)) return iv_mk(0.0, 1.0);
+  double lo = lfmax(0.0, t.lo), hi = lfmin(1.0, t.hi);
+  if (lo > hi) return iv_mk(0.0, 1.0);
+  return iv_mk(lo, hi);
+}
+
+static int8_t k_segment_segment_intersect_2d(iv a0x, iv a0y, iv a1x, iv a1y,
+                                            iv b0x, iv b0y, iv b1x, iv b1y,
+                                            iv *ot, iv *ou) {
+  *ot = iv_invalid(); *ou = iv_invalid();
+  if (iv_bad(a0x) || iv_bad(a0y) || iv_bad(a1x) || iv_bad(a1y) ||
+      iv_bad(b0x) || iv_bad(b0y) || iv_bad(b1x) || iv_bad(b1y)) return RF_INDETERMINATE;
+  iv hax = k_hull(a0x, a1x), hay = k_hull(a0y, a1y), hbx = k_hull(b0x, b1x), hby = k_hull(b0y, b1y);
+  if (hax.hi < hbx.lo || hbx.hi < hax.lo || hay.hi < hby.lo || hby.hi < hay.lo) return RF_DISJOINT;
+  iv rx = k_sub(a1x, a0x), ry = k_sub(a1y, a0y);
+  iv sx = k_sub(b1x, b0x), sy = k_sub(b1y, b0y);
+  iv qx = k_sub(b0x, a0x), qy = k_sub(b0y, a0y);
+  iv d = cross2(rx, ry, sx, sy);
+  if (iv_no_zero(d)) {
+    iv t = k_div(cross2(qx, qy, sx, sy), d);
+    iv u = k_div(cross2(qx, qy, rx, ry), d);
+    if (!iv_bad(t) && (t.hi < 0.0 || t.lo > 1.0)) return RF_DISJOINT;
+    if (!iv_bad(u) && (u.hi < 0.0 || u.lo > 1.0)) return RF_DISJOINT;
+    *ot = clamp01(t); *ou = clamp01(u);
+    if (!iv_bad(t) && !iv_bad(u) && t.lo > 0.0 && t.hi < 1.0 && u.lo > 0.0 && u.hi < 1.0) return RF_INTERSECTS;
+    return RF_INDETERMINATE;
+  }
+  /* parallel / collinear / degenerate: strict offset on one side of either supporting line */
+  iv o1 = cross2(qx, qy, rx, ry);
+  iv o2 = cross2(k_sub(b1x, a0x), k_sub(b1y, a0y), rx, ry);
+  if ((iv_def_pos(o1) && iv_def_pos(o2)) || (iv_def_neg(o1) && iv_def_neg(o2))) return RF_DISJOINT;
+  iv p1 = cross2(k_sub(a0x, b0x), k_sub(a0y, b0y), sx, sy);
+  iv p2 = cross2(k_sub(a1x, b0x), k_sub(a1y, b0y), sx, sy);
+  if ((iv_def_pos(p1) && iv_def_pos(p2)) || (iv_def_neg(p1) && iv_def_neg(p2))) return RF_DISJOINT;
+  *ot = iv_mk(0.0, 1.0); *ou = iv_mk(0.0, 1.0);
+  return RF_INDETERMINATE;
+}
+
+/* ---------------- triangle-triangle intersection (3D) ---------------- */
+
+static int tri_plane_separated(const iv *p0, const iv *n, const iv *q0, const iv *q1, const iv *q2) {
+  iv r0[3], r1[3], r2[3];
+  v3_sub(q0, p0, r0); v3_sub(q1, p0, r1); v3_sub(q2, p0, r2);
+  iv s0 = v3_dot(n, r0), s1 = v3_dot(n, r1), s2 = v3_dot(n, r2);
+  return (iv_def_pos(s0) && iv_def_pos(s1) && iv_def_pos(s2)) ||
+         (iv_def_neg(s0) && iv_def_neg(s1) && iv_def_neg(s2));
+}
+
+static int aabb_separated(const iv *a0, const iv *a1, const iv *a2, const iv *b0, const iv *b1, const iv *b2) {
+  for (int i = 0; i < 3; i++) {
+    iv ha = k_hull(k_hull(a0[i], a1[i]), a2[i]);
+    iv hb = k_hull(k_hull(b0[i], b1[i]), b2[i]);
+    if (!iv_bad(ha) && !iv_bad(hb) && (ha.hi < hb.lo || hb.hi < ha.lo)) return 1;
+  }
+  return 0;
+}
+
+/* Moller 1D interval of triangle (t0,t1,t2) along D.  mode 0: outer enclosure, mode 1: inner.
+   Returns 1 if computed, 0 if not usable. */
+static int tri_line_interval(const iv *t0, const iv *t1, const iv *t2, const iv *o, const iv *n,
+                             const iv *D, int mode, double *lo, double *hi) {
+  const iv *T[3] = {t0, t1, t2};
+  iv d[3], p[3];
+  for (int i = 0; i < 3; i++) {
+    iv r[3]; v3_sub(T[i], o, r);
+    d[i] = v3_dot(n, r);
+    p[i] = v3_dot(D, T[i]);
+    if (iv_bad(d[i]) || iv_bad(p[i]) || iv_nonfinite(d[i]) || iv_nonfinite(p[i])) return 0;
+  }
+  double mn = HUGE_VAL, mx = -HUGE_VAL;
+  int cnt = 0;
+  double imn = HUGE_VAL, imx = -HUGE_VAL;
+  for (int i = 0; i < 3; i++) {
+    int j = (i + 1) % 3;
+    iv di = d[i], dj = d[j];
+    if (mode == 0) {
+      if (iv_has_zero(di)) { mn = lfmin(mn, p[i].lo); mx = lfmax(mx, p[i].hi); cnt++; }
+      int may_cross = !((di.lo > 0.0 && dj.lo > 0.0) || (di.hi < 0.0 && dj.hi < 0.0));
+      if (may_cross) {
+        iv den = k_sub(di, dj);
+        if (iv_no_zero(den)) {
+          iv tt = k_div(di, den);
+          if (!iv_bad(tt) && tt.hi >= 0.0 && tt.lo <= 1.0) {
+            iv tc = clamp01(tt);
+            iv q = k_add(p[i], k_mul(tc, k_sub(p[j], p[i])));
+            if (!iv_bad(q)) { mn = lfmin(mn, q.lo); mx = lfmax(mx, q.hi); cnt++; }
+          }
+        } else {
+          mn = lfmin(mn, lfmin(p[i].lo, p[j].lo)); mx = lfmax(mx, lfmax(p[i].hi, p[j].hi)); cnt++;
+        }
+      }
+    } else {
+      /* inner: edge definitely crosses (strict opposite signs) */
+      if ((di.hi < 0.0 && dj.lo > 0.0) || (di.lo > 0.0 && dj.hi < 0.0)) {
+        iv den = k_sub(di, dj);
+        iv tt = k_div(di, den);
+        if (iv_bad(tt)) return 0;
+        iv q = k_add(p[i], k_mul(tt, k_sub(p[j], p[i])));
+        if (iv_bad(q) || iv_nonfinite(q)) return 0;
+        /* candidate lower endpoint <= q.lo? For inner, lower bound of segment must be >= true min:
+           take q.hi as a value >= true point; upper endpoint candidate >= ... */
+        imn = lfmin(imn, q.hi);   /* >= min of true points if this is the min point? see below */
+        imx = lfmax(imx, q.lo);
+        cnt++;
+      } else if (iv_has_zero(di)) {
+        return 0; /* vertex possibly on plane: skip inner test */
+      }
+    }
+  }
+  if (cnt < 1) return 0;
+  if (mode == 0) {
+    if (cnt < 1 || mn > mx) return 0;
+    *lo = mn; *hi = mx;
+  } else {
+    *lo = imn; *hi = imx;
+  }
+  return 1;
+}
+
+static int8_t k_triangle_triangle_intersect(const iv *a0, const iv *a1, const iv *a2,
+                                            const iv *b0, const iv *b1, const iv *b2) {
+  const iv *all[6] = {a0, a1, a2, b0, b1, b2};
+  for (int k = 0; k < 6; k++) for (int i = 0; i < 3; i++) if (iv_bad(all[k][i])) return RF_INDETERMINATE;
+  if (aabb_separated(a0, a1, a2, b0, b1, b2)) return RF_DISJOINT;
+  iv ea1[3], ea2[3], eb1[3], eb2[3], nA[3], nB[3];
+  v3_sub(a1, a0, ea1); v3_sub(a2, a0, ea2); v3_cross(ea1, ea2, nA);
+  v3_sub(b1, b0, eb1); v3_sub(b2, b0, eb2); v3_cross(eb1, eb2, nB);
+  if (tri_plane_separated(a0, nA, b0, b1, b2)) return RF_DISJOINT;
+  if (tri_plane_separated(b0, nB, a0, a1, a2)) return RF_DISJOINT;
+
+  /* six edge-triangle tests */
+  const iv *EA[3][2] = {{a0, a1}, {a1, a2}, {a2, a0}};
+  const iv *EB[3][2] = {{b0, b1}, {b1, b2}, {b2, b0}};
+  int all_disjoint = 1;
+  for (int e = 0; e < 3; e++) {
+    iv t;
+    const iv *p0 = EA[e][0], *p1 = EA[e][1];
+    iv dx = k_sub(p1[0], p0[0]), dy = k_sub(p1[1], p0[1]), dz = k_sub(p1[2], p0[2]);
+    int8_t c = k_ray_or_seg_tri_intersect(0, p0[0], p0[1], p0[2], dx, dy, dz,
+                                         b0[0], b0[1], b0[2], b1[0], b1[1], b1[2], b2[0], b2[1], b2[2], &t);
+    if (c == RF_INTERSECTS) return RF_INTERSECTS;
+    if (c != RF_DISJOINT) all_disjoint = 0;
+    p0 = EB[e][0]; p1 = EB[e][1];
+    dx = k_sub(p1[0], p0[0]); dy = k_sub(p1[1], p0[1]); dz = k_sub(p1[2], p0[2]);
+    c = k_ray_or_seg_tri_intersect(0, p0[0], p0[1], p0[2], dx, dy, dz,
+                                   a0[0], a0[1], a0[2], a1[0], a1[1], a1[2], a2[0], a2[1], a2[2], &t);
+    if (c == RF_INTERSECTS) return RF_INTERSECTS;
+    if (c != RF_DISJOINT) all_disjoint = 0;
+  }
+  if (all_disjoint) return RF_DISJOINT;
+
+  iv D[3]; v3_cross(nA, nB, D);
+  if (v3_def_nonzero(nA) && v3_def_nonzero(nB) && v3_def_nonzero(D)) {
+    double alo, ahi, blo, bhi;
+    if (tri_line_interval(a0, a1, a2, b0, nB, D, 0, &alo, &ahi) &&
+        tri_line_interval(b0, b1, b2, a0, nA, D, 0, &blo, &bhi)) {
+      if (ahi < blo || bhi < alo) return RF_DISJOINT;
+    }
+    double ail, aih, bil, bih;
+    if (tri_line_interval(a0, a1, a2, b0, nB, D, 1, &ail, &aih) &&
+        tri_line_interval(b0, b1, b2, a0, nA, D, 1, &bil, &bih)) {
+      if (ail < bih && bil < aih) return RF_INTERSECTS;
+    }
+  }
+  return RF_INDETERMINATE;
+}
+
+/* ---------------- small interval linear solves ---------------- */
+
+/* Returns 1 ok, 0 if singular / invalid / non-finite (-> None / invalid). */
+static int k_solve2x2(const iv *A, const iv *b, iv *x) {
+  for (int i = 0; i < 4; i++) if (iv_bad(A[i]) || iv_nonfinite(A[i])) return 0;
+  for (int i = 0; i < 2; i++) if (iv_bad(b[i]) || iv_nonfinite(b[i])) return 0;
+  iv det = k_sub(k_mul(A[0], A[3]), k_mul(A[1], A[2]));
+  if (!iv_no_zero(det) || iv_nonfinite(det)) return 0;
+  iv xc0 = k_div(k_sub(k_mul(A[3], b[0]), k_mul(A[1], b[1])), det);
+  iv xc1 = k_div(k_sub(k_mul(A[0], b[1]), k_mul(A[2], b[0])), det);
+  if (iv_bad(xc0) || iv_bad(xc1)) return 0;
+  x[0] = xc0; x[1] = xc1;
+  if (iv_nonfinite(xc0) || iv_nonfinite(xc1)) return 1;
+  double m0 = k_mid(xc0), m1 = k_mid(xc1);
+  if (!isfinite(m0) || !isfinite(m1)) return 1;
+  iv X0 = iv_point(m0), X1 = iv_point(m1);
+  iv r0 = k_sub(b[0], k_add(k_mul(A[0], X0), k_mul(A[1], X1)));
+  iv r1 = k_sub(b[1], k_add(k_mul(A[2], X0), k_mul(A[3], X1)));
+  iv y0 = k_div(k_sub(k_mul(A[3], r0), k_mul(A[1], r1)), det);
+  iv y1 = k_div(k_sub(k_mul(A[0], r1), k_mul(A[2], r0)), det);
+  iv z0 = k_add(X0, y0), z1 = k_add(X1, y1);
+  if (!iv_bad(z0)) x[0] = k_intersect(xc0, z0);
+  if (!iv_bad(z1)) x[1] = k_intersect(xc1, z1);
+  return 1;
+}
+
+static void m3_adj(const iv *A, iv *J) {
+  /* A row-major; J = adjugate (row-major) */
+  J[0] = k_sub(k_mul(A[4], A[8]), k_mul(A[5], A[7]));
+  J[1] = k_sub(k_mul(A[2], A[7]), k_mul(A[1], A[8]));
+  J[2] = k_sub(k_mul(A[1], A[5]), k_mul(A[2], A[4]));
+  J[3] = k_sub(k_mul(A[5], A[6]), k_mul(A[3], A[8]));
+  J[4] = k_sub(k_mul(A[0], A[8]), k_mul(A[2], A[6]));
+  J[5] = k_sub(k_mul(A[2], A[3]), k_mul(A[0], A[5]));
+  J[6] = k_sub(k_mul(A[3], A[7]), k_mul(A[4], A[6]));
+  J[7] = k_sub(k_mul(A[1], A[6]), k_mul(A[0], A[7]));
+  J[8] = k_sub(k_mul(A[0], A[4]), k_mul(A[1], A[3]));
+}
+
+static void m3_apply(const iv *J, const iv *v, iv det, iv *out) {
+  for (int i = 0; i < 3; i++)
+    out[i] = k_div(k_add(k_add(k_mul(J[3*i], v[0]), k_mul(J[3*i+1], v[1])), k_mul(J[3*i+2], v[2])), det);
+}
+
+static int k_solve3x3(const iv *A, const iv *b, iv *x) {
+  for (int i = 0; i < 9; i++) if (iv_bad(A[i]) || iv_nonfinite(A[i])) return 0;
+  for (int i = 0; i < 3; i++) if (iv_bad(b[i]) || iv_nonfinite(b[i])) return 0;
+  iv J[9];
+  m3_adj(A, J);
+  iv det = k_add(k_add(k_mul(A[0], J[0]), k_mul(A[1], J[3])), k_mul(A[2], J[6]));
+  if (!iv_no_zero(det) || iv_nonfinite(det)) return 0;
+  iv xc[3];
+  m3_apply(J, b, det, xc);
+  for (int i = 0; i < 3; i++) { if (iv_bad(xc[i])) return 0; x[i] = xc[i]; }
+  for (int i = 0; i < 3; i++) if (iv_nonfinite(xc[i])) return 1;
+  iv X[3];
+  for (int i = 0; i < 3; i++) { double m = k_mid(xc[i]); if (!isfinite(m)) return 1; X[i] = iv_point(m); }
+  iv r[3];
+  for (int i = 0; i < 3; i++)
+    r[i] = k_sub(b[i], k_add(k_add(k_mul(A[3*i], X[0]), k_mul(A[3*i+1], X[1])), k_mul(A[3*i+2], X[2])));
+  iv y[3];
+  m3_apply(J, r, det, y);
+  for (int i = 0; i < 3; i++) {
+    iv z = k_add(X[i], y[i]);
+    if (!iv_bad(z)) { iv it = k_intersect(xc[i], z); if (!iv_bad(it)) x[i] = it; }
+  }
+  return 1;
+}
+
+/* ---- Phase 3 Python entry points ---- */
+
+static int p3_get_ivs(PyObject *args, int n, iv *v) {
+  if (PyTuple_GET_SIZE(args) != n) { PyErr_Format(PyExc_TypeError, "expected %d interval arguments", n); return -1; }
+  for (int i = 0; i < n; i++) if (!need_iv(PyTuple_GET_ITEM(args, i), &v[i])) return -1;
+  return 0;
+}
+
+static PyObject *py_k_tri_tri(PyObject *mod, PyObject *args) {
+  (void)mod; iv v[18];
+  if (p3_get_ivs(args, 18, v) < 0) return NULL;
+  const iv *p[6]; iv pts[6][3];
+  for (int k = 0; k < 6; k++) { for (int i = 0; i < 3; i++) pts[k][i] = v[3*k+i]; p[k] = pts[k]; }
+  return PyLong_FromLong(k_triangle_triangle_intersect(p[0], p[1], p[2], p[3], p[4], p[5]));
+}
+
+static PyObject *py_k_ss2d(PyObject *mod, PyObject *args) {
+  (void)mod; iv v[8];
+  if (p3_get_ivs(args, 8, v) < 0) return NULL;
+  iv t, u;
+  int8_t c = k_segment_segment_intersect_2d(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], &t, &u);
+  if (c == RF_DISJOINT) return Py_BuildValue("(iOO)", (int)c, Py_None, Py_None);
+  return Py_BuildValue("(iNN)", (int)c, iv_box(t), iv_box(u));
+}
+
+static PyObject *py_k_ss_dist2(PyObject *mod, PyObject *args) {
+  (void)mod; iv v[12];
+  if (p3_get_ivs(args, 12, v) < 0) return NULL;
+  return iv_box(k_segment_segment_dist2(v, v + 3, v + 6, v + 9));
+}
+
+static PyObject *solve_result(int n, int ok, const iv *x) {
+  if (!ok) Py_RETURN_NONE;
+  PyObject *t = PyTuple_New(n);
+  if (!t) return NULL;
+  for (int i = 0; i < n; i++) {
+    PyObject *o = iv_box(x[i]);
+    if (!o) { Py_DECREF(t); return NULL; }
+    PyTuple_SET_ITEM(t, i, o);
+  }
+  return t;
+}
+
+static PyObject *py_k_solve2x2(PyObject *mod, PyObject *args) {
+  (void)mod; iv v[6], x[2];
+  if (p3_get_ivs(args, 6, v) < 0) return NULL;
+  int ok = k_solve2x2(v, v + 4, x);
+  return solve_result(2, ok, x);
+}
+
+static PyObject *py_k_solve3x3(PyObject *mod, PyObject *args) {
+  (void)mod; iv v[12], x[3];
+  if (p3_get_ivs(args, 12, v) < 0) return NULL;
+  int ok = k_solve3x3(v, v + 9, x);
+  return solve_result(3, ok, x);
+}
+
+/* Generic batch acquisition: nin float64 inputs, outputs described by kinds.
+   out_kind: 'd' float64 writable, 'b' int8 writable, 'n' None allowed (optional).
+   Returns n, or -1 with error. */
+static int p3_batch_acquire(PyObject *args, int nin, const char *out_kinds, int nout, mbufs *B,
+                            const double **in, Py_ssize_t *st, Py_ssize_t *nout_len) {
+  Py_ssize_t n = -1;
+  for (int j = 0; j < nout; j++) {
+    PyObject *o = PyTuple_GET_ITEM(args, nin + j);
+    if (o == Py_None) {
+      if (out_kinds[j] == 'n') continue;
+      PyErr_SetString(PyExc_TypeError, "missing output buffer"); return -1;
+    }
+    char kind = out_kinds[j] == 'n' ? 'd' : out_kinds[j];
+    if (kind == 'b') {
+      if (get_i8_buf(o, &B->v[nin + j], 1, "out_label") < 0) return -1;
+      B->got[nin + j] = 1;
+      if (n < 0) n = B->v[nin + j].len;
+      else if (B->v[nin + j].len != n) { PyErr_SetString(PyExc_ValueError, "output buffers must have the same length"); return -1; }
+    } else {
+      if (get_buf(o, &B->v[nin + j], 1, "output") < 0) return -1;
+      B->got[nin + j] = 1;
+      if (n < 0) n = B->v[nin + j].len / 8;
+      else if (B->v[nin + j].len / 8 != n) { PyErr_SetString(PyExc_ValueError, "output buffers must have the same length"); return -1; }
+    }
+  }
+  if (n < 0) {
+    /* no fixed output: infer from inputs (max length) */
+    n = 0;
+    for (int i = 0; i < nin; i++) {
+      Py_buffer v;
+      if (get_buf(PyTuple_GET_ITEM(args, i), &v, 0, "input") < 0) return -1;
+      Py_ssize_t m = v.len / 8;
+      PyBuffer_Release(&v);
+      if (m > n) n = m;
+    }
+  }
+  *nout_len = n;
+  if (acquire_f64_inputs(args, nin, n, B, in, st) < 0) return -1;
+  if (check_rn_or_err(n) < 0) return -1;
+  return 0;
+}
+
+static void p3_load(const double **in, const Py_ssize_t *st, Py_ssize_t i, int cnt, iv *v) {
+  for (int k = 0; k < cnt; k++) v[k] = iv_mk(in[2*k][i*st[2*k]], in[2*k+1][i*st[2*k+1]]);
+}
+
+/* _batch_triangle_triangle_intersect(36 inputs, out_label) */
+static PyObject *py_batch_tri_tri(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 37) { PyErr_SetString(PyExc_TypeError, "_batch_triangle_triangle_intersect expects 37 arguments"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 37;
+  const double *in[36]; Py_ssize_t st[36], n;
+  if (p3_batch_acquire(args, 36, "b", 1, &B, in, st, &n) < 0) { release_m(&B); return NULL; }
+  int8_t *lab = (int8_t *)B.v[36].buf;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv v[18]; p3_load(in, st, i, 18, v);
+    iv pts[6][3];
+    for (int k = 0; k < 6; k++) for (int c = 0; c < 3; c++) pts[k][c] = v[3*k+c];
+    lab[i] = k_triangle_triangle_intersect(pts[0], pts[1], pts[2], pts[3], pts[4], pts[5]);
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(0);
+}
+
+/* _batch_segment_segment_intersect_2d(16 inputs, out_label, out_t_lo|None, out_t_hi, out_u_lo, out_u_hi) */
+static PyObject *py_batch_ss2d(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 21) { PyErr_SetString(PyExc_TypeError, "_batch_segment_segment_intersect_2d expects 21 arguments"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 21;
+  const double *in[16]; Py_ssize_t st[16], n;
+  if (p3_batch_acquire(args, 16, "bnnnn", 5, &B, in, st, &n) < 0) { release_m(&B); return NULL; }
+  int8_t *lab = (int8_t *)B.v[16].buf;
+  double *tl = NULL, *th = NULL, *ul = NULL, *uh = NULL;
+  if (B.got[17]) { tl = B.v[17].buf; th = B.v[18].buf; ul = B.v[19].buf; uh = B.v[20].buf; }
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv v[8]; p3_load(in, st, i, 8, v);
+    iv t, u;
+    int8_t c = k_segment_segment_intersect_2d(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], &t, &u);
+    lab[i] = c;
+    if (tl) { t = canon(t); u = canon(u); tl[i] = t.lo; th[i] = t.hi; ul[i] = u.lo; uh[i] = u.hi; }
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(0);
+}
+
+/* _batch_segment_segment_dist2(24 inputs, out_lo, out_hi) */
+static PyObject *py_batch_ss_dist2(PyObject *mod, PyObject *args) {
+  (void)mod;
+  if (PyTuple_GET_SIZE(args) != 26) { PyErr_SetString(PyExc_TypeError, "_batch_segment_segment_dist2 expects 26 arguments"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = 26;
+  const double *in[24]; Py_ssize_t st[24], n;
+  if (p3_batch_acquire(args, 24, "dd", 2, &B, in, st, &n) < 0) { release_m(&B); return NULL; }
+  double *rlo = B.v[24].buf, *rhi = B.v[25].buf;
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv v[12]; int in_bad = 0; p3_load(in, st, i, 12, v);
+    for (int k = 0; k < 12; k++) if (iv_bad(v[k])) in_bad = 1;
+    iv r = canon(k_segment_segment_dist2(v, v + 3, v + 6, v + 9));
+    if (iv_bad(r) && !in_bad) bad++;
+    rlo[i] = r.lo; rhi[i] = r.hi;
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+static PyObject *p3_batch_solve(PyObject *args, int dim) {
+  int nin = dim == 2 ? 12 : 24;
+  int nout = 2 * dim;
+  if (PyTuple_GET_SIZE(args) != nin + nout) { PyErr_SetString(PyExc_TypeError, "bad argument count for batch solve"); return NULL; }
+  mbufs B; memset(&B, 0, sizeof B); B.count = nin + nout;
+  const double *in[24]; Py_ssize_t st[24], n;
+  if (p3_batch_acquire(args, nin, "dddddd", nout, &B, in, st, &n) < 0) { release_m(&B); return NULL; }
+  double *o[6];
+  for (int j = 0; j < nout; j++) o[j] = B.v[nin + j].buf;
+  Py_ssize_t bad = 0;
+  PyThreadState *ts = (n >= g_gil_threshold) ? PyEval_SaveThread() : NULL;
+  for (Py_ssize_t i = 0; i < n; i++) {
+    iv v[12], x[3];
+    p3_load(in, st, i, nin / 2, v);
+    int ok = dim == 2 ? k_solve2x2(v, v + 4, x) : k_solve3x3(v, v + 9, x);
+    if (!ok) {
+      bad++;
+      for (int j = 0; j < dim; j++) { x[j] = iv_invalid(); }
+    }
+    for (int j = 0; j < dim; j++) { iv r = canon(x[j]); o[2*j][i] = r.lo; o[2*j+1][i] = r.hi; }
+  }
+  if (ts) PyEval_RestoreThread(ts);
+  release_m(&B);
+  return PyLong_FromSsize_t(bad);
+}
+
+static PyObject *py_batch_solve2x2(PyObject *mod, PyObject *args) { (void)mod; return p3_batch_solve(args, 2); }
+static PyObject *py_batch_solve3x3(PyObject *mod, PyObject *args) { (void)mod; return p3_batch_solve(args, 3); }
+
 static PyObject *py_set_helpers(PyObject *mod, PyObject *args) {
   (void)mod;
   PyObject *b, *h;
@@ -2195,6 +2734,16 @@ static PyMethodDef mod_methods[] = {
   {"_batch_det3x3", py_batch_det3x3, METH_VARARGS, NULL},
   {"_batch_sum", py_batch_sum, METH_VARARGS, NULL},
   {"_centered_form", py_centered_form, METH_VARARGS, NULL},
+  {"_triangle_triangle_intersect", py_k_tri_tri, METH_VARARGS, NULL},
+  {"_segment_segment_intersect_2d", py_k_ss2d, METH_VARARGS, NULL},
+  {"_segment_segment_dist2", py_k_ss_dist2, METH_VARARGS, NULL},
+  {"_solve2x2", py_k_solve2x2, METH_VARARGS, NULL},
+  {"_solve3x3", py_k_solve3x3, METH_VARARGS, NULL},
+  {"_batch_triangle_triangle_intersect", py_batch_tri_tri, METH_VARARGS, NULL},
+  {"_batch_segment_segment_intersect_2d", py_batch_ss2d, METH_VARARGS, NULL},
+  {"_batch_segment_segment_dist2", py_batch_ss_dist2, METH_VARARGS, NULL},
+  {"_batch_solve2x2", py_batch_solve2x2, METH_VARARGS, NULL},
+  {"_batch_solve3x3", py_batch_solve3x3, METH_VARARGS, NULL},
   {"_batch_point_segment_dist2", py_batch_point_segment_dist2, METH_VARARGS, NULL},
   {"_batch_point_triangle_dist2", py_batch_point_triangle_dist2, METH_VARARGS, NULL},
   {"_batch_segment_triangle_intersect", py_batch_segment_triangle_intersect, METH_VARARGS, NULL},

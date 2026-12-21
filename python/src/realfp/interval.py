@@ -79,6 +79,7 @@ __all__ = [
     "segment_triangle_intersect", "batch_segment_triangle_intersect",
     "ray_triangle_intersect", "batch_ray_triangle_intersect",
     "centered_form", "mean_value_form", "batch_centered_form", "batch_mean_value_form",
+    "triangle_triangle_intersect", "batch_triangle_triangle_intersect", "segment_segment_intersect_2d", "batch_segment_segment_intersect_2d", "segment_segment_dist2", "batch_segment_segment_dist2", "solve2x2", "solve3x3", "batch_solve2x2", "batch_solve3x3",
     "batch", "IntervalArray", "certify",
     "available_backends", "load_backend",
 ]
@@ -931,6 +932,192 @@ def batch_centered_form(f_mid, g_lo, g_hi=None, x_lo=None, x_hi=None, mid=None, 
 mean_value_form = centered_form
 batch_mean_value_form = batch_centered_form
 
+
+# ------------------------------------------------------------------ Phase 3: triangle-triangle, segment-segment, small solves
+
+def _check_iv_pt2(p, name: str):
+    if len(p) != 2:
+        raise ValueError(f"{name} must have length 2, got {len(p)}")
+    out = []
+    for v in p:
+        if isinstance(v, Interval64):
+            out.append(v)
+        elif isinstance(v, tuple) and len(v) == 2:
+            out.append(Interval64(v[0], v[1]))
+        else:
+            out.append(Interval64(v))
+    return tuple(out)
+
+
+def _flat_pts(pts, dim, names):
+    out = []
+    for p, nm in zip(pts, names):
+        out.extend(_check_iv_pt3(p, nm) if dim == 3 else _check_iv_pt2(p, nm))
+    return out
+
+
+def triangle_triangle_intersect(a0, a1, a2, b0, b1, b2) -> int:
+    """3-state classification of two 3D triangles: DISJOINT (-1), INDETERMINATE (0), INTERSECTS (+1).
+
+    Points are length-3 sequences of Interval64 / numbers / (lo, hi) pairs.
+    DISJOINT: AABB separation, separating planes, all six edge-triangle tests DISJOINT, or
+    (provably non-coplanar) separated Moller intervals along the plane-intersection line.
+    INTERSECTS: some edge-triangle test is INTERSECTS, or the Moller intervals strictly overlap.
+    Coplanar, touching, grazing and degenerate cases are INDETERMINATE."""
+    v = _flat_pts((a0, a1, a2, b0, b1, b2), 3, ("a0", "a1", "a2", "b0", "b1", "b2"))
+    return int(_impl._triangle_triangle_intersect(*v))
+
+
+def batch_triangle_triangle_intersect(*bufs, out_label=None):
+    """Elementwise triangle_triangle_intersect over 36 (lo, hi) buffers (a0x_lo, a0x_hi, ... b2z_hi).
+
+    Returns int8 labels DISJOINT (-1), INDETERMINATE (0), INTERSECTS (+1)."""
+    if len(bufs) != 36:
+        raise TypeError(f"batch_triangle_triangle_intersect expects 36 input buffers, got {len(bufs)}")
+    n = max(_nelem(b) for b in bufs) if out_label is None else len(memoryview(out_label))
+    if out_label is None:
+        out_label = _alloc_i8(n, bufs)
+    _impl._batch_triangle_triangle_intersect(*bufs, out_label)
+    return out_label
+
+
+def segment_segment_intersect_2d(a0, a1, b0, b1, *, return_params: bool = False):
+    """3-state classification of two 2D segments a0-a1 and b0-b1.
+
+    Returns DISJOINT (-1), INDETERMINATE (0) or INTERSECTS (+1); with return_params=True returns
+    (status, t, u) where t, u are None for DISJOINT and Interval64 enclosures (clamped to [0, 1])
+    of the parameters a0 + t (a1 - a0) = b0 + u (b1 - b0) otherwise.  Endpoint touching, collinear
+    overlap and degenerate segments are INDETERMINATE."""
+    v = _flat_pts((a0, a1, b0, b1), 2, ("a0", "a1", "b0", "b1"))
+    c, t, u = _impl._segment_segment_intersect_2d(*v)
+    return (int(c), t, u) if return_params else int(c)
+
+
+def batch_segment_segment_intersect_2d(*bufs, out_label=None, return_params: bool = False):
+    """Elementwise segment_segment_intersect_2d over 16 (lo, hi) buffers (a0x_lo, a0x_hi, a0y_lo, a0y_hi, ... b1y_hi),
+    followed by optional out_t_lo, out_t_hi, out_u_lo, out_u_hi.
+
+    Returns int8 labels, or (labels, t_lo, t_hi, u_lo, u_hi) when return_params=True or parameter
+    outputs are supplied (NaN for DISJOINT entries)."""
+    if len(bufs) not in (16, 20):
+        raise TypeError(f"batch_segment_segment_intersect_2d expects 16 input buffers (+ 4 optional outputs), got {len(bufs)}")
+    ins, extra = bufs[:16], list(bufs[16:]) + [None] * (4 - len(bufs[16:]))
+    if any(e is None for e in extra) and any(e is not None for e in extra):
+        raise ValueError("give all four parameter outputs or none")
+    n = max(_nelem(b) for b in ins) if out_label is None else len(memoryview(out_label))
+    if out_label is None:
+        out_label = _alloc_i8(n, ins)
+    want = return_params or extra[0] is not None
+    if want and extra[0] is None:
+        o1 = _alloc(n, ins)
+        o2 = _alloc(n, ins)
+        extra = [o1[0], o1[1], o2[0], o2[1]]
+    _impl._batch_segment_segment_intersect_2d(*ins, out_label, *(extra if want else [None] * 4))
+    return (out_label, *extra) if want else out_label
+
+
+def segment_segment_dist2(a0, a1, b0, b1) -> Interval64:
+    """Sound non-negative Interval64 enclosure of min distance squared between 3D segments a0-a1 and b0-b1."""
+    v = _flat_pts((a0, a1, b0, b1), 3, ("a0", "a1", "b0", "b1"))
+    return _impl._segment_segment_dist2(*v)
+
+
+def batch_segment_segment_dist2(*bufs, out_lo=None, out_hi=None):
+    """Elementwise segment_segment_dist2 over 24 (lo, hi) buffers (a0x_lo, a0x_hi, ... b1z_hi)."""
+    if len(bufs) != 24:
+        raise TypeError(f"batch_segment_segment_dist2 expects 24 input buffers, got {len(bufs)}")
+    if (out_lo is None) != (out_hi is None):
+        raise ValueError("give both out_lo and out_hi, or neither")
+    if out_lo is None:
+        n = max(_nelem(b) for b in bufs)
+        out_lo, out_hi = _alloc(n, bufs)
+    bad = _impl._batch_segment_segment_dist2(*bufs, out_lo, out_hi)
+    if bad:
+        _on_invalid("segment_segment_dist2", bad)
+    return out_lo, out_hi
+
+
+def _to_iv_entry(v):
+    if isinstance(v, Interval64):
+        return v
+    if isinstance(v, tuple) and len(v) == 2:
+        return Interval64(v[0], v[1])
+    return Interval64(v)
+
+
+def _mat_flat(A, n, name):
+    rows = list(A)
+    if len(rows) != n:
+        raise ValueError(f"{name} must be a {n}x{n} nested sequence, got {len(rows)} rows")
+    out = []
+    for r in rows:
+        r = list(r)
+        if len(r) != n:
+            raise ValueError(f"{name} rows must have length {n}")
+        out.extend(_to_iv_entry(v) for v in r)
+    return out
+
+
+def _vec_flat(b, n, name):
+    b = list(b)
+    if len(b) != n:
+        raise ValueError(f"{name} must have length {n}, got {len(b)}")
+    return [_to_iv_entry(v) for v in b]
+
+
+def solve2x2(A, b):
+    """Enclosure of the solution x of A x = b for a 2x2 interval matrix A (nested ((a00, a01), (a10, a11)))
+    and right-hand side b (b0, b1).  Returns (x0, x1) of Interval64, or None if 0 is in det(A) or an
+    input is invalid / non-finite.  Cramer's rule intersected with a residual-centered refinement."""
+    Af, bf = _mat_flat(A, 2, "A"), _vec_flat(b, 2, "b")
+    return _impl._solve2x2(*(Af + bf))
+
+
+def solve3x3(A, b):
+    """Enclosure of the solution x of A x = b for a 3x3 interval matrix A (nested rows) and b (b0, b1, b2).
+    Returns (x0, x1, x2) of Interval64, or None if 0 is in det(A) or an input is invalid / non-finite."""
+    Af, bf = _mat_flat(A, 3, "A"), _vec_flat(b, 3, "b")
+    return _impl._solve3x3(*(Af + bf))
+
+
+def _batch_solve(fn, bufs, dim, name, outs):
+    nin = 2 * (dim * dim + dim)
+    if len(bufs) != nin:
+        raise TypeError(f"{name} expects {nin} input buffers, got {len(bufs)}")
+    if any(o is None for o in outs) and not all(o is None for o in outs):
+        raise ValueError("give all output buffers, or none")
+    if outs[0] is None:
+        n = max(_nelem(b) for b in bufs)
+        outs = []
+        for _ in range(dim):
+            outs.extend(_alloc(n, bufs))
+    bad = fn(*bufs, *outs)
+    if bad:
+        _on_invalid(name, bad)
+    return tuple(outs)
+
+
+def batch_solve2x2(*bufs, out=None):
+    """Elementwise solve2x2.  Inputs: 12 (lo, hi) buffers a00_lo, a00_hi, a01_lo, a01_hi, a10_lo, a10_hi,
+    a11_lo, a11_hi, b0_lo, b0_hi, b1_lo, b1_hi (row-major A, then b).
+    Returns (x0_lo, x0_hi, x1_lo, x1_hi).  Singular / invalid systems give invalid [nan, nan] outputs
+    and count toward errstate(invalid=...).  out=(...) may supply the 4 writable outputs."""
+    outs = (None,) * 4 if out is None else tuple(out)
+    if len(outs) != 4:
+        raise ValueError("out must be a 4-tuple of writable buffers")
+    return _batch_solve(_impl._batch_solve2x2, bufs, 2, "solve2x2", outs)
+
+
+def batch_solve3x3(*bufs, out=None):
+    """Elementwise solve3x3.  Inputs: 24 (lo, hi) buffers, row-major A (9 entries) then b (3 entries).
+    Returns (x0_lo, x0_hi, x1_lo, x1_hi, x2_lo, x2_hi).  Singular / invalid systems give invalid outputs
+    and count toward errstate(invalid=...).  out=(...) may supply the 6 writable outputs."""
+    outs = (None,) * 6 if out is None else tuple(out)
+    if len(outs) != 6:
+        raise ValueError("out must be a 6-tuple of writable buffers")
+    return _batch_solve(_impl._batch_solve3x3, bufs, 3, "solve3x3", outs)
+
+
 class _BatchNamespace:
     """Namespace realfp.interval.batch exposing all batch interval & geometry kernels."""
     add = staticmethod(batch_add)
@@ -962,6 +1149,11 @@ class _BatchNamespace:
     sum = staticmethod(batch_sum)
     centered_form = staticmethod(batch_centered_form)
     mean_value_form = staticmethod(batch_centered_form)
+    triangle_triangle_intersect = staticmethod(batch_triangle_triangle_intersect)
+    segment_segment_intersect_2d = staticmethod(batch_segment_segment_intersect_2d)
+    segment_segment_dist2 = staticmethod(batch_segment_segment_dist2)
+    solve2x2 = staticmethod(batch_solve2x2)
+    solve3x3 = staticmethod(batch_solve3x3)
     point_segment_dist2 = staticmethod(batch_point_segment_dist2)
     point_triangle_dist2 = staticmethod(batch_point_triangle_dist2)
     segment_triangle_intersect = staticmethod(batch_segment_triangle_intersect)
