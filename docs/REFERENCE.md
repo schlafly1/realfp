@@ -869,6 +869,9 @@ example : ∃ m : ℚ, ∀ x ∈ Set.Icc (-2 : ℝ) 2, ∀ y ∈ Set.Icc (-1 : �
 example : sInf ((fun x : ℝ => x ^ 2 - x) '' Set.Icc 0 1) = -1/4 := by realfp      -- sInf = v
 example : sSup ((fun x : ℝ => x * Real.exp (-x)) '' Set.Icc 0 3) ∈ Set.Icc 0.367879 0.36788 := by realfp
 example : ∃ x ∈ Set.Icc (0 : ℝ) 1, ∀ y ∈ Set.Icc (0 : ℝ) 1, x^2 - x ≤ y^2 - y := by realfp  -- argmin
+example : ∃ p ∈ Set.Icc (0.2 : ℝ) 0.4 ×ˢ Set.Icc (0.6 : ℝ) 0.8,
+    ∀ r ∈ Set.Icc (-1 : ℝ) 1 ×ˢ Set.Icc (-1 : ℝ) 1,
+      (p.1 - 0.3)^2 + (p.2 - 0.7)^2 ≤ (r.1 - 0.3)^2 + (r.2 - 0.7)^2 := by realfp  -- 2D localisation
 #realfp_min (x ∈ Set.Icc (-2:ℝ) 2) (y ∈ Set.Icc (-1:ℝ) 1), 4*x^2 - 2.1*x^4 + x^6/3 + x*y - 4*y^2 + 4*y^4
 ```
 
@@ -880,6 +883,7 @@ example : ∃ x ∈ Set.Icc (0 : ℝ) 1, ∀ y ∈ Set.Icc (0 : ℝ) 1, x^2 - x 
 | `sInf (f '' S) ≥ / ≤ / = v`, `∈ Set.Icc a b`, `\|sInf … − v\| ≤ ε`, same for `sSup`; `S` an `Icc` or `Icc ×ˢ Icc` | `≥`: `le_csInf` + the ∀ bound; `≤`: a witness; `=`: both (exact `v` needs a point attaining it) |
 | `∃ x ∈ S, ∀ y ∈ S, f x ≤ f y` (argmin/argmax) | `IsCompact.exists_isMinOn` + `fun_prop` continuity |
 | `∃ x ∈ Icc a' b', ∀ y ∈ Icc a b, f x ≤ f y` (1D localisation) | min on the sub-box (compactness) + a value `q` with `f ≤ q` somewhere inside and `f > q` on the rest |
+| `∃ p ∈ B', ∀ r ∈ B, f p ≤ f r` (`f r ≤ f p` for argmax), `B' ⊆ B` product boxes `Set.Icc a₁ b₁ ×ˢ … ×ˢ Set.Icc aₙ bₙ` (multivariate localisation) | min of `f` on `B'` (compactness) + a rational witness `q ∈ B'` with `f q ≤ M`, and `M ≤ f` on up to `2n` slabs covering `B \ B'` (slab `i`, side `lo`: coordinate `i` in `[aᵢ, aᵢ']`, coordinates `< i` in their inner intervals, coordinates `> i` in their outer intervals; empty slabs `aᵢ = aᵢ'` or `bᵢ' = bᵢ` are skipped) |
 
 `#realfp_min` / `#realfp_max` print an enclosure of the minimum, the approximate minimiser and two
 statements `realfp` should then prove; they produce no proof. On failure, `realfp` prints the B&B
@@ -890,7 +894,7 @@ builds in ~100 s, kernel). Comparison with LeanCert: see [COMPARISONS.md](COMPAR
 Limitations: kernel cost ~0.1 s per box for a degree-6 polynomial, much more for multivariate
 `sin`/`cos`/`exp` (use `trust := native` there); first-order (centred) forms only, no
 Hessian/second-order or Taylor-model bounds; boxes only (no constraints); `sInf = v` needs `v`
-attained at a rational point; localisation is one-dimensional; argmin needs `fun_prop` to prove
+attained at a rational point; localisation needs the product-box form (the curried `∃ x ∈ I, ∃ y ∈ J, ∀ …` is not recognised); argmin needs `fun_prop` to prove
 continuity.
 
 ### Adding a function (`RealFPMathlib/Registry.lean`, `RealFPMathlib/Extensions/*.lean`)
@@ -1146,7 +1150,7 @@ with `fail_if_success` at precision 64.
 | `∃ x ∈ [a, b], f x = 0`, `∃!` (one variable) | `root_exists` / `root_unique` | sign change at the endpoints or at a grid cell (`ivtCheckQ`); `∃!` adds a strict sign of `f'` by a `DCert` (`unique_oneQ`); Krawczyk is the fallback |
 | systems of `n` equations | `root_exists` / `root_unique` | Krawczyk at 128 bits (`I128Kraw.lean`, `krawCheckQ`, `kraw_existsUniqueQ`, `kraw_exists_inQ`) |
 | `sInf` / `sSup` bounds, witnesses `∃ x ∈ S, f x ≤ c` | `realfp` | `∀` side by `interval`; witnesses checked at 128 bits (`findWitnessQ`); in one variable refined by bisection on the sign of `f'` |
-| argmin / argmax localisation (one variable) | `realfp` | `proveArgCore`: stationary point refined at 128 bits, level `M` between `f(q)` and the outer values; side goals by `interval` |
+| argmin / argmax localisation (one or several variables) | `realfp` | `proveArgCore`: stationary point refined at 128 bits (one variable), level `M` between `f(q)` and the outer values; several variables: `proveArgND`, `M ≤ f` on up to `2n` outer slabs; side goals by `interval` |
 | `#realfp_min` / `#realfp_max` | command | branch and bound with 128-bit enclosures (`bnbMinQ`); prints 36 digits; untrusted report |
 | `∫ x in a..b, f x` bounds | `integral_bound` | fixed-point Taylor models with a per-product certificate (`I128TMF.lean`, below) |
 | `M.PosDef` | `pos_def` | exact rational `LDLᵀ` congruence, no rounding (`PosDefQ.lean`, `posDef_of_congrQ`) |

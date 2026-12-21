@@ -17,6 +17,10 @@ Supported statements (all over closed boxes with numeral bounds; `f` any `interv
 * `∃ x ∈ S, ∀ y ∈ S, f x ≤ f y` (argmin/argmax existence): compactness + `fun_prop` continuity.
 * `∃ x ∈ Set.Icc a' b', ∀ y ∈ Set.Icc a b, f x ≤ f y` with `[a', b'] ⊆ [a, b]`: the minimiser
   lies in `[a', b']` (one variable; `RealFP.Opt.exists_isMin_in_Icc`).
+* `∃ p ∈ B', ∀ r ∈ B, f p ≤ f r` with product boxes `B' ⊆ B`, `B = Set.Icc a₁ b₁ ×ˢ … ×ˢ Set.Icc aₙ bₙ`
+  (any nesting, e.g. `fun p : ℝ × ℝ => …` or `fun (x, y) => …`): multivariate localisation
+  (`RealFP.Opt.exists_isMin_in_of`; `B \ B'` is covered by up to `2n` slabs proved by `interval`).
+  The curried form `∃ x ∈ I, ∃ y ∈ J, ∀ x' ∈ I', ∀ y' ∈ J', …` is not supported; use products.
 
 `#realfp_min (x ∈ Set.Icc a b) (y ∈ Set.Icc c d), f` and `#realfp_max` print the approximate
 extremum, a minimiser and statements that `realfp` proves.
@@ -101,6 +105,90 @@ theorem exists_isMax_in_Icc (f : ℝ → ℝ) {a b a' b' q M : ℝ} (hf : Contin
   · by_contra h
     have := hr x ⟨(not_le.1 h).le, hx.2⟩
     linarith [hmax q hqS]
+
+/-! ### Multivariate localisation -/
+
+/-- Shape of a nested product of closed intervals `Set.Icc _ _ ×ˢ …`. -/
+inductive BoxShape where
+  | leaf
+  | node (l r : BoxShape)
+  deriving Inhabited, BEq
+
+/-- Endpoint expressions `(lo, hi)` of every factor of a nested product box, in coordinate
+order, with the shape of the product. `none` if `s` is not a product of `Set.Icc`. -/
+partial def prodBox? (s : Expr) : MetaM (Option (BoxShape × Array (Expr × Expr))) := do
+  let s ← whnfR s
+  match s.getAppFnArgs with
+  | (``Set.Icc, #[_, _, l, u]) => return some (.leaf, #[(l, u)])
+  | (``SProd.sprod, #[_, _, _, _, A, B]) | (``Set.prod, #[_, _, A, B]) =>
+    let some (sa, xa) ← prodBox? A | return none
+    let some (sb, xb) ← prodBox? B | return none
+    return some (.node sa sb, xa ++ xb)
+  | _ => return none
+
+/-- Leaves of a shape, each with its path (`false` = left) from the root. -/
+partial def BoxShape.paths (s : BoxShape) (pre : List Bool := []) : List (List Bool) :=
+  match s with
+  | .leaf => [pre]
+  | .node l r => l.paths (pre ++ [false]) ++ r.paths (pre ++ [true])
+
+/-- Nested pair pattern `⟨a, b⟩` following a shape. -/
+partial def tupleStx (s : BoxShape) (xs : Array (TSyntax `rcasesPat)) (i : Nat := 0) :
+    TermElabM (TSyntax `rcasesPat) := do
+  match s with
+  | .leaf => pure xs[i]!
+  | .node l r =>
+    let a ← tupleStx l xs i
+    let b ← tupleStx r xs (i + (l.paths).length)
+    `(rcasesPat| ⟨$a, $b⟩)
+
+/-- Nested pair term `(a, b)` following a shape. -/
+partial def tupleTermStx (s : BoxShape) (xs : Array Term) (i : Nat := 0) : TermElabM Term := do
+  match s with
+  | .leaf => pure xs[i]!
+  | .node l r =>
+    let a ← tupleTermStx l xs i
+    let b ← tupleTermStx r xs (i + (l.paths).length)
+    `(($a, $b))
+
+/-- `e.1.2…` following a path. -/
+def projPath (e : Term) (path : List Bool) : TermElabM Term := do
+  let mut t := e
+  for b in path do
+    if b then t ← `(($t).2) else t ← `(($t).1)
+  return t
+
+/-- Nested product `A ×ˢ B ×ˢ …` of `Set.Icc` terms following a shape. -/
+partial def prodSetStx (s : BoxShape) (ls hs : Array Term) (i : Nat := 0) : TermElabM Term := do
+  match s with
+  | .leaf => `(Set.Icc $(ls[i]!) $(hs[i]!))
+  | .node l r =>
+    let a ← prodSetStx l ls hs i
+    let b ← prodSetStx r ls hs (i + (l.paths).length)
+    `($a ×ˢ $b)
+
+/-- Localisation of a minimiser on any space: if `f q ≤ M` at some `q ∈ B'` and `M ≤ f` at every
+point of `B` outside `B'`, then some minimiser of `f` on `B'` is a global minimiser on `B`. -/
+theorem exists_isMin_in_of {α : Type*} [TopologicalSpace α] (f : α → ℝ) {B B' : Set α}
+    (hB' : IsCompact B') (hf : ContinuousOn f B') (q : α) {M : ℝ}
+    (hq : q ∈ B') (hfq : f q ≤ M) (hcov : ∀ y ∈ B, y ∉ B' → M ≤ f y) :
+    ∃ x, x ∈ B' ∧ ∀ y, y ∈ B → f x ≤ f y := by
+  obtain ⟨x, hx, hmin⟩ := exists_isMin_of f hB' ⟨q, hq⟩ hf
+  refine ⟨x, hx, fun y hy => ?_⟩
+  by_cases h : y ∈ B'
+  · exact hmin y h
+  · exact ((hmin q hq).trans hfq).trans (hcov y hy h)
+
+/-- Maximiser version of `exists_isMin_in_of`. -/
+theorem exists_isMax_in_of {α : Type*} [TopologicalSpace α] (f : α → ℝ) {B B' : Set α}
+    (hB' : IsCompact B') (hf : ContinuousOn f B') (q : α) {M : ℝ}
+    (hq : q ∈ B') (hfq : M ≤ f q) (hcov : ∀ y ∈ B, y ∉ B' → f y ≤ M) :
+    ∃ x, x ∈ B' ∧ ∀ y, y ∈ B → f y ≤ f x := by
+  obtain ⟨x, hx, hmax⟩ := exists_isMax_of f hB' ⟨q, hq⟩ hf
+  refine ⟨x, hx, fun y hy => ?_⟩
+  by_cases h : y ∈ B'
+  · exact hmax y h
+  · exact (hcov y hy h).trans (hfq.trans (hmax q hq))
 
 /-! ### Numbers -/
 
@@ -732,6 +820,286 @@ def argGoal? (t : Expr) : MetaM (Option (Bool × Expr × Expr × Expr)) := do
       unless ← isDefEq (f.beta #[x]) fx do return none
       return some (isMin, f, S, S')
 
+/-- Prove the covering goal `∀ y ∈ B, y ∉ B' → M ≤ f y` (or `f y ≤ M`) by splitting on the first
+coordinate in which `y` leaves `B'`. -/
+def proveCover (opts : Array (TSyntax `intervalOpt)) (isMin : Bool) (sh : BoxShape) (n : Nat)
+    (ys : Array Ident) (lo hi lo' hi' : Array ℚ) (fT MT : Term) : TacticM Unit := do
+  let yTs : Array Term := ys.map (⟨·⟩)
+  let hy := mkIdent `hyB
+  let hn := mkIdent `hnB
+  if n == 1 then
+    evalTactic (← `(tactic| intro $(ys[0]!) $hy:ident $hn:ident))
+  else
+    let pat ← tupleStx sh (ys.map (⟨·⟩))
+    let ps := pat.raw.reprint.getD "?"
+    let str := s!"rintro {ps} hyB hnB"
+    match Parser.runParserCategory (← getEnv) `tactic str with
+    | .ok s => try evalTactic s catch e => throw e
+    | .error e => throwError "realfp: internal (pattern {str}): {e}"
+  let paths := sh.paths.toArray
+  let hyb := mkIdent `hyB'
+  evalTactic (← `(tactic| have $hyb:ident := $hy:ident; simp only [Set.mem_prod, Set.mem_Icc] at $hyb:ident))
+  -- outer bounds of each coordinate
+  for i in [0:n] do
+    let hb := mkIdent (Name.mkSimple s!"hb{i}")
+    let pr ← projPath ⟨hyb⟩ paths[i]!
+    evalTactic (← `(tactic| have $hb:ident : _ ∧ _ := $pr))
+  -- slab facts
+  let mut k := 0
+  let mut slabIdx : Array (Nat × Bool × Nat) := #[]
+  for i in [0:n] do
+    for left in [true, false] do
+      if (left && lo[i]! < lo'[i]!) || (!left && hi'[i]! < hi[i]!) then
+        let key := mkIdent (Name.mkSimple s!"slab{k}")
+        let mut ls : Array Term := #[]
+        let mut hs : Array Term := #[]
+        for j in [0:n] do
+          let (l, h) := if j < i then (lo'[j]!, hi'[j]!)
+            else if j == i then (if left then (lo[i]!, lo'[i]!) else (hi'[i]!, hi[i]!))
+            else (lo[j]!, hi[j]!)
+          ls := ls.push (← qStx l)
+          hs := hs.push (← qStx h)
+        let tup ← if n == 1 then pure yTs[0]! else tupleTermStx sh yTs
+        let mut body : Term ← if isMin then `($MT ≤ ($fT) $tup) else `(($fT) $tup ≤ $MT)
+        for j in (List.range n).reverse do
+          let I ← `(Set.Icc $(ls[j]!) $(hs[j]!))
+          body ← `(∀ $(ys[j]!):ident, $(ys[j]!):ident ∈ $I → $body)
+        evalTactic (← `(tactic| have $key:ident : $body := by
+          interval $opts*))
+        slabIdx := slabIdx.push (i, left, k)
+        k := k + 1
+  -- case split
+  for i in [0:n] do
+    let yi := yTs[i]!
+    let a' ← qStx lo'[i]!
+    let b' ← qStx hi'[i]!
+    let hb := mkIdent (Name.mkSimple s!"hb{i}")
+    let hin := mkIdent (Name.mkSimple s!"hin{i}")
+    for left in [true, false] do
+      let hc := mkIdent (Name.mkSimple s!"hout{i}{if left then "l" else "r"}")
+      if left then
+        evalTactic (← `(tactic| by_cases $hc:ident : $yi < $a'))
+      else
+        evalTactic (← `(tactic| by_cases $hc:ident : $b' < $yi))
+      -- close the branch where coordinate i is outside on this side, or derive contradiction
+      let slab? := slabIdx.find? fun (i', l, _) => i' == i && l == left
+      let gs ← getGoals
+      -- first goal is the positive branch
+      if gs.length ≥ 1 then
+        setGoals [gs[0]!]
+        match slab? with
+        | some (_, _, kk) =>
+          let key := mkIdent (Name.mkSimple s!"slab{kk}")
+          -- build `exact key y0 ⟨..⟩ y1 ⟨..⟩ …`
+          let mut ex : Term ← `($key:ident)
+          for j in [0:n] do
+            let yj := yTs[j]!
+            let hbj := mkIdent (Name.mkSimple s!"hb{j}")
+            let hinj := mkIdent (Name.mkSimple s!"hin{j}")
+            let mem : Term ←
+              if j < i then `($hinj:ident)
+              else if j == i then
+                if left then `(And.intro ($hb:ident).1 (le_of_lt $hc:ident))
+                else `(And.intro (le_of_lt $hc:ident) ($hb:ident).2)
+              else `($hbj:ident)
+            ex ← `($ex $yj $mem)
+          evalTactic (← `(tactic| exact $ex))
+        | none =>
+          -- empty slab: coordinate i cannot be outside on this side
+          if left then
+            evalTactic (← `(tactic| linarith [($hb:ident).1, ($hc:ident)]))
+          else
+            evalTactic (← `(tactic| linarith [($hb:ident).2, ($hc:ident)]))
+
+      setGoals (gs.drop 1)
+    -- coordinate i is inside the inner interval
+    evalTactic (← `(tactic| have $hin:ident : $a' ≤ $yi ∧ $yi ≤ $b' :=
+      And.intro (not_lt.1 $(mkIdent (Name.mkSimple s!"hout{i}l")):ident)
+       (not_lt.1 $(mkIdent (Name.mkSimple s!"hout{i}r")):ident)))
+  -- all coordinates inside: y ∈ B'
+  -- assemble membership proof following the shape
+  let rec mkMem (s : BoxShape) (i : Nat) : TermElabM Term := do
+    match s with
+    | .leaf => `($(mkIdent (Name.mkSimple s!"hin{i}")):ident)
+    | .node l r =>
+      let a ← mkMem l i
+      let b ← mkMem r (i + l.paths.length)
+      `(And.intro (by convert ($a) <;> norm_num) (by convert ($b) <;> norm_num))
+  let memT ← mkMem sh 0
+  evalTactic (← `(tactic| exact False.elim ($hn:ident (by
+    simp only [Set.mem_prod, Set.mem_Icc]
+    exact $memT))))
+
+/-- Multivariate localisation `∃ x ∈ B', ∀ y ∈ B, f x ≤ f y` (or `f y ≤ f x`) for product boxes
+`B'`, `B` = `Set.Icc a₁ b₁ ×ˢ … ×ˢ Set.Icc aₙ bₙ` (any nesting). A witness `q ∈ B'` near the
+minimiser of `f` on `B'` and a level `M` are found by branch and bound; `B \ B'` is covered by up
+to `2n` slabs (coordinate `i` outside `[aᵢ', bᵢ']`, coordinates `< i` inside `B'`, the others in
+`B`), and `M ≤ f` (resp. `f ≤ M`) on each nonempty slab is proved by `realfp`. -/
+def proveArgND (opts : Array (TSyntax `intervalOpt)) (isMin : Bool) (f S S' : Expr) : TacticM Unit := do
+  let goal ← getMainGoal
+  let some (sh, bs') ← goal.withContext do prodBox? S'
+    | throwError "realfp: localisation needs boxes `Set.Icc` or products `Set.Icc ×ˢ … ×ˢ Set.Icc`"
+  let some (shB, bs) ← goal.withContext do prodBox? S
+    | throwError "realfp: localisation needs boxes `Set.Icc` or products `Set.Icc ×ˢ … ×ˢ Set.Icc`"
+  let n := bs.size
+  unless sh == shB && bs'.size == n do
+    throwError "realfp: the two boxes of a localisation must be products of the same shape"
+  let ty ← goal.withContext do whnfR (← inferType f).bindingDomain!
+  let sht ← goal.withContext do
+    let rec ps (e : Expr) : Nat → BoxShape
+      | 0 => .leaf
+      | k + 1 =>
+        match e.getAppFnArgs with
+        | (``Prod, #[A, B]) => .node (ps A k) (ps B k)
+        | _ => .leaf
+    pure (ps (← whnfR ty) n)
+  unless sht == sh || n == 1 do
+    throwError "realfp: the box {S'} does not match the type {ty} of the variable"
+  -- numeral endpoints
+  let (lo, hi, lo', hi') ← goal.withContext do
+    let rd (xs : Array (Expr × Expr)) : MetaM (Array ℚ × Array ℚ) := do
+      let mut l := #[]
+      let mut h := #[]
+      for (a, b) in xs do
+        let some qa ← ratOf? a | throwError "realfp: {a} is not a numeral"
+        let some qb ← ratOf? b | throwError "realfp: {b} is not a numeral"
+        l := l.push qa; h := h.push qb
+      return (l, h)
+    let (lo, hi) ← rd bs
+    let (lo', hi') ← rd bs'
+    return (lo, hi, lo', hi')
+  for i in [0:n] do
+    unless lo[i]! ≤ lo'[i]! && hi'[i]! ≤ hi[i]! && lo'[i]! ≤ hi'[i]! do
+      throwError "realfp: the inner box is not inside the outer box (coordinate {i}: \
+        [{fmtRat lo'[i]!}, {fmtRat hi'[i]!}] vs [{fmtRat lo[i]!}, {fmtRat hi[i]!}]"
+  -- reify f on the coordinates
+  let fI ← goal.withContext do
+    let dom ← whnfR (← inferType f).bindingDomain!
+    let paths := sh.paths
+    withLocalDeclD `yv dom fun y => do
+      let coords := paths.map fun p => p.foldl (fun e b =>
+        if b then mkProj ``Prod 1 e else mkProj ``Prod 0 e) y
+      -- rebuild the point from its coordinates so that `fun (x, y) => …` (matcher) reduces
+      let rec mkTup (s : BoxShape) (i : Nat) : MetaM Expr := do
+        match s with
+        | .leaf => pure coords[i]!
+        | .node l r => return ← mkAppM ``Prod.mk #[← mkTup l i, ← mkTup r (i + l.paths.length)]
+      let tup ← if n == 1 then pure y else mkTup sh 0
+      let body ← instantiateMVars (← mkAppM' f #[tup])
+      let body ← whnfCore body
+      reify coords.toArray (← instantiateMVars body)
+  -- slabs: (i, left?)  -- slabs: (i, left?) and their boxes
+  let mut slabs : Array (Array (ℚ × ℚ)) := #[]
+  for i in [0:n] do
+    for left in [true, false] do
+      if (left && lo[i]! < lo'[i]!) || (!left && hi'[i]! < hi[i]!) then
+        let mut bx : Array (ℚ × ℚ) := #[]
+        for j in [0:n] do
+          if j < i then bx := bx.push (lo'[j]!, hi'[j]!)
+          else if j == i then
+            bx := bx.push (if left then (lo[i]!, lo'[i]!) else (hi'[i]!, hi[i]!))
+          else bx := bx.push (lo[j]!, hi[j]!)
+        slabs := slabs.push bx
+  -- witness q ∈ B' and level M
+  let innerBs := ((List.range n).map fun i => (lo'[i]!, hi'[i]!))
+  let p128 := isPrec128 opts
+  let (q, M) : Array ℚ × ℚ ← if slabs.isEmpty then
+      pure (lo'.mapIdx fun i l => (l + hi'[i]!) / 2, 0)
+    else do
+      let inner := bnbMin fI (!isMin) (boxes innerBs) 4000 1e-12
+      let outs := slabs.map fun bx => bnbMin fI (!isMin) (boxes bx.toList) 4000 1e-9
+      let valAt (q : List ℚ) : Option Float :=
+        let F := evalF (q.map KI.ofRat) fI
+        let v := if isMin then fixNaN (toFl F.hi) (1.0/0.0) else fixNaN (-(toFl F.lo)) (1.0/0.0)
+        if v.isInf then none else some v
+      let valAtQ (q : List ℚ) : Option ℚ := valQ fI isMin q
+      -- outer minimum of ±f
+      let mut outMin : Float := 1.0/0.0
+      let mut outMinQ : Option ℚ := none
+      for r in outs do outMin := min outMin r.lower
+      if p128 then
+        let mut pts : Array (List ℚ) := #[]
+        for bx in slabs do
+          pts := pts.push (bx.toList.map fun (l, h) => (l + h) / 2)
+          pts := pts.push (bx.toList.map (·.1))
+          pts := pts.push (bx.toList.map (·.2))
+        for r in outs do
+          if let some a := r.arg.mapM floatRat? then pts := pts.push a
+        for p in pts do
+          if let some v := midValQ fI isMin p then outMinQ := some (min (outMinQ.getD v) v)
+      -- candidates for q: rounded approximate minimiser, grid points, mid point
+      let mut cands : Array (List ℚ) := #[]
+      let clamp (i : Nat) (r : ℚ) : ℚ := max lo'[i]! (min hi'[i]! r)
+      for k in [0:18] do
+        cands := cands.push ((List.range n).map fun i =>
+          roundQ (inner.arg.getD i 0) k lo'[i]! hi'[i]!)
+      if let some a := inner.arg.mapM floatRat? then
+        cands := cands.push ((List.range n).map fun i => clamp i (a.getD i 0))
+      cands := cands.push (innerBs.map fun (l, h) => (l + h) / 2)
+      let grids := if n ≤ 2 then [2, 4, 8, 10, 16] else if n == 3 then [2, 4, 10] else [2]
+      for g in grids do
+        let axes := innerBs.map fun (l, h) => (List.range (g + 1)).map fun k => l + (h - l) * k / g
+        let pts := axes.foldr (fun ax acc => ax.flatMap fun v => acc.map (v :: ·)) [[]]
+        cands := cands ++ pts.toArray
+      let mut best : Option (List ℚ × Float) := none
+      for c in cands do
+        if let some v := valAt c then
+          if best.all (fun b => v < b.2) then best := some (c, v)
+      let some (qb, vb) := best | throwError "realfp: internal (no candidate point)"
+      unless vb < outMin do
+        throwError "realfp: cannot localise: the best value found in the inner box is ≈ \
+          {fmtFloat (if isMin then vb else -vb)}, but outside it ≈ \
+          {fmtFloat (if isMin then outMin else -outMin)}"
+      if p128 then
+        let some fq := valAtQ qb | throwError "realfp: (precision := 128) no 128-bit value at q"
+        let some om := outMinQ | throwError "realfp: (precision := 128) no outer value"
+        -- the outer lower bound from binary64 B&B is not rigorous at 128 bits; use sampled values
+        -- only as a guide, the slab goals are checked by `interval (precision := 128)`
+        unless fq < om do
+          throwError "realfp: (precision := 128) cannot localise: f(q) ≈ {fmtSig fq 20}, outside ≈ \
+            {fmtSig om 20}"
+        let Ms := shortIn (fq + (om - fq) / 3) (fq + 2 * (om - fq) / 3)
+        pure (qb.toArray, if isMin then Ms else -Ms)
+      else
+        let Ms := (vb + outMin) / 2
+        let Mv := if isMin then Ms else -Ms
+        let some M := niceRat Mv ((outMin - vb) / 4) (!isMin) |
+          throwError "realfp: internal (level)"
+        pure (qb.toArray, M)
+  -- syntax pieces
+  let ys := (List.range n).toArray.map fun i => mkIdent (Name.mkSimple s!"yv{i}")
+  let qTs ← q.mapM fun r => qStx r
+  let qT ← if n == 1 then pure qTs[0]! else tupleTermStx sh qTs
+  let MT ← qStx M
+  let fT ← Term.exprToSyntax f
+  let BT ← Term.exprToSyntax S
+  let lemId := mkIdent (if isMin then ``exists_isMin_in_of else ``exists_isMax_in_of)
+  evalTactic (← `(tactic| refine $lemId (B := $BT) $fT ?_ ?_ $qT (M := $MT) ?_ ?_ ?_))
+  let gs ← getGoals
+  for g in gs do
+    setGoals [g]
+    let t ← instantiateMVars (← g.getType)
+    if t.isAppOf ``IsCompact then
+      evalTactic (← `(tactic| repeat' (first | exact isCompact_Icc | apply IsCompact.prod)))
+    else if t.isAppOf ``Set.Nonempty then
+      evalTactic (← `(tactic| repeat' (first | (apply Set.Nonempty.prod) | (apply Set.nonempty_Icc.2; norm_num))))
+    else if t.isAppOf ``ContinuousOn then
+      let t1 ← `(tactic| fun_prop)
+      let t2 ← `(tactic| (apply Continuous.continuousOn; fun_prop))
+      let t3 ← `(tactic| (apply Continuous.continuousOn; continuity))
+      firstTac [t1, t2, t3]
+    else if (t.find? (·.isConstOf ``Not)).isSome then
+      -- covering goal `∀ y ∈ B, y ∉ B' → …`
+      proveCover opts isMin sh n ys lo hi lo' hi' fT MT
+    else
+      evalTactic (← `(tactic| try beta_reduce))
+      evalTactic (← `(tactic| first | (norm_num; done) | (simp only [Set.mem_prod, Set.mem_Icc]; norm_num; done) | interval $opts*))
+  for g in (← getGoals) do
+    if !(← g.isAssigned) then
+      throwError "realfp: unsolved side goal {← g.getType}"
+  setGoals []
+
+
 def proveArgCore (opts : Array (TSyntax `intervalOpt)) : TacticM Unit := do
   let goal ← getMainGoal
   let some (isMin, f, S, S') ← goal.withContext do argGoal? (← instantiateMVars (← goal.getType))
@@ -757,6 +1125,13 @@ def proveArgCore (opts : Array (TSyntax `intervalOpt)) : TacticM Unit := do
         firstTac [t1, t2, t3]
       else if !(← g.isAssigned) then
         throwError "realfp: unexpected side goal {t}"
+    return
+  -- multivariate localisation: product boxes
+  let isProd ← goal.withContext do
+    return (← prodBox? S).any (fun b => b.2.size > 1) ||
+      (← prodBox? S').any (fun b => b.2.size > 1)
+  if isProd then
+    proveArgND opts isMin f S' S
     return
   -- localisation `[a', b'] ⊆ [a, b]` (one variable)
   let some (a', b') ← goal.withContext do

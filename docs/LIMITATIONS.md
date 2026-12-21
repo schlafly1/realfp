@@ -90,8 +90,12 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
     `(trust := native)`.
 - **Krawczyk.** The preconditioner `Y` is a binary64 inverse, so Jacobians with condition
   number near `10¹⁶` fail. `∃!` needs contraction on the whole given box.
-- **Optimisation.** Argmin/argmax localisation is one-variable only, and the box width is
-  limited to about `10⁻¹⁶` by the quadratic value gap. `#realfp_min` / `#realfp_max` at 128 are
+- **Optimisation.** Argmin/argmax localisation works in one variable and for product boxes
+  `Set.Icc ×ˢ … ×ˢ Set.Icc` in several variables (up to `2n` outer slabs are proved by
+  `interval`; 3D examples need `maxHeartbeats` raised). It needs the product form
+  `∃ p ∈ B', ∀ r ∈ B, …`, not the curried `∃ x ∈ I, ∃ y ∈ J, ∀ x' ∈ I', ∀ y' ∈ J', …`.
+  In one variable the box width is limited to about `10⁻¹⁶` by the quadratic value gap (at 128
+  bits); the 128-bit stationary-point refinement of the witness is one-variable only. `#realfp_min` / `#realfp_max` at 128 are
   untrusted reports.
 - **Integrals (`integral_bound`).**
   - One variable only.
@@ -140,7 +144,8 @@ certificate); exact certificates for `n ≲ 10`, float (`native_decide`) beyond,
   `interval_grid` yet. Details: [SOS.md](SOS.md#limitations).
 
 ## Optimization tactics
-- First-order bounds only, over boxes only; localisation (argmin) is 1D only.
+- First-order bounds only, over boxes only; argmin/argmax localisation works for intervals and
+  for product boxes in several variables (product form `∃ p ∈ B', ∀ r ∈ B, …`).
 
 ## Roots
 - `∃!` for systems needs Krawczyk to contract on the chosen box.
