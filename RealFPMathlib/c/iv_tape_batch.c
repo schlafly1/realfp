@@ -667,10 +667,13 @@ static uint64_t hash_tapes(const ivtb_atom *A, size_t na, uint32_t d) {
   return h;
 }
 
-static rfg_gpu_job *get_gpu_job(const ivtb_atom *A, size_t na, uint32_t d, uint32_t maxn) {
+/* own: NULL = use the process-wide cache (RFG_GPU_KEEP_CTX); otherwise the new job is returned
+   through *own and not cached, so the caller frees it at the end of its GPU session */
+static rfg_gpu_job *get_gpu_job(const ivtb_atom *A, size_t na, uint32_t d, uint32_t maxn,
+                                rfg_gpu_job **own) {
   uint64_t h = hash_tapes(A, na, d);
   pthread_mutex_lock(&g_cache_mu);
-  if (g_cache_job && g_cache_hash == h && g_cache_d == d && g_cache_na == na) {
+  if (!own && g_cache_job && g_cache_hash == h && g_cache_d == d && g_cache_na == na) {
     rfg_gpu_job *J = g_cache_job;
     pthread_mutex_unlock(&g_cache_mu);
     return J;
@@ -712,7 +715,9 @@ static rfg_gpu_job *get_gpu_job(const ivtb_atom *A, size_t na, uint32_t d, uint3
     J = rfg_gpu_job_new(AG, (uint32_t)na, pool, npool, kp, nk, maxn);
   }
   free(AG); free(pool); free(kp);
-  if (J) {
+  if (J && own) {
+    *own = J;
+  } else if (J) {
     if (g_cache_job) rfg_gpu_job_free(g_cache_job);
     g_cache_job = J; g_cache_hash = h; g_cache_d = d; g_cache_na = na;
   }
@@ -743,7 +748,17 @@ static void sort_gpu_batch(double *env, uint8_t *meta, size_t n, uint32_t d) {
   free(perm); free(col); free(m2);
 }
 
-/* ---- Entry point 2: iv-gpu (CUDA/NVRTC batched flat-tape evaluator) ---- */
+static int keep_gpu_ctx(void) {
+  const char *keep = getenv("RFG_GPU_KEEP_CTX");
+  return keep && keep[0] && strcmp(keep, "0") != 0;
+}
+
+/* ---- Entry point 2: iv-gpu (CUDA/NVRTC batched flat-tape evaluator) ----
+   A successful rfg_gpu_available() starts a GPU session (it holds a GPU slot and the CUDA
+   context); every exit after it ends the session with rfg_gpu_release(), which releases the
+   context and the slot once no session is open (unless RFG_GPU_KEEP_CTX is set). Unless
+   RFG_GPU_KEEP_CTX is set, the job is this call's own (not cached) and is freed before. */
+#define GPU_END(v) return (own_job ? rfg_gpu_job_free(own_job) : (void)0, rfg_gpu_release(), (uint8_t)(v))
 LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
     b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean_obj_arg outss,
     b_lean_obj_arg condss, b_lean_obj_arg mt, uint32_t d,
@@ -758,15 +773,16 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
       fprintf(stderr, "rfg_iv_tape_batch_gpu: no CUDA GPU available (%s)\n", rfg_gpu_status());
     return 0;
   }
+  rfg_gpu_job *own_job = NULL;   /* the job of this call when it is not cached */
 
   double t0 = P.on ? ivtb_now_s() : 0.0;
   ivtb_atom A[IVTB_MAXATOMS];
   size_t na = 0;
   uint32_t maxn = 0;
-  if (!ivtb_parse_atoms(codes, kss, outss, condss, mt, d, A, &na, &maxn)) return 0;
+  if (!ivtb_parse_atoms(codes, kss, outss, condss, mt, d, A, &na, &maxn)) GPU_END(0);
 
   for (size_t j = 0; j < na; j++) {
-    if (!ivtb_build_cen(&A[j], d)) { ivtb_free_cen(A, na, d); return 0; }
+    if (!ivtb_build_cen(&A[j], d)) { ivtb_free_cen(A, na, d); GPU_END(0); }
   }
 
   /* Count how many tasks go to GPU vs CPU fallback (atoms with unsupported opcodes) */
@@ -776,22 +792,22 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
     lean_object *env = lean_ctor_get(task, 0);
     uint32_t tag = lean_ctor_get_uint32(task, sizeof(void *));
     uint32_t ai = tag >> 1;
-    if (ai >= na || lean_array_size(env) != d) { ivtb_free_cen(A, na, d); return 0; }
+    if (ai >= na || lean_array_size(env) != d) { ivtb_free_cen(A, na, d); GPU_END(0); }
     if (A[ai].gpu_ok && ((tag & 1) == 0 || A[ai].nouts >= d + 1)) ngpu++;
     else ncpu++;
   }
 
   int ok = 1;
   if (ngpu > 0) {
-    rfg_gpu_job *J = get_gpu_job(A, na, d, maxn);
+    rfg_gpu_job *J = get_gpu_job(A, na, d, maxn, keep_gpu_ctx() ? NULL : &own_job);
     if (!J) {
       fprintf(stderr, "rfg_iv_tape_batch_gpu: GPU job setup failed (%s)\n", rfg_gpu_status());
       ivtb_free_cen(A, na, d);
-      return 0;
+      GPU_END(0);
     }
     double *genv = (double *)malloc(sizeof(double) * 2 * d * ngpu);
     uint8_t *gmeta = (uint8_t *)malloc(ngpu);
-    if (!genv || !gmeta) { free(genv); free(gmeta); ivtb_free_cen(A, na, d); return 0; }
+    if (!genv || !gmeta) { free(genv); free(gmeta); ivtb_free_cen(A, na, d); GPU_END(0); }
     size_t gi = 0;
     for (size_t t = 0; t < ntasks; t++) {
       lean_object *task = lean_array_get_core(tasks, t);
@@ -863,5 +879,6 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
   }
 
   ivtb_free_cen(A, na, d);
-  return ok ? 1 : 0;
+  GPU_END(ok ? 1 : 0);
 }
+#undef GPU_END

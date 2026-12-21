@@ -7,12 +7,21 @@
    the device found, with -fmad=false -ftz=false -prec-div=true -prec-sqrt=true (no fast math).
    One module per register-file size (RFG_MAXN = the longest tape, rounded up to a power of 2).
    If anything is missing (no driver, no NVRTC, no device, compile error, RFG_NO_GPU or
-   REALFP_NO_GPU set, Windows) rfg_gpu_available() is 0 and the caller uses the CPU. */
+   REALFP_NO_GPU set, Windows) rfg_gpu_available() is 0 and the caller uses the CPU.
+
+   GPU slots: rfg_gpu_available() takes one of RFG_GPU_SLOTS (default 4) cross-process slots
+   (flock lock files, grid_gpu_slots.h) before it creates the CUDA context, and keeps it while the
+   context lives. rfg_gpu_release(), called by the callers at the end of a GPU check / leaf batch,
+   frees the job buffers, releases the context and then the slot, so at most RFG_GPU_SLOTS
+   processes hold a live CUDA context at any instant and idle processes hold no GPU memory.
+   CUDA_ERROR_OUT_OF_MEMORY on context creation or device allocation is retried with backoff
+   (RFG_GPU_OOM_RETRIES, default 6). */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "grid_gpu.h"
+#include "grid_gpu_slots.h"
 #if !defined(_WIN32)
 #include <dlfcn.h>
 #include <pthread.h>
@@ -36,6 +45,10 @@ static struct {
   CUcontext ctx;
   int major, minor;
   CUmodule mod[RFG_NMOD]; CUfunction fn[RFG_NMOD]; uint32_t modN[RFG_NMOD]; int nmod;
+  CUdevice dev;
+  int slotFd, slotHeld, slot, slots;    /* GPU slot held while the context lives */
+  int sessions;                         /* GPU uses in progress in this process */
+  int disabled;                         /* RFG_NO_GPU / REALFP_NO_GPU / missing library: final */
   CUdeviceptr scratch; size_t scratchBytes;
   CUdeviceptr regs; size_t regsBytes;     /* register files of tapes over RFG_LOCALMAX */
   CUresult (*cuInit)(unsigned);
@@ -44,6 +57,7 @@ static struct {
   CUresult (*cuDeviceGetAttribute)(int *, int, CUdevice);
   CUresult (*cuDeviceGetName)(char *, int, CUdevice);
   CUresult (*cuDevicePrimaryCtxRetain)(CUcontext *, CUdevice);
+  CUresult (*cuDevicePrimaryCtxRelease)(CUdevice);
   CUresult (*cuCtxSetCurrent)(CUcontext);
   CUresult (*cuCtxSetLimit)(int, size_t);
   CUresult (*cuModuleLoadData)(CUmodule *, const void *);
@@ -72,6 +86,7 @@ struct rfg_gpu_job { CUdeviceptr atoms, pool, kpool; int mod; uint32_t maxn; };
 #if defined(_WIN32)
 int rfg_gpu_available(void) { snprintf(G.status, sizeof G.status, "cpu: GPU check not built on Windows"); return 0; }
 const char *rfg_gpu_status(void) { return G.status; }
+void rfg_gpu_release(void) {}
 rfg_gpu_job *rfg_gpu_job_new(const rfg_atom_g *a, uint32_t na, const uint32_t *p, size_t np,
                              const double *k, size_t nk, uint32_t m) { (void)a; (void)na; (void)p; (void)np; (void)k; (void)nk; (void)m; return NULL; }
 int rfg_gpu_job_run(rfg_gpu_job *J, const double *e, const uint8_t *m, size_t n, uint32_t d, size_t s, uint64_t *f, uint64_t *o) {
@@ -91,9 +106,10 @@ static void *g_open(const char *const *names) {
 #define G_SYM(h, f, name) do { *(void **)(&G.f) = dlsym(h, name); \
     if (!G.f) { snprintf(G.status, sizeof G.status, "cpu: missing symbol %s", name); return 0; } } while (0)
 
-static int g_init(void) {
-  if (G.tried) return G.ok;
+static int g_libs(void) {
+  if (G.tried) return !G.disabled;
   G.tried = 1;
+  G.disabled = 1;   /* cleared below once the libraries and a device are found */
   const char *no = getenv("RFG_NO_GPU"), *no2 = getenv("REALFP_NO_GPU");
   if ((no && no[0] && strcmp(no, "0") != 0) || (no2 && no2[0] && strcmp(no2, "0") != 0)) {
     snprintf(G.status, sizeof G.status, "cpu: RFG_NO_GPU / REALFP_NO_GPU set"); return 0;
@@ -113,6 +129,7 @@ static int g_init(void) {
   G_SYM(hc, cuDeviceGetAttribute, "cuDeviceGetAttribute");
   G_SYM(hc, cuDeviceGetName, "cuDeviceGetName");
   G_SYM(hc, cuDevicePrimaryCtxRetain, "cuDevicePrimaryCtxRetain");
+  G_SYM(hc, cuDevicePrimaryCtxRelease, "cuDevicePrimaryCtxRelease_v2");
   G_SYM(hc, cuCtxSetCurrent, "cuCtxSetCurrent");
   G_SYM(hc, cuCtxSetLimit, "cuCtxSetLimit");
   G_SYM(hc, cuModuleLoadData, "cuModuleLoadData");
@@ -136,13 +153,91 @@ static int g_init(void) {
   if (G.cuInit(0) != 0 || G.cuDeviceGetCount(&cnt) != 0 || cnt < 1) {
     snprintf(G.status, sizeof G.status, "cpu: no CUDA device"); return 0;
   }
+  G.disabled = 0;
+  return 1;
+}
+
+/* drop the GPU slot, if held. Lock held. */
+static void g_slot_drop(void) {
+  if (G.slotHeld) rfg_gpu_slot_release(G.slotFd);
+  G.slotFd = -1; G.slotHeld = 0;
+}
+
+static int g_keep_ctx(void) {
+  const char *e = getenv("RFG_GPU_KEEP_CTX");
+  return e && e[0] && strcmp(e, "0") != 0;
+}
+
+/* device allocation, retried with backoff on CUDA_ERROR_OUT_OF_MEMORY */
+static CUresult g_mem_alloc(CUdeviceptr *p, size_t bytes) {
+  int retries = rfg_gpu_oom_retries();
+  CUresult r = G.cuMemAlloc(p, bytes);
+  for (int k = 0; r == RFG_CUDA_ERROR_OUT_OF_MEMORY && k < retries; k++) {
+    long ms = rfg_gpu_oom_delay_ms(k, (unsigned)getpid());
+    if (getenv("RFG_GPU_VERBOSE"))
+      fprintf(stderr, "rfg gpu: cuMemAlloc(%zu) out of memory (CUDA error %d), retry %d/%d in %ld ms\n",
+              bytes, (int)r, k + 1, retries, ms);
+    rfg_gpu_sleep_ms(ms);
+    r = G.cuMemAlloc(p, bytes);
+  }
+  if (r == RFG_CUDA_ERROR_OUT_OF_MEMORY)
+    snprintf(G.status, sizeof G.status, "cpu: CUDA out of memory (cuMemAlloc %zu bytes, CUDA error %d, after %d retries)",
+             bytes, (int)r, retries);
+  return r;
+}
+
+/* take a GPU slot (if slots are enabled and none is held) and create the context. Lock held. */
+static int g_init(void) {
+  if (G.ok) return 1;
+  if (!g_libs()) return 0;
+  G.slots = rfg_gpu_slots_wanted();
+  if (G.slots > 0 && !G.slotHeld) {
+    int fd = rfg_gpu_slot_acquire(G.slots, &G.slot);
+    if (fd == -2) {
+      static int noted = 0;
+      if (!noted) {
+        noted = 1;
+        fprintf(stderr, "rfg gpu: cannot open GPU slot lock files in the lock directory"
+                        " (RFG_GPU_LOCK_DIR / TMPDIR / /tmp); continuing without the RFG_GPU_SLOTS cap\n");
+      }
+    } else {
+      G.slotFd = fd; G.slotHeld = 1;
+    }
+  }
   CUdevice dev;
   char name[256] = "?";
-  if (G.cuDeviceGet(&dev, 0) != 0 || G.cuDeviceGetAttribute(&G.major, 75, dev) != 0 ||
-      G.cuDeviceGetAttribute(&G.minor, 76, dev) != 0 || G.cuDevicePrimaryCtxRetain(&G.ctx, dev) != 0 ||
-      G.cuCtxSetCurrent(G.ctx) != 0) {
-    snprintf(G.status, sizeof G.status, "cpu: CUDA context creation failed"); return 0;
+  CUresult r = G.cuDeviceGet(&dev, 0);
+  if (r == 0) r = G.cuDeviceGetAttribute(&G.major, 75, dev);
+  if (r == 0) r = G.cuDeviceGetAttribute(&G.minor, 76, dev);
+  int retries = rfg_gpu_oom_retries();
+  for (int k = 0; r == 0; k++) {
+    r = G.cuDevicePrimaryCtxRetain(&G.ctx, dev);
+    if (r == 0) {
+      CUresult rc = G.cuCtxSetCurrent(G.ctx);
+      if (rc == 0) break;
+      G.cuDevicePrimaryCtxRelease(dev);   /* drop the partial context before retrying */
+      G.ctx = NULL;
+      r = rc;
+    }
+    if (r != RFG_CUDA_ERROR_OUT_OF_MEMORY || k >= retries) break;
+    long ms = rfg_gpu_oom_delay_ms(k, (unsigned)getpid());
+    if (getenv("RFG_GPU_VERBOSE"))
+      fprintf(stderr, "rfg gpu: CUDA context creation out of memory (CUDA error %d), retry %d/%d in %ld ms\n",
+              (int)r, k + 1, retries, ms);
+    rfg_gpu_sleep_ms(ms);
+    r = 0;
   }
+  if (r != 0) {
+    G.ctx = NULL;
+    if (r == RFG_CUDA_ERROR_OUT_OF_MEMORY)
+      snprintf(G.status, sizeof G.status, "cpu: CUDA context creation failed (CUDA error %d: out of memory, after %d retries; RFG_GPU_SLOTS=%d)",
+               (int)r, retries, G.slots);
+    else
+      snprintf(G.status, sizeof G.status, "cpu: CUDA context creation failed (CUDA error %d)", (int)r);
+    g_slot_drop();
+    return 0;
+  }
+  G.dev = dev;
   G.cuDeviceGetName(name, sizeof name, dev);
   snprintf(G.status, sizeof G.status, "gpu: %s (sm_%d%d)", name, G.major, G.minor);
   G.ok = 1;
@@ -194,15 +289,44 @@ static int g_module(uint32_t maxn) {
 int rfg_gpu_available(void) {
   pthread_mutex_lock(&g_mu);
   int ok = g_init();
+  if (ok) G.sessions++;   /* ended by rfg_gpu_release() */
   pthread_mutex_unlock(&g_mu);
   return ok;
 }
 const char *rfg_gpu_status(void) { return G.status; }
 
+/* end one GPU use started by a successful rfg_gpu_available(). When the last one ends (and
+   RFG_GPU_KEEP_CTX is not set), free the scratch buffers, release the CUDA context (which also
+   unloads its modules) and then the GPU slot. Lock held. */
+static void g_release_locked(void) {
+  if (G.sessions == 0) return;   /* no session open (e.g. a failed rfg_gpu_available()) */
+  G.sessions--;
+  if (G.sessions > 0 || g_keep_ctx()) return;
+  if (G.ok) {
+    if (G.cuCtxSetCurrent(G.ctx) == 0) {
+      if (G.scratch) G.cuMemFree(G.scratch);
+      if (G.regs) G.cuMemFree(G.regs);
+    }
+    G.cuDevicePrimaryCtxRelease(G.dev);
+  }
+  G.scratch = 0; G.scratchBytes = 0;
+  G.regs = 0; G.regsBytes = 0;
+  G.nmod = 0;
+  G.ctx = NULL;
+  G.ok = 0;
+  g_slot_drop();
+}
+
+void rfg_gpu_release(void) {
+  pthread_mutex_lock(&g_mu);
+  g_release_locked();
+  pthread_mutex_unlock(&g_mu);
+}
+
 static CUdeviceptr g_up(const void *src, size_t bytes, int *bad) {
   CUdeviceptr d = 0;
   if (*bad) return 0;
-  if (G.cuMemAlloc(&d, bytes ? bytes : 8) != 0) { *bad = 1; return 0; }
+  if (g_mem_alloc(&d, bytes ? bytes : 8) != 0) { *bad = 1; return 0; }
   if (bytes && G.cuMemcpyHtoD(d, src, bytes) != 0) { *bad = 1; }
   return d;
 }
@@ -211,7 +335,7 @@ rfg_gpu_job *rfg_gpu_job_new(const rfg_atom_g *atoms, uint32_t na, const uint32_
                              const double *kpool, size_t nk, uint32_t maxn) {
   pthread_mutex_lock(&g_mu);
   rfg_gpu_job *J = NULL;
-  if (!g_init() || G.cuCtxSetCurrent(G.ctx) != 0) goto out;
+  if (!G.ok || G.cuCtxSetCurrent(G.ctx) != 0) goto out;   /* needs a session: rfg_gpu_available() */
   uint32_t m = 64; while (m < maxn) m *= 2;
   int mod = g_module(m);
   if (mod < 0) goto out;
@@ -236,8 +360,10 @@ out:
 void rfg_gpu_job_free(rfg_gpu_job *J) {
   if (!J) return;
   pthread_mutex_lock(&g_mu);
-  G.cuCtxSetCurrent(G.ctx);
-  G.cuMemFree(J->atoms); G.cuMemFree(J->pool); G.cuMemFree(J->kpool);
+  if (G.ok) {
+    G.cuCtxSetCurrent(G.ctx);
+    G.cuMemFree(J->atoms); G.cuMemFree(J->pool); G.cuMemFree(J->kpool);
+  }
   pthread_mutex_unlock(&g_mu);
   free(J);
 }
@@ -249,12 +375,12 @@ int rfg_gpu_job_run(rfg_gpu_job *J, const double *env, const uint8_t *meta, size
   size_t need = 8 + envB + metaB + outB;
   int ok = 0;
   pthread_mutex_lock(&g_mu);
-  if (G.cuCtxSetCurrent(G.ctx) != 0) goto out;
+  if (!G.ok || G.cuCtxSetCurrent(G.ctx) != 0) goto out;
   if (G.scratchBytes < need) {
     if (G.scratch) G.cuMemFree(G.scratch);
     G.scratch = 0; G.scratchBytes = 0;
     size_t sz = need + need / 4;
-    if (G.cuMemAlloc(&G.scratch, sz) != 0) { G.scratch = 0; goto out; }
+    if (g_mem_alloc(&G.scratch, sz) != 0) { G.scratch = 0; goto out; }
     G.scratchBytes = sz;
   }
   {
@@ -284,7 +410,7 @@ int rfg_gpu_job_run(rfg_gpu_job *J, const double *env, const uint8_t *meta, size
       if (G.regsBytes < want) {
         if (G.regs) G.cuMemFree(G.regs);
         G.regs = 0; G.regsBytes = 0;
-        if (G.cuMemAlloc(&G.regs, want) != 0) { G.regs = 0; goto out; }
+        if (g_mem_alloc(&G.regs, want) != 0) { G.regs = 0; goto out; }
         G.regsBytes = want;
       }
       dRegs = G.regs;

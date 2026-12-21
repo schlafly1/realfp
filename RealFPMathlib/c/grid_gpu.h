@@ -29,4 +29,8 @@ rfg_gpu_job *rfg_gpu_job_new(const rfg_atom_g *atoms, uint32_t na, const uint32_
 int rfg_gpu_job_run(rfg_gpu_job *J, const double *env, const uint8_t *meta, size_t n, uint32_t d,
                     size_t stride, uint64_t *fail, uint64_t *out);
 void rfg_gpu_job_free(rfg_gpu_job *J);
+/* end one GPU use started by a successful rfg_gpu_available(); the caller frees its jobs first.
+   When the last such use ends, the CUDA context and device buffers are released and the
+   process's GPU slot (RFG_GPU_SLOTS) is freed, unless RFG_GPU_KEEP_CTX is set. */
+void rfg_gpu_release(void);
 #endif

@@ -87,7 +87,8 @@ target grid_gpu.o pkg : System.FilePath := do
     (extraDepTrace := do
       let t1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h"))
       let t2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu_kernel.h"))
-      return t1.mix t2)
+      let t3 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu_slots.h"))
+      return (t1.mix t2).mix t3)
 
 /-- Crash-safe certificate files for the Lean side (`c/grid_persist.c`: SHA-256, fsync;
     `RealFPGridNative/Persist.lean`, `docs/Campaign.md`). Not used by any proof. -/
