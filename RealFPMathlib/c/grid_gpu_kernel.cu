@@ -1,4 +1,5 @@
-/* realfp grid: GPU leaf kernel for the format-4 GPU check (`rfg_gpu_check_v`, grid_gpu.c).
+/* realfp grid: GPU leaf kernel for the format-4 GPU check (`rfg_gpu_check_v`, grid_gpu.c) and the
+   `iv-gpu` flat-tape leaf batches (`rfg_iv_tape_batch_gpu`, iv_tape_batch.c).
    Compiled at run time by NVRTC (no fast math, -fmad=false, no FTZ). It is a port of the C
    checker's leaf code (grid_tape.c: iv_* , eval_tape, leaf_nat_ok, leaf_cen_ok, goal_ok) with
    every directed operation written as the CUDA intrinsic with the same IEEE rounding
@@ -13,7 +14,13 @@ typedef unsigned int u32;
 #ifndef RFG_MAXN
 #define RFG_MAXN 4096
 #endif
-#define RFG_MAXD 16
+/* variables of a box: the checker's limit `RFG_MAXD` = 32 (`gridMaxD`). Sizes the per-atom
+   centred-form lists (`lstOff` / `lstN`) and the per-thread arrays `E`, `save`, `Ds`, `Xs`, `Ms`
+   (5 arrays of `iv` = 5 * 16 * RFG_MAXD bytes of local memory per thread). Must equal
+   `RFG_GPU_ATOMD` in grid_gpu.h (the host struct `rfg_atom_g` has the same layout as `AtomG`). */
+#ifndef RFG_MAXD
+#define RFG_MAXD 32
+#endif
 struct iv { double lo, hi; };
 struct AtomG {
   u32 codeOff, n, kOff, outsOff, condsOff, ncond, upper, ord;
@@ -390,6 +397,54 @@ __device__ __forceinline__ iv iv_atan(iv a) {
   if (isn(a.lo) || isn(a.hi)) return mk(QNAN, QNAN);
   return mk(M<0>::atan(a.lo), M<1>::atan(a.hi));
 }
+/* Sound outward ULP widening for CUDA double sin/cos (documented <= 2 ULP; widen by 4 ULPs). */
+__device__ __forceinline__ double ulp_down(double x, u64 k) {
+  if (isn(x) || isi(x)) return x;
+  if (x == 0.0) return -D(k);
+  u64 u = B(x);
+  if (x > 0.0) return (u > k) ? D(u - k) : -D(k - u);
+  return D(u + k);
+}
+__device__ __forceinline__ double ulp_up(double x, u64 k) {
+  if (isn(x) || isi(x)) return x;
+  if (x == 0.0) return D(k);
+  u64 u = B(x);
+  if (x > 0.0) return D(u + k);
+  u64 mag = u & 0x7FFFFFFFFFFFFFFFull;
+  return (mag > k) ? D(u - k) : D(k - mag);
+}
+__device__ __forceinline__ double clamp_m1_1(double x) {
+  return (x < -1.0) ? -1.0 : (x > 1.0) ? 1.0 : x;
+}
+#define RFG_TWO_OVER_PI 0x1.45f306dc9c883p-1
+#define RFG_DELTA 0x1p-20
+__device__ __forceinline__ int avoids_fast(double x, double y, int c, int *res) {
+  double u1 = __dmul_rn(__dsub_rn(__dmul_rn(x, RFG_TWO_OVER_PI), (double)c), 0.25);
+  double u2 = __dmul_rn(__dsub_rn(__dmul_rn(y, RFG_TWO_OVER_PI), (double)c), 0.25);
+  double n = floor(u1), f = __dsub_rn(u1, n);
+  if (!(f >= RFG_DELTA && f <= 1.0 - RFG_DELTA)) return 0;
+  if (u2 <= n + 1.0 - RFG_DELTA) { *res = 1; return 1; }
+  if (u2 >= n + 1.0 + RFG_DELTA) { *res = 0; return 1; }
+  return 0;
+}
+__device__ __forceinline__ iv iv_trig(int cosine, iv a) {
+  if (isn(a.lo) || isn(a.hi)) return mk(QNAN, QNAN);
+  if (isi(a.lo) || isi(a.hi)) return mk(-1.0, 1.0);
+  int okl = 0, oku = 0;
+  if (fabs(a.lo) <= 0x1p20 && fabs(a.hi) <= 0x1p20) {
+    if (!avoids_fast(a.lo, a.hi, cosine ? 2 : 3, &okl)) okl = 0;
+    if (!avoids_fast(a.lo, a.hi, cosine ? 0 : 1, &oku)) oku = 0;
+  }
+  double lo = -1.0, hi = 1.0;
+  if (okl || oku) {
+    double v1 = cosine ? cos(a.lo) : sin(a.lo);
+    double v2 = cosine ? cos(a.hi) : sin(a.hi);
+    if (okl) lo = clamp_m1_1(ulp_down(fmin_l(v1, v2), 4));
+    if (oku) hi = clamp_m1_1(ulp_up(fmax_l(v1, v2), 4));
+  }
+  return mk(lo, hi);
+}
+
 
 /* ---- KF comparisons on bit patterns (grid_tape.c) ---- */
 __device__ __forceinline__ u64 magB(u64 n) { return n & 0x7FFFFFFFFFFFFFFFull; }
@@ -446,7 +501,7 @@ __device__ __forceinline__ int eval_reg(const u32 *code, const double *K, const 
     case 6: R[k] = iv_pown(R[a], b); break;
     case 7: R[k] = iv_mul(R[a], iv_inv(R[b])); break;
     case 8: R[k] = iv_sqrtI(R[a]); break;
-    case 9: if (b == 4) { R[k] = iv_atan(R[a]); break; } if (b == 12) { R[k] = iv_acos(R[a]); break; } return 0;
+    case 9: if (b == 2) { R[k] = iv_trig(0, R[a]); break; } if (b == 3) { R[k] = iv_trig(1, R[a]); break; } if (b == 4) { R[k] = iv_atan(R[a]); break; } if (b == 12) { R[k] = iv_acos(R[a]); break; } return 0;
     case 10: R[k] = iv_abs(R[a]); break;
     case 11: R[k] = iv_inv(R[a]); break;
     default: return 0;

@@ -498,8 +498,23 @@ summary next to the pure-Lean backend.
 | 3 | `iv` | pure-Lean grid checker under `native_decide` | C `Interval64` kernels | `native_decide` and the C interval kernels | default build, pure-checker modules; `interval_grid (check := iv)` (legacy `(check := vpure)`), `campaign_lean.py --check iv` (legacy `--pure`) |
 | 4 | `c` | C grid checkers (`rfg_check`, `rfg_check_tm`, `rfg_check_q2`, `rfg_check_v`, `rfg_check_x`, `rfg_check_w`) under `native_decide` | C `Interval64` kernels | `native_decide`, the C grid checker and the C interval kernels | default; `interval_grid (check := c)` (legacy `(check := cpu)`), `campaign_lean.py --check c` |
 | 5 | `gpu` | CUDA GPU checker (`gpuCheckV`, `grid` only) | GPU arithmetic, C kernels | additionally the axiom `RealFP.Grid.gpu_check_trusted` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates |
-| – | `iv-tape` | Lean batched walker `walkVFBatch`; natural / centred leaves by the C flat-tape evaluator `c/iv_tape_batch.c` | C `Interval64` kernels | as `iv`, plus the flat-tape evaluator (no C tree walker) | `interval_grid (check := iv-tape)`, `REALFP_GRID_CHECK=iv-tape` |
-| – | `iv-gpu` | Lean batched walker `walkVFBatch`; natural / centred leaves by the CUDA flat-tape kernel | GPU arithmetic, C kernels | as `iv-tape`, plus the GPU stack and the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted` | `interval_grid (check := iv-gpu)`, `REALFP_GRID_CHECK=iv-gpu` |
+| – | `iv-tape` | Lean batched walker `walkVFBatch` (`grid`) or `walkWFBatch` (`xgrid`); natural / centred leaves by the C flat-tape evaluator `c/iv_tape_batch.c` | C `Interval64` kernels | as `iv`, plus the flat-tape evaluator (no C tree walker) | `interval_grid (check := iv-tape)`, `REALFP_GRID_CHECK=iv-tape` |
+| – | `iv-gpu` | Lean batched walker `walkVFBatch` (`grid`) or `walkWFBatch` (`xgrid`); natural / centred leaves by the CUDA flat-tape kernel | GPU arithmetic, C kernels | as `iv-tape`, plus the GPU stack and the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted` | `interval_grid (check := iv-gpu)`, `REALFP_GRID_CHECK=iv-gpu` |
+
+**`iv-tape` / `iv-gpu` for `xgrid`.** The batched tiers also check Extended Grid (`xgrid`, format
+5W / 5X). `RealFPGridX/WPureBatch.lean` has the batched format-5W walker `walkWFBatch` and the checkers
+`checkGridWPureTape` / `checkGridWPureGpu`; `RealFPGridX/XPureBatch.lean` has `XPDataB`, the format-5X
+checks `checkGridXPureTape` / `checkGridXPureGpu` and the cross-tree leaf-list checks `leavesOKTape` /
+`leavesOKGpu`; `RealFPGridND/CheckBatch.lean` has the campaign range drivers `XP.ND.Tape.ndRange` /
+`ndLeafRange` and `XP.ND.Gpu.ndRange` / `ndLeafRange`. Mathlib soundness: `proveWPureTape_valid` /
+`proveWPureGpu_valid` (`RealFPGridXSound/WPureBatch.lean`) and `proveXPureTape` / `proveXPureGpu` /
+`proveCampaignXTape` / `proveCampaignXGpu` (`RealFPGridXSound/XPureBatch.lean`). `grid/n6/gen_ndfull.py
+--iv-tape` / `--iv-gpu` generates campaign modules for these drivers. Leaves are batched across trees and
+roots, at most 65 536 per batch; `sin` / `cos` are supported, with a CPU re-check of GPU-rejected leaves;
+the GPU kernel handles up to 32 variables, the limit of the checkers
+(`gridMaxD`), and `iv-gpu` still requires a usable GPU. `iv-gpu` uses the shared axiom
+`RealFP.Grid.VPure.gpu_tape_batch_trusted`. Details:
+[TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu).
 
 **Legacy names.** Earlier notes numbered the tiers as "choices": choice (2) = `lean`, choice (3) =
 `iv`, choice (4) = `c` (choice (1) was the kernel). `vpure` is an internal name: `V`, `W` and

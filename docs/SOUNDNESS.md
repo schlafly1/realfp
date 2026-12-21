@@ -70,6 +70,11 @@ the code (`RealFPMathlib/Trust.lean`, each tactic's closing step) and from
 
 The trust tiers of `interval_grid` and the grid checkers (`kernel`, `lean`, `iv`, `iv-tape`, `c`,
 `iv-gpu`, `gpu`) are explained side by side in [TRUST_MODELS.md](TRUST_MODELS.md).
+For `xgrid`, the `iv-tape` soundness theorems (`proveWPureTape_valid`, `proveXPureTape`,
+`proveCampaignXTape`) use only the standard axioms (plus `native_decide` when run), and the
+`iv-gpu` ones (`proveWPureGpu_valid`, `proveXPureGpu`, `proveCampaignXGpu`) add only the shared
+axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted`
+([TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu)).
 
 (¹) What runs under `native_decide` depends on the tactic. `interval` / `realfp`
 and `pos_def` run the compiled `Nat`-level kernel mirror (Lean code only, no C).

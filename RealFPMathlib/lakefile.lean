@@ -349,3 +349,19 @@ lean_lib RealFPGridN6FineCertPure where
 /-- The N=6 campaign on box0 by the pure-Lean checker (`RealFP.N6.NDFullPure.n6_campaign_box0_pure`). -/
 lean_lib RealFPGridN6NDFullPure where
   roots := #[`RealFPGridN6NDFullPure]
+
+/-- Generated, gitignored: `iv-tape` campaign modules (`grid/n6/gen_ndfull.py --iv-tape`). -/
+lean_lib RealFPGridN6NDGenTape where
+  globs := #[.andSubmodules `RealFPGridN6NDGenTape]
+
+/-- Generated, gitignored: `iv-gpu` campaign modules (`grid/n6/gen_ndfull.py --iv-gpu`). -/
+lean_lib RealFPGridN6NDGenGpu where
+  globs := #[.andSubmodules `RealFPGridN6NDGenGpu]
+
+/-- The N=6 campaign on box0 by the `iv-tape` checker (`RealFP.N6.NDFullTape.n6_campaign_box0_tape`). -/
+lean_lib RealFPGridN6NDFullTape where
+  roots := #[`RealFPGridN6NDFullTape]
+
+/-- The N=6 campaign on box0 by the `iv-gpu` checker (`RealFP.N6.NDFullGpu.n6_campaign_box0_gpu`). -/
+lean_lib RealFPGridN6NDFullGpu where
+  roots := #[`RealFPGridN6NDFullGpu]
