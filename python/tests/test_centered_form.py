@@ -120,7 +120,11 @@ def test_parity_c_vs_python():
 # ------------------------------------------------------------ soundness
 
 def _mp(v):
-    return mp.mpf(F(v))
+    # mpmath < 1.4 cannot build an mpf from a Fraction; the numerator /
+    # denominator form works on every mpmath version and is exact for the
+    # dyadic rationals used here (float values) at dps = 40.
+    q = F(v)
+    return mp.mpf(q.numerator) / mp.mpf(q.denominator)
 
 
 def _check_poly_xy(rng, trials=200):
