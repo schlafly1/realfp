@@ -1,15 +1,16 @@
-# DRAFT only. This file is not under .github/ and does not run.
-# To activate a PyPI release workflow later:
-#   1. Confirm the maintainer wants to publish, and that the name is still free.
-#   2. Copy this file to .github/workflows/pypi-release.yml
-#      (that path is a workflow file; push it from a machine with the `workflow` scope).
-#   3. Create a GitHub Environment named "pypi" (optional protection rules).
-#   4. On pypi.org, add a trusted publisher: owner schlafly1, repo realfp,
+# PyPI release workflow. Builds the sdist and multi-platform wheels (with the optional
+# realfp._iv64 C extension) using cibuildwheel, the same way wheels.yml does, then publishes
+# them with the PyPI trusted publisher.
+# Setup:
+#   1. Create a GitHub Environment named "pypi" (optional protection rules).
+#   2. On pypi.org, add a trusted publisher: owner schlafly1, repo realfp,
 #      workflow pypi-release.yml, environment pypi.
-#   5. Publish a GitHub Release whose tag matches python/pyproject.toml
+#   3. Publish a GitHub Release whose tag matches python/pyproject.toml
 #      (for example v0.2.0), or run the workflow manually with a confirmation.
+# A manual run without confirm = publish only builds the sdist and wheels (dry run).
+# Pushing changes to this file needs a token with the `workflow` scope.
 #
-# The wheel is the Python package only. Users still need elan and a Lean project.
+# The wheels are the Python package only. Users still need elan and a Lean project.
 
 name: Publish Python package to PyPI
 
@@ -31,7 +32,44 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
+      - name: Check the package version matches the tag
+        env:
+          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
+        run: |
+          v=$(sed -n 's/^version *= *"\(.*\)"/\1/p' python/pyproject.toml | head -1)
+          echo "pyproject version $v, tag $TAG"
+          test "v$v" = "$TAG"
+
+  wheels:
+    name: wheels ${{ matrix.os }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Same runners as wheels.yml (macos-13 and macos-14 are retired).
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
+      - uses: pypa/cibuildwheel@v2.22
+        with:
+          package-dir: python
+          output-dir: wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  sdist:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,35 +78,44 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Check the package version matches the tag
-        env:
-          TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
-        run: |
-          v=$(sed -n 's/^version *= *"\(.*\)"/\1/p' python/pyproject.toml | head -1)
-          echo "pyproject version $v, tag $TAG"
-          test "v$v" = "$TAG"
-      - name: Build wheel and sdist
-        working-directory: python
-        run: |
-          python -m pip install -U pip build twine
-          python -m build
-          python -m twine check dist/*
+      - run: python -m pip install build && python -m build --sdist python --outdir dist
       - uses: actions/upload-artifact@v4
         with:
-          name: python-dist
-          path: python/dist/*
+          name: sdist
+          path: dist/*.tar.gz
 
   publish:
-    needs: build
+    needs: [wheels, sdist]
     if: github.event_name == 'release' || inputs.confirm == 'publish'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
     steps:
+      # Several runners build the same wheel (for example windows-latest and
+      # windows-11-arm both build win_amd64 and win_arm64), so identical copies are
+      # merged and any same-named wheel with different contents fails the job.
       - uses: actions/download-artifact@v4
         with:
-          name: python-dist
-          path: dist
+          path: artifacts
+      - name: Collect the sdist and wheels into dist/
+        run: |
+          mkdir -p dist
+          while read -r f; do
+            b=$(basename "$f")
+            if [ -e "dist/$b" ]; then
+              if cmp -s "$f" "dist/$b"; then
+                echo "duplicate (identical): $b"
+              else
+                echo "::error::same file name with different contents: $b"
+                exit 1
+              fi
+            else
+              cp "$f" "dist/$b"
+            fi
+          done < <(find artifacts -type f \( -name '*.whl' -o -name '*.tar.gz' \) | sort)
+          ls -l dist
+          python -m pip install -U twine
+          python -m twine check dist/*
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

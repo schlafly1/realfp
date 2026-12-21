@@ -66,8 +66,8 @@ can be yanked but never re-uploaded, so a broken release needs a new version num
 
 Wheels are built on GitHub Actions. [`.github/workflows/wheels.yml`](../.github/workflows/wheels.yml)
 ("Wheels", started by hand with workflow_dispatch) runs `pypa/cibuildwheel` on six runners:
-`ubuntu-latest` and `ubuntu-24.04-arm` (Linux x86_64 and aarch64, manylinux), `macos-13` and
-`macos-14` (macOS), and `windows-latest` and `windows-11-arm` (Windows x64 and ARM64). The
+`ubuntu-latest` and `ubuntu-24.04-arm` (Linux x86_64 and aarch64, manylinux), `macos-15-intel` and
+`macos-15` (macOS x86_64 and arm64; the earlier `macos-13` and `macos-14` runners are retired), and `windows-latest` and `windows-11-arm` (Windows x64 and ARM64). The
 `[tool.cibuildwheel]` settings in `python/pyproject.toml` build CPython 3.9 to 3.13 wheels for
 x86_64 and aarch64 on Linux, x86_64 and arm64 on macOS, and AMD64 and ARM64 on Windows (32-bit,
 PyPy and musllinux are skipped), with `REALFP_REQUIRE_EXT=1`, so a wheel without the compiled
@@ -76,14 +76,15 @@ builds the sdist, which contains the C sources and vendored headers, so `pip ins
 sdist compiles the extension where a compiler exists and otherwise installs the pure-Python
 fallback. The wheels are uploaded as workflow artifacts; the workflow does not publish to PyPI.
 
-**Before publishing binary wheels to PyPI:** the live release workflow
-[`.github/workflows/pypi-release.yml`](../.github/workflows/pypi-release.yml) currently runs
-`python -m build` on `ubuntu-latest` only. With the C extension compiled, that produces a single
-`linux_x86_64` wheel that is not a manylinux wheel (pip on other Linux machines ignores it), plus
-the sdist; if the extension fails to build there, the wheel is pure Python. To ship multi-platform
-wheels, the release workflow should build them with `cibuildwheel` the same way `wheels.yml` does
-(the six runners above), build the sdist separately, and upload all of them together. Changing
-`.github/workflows/` needs a token with the `workflow` scope (see above).
+**Publishing binary wheels to PyPI:** the live release workflow
+[`.github/workflows/pypi-release.yml`](../.github/workflows/pypi-release.yml) builds the sdist and
+the multi-platform wheels with `cibuildwheel` on the same six runners as `wheels.yml`, checks that
+the package version matches the tag, collects the sdist and all wheels into `dist/` (identical
+wheels built by more than one runner are merged; a same-named file with different contents fails
+the job), runs `twine check`, and publishes `dist/*` with
+`pypa/gh-action-pypi-publish@release/v1` using the `pypi` environment and `id-token: write`
+(trusted publishing). A manual run without `confirm` = `publish` builds everything but does not
+upload. Changing `.github/workflows/` needs a token with the `workflow` scope (see above).
 
 ## Manual build check (no upload)
 

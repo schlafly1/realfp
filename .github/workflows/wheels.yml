@@ -1,5 +1,8 @@
 # Build realfp wheels with the realfp._iv64 C extension (manual workflow_dispatch).
-# See docs/PYTHON_INTERVAL64.md.
+# See docs/PYTHON_INTERVAL64.md and docs/PYPI.md.
+#
+# macOS runners: macos-13 (Intel) was retired on 2025-12-04 and macos-14 (arm64) on
+# 2026-11-02, so the macOS jobs use macos-15-intel (x86_64) and macos-15 (arm64).
 name: Wheels
 
 on:
@@ -12,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-13, macos-14, windows-latest, windows-11-arm]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-latest, windows-11-arm]
     steps:
       - uses: actions/checkout@v4
       - uses: pypa/cibuildwheel@v2.22
