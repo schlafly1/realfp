@@ -50,16 +50,35 @@ jobs:
     name: wheels ${{ matrix.os }}
     needs: check
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         # Same runners as wheels.yml (macos-13 and macos-14 are retired).
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-latest, windows-11-arm]
+        # Each runner builds only its native architecture (CIBW_ARCHS below). Building a
+        # foreign-arch manylinux image on Linux fails with "exec format error" (no QEMU
+        # binfmt) and cibuildwheel then hangs; and macOS/Windows runners building both
+        # archs produced same-named wheels with different contents.
+        include:
+          - os: ubuntu-latest
+            archs: x86_64
+          - os: ubuntu-24.04-arm
+            archs: aarch64
+          - os: macos-15-intel
+            archs: x86_64
+          - os: macos-15
+            archs: arm64
+          - os: windows-latest
+            archs: AMD64
+          - os: windows-11-arm
+            archs: ARM64
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
       - uses: pypa/cibuildwheel@v2.22
+        env:
+          CIBW_ARCHS: ${{ matrix.archs }}
         with:
           package-dir: python
           output-dir: wheelhouse

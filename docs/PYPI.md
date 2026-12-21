@@ -70,7 +70,11 @@ Wheels are built on GitHub Actions. [`.github/workflows/wheels.yml`](../.github/
 `macos-15` (macOS x86_64 and arm64; the earlier `macos-13` and `macos-14` runners are retired), and `windows-latest` and `windows-11-arm` (Windows x64 and ARM64). The
 `[tool.cibuildwheel]` settings in `python/pyproject.toml` build CPython 3.9 to 3.13 wheels for
 x86_64 and aarch64 on Linux, x86_64 and arm64 on macOS, and AMD64 and ARM64 on Windows (32-bit,
-PyPy and musllinux are skipped), with `REALFP_REQUIRE_EXT=1`, so a wheel without the compiled
+PyPy and musllinux are skipped).
+In both workflows each runner builds only its native
+architecture (`CIBW_ARCHS`: `ubuntu-latest` x86_64, `ubuntu-24.04-arm` aarch64, `macos-15-intel`
+x86_64, `macos-15` arm64, `windows-latest` AMD64, `windows-11-arm` ARM64), and each wheel job has
+`timeout-minutes: 60`. Builds use `REALFP_REQUIRE_EXT=1`, so a wheel without the compiled
 extension fails the build; each wheel is tested with `tests/test_interval64.py`. A separate job
 builds the sdist, which contains the C sources and vendored headers, so `pip install` from the
 sdist compiles the extension where a compiler exists and otherwise installs the pure-Python
@@ -79,9 +83,9 @@ fallback. The wheels are uploaded as workflow artifacts; the workflow does not p
 **Publishing binary wheels to PyPI:** the live release workflow
 [`.github/workflows/pypi-release.yml`](../.github/workflows/pypi-release.yml) builds the sdist and
 the multi-platform wheels with `cibuildwheel` on the same six runners as `wheels.yml`, checks that
-the package version matches the tag, collects the sdist and all wheels into `dist/` (identical
-wheels built by more than one runner are merged; a same-named file with different contents fails
-the job), runs `twine check`, and publishes `dist/*` with
+the package version matches the tag, collects the sdist and all wheels into `dist/` (each wheel is built by one
+runner; if a same-named file appears twice, identical copies are merged and different contents
+fail the job), runs `twine check`, and publishes `dist/*` with
 `pypa/gh-action-pypi-publish@release/v1` using the `pypi` environment and `id-token: write`
 (trusted publishing). A manual run without `confirm` = `publish` builds everything but does not
 upload. Changing `.github/workflows/` needs a token with the `workflow` scope (see above).
