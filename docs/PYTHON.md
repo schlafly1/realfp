@@ -4,8 +4,12 @@
 >
 > 1. **Standalone interval arithmetic, no Lean needed:** `realfp.Interval64` and the
 >    `realfp.batch_*` functions compute binary64 intervals with outward directed rounding
->    directly in Python (optional C extension, ctypes and pure-Python fallbacks). It is documented in
->    [PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md) (on `main`, not yet released).
+>    directly in Python (optional C extension, ctypes and pure-Python fallbacks). On `main` it also
+>    includes trig/arc functions (`sin`, `cos`, `acos`, `atan2`), `hypot`, exact rational / scaled-integer
+>    export, the centered (mean-value) form, 2D/3D geometry distance and intersection kernels
+>    (point-segment, point-triangle and segment-segment distances; segment/ray-triangle,
+>    triangle-triangle and 2D segment-segment intersection), and 2x2 / 3x3 interval linear solves.
+>    It is documented in [PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md) (on `main`, not yet released).
 > 2. **Lean proof helper:** the package documented on this page lets Python (numpy, cvxpy, …) search for a
 >    certificate and has **Lean check it**; a result counts as proved only when Lean accepts it.
 

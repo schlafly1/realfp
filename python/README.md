@@ -33,7 +33,9 @@ pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=pyt
 ### Interval arithmetic in Python (unreleased, on `main`)
 
 `realfp.Interval64` is binary64 interval arithmetic with the same directed kernels as Lean's
-backend (no Lean needed), plus buffer-protocol batch functions (numpy optional):
+backend (no Lean needed), plus buffer-protocol batch functions (numpy optional). On `main` it also
+has trig/arc functions and `hypot`, exact export helpers, the centered (mean-value) form, 2D/3D
+geometry distance and intersection kernels, and 2x2 / 3x3 interval linear solves:
 
 ```python
 from realfp import Interval64 as I

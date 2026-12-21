@@ -15,10 +15,12 @@ z.lo, z.hi, z.bits           # floats, and the IEEE bit patterns
 realfp.backend()             # "avx512" | "rn+err" | "ctypes:..." | "python"
 ```
 
-Status: Phase 1 of the plan in `realfp_python_api.txt` (from @mesh): scalar type,
-batch buffers, invalid policy, fallbacks, wheel configuration.  Merged to `main`;
-not released (the released PyPI package is still 0.2.0, which does not have
-`Interval64`).
+Status: on `main`, not released (the released PyPI package is still 0.2.0, which
+does not have `Interval64`).  Besides the scalar type, batch buffers, invalid
+policy, fallbacks and wheel configuration, `main` adds outward-rounded trig/arc
+primitives and `hypot`, exact export helpers, centered (mean-value) form, 2D/3D
+geometry distance and intersection kernels, and 2x2 / 3x3 interval linear solves
+(see "Geometry batch kernels" below).
 
 ## Semantics
 
@@ -169,7 +171,7 @@ numpy inputs, including allocation).
   * `centered_form(f_mid, grad, x, *, mid=None, direct=None) -> Interval64` (alias `mean_value_form`) computes `f(m) + sum_k G_k * (X_k - m_k)` in one fused loop, optionally intersected with a direct interval evaluation `direct`. `grad` and `x` are sequences or `IntervalArray`s of equal length; `mid=None` uses `m_k = X_k.mid()`; an explicit `mid` is a sequence of binary64-exact points (float, int, `Fraction`, `Decimal`, decimal string or point `Interval64`), each of which must be finite and lie in `X_k` (otherwise `ValueError`). `X_k - m_k` is outward-rounded. Empty input returns `f_mid` (intersected with `direct`).
   * `batch_centered_form(f_mid, g_lo, g_hi, x_lo, x_hi, mid=None, direct=None) -> Interval64` (alias `batch_mean_value_form`, also `batch.centered_form`) is the buffer-protocol form; `mid` may be a float64 buffer or point `IntervalArray`. Shorthand: `batch_centered_form(f_mid, grad, x)` with two `IntervalArray`s.
   * Soundness: if `f_mid` encloses `f(m)`, each `G_k` encloses `df/dx_k` over the whole box `X`, and `m` is in `X`, then the result encloses `f(x)` for every `x` in `X` (mean value theorem). Intersecting with `direct` keeps soundness.
-* **Triangle-triangle, segment-segment, and small linear solves (Phase 3; C and pure-Python backends bit-identical):**
+* **Triangle-triangle, segment-segment, and small linear solves (C and pure-Python backends bit-identical):**
   * `triangle_triangle_intersect(a0, a1, a2, b0, b1, b2) -> int` and `batch_triangle_triangle_intersect(*bufs, out_label=None)` (36 `(lo, hi)` buffers `a0x_lo, a0x_hi, ..., b2z_hi`, returns int8 labels). 3D triangles, same 3-state convention as `segment_triangle_intersect`: `DISJOINT (-1)`, `INDETERMINATE (0)`, `INTERSECTS (+1)`. Points are length-3 sequences of `Interval64`, numbers, or `(lo, hi)` pairs. `DISJOINT` is returned on 3D AABB separation, when all three vertices of one triangle lie strictly on one side of the other's plane, when all six edge-triangle tests (`segment_triangle_intersect`) are `DISJOINT`, or, when both normals and `D = nA x nB` are provably non-zero, when the outer projections of the triangles onto the plane-intersection line are strictly separated. `INTERSECTS` is returned when any of the six edge-triangle tests is `INTERSECTS`, or when both triangles provably cross the other's plane and the inner projection intervals strictly overlap (`a_inner.lo < b_inner.hi and b_inner.lo < a_inner.hi`, with inner bounds inside the true crossing interval). Coplanar, shared-edge, touching, grazing, and degenerate cases return `INDETERMINATE`; invalid inputs return `INDETERMINATE`.
   * `segment_segment_intersect_2d(a0, a1, b0, b1, *, return_params=False)` returns `int`, or `(status, t, u)` with `return_params=True`. Points are length-2 sequences. `t`, `u` are `None` for `DISJOINT`, otherwise `Interval64` enclosures clamped to `[0, 1]` of the parameters where `a0 + t (a1 - a0) = b0 + u (b1 - b0)`. 2D AABB separation gives `DISJOINT`. When `d = (a1 - a0) x (b1 - b0)` excludes 0, `t` or `u` provably outside `[0, 1]` gives `DISJOINT`, and `0 < t.lo, t.hi < 1, 0 < u.lo, u.hi < 1` gives `INTERSECTS`; otherwise `INDETERMINATE` (endpoint touching included). When `d` contains 0 (parallel, collinear, degenerate), `DISJOINT` only if the endpoints of one segment lie strictly on the same side of the other's supporting line; otherwise `INDETERMINATE` with `t = u = [0, 1]`. Invalid inputs give `INDETERMINATE`.
   * `batch_segment_segment_intersect_2d(*bufs, out_label=None, return_params=False)`: 16 `(lo, hi)` buffers `a0x_lo, a0x_hi, a0y_lo, a0y_hi, ..., b1y_hi`, optionally followed by `out_t_lo, out_t_hi, out_u_lo, out_u_hi` (all four or none). Returns int8 labels, or `(labels, t_lo, t_hi, u_lo, u_hi)` when `return_params=True` or the parameter outputs are given (`NaN` for `DISJOINT` entries).
