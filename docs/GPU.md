@@ -199,6 +199,26 @@ rules, with mutants): 0 mismatches.
   enclosures bit for bit (and fails the check on any difference); `RFG_PROFILE=1` prints the leaf
   counts and GPU time. The kernel's `atan`, `acos`, directed `+ − × ÷ sqrt fma` and `midF` are also
   compared with the CPU on 4·10⁶ inputs each (including CORE-MATH's hard cases), with no difference.
+* **Parallel builds and GPU memory.** Both GPU tiers (`(check := gpu)` and `(check := iv-gpu)`)
+  use the CUDA host code `c/grid_gpu.c`. When many Lean processes run GPU checks at once (for
+  example a parallel `lake build`), each process that creates a CUDA context uses GPU memory for
+  it, and on machines with unified CPU/GPU memory too many simultaneous contexts can fail with
+  `CUDA context creation failed` (kernel log: out of memory). `RFG_GPU_SLOTS` (default 4; `0` or a
+  negative value disables the cap; values above 256 count as 256) limits how many processes may
+  hold a live CUDA context at the same time. A process takes one of the slots before it creates
+  its context, waiting (polling every 15 ms, trying the slots in an order that starts at its
+  process id) while all slots are held. The slots are lock files
+  `realfp-gpu-slot-<uid>-<k>.lock` locked with `flock` in `RFG_GPU_LOCK_DIR`, or `$TMPDIR`, or
+  `/tmp` (mode 0600); the operating system releases a slot if its holder exits or is killed.
+  At the end of a GPU check (`rfg_gpu_check_v`) or leaf batch (`rfg_iv_tape_batch_gpu`), the
+  process frees its GPU buffers, releases the CUDA context and then its slot, so a Lean process
+  that goes on compiling holds neither GPU memory nor a slot. `RFG_GPU_KEEP_CTX=1` keeps the
+  context, the cached GPU job and the slot until the process exits (the old behaviour, faster
+  when one process runs many GPU checks in a row). If a CUDA context creation or device
+  allocation fails with out-of-memory (CUDA error 2), it is retried `RFG_GPU_OOM_RETRIES` times
+  (default 6; `0` disables retries) after about 100, 200, 400, 800, 1600, then 2000 ms, plus a
+  small per-process jitter; if it still fails, the message on stderr gives the CUDA error code
+  and the slot count. `RFG_GPU_VERBOSE=1` logs each retry.
 
 Measured on gx10-2ea8 (NVIDIA GB10, 20 Arm cores; CUDA 13), the whole C check (`rfg_check_v` vs
 `rfg_gpu_check_v`, called on the same certificate objects; the Lean overhead is under 2 s):

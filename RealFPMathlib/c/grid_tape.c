@@ -1015,7 +1015,8 @@ static int gpu_capable(const struct atom_s *X) {
 }
 
 /* build the device copy of the atoms; 1 if the GPU is used for this check */
-static void gpu_teardown(gctx_t *G) { rfg_gpu_job_free(G->job); G->job = NULL; pthread_mutex_destroy(&G->mu); }
+/* free the job, then end the GPU session (releases the CUDA context and the GPU slot) */
+static void gpu_teardown(gctx_t *G) { rfg_gpu_job_free(G->job); G->job = NULL; pthread_mutex_destroy(&G->mu); rfg_gpu_release(); }
 static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, int prof) {
   static int noted = 0;
   memset(G, 0, sizeof *G);
@@ -1046,7 +1047,7 @@ static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, i
     nk += 2 * X->nk;
     if (X->n > maxn) maxn = X->n;
   }
-  if (!any) return 0;
+  if (!any) { rfg_gpu_release(); return 0; }
   rfg_atom_g *AG = (rfg_atom_g *)calloc(na, sizeof(rfg_atom_g));
   uint32_t *pool = (uint32_t *)malloc(sizeof(uint32_t) * (npool ? npool : 1));
   double *kp = (double *)malloc(sizeof(double) * (nk ? nk : 1));
@@ -1071,8 +1072,10 @@ static int gpu_setup(gctx_t *G, const struct atom_s *A, size_t na, uint32_t d, i
     ok = G->job != NULL;
     if (!ok && !__atomic_exchange_n(&noted, 1, __ATOMIC_ACQ_REL))
       fprintf(stderr, "rfg_gpu_check_v: GPU setup failed (%s); checking on the CPU\n", rfg_gpu_status());
+    if (!ok) rfg_gpu_release();   /* the CPU checks; no GPU session stays open */
   }
   free(AG); free(pool); free(kp);
+  if (!ok && !(AG && pool && kp)) rfg_gpu_release();
   if (ok) pthread_mutex_init(&G->mu, NULL);
   return ok;
 }
