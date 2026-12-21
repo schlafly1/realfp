@@ -265,6 +265,9 @@ example : |sInf ((fun x : ℝ => x ^ 2 + Real.sin x) '' Set.Icc (-1) 1) - (-0.23
 example : ∃ x ∈ Set.Icc (0 : ℝ) 1, ∀ y ∈ Set.Icc (0 : ℝ) 1, x ^ 2 - x ≤ y ^ 2 - y := by realfp
 example : ∃ x ∈ Set.Icc (-0.451 : ℝ) (-0.45), ∀ y ∈ Set.Icc (-1 : ℝ) 1,
     x ^ 2 + Real.sin x ≤ y ^ 2 + Real.sin y := by realfp
+example : ∃ p ∈ Set.Icc (0.2 : ℝ) 0.4 ×ˢ Set.Icc (0.6 : ℝ) 0.8,
+    ∀ r ∈ Set.Icc (-1 : ℝ) 1 ×ˢ Set.Icc (-1 : ℝ) 1,
+      (p.1 - 0.3)^2 + (p.2 - 0.7)^2 ≤ (r.1 - 0.3)^2 + (r.2 - 0.7)^2 := by realfp
 example : ∀ x ∈ Set.Icc (-5 : ℝ) 5, ∀ y ∈ Set.Icc (-5 : ℝ) 5,
     (x^2 + y - 11)^2 + (x + y^2 - 7)^2 ≥ -1/100 := by realfp
 
