@@ -8,11 +8,13 @@ on:
       - 'c/**'
       - 'wasm/**'
       - 'python/tests/data/iv64_lean_golden.txt.gz'
+      - '.github/workflows/wasm.yml'
   pull_request:
     paths:
       - 'c/**'
       - 'wasm/**'
       - 'python/tests/data/iv64_lean_golden.txt.gz'
+      - '.github/workflows/wasm.yml'
 
 jobs:
   wasm:
@@ -20,10 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install clang, lld, wasi-libc, gcc
+      - name: Install clang, lld, wasi-libc, libclang-rt-dev-wasm32, gcc
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld wasi-libc gcc
+          sudo apt-get install -y clang lld wasi-libc libclang-rt-dev-wasm32 gcc
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
