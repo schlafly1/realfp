@@ -47,5 +47,5 @@ GitHub security advisory crediting the reporter (unless you prefer otherwise).
 ## Supported versions
 
 Fixes go to `main` and into the next release. Only the latest release (currently
-0.2.0, as published on PyPI) and `main` are supported; older tags are not
+v0.3.0) and `main` are supported; older tags are not
 patched.

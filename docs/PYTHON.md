@@ -9,13 +9,15 @@
 >    export, the centered (mean-value) form, 2D/3D geometry distance and intersection kernels
 >    (point-segment, point-triangle and segment-segment distances; segment/ray-triangle,
 >    triangle-triangle and 2D segment-segment intersection), and 2x2 / 3x3 interval linear solves.
->    It is documented in [PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md) (on `main`, not yet released).
+>    It is documented in [PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md) (since v0.3.0).
 > 2. **Lean proof helper:** the package documented on this page lets Python (numpy, cvxpy, …) search for a
 >    certificate and has **Lean check it**; a result counts as proved only when Lean accepts it.
 
 A pure-Python package (numpy only; scipy, cvxpy, mpmath, sympy optional) that lets you do the
 *search* in Python and have **Lean check it**. It lives in [`python/`](../python/).
-**The released version is 0.2.0, and it is on PyPI:** `pip install realfp==0.2.0`. The `main`
+**The current release is 0.3.0** (tag `v0.3.0`); it is on PyPI once the v0.3.0 GitHub Release has
+been published (`pip install realfp`; until then PyPI still has 0.2.0, and 0.3.0 installs from the
+tag or a checkout, see the Quickstart). The `main`
 branch of the repository may be ahead of the release; install from GitHub or a checkout
 (Quickstart below) for unreleased changes. See [PYPI.md](PYPI.md) for how releases are made.
 
@@ -31,7 +33,7 @@ python -c "import realfp; realfp.init('myproject')"
 cd myproject && lake update && lake exe cache get
 ```
 
-`realfp.init` writes a Lean 4.36 project that depends on realfp v0.2.0. `lake update` fetches
+`realfp.init` writes a Lean 4.36 project that depends on realfp v0.3.0. `lake update` fetches
 Mathlib; `lake exe cache get` downloads the prebuilt oleans (several minutes the first time).
 
 The default scaffold has everything this package wraps: `sum_bound`, `eventually_bound`, the
@@ -45,7 +47,7 @@ repository (you still need elan, and you still run `realfp.init` to make a Lean 
 pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
 
 # or pin the release:
-pip install "git+https://github.com/schlafly1/realfp.git@v0.2.0#subdirectory=python"
+pip install "git+https://github.com/schlafly1/realfp.git@v0.3.0#subdirectory=python"
 ```
 
 Then, from the directory that contains `myproject` (or with `REALFP_PROJECT` set to it):
@@ -77,7 +79,7 @@ Contents: [Soundness](#soundness-what-proved-means) · [Install](#install) · [P
 [Limits](#limits) · [Examples](#examples)
 
 Interval arithmetic computed directly in Python, without Lean, is `realfp.Interval64`
-([PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md); on `main`, not yet released).
+([PYTHON_INTERVAL64.md](PYTHON_INTERVAL64.md); since v0.3.0).
 
 ## Soundness: what `proved` means
 
@@ -123,7 +125,9 @@ pip install "./python[sos]"          # scipy cvxpy clarabel sympy: the SOS searc
 pip install "./python[lp]"           # scipy (HiGHS) for large LPs; "[sdp]": cvxpy clarabel for SDP certificates
 ```
 
-The released version, 0.2.0, is on PyPI: `pip install realfp==0.2.0` (or `pip install "realfp[mpmath,scipy]==0.2.0"`).
+The current release is 0.3.0; from PyPI: `pip install realfp==0.3.0` (or `pip install "realfp[mpmath,scipy]==0.3.0"`)
+once the v0.3.0 GitHub Release has been published, and before that from the tag
+(`pip install "git+https://github.com/schlafly1/realfp.git@v0.3.0#subdirectory=python"`).
 For unreleased changes, install from a checkout (`pip install ./python`) or from
 GitHub (`pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"`).
 See [PYPI.md](PYPI.md) for how releases are made. You also need
@@ -133,7 +137,7 @@ and a Lean project that depends on realfp (the [Quickstart](#quickstart) scaffol
 **Scaffold a project** (same toolchain and snippet as the README / GETTING_STARTED):
 
 ```python
-realfp.init("myproject")                                   # realfp v0.2.0 from GitHub
+realfp.init("myproject")                                   # realfp v0.3.0 from GitHub
 realfp.init("myproject", realfp_path="~/realfp")           # a local checkout instead
 ```
 
@@ -242,7 +246,7 @@ harmless below 17 digits and wrong for 128-bit claims.) Strings are the safe way
 long decimals; a Python `float` argument is its exact binary value, as before.
 
 `realfp.root` and the 128-bit options need realfp v0.1.1 or later; they work with the default
-`realfp.init` scaffold (v0.2.0).
+`realfp.init` scaffold (v0.3.0).
 
 ### Finite sums ([FINITE_SUMS](FINITE_SUMS.md))
 
@@ -292,8 +296,8 @@ r = realfp.eventually("n**3 <= 2**n", cutoff=c.cutoff)    # judged proof at that
 | `singular_values(A, upper=None, lower=None)` | numpy SVD → thresholds (first margin Lean accepts) | `svMaxLt` / `svMinGt` (Lean builds its certificate) | `‖A v‖ ≤ upper‖v‖`, `lower‖v‖ ≤ ‖A v‖`, `A` invertible |
 | `least_squares(A, b, eps=None)` | `lstsq` solution | `lsqWithin`, `lsq_ratFit` (Lean builds its certificate) | full column rank; every least-squares solution within `eps` of the numpy one |
 | `stability(A, kind)` (`hurwitz`, `schur`, `rho`, `re`) | numpy `eigvals` → bound for `rho`/`re` | `hurwitzCheck`, `schurCheck`, `rhoLe`, `reLe` (Lean builds its certificate) | all complex eigenvalues have `Re<0`, `|λ|<1`, `|λ|≤s`, `Re≤s` |
-| `expm(A, digits=6, A_hi=None)` (unreleased) | none (Lean picks scaling `s`, degree, norm bound; pass 1 prints the enclosure) | `expmWithin`, `bounds_of_expmWithin` | outward-rounded bounds on every entry of `NormedSpace.exp A` (or of `exp A'` for every `A'` in the box `[A, A_hi]`) |
-| `sparse_solve(A, b, method="lin", digits=6)` (unreleased) | none (`A` stored as CSR; for `"lin"` Lean builds the certificate; pass 1 prints the enclosure) | `spSolveWithin` / `lowerWithin` / `upperWithin`, `bounds_of_spSolveWithin` …; theorems `csr_eq_dense` (`n ≤ 20`), `solution` | the sparse `A` invertible, every solution of `A X = B` in the bounds |
+| `expm(A, digits=6, A_hi=None)` (since v0.3.0) | none (Lean picks scaling `s`, degree, norm bound; pass 1 prints the enclosure) | `expmWithin`, `bounds_of_expmWithin` | outward-rounded bounds on every entry of `NormedSpace.exp A` (or of `exp A'` for every `A'` in the box `[A, A_hi]`) |
+| `sparse_solve(A, b, method="lin", digits=6)` (since v0.3.0) | none (`A` stored as CSR; for `"lin"` Lean builds the certificate; pass 1 prints the enclosure) | `spSolveWithin` / `lowerWithin` / `upperWithin`, `bounds_of_spSolveWithin` …; theorems `csr_eq_dense` (`n ≤ 20`), `solution` | the sparse `A` invertible, every solution of `A X = B` in the bounds |
 
 For `solve` and `eigenvalues` the **certificate really comes from numpy**: the matrices `R`, `X`,
 `Xt`, `D` are written as bit patterns into the file and passed to `linCheck` / `eigCheck`; a tampered
@@ -567,7 +571,7 @@ stability, and SOS (needs scipy, cvxpy, clarabel).
   one variable or a square system (no under- or over-determined systems), box-wise claims, and
   no Python wrapper for the argmin/argmax localisation (`∃ x ∈ [a', b'], ∀ y, f x ≤ f y`),
   interval-valued `Interval128` linear-algebra checks, or `#realfp_min` on its own (use `minimize`).
-* **PyPI has only released versions** (currently 0.2.0). Changes on `main` are not on PyPI until the next release; install from GitHub or a checkout for them (see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
+* **PyPI has only published releases** (currently 0.2.0; 0.3.0 after its GitHub Release is published). Changes on `main` are not on PyPI until the next release; install from GitHub or a checkout for them (see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
   Native Windows is tested for the offline suite and `realfp doctor` (see [Windows](#windows-and-the-pure-lean-backend)); not tested on macOS.
 
 ## Examples

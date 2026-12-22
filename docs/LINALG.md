@@ -8,8 +8,8 @@ in intervals, eigenvector enclosures, and bounds on singular values, the 2-norm 
 2-norm condition number, least-squares and minimum-norm solutions of rectangular
 systems with rank and pseudo-inverse bounds, and, for general real matrices, an enclosure of all complex
 eigenvalues with spectral-radius / Hurwitz / Schur checks, and enclosures of the matrix
-exponential `exp A` ([Matrix exponential](#matrix-exponential), unreleased), and sparse /
-banded / triangular systems in CSR form ([Sparse and structured matrices](#sparse-and-structured-matrices), unreleased). `A` and `b` may be
+exponential `exp A` ([Matrix exponential](#matrix-exponential), since v0.3.0), and sparse /
+banded / triangular systems in CSR form ([Sparse and structured matrices](#sparse-and-structured-matrices), since v0.3.0). `A` and `b` may be
 point matrices (for example rationals) or interval boxes. Box results hold for **every**
 real matrix in the box (every real eigenvalue of every matrix in the box, and, when
 symmetry is assumed, every eigenvalue).
@@ -1097,8 +1097,7 @@ condition number (Gram route). GPU: `lsqCheckGpu`, `lsqSolveGpu`, `sigMinGtGpu`,
 ## Matrix exponential
 
 `expm?` / `expmWithin` enclose `exp A'` (Mathlib's `NormedSpace.exp`, the matrix exponential)
-for a real square point matrix or for **every** real matrix in an interval box. Not in a
-release yet (on `main` only).
+for a real square point matrix or for **every** real matrix in an interval box. Available since v0.3.0.
 
 - Lean (computation): `Interval64/LinExpm.lean` (namespace `Interval64.Lin`, no Mathlib).
 - C kernel: `iv64_mul_ii` (interval × interval product, `c/iv64_matrix.c`; row-parallel,
@@ -1162,7 +1161,7 @@ statement). There is no double-double variant and no `decide` (kernel) path.
 `ISparse` stores an interval matrix in CSR form (row pointers, column indices, `lo`/`hi`
 values; entries outside the pattern are exactly `0`). Banded, diagonal, triangular and general
 sparse matrices are built with `ISparse.band n kl ku f`, `diag`, `ofRows`, `ofIMat`,
-`ofRatCSR` (exact rational CSR data). Not in a release yet (on `main` only).
+`ofRatCSR` (exact rational CSR data). Available since v0.3.0.
 
 - Lean (computation): `Interval64/Sparse.lean` (namespaces `Interval64.ISparse`,
   `Interval64.Lin`; no Mathlib).

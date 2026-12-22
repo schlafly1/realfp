@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "realfp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Python front end for realfp: untrusted certificate search in Python, proved checking in Lean 4"
 readme = "README.md"
 requires-python = ">=3.9"

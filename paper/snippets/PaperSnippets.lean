@@ -1,5 +1,5 @@
 /-
-Every Lean snippet that appears in `paper/realfp.tex`, collected so that
+Every Lean snippet that appears in `paper/realfp.tex` and `paper/realfp-v0.3.0.tex`, collected so that
 it can be checked with
     cd RealFPMathlib && lake lean ../paper/snippets/PaperSnippets.lean
 -/
@@ -71,6 +71,12 @@ theorem exp_sInf :
 
 example : (!![4, 1, 0; 1, 3, 1; 0, 1, 2] : Matrix (Fin 3) (Fin 3) ℝ).PosDef := by
   pos_def
+
+-- Multivariate argmin localisation (v0.3.0 paper)
+example : ∃ p ∈ Set.Icc (0.2 : ℝ) 0.4 ×ˢ Set.Icc (0.6 : ℝ) 0.8,
+    ∀ r ∈ Set.Icc (-1 : ℝ) 1 ×ˢ Set.Icc (-1 : ℝ) 1,
+      (p.1 - 0.3)^2 + (p.2 - 0.7)^2 ≤ (r.1 - 0.3)^2 + (r.2 - 0.7)^2 := by
+  realfp
 
 -- Native mode
 theorem exp_pi_native :

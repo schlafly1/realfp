@@ -1,6 +1,6 @@
 # Verified ODE enclosures
 
-*On `main`, not yet in a release.*
+*Since v0.3.0.*
 
 Given a first-order system `x' = f(t, x)`, `x ∈ ℝⁿ`, an initial box for `x(t₀)` and a time `t₁`, the
 checker proves bounds on `x(t₁)` — and on `x(t)` for **all** `t ∈ [t₀, t₁]` — for **every**

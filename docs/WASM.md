@@ -6,7 +6,7 @@ TypeScript, in Node.js and in browsers. It is the realfp C core (`c/interval64.c
 Results follow Lean's `Interval64` bit for bit, including signed zeros (NaN results
 are compared as "both NaN"; see [NaN and signed zeros](#nan-and-signed-zeros)).
 
-Status: new (`wasm/`); not released, version stays 0.2.0.
+Status: since v0.3.0 (`wasm/`).
 
 ## Contents
 

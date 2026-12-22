@@ -29,7 +29,7 @@ The Lake packages are `realfp_core` for the core (this directory; modules
 `require realfp_mathlib`. The core package was originally called `interval64`;
 it is now `realfp_core`, so a project that requires the core directly writes
 `require realfp_core` (breaking change; see the migration note under
-"Unreleased" in the [CHANGELOG](CHANGELOG.md)). The Lean module and type names
+0.3.0 in the [CHANGELOG](CHANGELOG.md)). The Lean module and type names
 (`Interval64`, `Interval128`) and the C file names are unchanged.
 
 **What is in v0.2.0** ([CHANGELOG](CHANGELOG.md)):
@@ -43,12 +43,41 @@ it is now `realfp_core`, so a project that requires the core directly writes
 - **Python package** ([docs/PYTHON.md](docs/PYTHON.md)): Python searches for the certificate and Lean
   checks it. It covers bounds, `minimize`, `integral`, finite sums, eventual bounds, linear algebra
   and SOS, plus **roots** (`root`, `root_system`, `no_root`) and the **128-bit** path
-  (`precision=128`). Install it with `pip install realfp==0.2.0` ([PyPI](https://pypi.org/project/realfp/0.2.0/)).
+  (`precision=128`). It is on [PyPI](https://pypi.org/project/realfp/).
 - **Multithreaded CPU kernels** for the verified linear algebra (`linCheck`, `mulXP`, `pdMargins`,
   `detRho`): 6–7× on 8 cores, bit-identical to the single-thread kernels
   ([docs/LINALG.md](docs/LINALG.md#multithreaded-cpu-kernels)).
 - Verified linear algebra (solve, eigenvalues, singular values, least squares, nonsymmetric),
   sum-of-squares certificates and the opt-in GPU / many-box tools, which were added since v0.1.1.
+
+**New in v0.3.0** ([CHANGELOG](CHANGELOG.md#030--2026-12-21)):
+
+- **Verified ODE enclosures** for `x' = f(t, x)`: Lohner and Taylor-model steps, splitting, existence and
+  uniqueness ([docs/ODE.md](docs/ODE.md)).
+- **Optimization certificates**: linear programs (exact and floating-point duals, interval data, batches,
+  split trees, sparse certificates, in-process `realfp.lp_solve`), semidefinite programs, mixed-integer LPs,
+  convex QPs/SOCPs, nonlinear minimum enclosures, Lyapunov stability, and Gram-matrix SOS certificates
+  ([docs/LP.md](docs/LP.md), [docs/SDP.md](docs/SDP.md), [docs/Optimization.md](docs/Optimization.md), [docs/SOS.md](docs/SOS.md)).
+- **Multivariate argmin/argmax localisation** for product boxes ([docs/REFERENCE.md](docs/REFERENCE.md)).
+- **Matrix exponential and sparse (CSR) linear systems**, and GPU paths for counting, singular values,
+  nonsymmetric checks and least squares ([docs/LINALG.md](docs/LINALG.md)).
+- **`interval_grid` and `realfp-grid`**: disjunctions with monotonicity (format 4) and the widest split rule
+  (format 4c), strict goals, fast mode, the GPU check `(check := gpu)`, crash-safe certificate files,
+  multi-pass campaigns and sharding ([docs/GPU.md](docs/GPU.md), [docs/Campaign.md](docs/Campaign.md),
+  [docs/grid-shards.md](docs/grid-shards.md)).
+- **Trust tiers** `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu`, `gpu`, and the certificate formats
+  **Core Grid** (`grid`) and **Extended Grid** (`xgrid`): pure-Lean grid checkers, and the batched leaf
+  tiers `iv-tape` / `iv-gpu` for `grid` and `xgrid` ([docs/TRUST_MODELS.md](docs/TRUST_MODELS.md),
+  [docs/PURE_LEAN.md](docs/PURE_LEAN.md), [docs/CertificateFormats.md](docs/CertificateFormats.md)).
+- **GPU slot cap and out-of-memory retry** for parallel GPU checks (`RFG_GPU_SLOTS`, `RFG_GPU_OOM_RETRIES`;
+  [docs/GPU.md](docs/GPU.md)).
+- **Python `realfp.Interval64`**: binary64 interval arithmetic in Python, with batch, trig/arc, geometry,
+  predicate, centered-form and small linear-solve kernels, and Lean result certificates
+  ([docs/PYTHON_INTERVAL64.md](docs/PYTHON_INTERVAL64.md)).
+- **JavaScript / WebAssembly API** `@realfp/interval` ([docs/WASM.md](docs/WASM.md)).
+- **Wheels** for Linux, macOS and Windows on x86-64 and ARM64, built on GitHub Actions
+  ([docs/PYPI.md](docs/PYPI.md#wheels-for-different-platforms)).
+- **Breaking:** the core Lake package was renamed from `interval64` to `realfp_core`.
 
 > **New to Lean?** Start with **[Getting started](docs/GETTING_STARTED.md)**: a
 > step-by-step guide for Windows 11, Linux and macOS, from nothing installed to
@@ -75,7 +104,7 @@ package «my_project»
 
 -- Brings the core and Mathlib (v4.36.0) with it.
 require realfp_mathlib from git
-  "https://github.com/schlafly1/realfp" @ "v0.2.0" / "RealFPMathlib"
+  "https://github.com/schlafly1/realfp" @ "v0.3.0" / "RealFPMathlib"
 
 @[default_target]
 lean_lib MyProject
@@ -123,16 +152,16 @@ core package already precompiles its modules.
 ### Python
 
 ```bash
-pip install realfp==0.2.0        # released version, from PyPI
+pip install realfp               # from PyPI (0.3.0 once the v0.3.0 GitHub Release is published)
 # or the development version of this repository:
 # pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
-python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.2.0
+python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.3.0
 ```
 
 You still need [elan](https://github.com/leanprover/elan); see [docs/PYTHON.md](docs/PYTHON.md) for the
 Quickstart and [docs/PYPI.md](docs/PYPI.md) for how releases are made.
 
-The development version on `main` (not yet on PyPI) also has `realfp.Interval64`, binary64 interval
+Since v0.3.0 the package also has `realfp.Interval64`, binary64 interval
 arithmetic from Python with the same directed kernels as Lean's `Interval64`, and batch functions over
 float64 buffers, including trig/arc functions, centered (mean-value) form, 2D/3D geometry
 distance and intersection kernels, and 2x2 / 3x3 interval linear solves; see
@@ -173,20 +202,20 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [Limitations](docs/LIMITATIONS.md) — known gaps
 - [Pure-Lean backend](docs/PURE_LEAN.md) — no C compiler / native Windows, speed and tests
 - [Trust models](docs/TRUST_MODELS.md) — the grid trust tiers `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu`, `gpu`: what each trusts, how to select it, legacy names (`iv-tape` and `iv-gpu` cover `grid` and `xgrid`)
-- [Verified linear algebra](docs/LINALG.md) — certified solutions of `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures with spectral-radius / Hurwitz / Schur checks for nonsymmetric ones, and least-squares / minimum-norm solutions of rectangular systems with rank and `σ_min` / pseudo-inverse bounds (approximate inverse / Jacobi + interval contraction and Gershgorin, C kernels, multithreaded on the CPU with bit-identical results, `native_decide`); on `main`, not yet in a release: [opt-in GPU paths](docs/LINALG.md#counting-singular-values-nonsymmetric-and-least-squares-on-the-gpu) for counting, singular values, nonsymmetric and least squares (bit-identical to the CPU; measured on one GB10: Gram 100–900×, counting checks 12–200× end to end, `svBounds` / `lsqSolve` 2–6× because Jacobi / approximate inverse stay on the CPU); on `main`, not yet in a release: [matrix exponential](docs/LINALG.md#matrix-exponential) and [sparse / banded / triangular (CSR) systems](docs/LINALG.md#sparse-and-structured-matrices)
-- [Verified ODE enclosures](docs/ODE.md) — `x' = f(t, x)` in ℝⁿ (second order by reduction): bounds on every solution at a time and on the whole range `[t₀, t₁]`, plus existence and uniqueness, proved from Mathlib's `HasDerivAt`; Picard a priori boxes, Euler / Taylor-2 steps, Lohner steps of high order for polynomial fields (`lohCheckP`, double-double `lohCheckPD`), Taylor models for wide initial boxes (`tmCheckP`), initial-box splits and Taylor-model domain cuts (`tmSplitCheck`, `tmTreeCheck`); double-double Taylor models and output boxes below `10⁻¹⁵` (`tmCheckPD`, `lohCheckPQ`; Lorenz `x(1)` to `10⁻²⁴`, on branch `wip-ode`); kernel mode for polynomial fields, `native_decide` otherwise; [user guide](docs/ODE.md#user-guide) with worked examples (`Examples/ODEGuide.lean`); on `main`, not yet in a release
+- [Verified linear algebra](docs/LINALG.md) — certified solutions of `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures with spectral-radius / Hurwitz / Schur checks for nonsymmetric ones, and least-squares / minimum-norm solutions of rectangular systems with rank and `σ_min` / pseudo-inverse bounds (approximate inverse / Jacobi + interval contraction and Gershgorin, C kernels, multithreaded on the CPU with bit-identical results, `native_decide`); since v0.3.0: [opt-in GPU paths](docs/LINALG.md#counting-singular-values-nonsymmetric-and-least-squares-on-the-gpu) for counting, singular values, nonsymmetric and least squares (bit-identical to the CPU; measured on one GB10: Gram 100–900×, counting checks 12–200× end to end, `svBounds` / `lsqSolve` 2–6× because Jacobi / approximate inverse stay on the CPU); since v0.3.0: [matrix exponential](docs/LINALG.md#matrix-exponential) and [sparse / banded / triangular (CSR) systems](docs/LINALG.md#sparse-and-structured-matrices)
+- [Verified ODE enclosures](docs/ODE.md) — `x' = f(t, x)` in ℝⁿ (second order by reduction): bounds on every solution at a time and on the whole range `[t₀, t₁]`, plus existence and uniqueness, proved from Mathlib's `HasDerivAt`; Picard a priori boxes, Euler / Taylor-2 steps, Lohner steps of high order for polynomial fields (`lohCheckP`, double-double `lohCheckPD`), Taylor models for wide initial boxes (`tmCheckP`), initial-box splits and Taylor-model domain cuts (`tmSplitCheck`, `tmTreeCheck`); double-double Taylor models and output boxes below `10⁻¹⁵` (`tmCheckPD`, `lohCheckPQ`; Lorenz `x(1)` to `10⁻²⁴`); kernel mode for polynomial fields, `native_decide` otherwise; [user guide](docs/ODE.md#user-guide) with worked examples (`Examples/ODEGuide.lean`); since v0.3.0
 - [Linear programming certificates](docs/LP.md) — `realfp_lp`: linear bounds and infeasibility from linear hypotheses by exact LP duality, kernel-checked, with an exact simplex search tool (`lp/`, standard library only); large LPs (thousands of rows) by binary64 duals with rigorous Neumaier–Shcherbina bounds (`native_decide`); interval data (all real LPs in an enclosure), batches of LPs in one theorem, linear case-split trees; Python: `realfp.LP`, `realfp.prove_linear` ([PYTHON](docs/PYTHON.md#linear-and-semidefinite-programs-lp-sdp))
 - [SDP bounds](docs/SDP.md) — `realfp_sdp`: weak-duality bounds for semidefinite programs (max-cut, Lovász theta), exact or binary64 certificates from `sdp/realfp_sdp.py`; Python: `realfp.SDP` ([PYTHON](docs/PYTHON.md#linear-and-semidefinite-programs-lp-sdp))
 - [Certified optimization](docs/Optimization.md) — mixed-integer LPs (`realfp_milp`: branch-and-bound trees with LP-dual leaves, float or exact), convex QPs and SOCPs (`realfp_qp`: Clarabel dual certificates, exact cone multipliers, interval-Cholesky curvature), two-sided enclosures `sInf (f '' box) ∈ Set.Icc lo hi` (inner side by `realfp` or SOS), and Lyapunov / Stein stability certificates (kernel); Python `realfp.MILP`, `QP`, `enclose_min`/`enclose_max`, `lyapunov`; CLI `realfp milp|qp|enclose|lyapunov`
 - [Sum-of-squares certificates](docs/SOS.md) — `realfp_sos`: exact polynomial inequalities, global or under polynomial hypotheses, with an untrusted SDP search tool (`sos/`)
-- [Python package](docs/PYTHON.md) — search for certificates in Python (numpy, cvxpy), have Lean check them: `realfp.bound`, `solve`, `eigenvalues`, `prove_sos`, `finite_sum`, `eventually`, `python -m realfp check` (source in [`python/`](python/); `pip install realfp==0.2.0`; [releasing](docs/PYPI.md))
-- [Python `Interval64`](docs/PYTHON_INTERVAL64.md) — binary64 interval arithmetic in Python, bit-identical to Lean's `Interval64`: optional C11 CPython extension (`rn+err` or AVX-512) with ctypes and pure-Python fallbacks, tight division, `errstate(invalid=...)`, buffer-protocol `batch_*` functions (numpy optional), trig/arc functions, centered (mean-value) form, 2D/3D geometry distance/intersection kernels, 2x2 / 3x3 interval linear solves; on `main`, not yet released
-- [JavaScript / WebAssembly](docs/WASM.md) — `@realfp/interval`: the binary64 interval kernels compiled to WebAssembly, scalar `Interval64`, `Float64Array` batch and geometry kernels, Lean's semantics; not yet released
+- [Python package](docs/PYTHON.md) — search for certificates in Python (numpy, cvxpy), have Lean check them: `realfp.bound`, `solve`, `eigenvalues`, `prove_sos`, `finite_sum`, `eventually`, `python -m realfp check` (source in [`python/`](python/); `pip install realfp`; [releasing](docs/PYPI.md))
+- [Python `Interval64`](docs/PYTHON_INTERVAL64.md) — binary64 interval arithmetic in Python, bit-identical to Lean's `Interval64`: optional C11 CPython extension (`rn+err` or AVX-512) with ctypes and pure-Python fallbacks, tight division, `errstate(invalid=...)`, buffer-protocol `batch_*` functions (numpy optional), trig/arc functions, centered (mean-value) form, 2D/3D geometry distance/intersection kernels, 2x2 / 3x3 interval linear solves; since v0.3.0
+- [JavaScript / WebAssembly](docs/WASM.md) — `@realfp/interval`: the binary64 interval kernels compiled to WebAssembly, scalar `Interval64`, `Float64Array` batch and geometry kernels, Lean's semantics; since v0.3.0
 - [Finite sums](docs/FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: rigorous bounds on `∑ i ∈ Finset.range N, f i` (and `Icc`/`Ico`/`Ioc`/`Ioo`) for concrete `N`, kernel-checked up to hundreds of terms, `(trust := native)` up to millions, with harmonic, Basel and `exp`/`sin` examples
 - [Eventual bounds](docs/EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: bounds for all large `n : ℕ` or `x : ℝ` (`∀ n ≥ N`, `∀ᶠ … in atTop`, `∃ N`), via half-line interval certificates, substitutions and an induction step for sums and factorials; least certified cut-off with evidence; refuses false claims
 - [GPU / many-box proofs](docs/GPU.md) — opt-in `interval_grid` and the `realfp-grid` search tool (CUDA or CPU) for problems needing 10⁵–10¹⁰ boxes; when to use it, trust, showcases
-- [Long searches: crash-safe files, resume, campaigns](docs/Campaign.md) — sealed certificate files (atomic writes, SHA-256 trailer and sidecar), `realfp-grid verify` (integrity, decoding, replay, in constant memory), `batch --resume` / `--journal`, multi-pass campaigns (`realfp-grid campaign`, chunk files, resume, sharding) with a Lean chain theorem (`RealFP.Grid.proveCampaign`); on a `wip` branch, not on `main`
-- [Flyspeck guide: fast mode and trust levels](docs/Flyspeck.md) — the fastest way to prove Flyspeck-style inequalities: `set_option realfp.grid.fast true` (GPU or CPU search picked automatically, certificate cache, GPU check only for big certificates), batch mode for a project, `#grid_trust_report` / `scripts/grid_trust_report.sh` to list theorems that trusted the GPU, and `REALFP_GRID_CHECK=c` / `scripts/grid_recheck_cpu.sh` to recheck them on the CPU without edits; worked example Flyspeck 8293089898; on `main`, not yet in a release
+- [Long searches: crash-safe files, resume, campaigns](docs/Campaign.md) — sealed certificate files (atomic writes, SHA-256 trailer and sidecar), `realfp-grid verify` (integrity, decoding, replay, in constant memory), `batch --resume` / `--journal`, multi-pass campaigns (`realfp-grid campaign`, chunk files, resume, sharding) with a Lean chain theorem (`RealFP.Grid.proveCampaign`); since v0.3.0
+- [Flyspeck guide: fast mode and trust levels](docs/Flyspeck.md) — the fastest way to prove Flyspeck-style inequalities: `set_option realfp.grid.fast true` (GPU or CPU search picked automatically, certificate cache, GPU check only for big certificates), batch mode for a project, `#grid_trust_report` / `scripts/grid_trust_report.sh` to list theorems that trusted the GPU, and `REALFP_GRID_CHECK=c` / `scripts/grid_recheck_cpu.sh` to recheck them on the CPU without edits; worked example Flyspeck 8293089898; since v0.3.0
 - [Generic Extended Grid (`xgrid`)](docs/generic-grid.md) — `xgrid` box-search certificates for other projects: checkers, pair tables and refinements, sharded stages, `native_decide` embedding ([format reference](docs/CertificateFormats.md#29-format-5-box-search-certificates-with-tables-families-cuts-and-campaigns))
 - [Taylor-model leaves for `interval_grid`](docs/TAYLOR.md) — `(taylor := true)` centred-form (first-order) and `(taylor := 2)` second-order Taylor-model leaves, 10²–10⁵× fewer boxes on small-margin bounds
 - [High-dimensional grid searches](docs/N6Prep.md) — variable and disjunct limits of `grid`, overlap atoms, and the kernel-checked mode `interval_grid (kernel := true)`

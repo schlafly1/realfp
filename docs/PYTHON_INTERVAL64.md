@@ -15,8 +15,8 @@ z.lo, z.hi, z.bits           # floats, and the IEEE bit patterns
 realfp.backend()             # "avx512" | "rn+err" | "ctypes:..." | "python"
 ```
 
-Status: on `main`, not released (the released PyPI package is still 0.2.0, which
-does not have `Interval64`).  Besides the scalar type, batch buffers, invalid
+Status: since v0.3.0 (the PyPI package 0.2.0 does
+not have `Interval64`; 0.3.0 reaches PyPI when its GitHub Release is published).  Besides the scalar type, batch buffers, invalid
 policy, fallbacks and wheel configuration, `main` adds outward-rounded trig/arc
 primitives and `hypot`, exact export helpers, centered (mean-value) form, 2D/3D
 geometry distance and intersection kernels, and 2x2 / 3x3 interval linear solves
@@ -233,7 +233,14 @@ pipx run cibuildwheel python --output-dir wheelhouse          # Linux (Docker) /
 ```
 
 A manual (`workflow_dispatch`) GitHub Actions workflow for this is in
-`.github/workflows/wheels.yml`.
+`.github/workflows/wheels.yml` ("Wheels"). It runs `cibuildwheel` on six runners, one per
+platform and architecture: `ubuntu-latest` (Linux x86_64), `ubuntu-24.04-arm` (Linux aarch64),
+`macos-15-intel` (macOS x86_64), `macos-15` (macOS arm64), `windows-latest` (Windows AMD64) and
+`windows-11-arm` (Windows ARM64). Each runner builds only its native architecture (`CIBW_ARCHS`),
+and each wheel job stops after 60 minutes. The dry run on 21 December 2026 built all 30 wheels
+(CPython 3.9 to 3.13 on each of the six platforms) plus the sdist, and `cibuildwheel` ran
+`test_interval64.py` against every wheel. The wheels are workflow artifacts; nothing is uploaded
+to PyPI by that workflow. See [PYPI.md](PYPI.md#wheels-for-different-platforms).
 
 Windows (verified 2026-12-17 on cyber1, Windows AMD64, Python 3.13.5, MSVC 14.52 from Visual Studio 18 Insiders, `/O2 /fp:precise`): `REALFP_REQUIRE_EXT=1 pip install --no-build-isolation -e python` built `realfp._iv64.cp313-win_amd64.pyd` with no compiler warnings, `realfp.backend()` returned `rn+err`, and `pytest python/tests/test_interval64.py` gave 102 passed, 47 skipped (the ctypes-backend cases, which the test fixture skips on Windows because it builds the ctypes library with `cc`/`gcc`/`clang`).  The MSVC hex-float, `fma` and `/fp:precise` questions are therefore answered for this compiler.  macOS is still unverified.  Three CLI tests (`test_lp_sdp.py`, `test_block_sdp.py`) failed on Windows only because `subprocess.run(text=True)` decoded the CLI's UTF-8 Lean output (`\u2200`, `\u2192`) with the cp1252 locale; they now pass `encoding="utf-8"` and `PYTHONIOENCODING=utf-8`.  With that fix the full `pytest python/tests` gave 265 passed, 118 skipped on Windows (skips: Lean/Mathlib, scipy/cvxpy and the ctypes backend).
 
