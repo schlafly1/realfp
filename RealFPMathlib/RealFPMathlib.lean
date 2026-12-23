@@ -14,6 +14,7 @@ import RealFPMathlib.Corners
 import RealFPMathlib.Unbounded
 import RealFPMathlib.Ops
 import RealFPMathlib.Pow
+import RealFPMathlib.Complex
 import RealFPMathlib.IntervalSound
 import RealFPMathlib.IntervalDeriv
 import RealFPMathlib.IntervalTactic
