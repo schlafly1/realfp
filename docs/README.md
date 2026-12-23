@@ -4,7 +4,7 @@
 - [Tutorial](TUTORIAL.md) — hands-on guide from setup to tactics and certificates; every snippet is compiled
 - [Examples](EXAMPLES.md) — five short, self-contained proofs of famous inequalities and constants
 - [Reference](REFERENCE.md) — operations, theorem names, kernels, backends, tactics, and [Precision 128](REFERENCE.md#precision-128-precision--128)
-- [Comparisons](COMPARISONS.md) — measured comparisons with FloatLib, LeanCert, and two research showcases
+- [Comparisons](COMPARISONS.md) — measured comparisons with FloatLib, LeanCert, two research showcases, and notes on other Lean libraries
 - [Limitations](LIMITATIONS.md) — known gaps (not soundness bugs), including the limits of precision 128
 - [Verified linear algebra](LINALG.md) — certified `A x = b`, inverse and determinant bounds, eigenvalue enclosures for real symmetric (point or interval) matrices, and complex-eigenvalue enclosures (Gershgorin, spectral radius, Hurwitz, Schur) for nonsymmetric ones; multithreaded CPU kernels; benchmarks against interval Gaussian elimination and naive Gershgorin
 - [Verified ODE enclosures](ODE.md) — first-order vector systems `x' = f(t, x)` (second order by reduction): every solution's value at a time and on a whole range, Picard a priori boxes + Euler/Taylor-2 steps, Lohner and Taylor-model steps of high order for polynomial fields, box splits and Taylor-model cuts (with a [user guide and worked examples](ODE.md#user-guide)), theorem in terms of Mathlib's `HasDerivAt`; on `main`, not yet in a release

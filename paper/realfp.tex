@@ -68,7 +68,7 @@ ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}
 %  - FloatLib has no hardware directed-rounding path (checked at d24844f only);
 %  - the em8/four-body numbers are recorded from earlier runs, not re-run;
 %  - the roughly 740 CPU-hour estimate for kernel replay of the four-body certificates.
-\date{\textbf{Draft, post-v0.2.0}\\ Working text for the next release (unreleased work on \texttt{main}); December 2026}
+\date{\textbf{Working draft}\\ Text for the current \texttt{main}, which has the library of release~0.3.0; December 2026}
 
 \emergencystretch=2em
 \begin{document}
@@ -104,7 +104,7 @@ polynomial inequalities, including bounds that are attained and goals on
 unbounded sets. A verified linear-algebra layer certifies linear systems,
 eigenvalues, singular values and least squares, with an optional GPU path
 and multithreaded CPU kernels for the trusted checks, a matrix exponential,
-and sparse CSR systems. Unreleased work adds linear-programming
+and sparse CSR systems. It also has linear-programming
 certificates, exact (rational duals, kernel-checked) and floating-point
 (binary64 Neumaier--Shcherbina duals checked in interval arithmetic), with
 interval coefficients, batches and split trees for Flyspeck-style problems,
@@ -118,7 +118,8 @@ inequalities that hold for all sufficiently large $x$ or $n$ by
 half-line certificates; a Python package lets numerical search happen in
 Python while Lean alone decides. We describe the
 design, state the soundness theorems, give examples, compare with Arb/FLINT,
-CoqInterval, FloatLib and LeanCert, and report benchmarks.
+CoqInterval, FloatLib and LeanCert, report benchmarks, and describe two large
+applications.
 \end{abstract}
 
 \section{Introduction}
@@ -174,7 +175,7 @@ Both theorems are checked by the Lean kernel and depend only on
   by a compiled checker with a soundness proof over $\R$; it accepts
   elementary functions and first- and second-order Taylor-model leaves, and
   it proves 8-variable polynomial bounds needing $10^{10}$ nodes in about
-  ten minutes (\cref{sec:grid,sec:taylor}); unreleased work speeds up
+  ten minutes (\cref{sec:grid,sec:taylor}); version~0.3.0 speeds up
   the closing step of large disjunction goals (\cref{sec:grid}).
 \item Exact rational sum-of-squares certificates for polynomial inequalities,
   found by an untrusted SDP tool and checked by \lean{decide +kernel}
@@ -183,7 +184,7 @@ Both theorems are checked by the Lean kernel and depend only on
   symmetric and complex eigenvalues, singular values and least squares,
   with a double-double residual path, an optional GPU implementation of
   the trusted matrix products, and multithreaded CPU kernels for the same
-  products; unreleased work on \lean{main} adds GPU paths for counting,
+  products; version~0.3.0 adds GPU paths for counting,
   singular values, nonsymmetric checks and least squares, a matrix
   exponential, and sparse CSR systems (\cref{sec:lin}).
 \item Linear-programming certificates: exact rational duals checked by the
@@ -193,7 +194,7 @@ Both theorems are checked by the Lean kernel and depend only on
   linear split trees, including trees with extra case-specific rows (\cref{sec:lp}); multi-block semidefinite bounds and Gram-matrix
   sum-of-squares certificates (\cref{sec:sos,sec:sdp}); and mixed-integer, convex
   quadratic and conic, nonlinear-minimum and Lyapunov-stability certificates
-  (\cref{sec:opt}). These are unreleased.
+  (\cref{sec:opt}).
 \item Finite sums with up to $10^6$ terms by a pairwise-tree evaluation
   with a proved soundness theorem, in the kernel or natively
   (\cref{sec:sums}).
@@ -206,26 +207,34 @@ Both theorems are checked by the Lean kernel and depend only on
   no \lean{sorry}, and with only standard axioms (plus
   \lean{native\_decide} where declared) read from a
   \lean{\#print axioms} line the runner appended itself (\cref{sec:python}).
-\item Unreleased work adds \lean{realfp.Interval64} to the Python package: binary64
+\item \lean{realfp.Interval64} in the Python package: binary64
   interval arithmetic in Python with the directed kernels of Lean's
   \lean{Interval64}, bit for bit, and batch functions over float64 buffers
   (\cref{sec:pyiv64}).
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
+\item Two large applications, to optimal packings of polygons on a sphere and
+  to the Kepler conjecture (\cref{sec:apps}).
 \end{itemize}
-This draft describes version~0.2.0 and the unreleased work since it; the text of
-version~0.2.0 alone is \texttt{paper/realfp-v0.2.0.pdf} in the repository. Version~0.2.0 adds to the earlier
+This working draft describes the current \texttt{main} branch of the repository.
+At the time of writing the library on \texttt{main} is release~0.3.0 (the only later
+changes are a continuous-integration fix and documentation), so the text below
+describes version~0.3.0 and is revised as \texttt{main} advances. The texts of
+the releases are frozen: \texttt{paper/realfp-v0.2.0.pdf} and
+\texttt{paper/realfp-v0.3.0.pdf} in the repository. Version~0.2.0 adds to the earlier
 releases (0.1.0, and 0.1.1 with the touching-point features and build
 portability) elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
 linear algebra (including multithreaded CPU kernels for the trusted
 matrix products), the pure-Lean backend, finite sums, eventual bounds and the Python package.
-Subsequent unreleased work on the \lean{main} branch adds Python
-\lean{Interval64} (\cref{sec:pyiv64}), GPU paths for
-eigenvalue counting, singular values, nonsymmetric checks and least squares,
-a matrix exponential, and sparse CSR linear systems, and the
-optimization certificates listed above
-(\cref{sec:lp,sec:sdp,sec:opt}). The library is licensed under
+Version~0.3.0 adds verified ODE enclosures
+(\cref{sec:ode}), Python \lean{Interval64} and a JavaScript/WebAssembly API
+(\cref{sec:pyiv64,sec:wasm}), GPU paths for eigenvalue counting, singular
+values, nonsymmetric checks and least squares, a matrix exponential, and
+sparse CSR linear systems (\cref{sec:lin}), the optimization certificates
+listed above (\cref{sec:lp,sec:sdp,sec:opt}), multivariate argmin and argmax
+localisation, and new trust tiers, certificate formats, campaigns and
+sharding for the grid module (\cref{sec:gridtrust}). The library is licensed under
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
@@ -689,6 +698,23 @@ example : (!![4, 1, 0; 1, 3, 1; 0, 1, 2] : Matrix (Fin 3) (Fin 3) ℝ).PosDef :=
   pos_def
 \end{lstlisting}
 
+\paragraph{Multivariate argmin and argmax localisation.}
+Version~0.3.0 extends argmin and argmax localisation to several variables.
+For product boxes $B'\subseteq B$, written
+\lean{Set.Icc a\_1 b\_1 \texttimes\ldots\texttimes\ Set.Icc a\_n b\_n}, \lean{realfp} proves
+$\exists p\in B',\ \forall r\in B,\ f(p)\le f(r)$ (or $f(r)\le f(p)$ for a
+maximum). It takes a minimiser of $f$ on $B'$ from compactness, a rational
+witness $q\in B'$ found by branch and bound, and a level $M\ge f(q)$, and
+proves $M\le f$ on up to $2n$ slabs that cover $B\setminus B'$. Minima on the
+boundary, where the inner box touches the outer box and some slabs are empty,
+are handled.
+\begin{lstlisting}
+example : ∃ p ∈ Set.Icc (0.2 : ℝ) 0.4 ×ˢ Set.Icc (0.6 : ℝ) 0.8,
+    ∀ r ∈ Set.Icc (-1 : ℝ) 1 ×ˢ Set.Icc (-1 : ℝ) 1,
+      (p.1 - 0.3)^2 + (p.2 - 0.7)^2 ≤ (r.1 - 0.3)^2 + (r.2 - 0.7)^2 := by
+  realfp
+\end{lstlisting}
+
 \paragraph{Native mode.} With \lean{(trust := native)}, \lean{\#print axioms}
 lists the three standard axioms and one generated axiom,
 \lean{exp\_pi\_native.\_native.\allowbreak native\_decide.ax\_1\_7}:
@@ -1068,9 +1094,9 @@ $\sum_i\sin x_i-5\sin((\sum_i x_i)/5)\le1/16$ on $[0,3]^5$
 ($8.7\cdot10^9$ nodes) takes 90\,s, 136\,s and 709\,s.
 
 \paragraph{Limitations of the module.} The kernel checks only about
-15 boxes per second, so very large certificates need native checking; unreleased work
+15 boxes per second, so very large certificates need native checking; version~0.3.0
 adds a kernel-checked mode for small trees (\lean{interval\_grid (kernel := true)},
-standard axioms only, no second-order leaves). The unreleased work also proves strict goals directly
+standard axioms only, no second-order leaves). Version~0.3.0 also proves strict goals directly
 (with a margin of $2^{-1100}$, then \lean{linarith}). The documented limits
 are 32 variables and 256 disjuncts on the CPU (16 variables and 64 disjuncts on the GPU
 check, which falls back to the CPU) and 65{,}536 tape instructions (4096 at version~0.2.0);
@@ -1081,6 +1107,59 @@ only little-endian hosts are supported.
 functions are not supported. It was tested on Linux x86-64 (CPU) and
 aarch64 (CPU and CUDA, on the GB10 only); macOS, Windows and other GPUs
 are untested.
+
+\subsection{Certificate formats, trust tiers, campaigns and sharding}\label{sec:gridtrust}
+
+Since version~0.2.0 the grid module has grown in several directions.
+
+\paragraph{Formats.} Besides the plain bisection certificates, \emph{Core
+Grid} (\lean{grid}) has format-4 certificates for disjunctions, with a
+separate split order for each disjunct and monotonicity (face) nodes, and
+format~4c, which splits the coordinate of largest binary64 width. Strict
+goals are proved with a margin of $2^{-1100}$. \emph{Extended Grid}
+(\lean{xgrid}) covers format~5 and the extended format~5, with tables,
+families, cuts, parameters and campaigns of several stages; format~5 is
+checked through the extended format-5 checker. The tape limit is now
+65{,}536 instructions. A fast mode searches on the GPU or CPU automatically
+and caches certificates.
+
+\paragraph{Trust tiers.} A grid certificate can be checked at one of seven
+tiers, named \lean{kernel}, \lean{lean}, \lean{iv}, \lean{iv-tape},
+\lean{c}, \lean{iv-gpu} and \lean{gpu} (\texttt{docs/TRUST\_MODELS.md}).
+The tier decides which code runs during the check; the theorem proved is the
+same. \lean{kernel} uses \lean{decide +kernel} and has only the standard
+axioms, for small trees. \lean{lean} runs a pure-Lean grid checker under
+\lean{native\_decide} with the pure-Lean interval kernels, so no C and no GPU
+code is trusted; \lean{iv} is the same pure-Lean checker with the C interval
+kernels. \lean{c}, the default, is the compiled C checker. \lean{gpu} is a
+CUDA checker of the whole certificate, trusted through the axiom
+\lean{RealFP.Grid.gpu\_check\_trusted}. The tiers \lean{iv-tape} and
+\lean{iv-gpu} keep certificate decoding, splitting, monotonicity nodes and
+tape validation in a proved Lean walker, and send the natural and centred
+leaves in batches of up to 65{,}536 to a flat-tape evaluator that does not
+walk the tree: a multithreaded C evaluator for \lean{iv-tape}, and a CUDA
+kernel for \lean{iv-gpu}, which adds the axiom
+\lean{RealFP.Grid.VPure.gpu\_tape\_batch\_trusted}. Both batched tiers also
+check \lean{xgrid} certificates and campaign ranges, with leaves batched
+across trees and roots. \lean{iv-gpu} handles up to 32 variables, and
+\lean{\#grid\_trust\_report} lists the theorems that trusted a GPU.
+
+\paragraph{Campaigns, crash-safe files and sharding.} Long searches write
+sealed certificate files (atomic writes with a SHA-256 trailer), can resume
+from a journal, and can run as multi-pass campaigns with a Lean chain
+theorem. A single monolithic \lean{grid} certificate can be verified in
+disjoint slices (\lean{realfp-grid verify --depth K --begin B --end E}), and
+\lean{grid/shard\_lean.py} splits it into independent Lean shard modules and
+a combiner.
+
+\paragraph{Parallel GPU checks.} When many Lean processes run GPU checks at
+once, for example in a parallel \lean{lake build}, each CUDA context uses GPU
+memory, and on machines with unified memory too many contexts can fail. A
+process now takes one of \lean{RFG\_GPU\_SLOTS} lock-file slots (default~4)
+before creating its CUDA context and releases the context and the slot after
+each GPU check or leaf batch. A context creation or allocation that fails
+with out of memory is retried with backoff
+(\lean{RFG\_GPU\_OOM\_RETRIES}, default~6).
 
 \section{Taylor-model leaves}\label{sec:taylor}
 
@@ -1338,7 +1417,7 @@ optimum enclosure in 3.4\,s plus 0.9\,s.
 % Source: origin/main (docs/LP.md, CHANGELOG Unreleased); this work was done for the
 % Flyspeck/Kepler linear programs. The wip-kepler work was merged as febdc7d.
 Three extensions, developed for the linear programs of the Flyspeck proof of the
-Kepler conjecture~\cite{flyspeck}, are on \lean{main}; they handle infeasibility
+Kepler conjecture~\cite{flyspeck}, are part of version~0.3.0; they handle infeasibility
 certificates on box-bounded problems, and the existing certificate format
 is unchanged.
 
@@ -1481,6 +1560,17 @@ took 3\,min 18\,s elapsed, against 11\,min 24\,s before, with a summed wall time
 % CPU 8,190 s; 200 leaves per Lean file, 214 files, 10 files at a time; certificate search (HiGHS)
 % about 13 min elapsed, 18 processes. 6,631 / 42,501 = 0.156 s.
 % TODO(verify): "commit 95ae5a2" is as stated in that file; confirm before release.
+
+\paragraph{Rows, sparse certificates and in-process solving.}
+\lean{IntLP.ofRows} builds an integer LP from a list of rows in linear time,
+and lemmas such as \lean{IntLP.false\_of\_checkInf\_ofRows} prove
+infeasibility for LPs built this way from rows that hold at a point.
+Certificates can be written sparsely, listing only the nonzero multipliers as
+\lean{idx:hex} pairs. For search loops that solve many LPs,
+\lean{realfp.lp\_solve} solves one LP in floating point in the current
+process and returns the status, value, point and duals, and
+\lean{LP.certificate()} now calls the LP tool in process instead of starting
+a subprocess for each call.
 
 \section{Semidefinite programs}\label{sec:sdp}
 % Source: docs/SDP.md on main (single block, multi-block), CHANGELOG Unreleased (wip-sos 924b51f).
@@ -1769,7 +1859,7 @@ call the same C products; the cause is not established, and this is not a
 GPU speedup.
 
 \paragraph{Matrix exponential and sparse matrices.}
-Unreleased work on \lean{main} also encloses the matrix exponential
+Version~0.3.0 also encloses the matrix exponential
 $\exp A'$ for a point matrix or every real matrix in a box (\lean{expm?},
 \lean{expmWithin}), by scaling and squaring with a Taylor polynomial and a
 proved tail bound, about Mathlib's \lean{NormedSpace.exp}
@@ -1779,6 +1869,30 @@ structured interval matrices in CSR form (\lean{ISparse}) have certified
 matrix--vector products, triangular solves and a sparse \lean{linCheck}
 (\lean{spLinCheck\_sound}); the C kernels are bit-identical to the
 specification for every input, including malformed CSR data.
+
+\section{Verified ODE enclosures}\label{sec:ode}
+
+Version~0.3.0 adds checkers for ordinary differential equations. Given a
+first-order system $x'=f(t,x)$, $x\in\R^n$ (a second-order equation is reduced
+to first order), an initial box for $x(t_0)$ and a time $t_1$, they prove
+bounds on $x(t_1)$, and on $x(t)$ for all $t\in[t_0,t_1]$, for every solution,
+as theorems about Mathlib's \lean{HasDerivAt}. The basic checker uses Picard
+a priori boxes with Euler or second-order Taylor end boxes. Lohner-style
+steps propagate an affine enclosure to limit the wrapping effect; for
+polynomial fields a high-order variant (\lean{lohCheckP}) computes the Taylor
+coefficients by polynomial Lie derivatives, and \lean{lohCheckPD} keeps the
+centre Taylor map in double-double arithmetic. Taylor-model checkers
+(\lean{tmCheckP}, and \lean{tmCheckPD} in double-double arithmetic) follow
+the dependence on the initial value and handle wide initial boxes. Wide
+initial boxes can also be split into pieces, and the Taylor-model domain can
+be cut during the run. Variable step sizes are supported, and checked
+certificates also give existence and uniqueness of the solution on the time
+interval. Polynomial fields can be checked in the kernel; the other
+checkers, and the double-double variants, run under \lean{native\_decide}.
+The documented measurements include the Lorenz system followed to $t=18$
+with an enclosure below $10^{-3}$, and output boxes below $10^{-15}$ with the
+double-double Taylor models. Details, the choice of checker and worked
+examples are in \texttt{docs/ODE.md}.
 
 \section{Finite sums}\label{sec:sums}
 
@@ -1994,33 +2108,34 @@ use \lean{native\_decide} and are labelled \lean{trust == "native"}, whereas
 \lean{pos\_def} and the bound, sum and eventual tactics are
 kernel-checked by default.
 
-\paragraph{Optimization wrappers (unreleased).} The development version adds
+\paragraph{Optimization wrappers.} Version~0.3.0 adds
 \lean{LP}, \lean{SDP}, \lean{BlockSDP}, \lean{MILP} and \lean{QP} classes that find a
 certificate with the untrusted solver, re-check it in Python and have Lean prove it
 (\lean{certificate}, \lean{verify}, \lean{prove}); \lean{SOS} and \lean{sos\_lower\_bound};
 \lean{enclose\_min} and \lean{enclose\_max}; \lean{lyapunov}; and command-line
-sub-commands for them (\cref{sec:lp,sec:sdp,sec:opt}). The Kepler/Flyspeck work, now on \lean{main}, adds an in-process LP interface (\lean{read\_data}, \lean{farkas}, \lean{check\_inf},
+sub-commands for them (\cref{sec:lp,sec:sdp,sec:opt}). Version~0.3.0 also has an in-process LP interface (\lean{read\_data}, \lean{farkas}, \lean{check\_inf},
 \lean{batch\_inf}, \lean{write\_certs}), described in \cref{sec:lpkepler}.
 
 \paragraph{Evidence and status.} At version~0.2.0 the package had 93 tests: 69 offline tests
 (translator, exact decimal literals, judging of spoofed or missing axioms, scaffold
 consistency, pre-checks) that need no Lean, and 24 that run Lean.
 On the release branch all 93 passed in 279\,s (with scipy and cvxpy installed).
-The suite has since grown with the optimization wrappers; the project's notes record
-213 passed and 1 skipped on the Kepler development branch on 11~December 2026, and
-218 passed and 1 skipped after the later Kepler merges on \lean{main} the same day.
+At version~0.3.0 the suite, run on Linux x86-64 on 21~December 2026 with Lean
+available, gave 383 passed and 75 skipped in 724\,s; the skips are mostly optional
+dependencies and Lean runs not selected in that configuration.
 % TODO(check): 213 passed/1 skipped is from /workspace/realfp-notes/kepler/progress.md (wip-kepler 12:20 PST Dec 11);
-% the 93-test figure and its 279 s timing are v0.2.0 only. Re-count when the release is cut. Two example scripts timed on
+% the 93-test figure and its 279 s timing are v0.2.0 only. Re-count when the release is cut.
+Two example scripts timed on
 2~December 2026 are the finite-sum script (21.6\,s, of which a
 100-term harmonic sum takes 7.4\,s and the Basel bound 9.3\,s in the
 kernel, and a $10^5$-term sum 4.7\,s natively) and the eventual-bounds
 script (29.9\,s: $n^3\le2^n$ 6.2\,s, $\log x\le\sqrt x$ 9.4\,s, the least
 cut-off of $n^3\le2^n$ 6.3\,s, and a false claim refused). Python-side
 pre-checks can only refuse to run Lean; ``no counterexample found'' is never
-used as evidence. The released package is on PyPI (\lean{pip install realfp==0.2.0}); unreleased changes install from a checkout or
+used as evidence. The package is on PyPI (\lean{pip install realfp}); changes after a release install from a checkout or
 from GitHub (\lean{pip install "git+https://github.com/schlafly1/realfp.git\#subdirectory=python"}), and
 \lean{realfp.init} scaffolds a Lean project. The scaffold depends on the
-tag \lean{v0.2.0}, which contains every checker the package wraps
+tag \lean{v0.3.0}, which contains every checker the package wraps
 (\lean{init} also accepts another revision or a local path). The
 offline tests also run in continuous integration on \lean{windows-latest}.
 We have not run the Lean-backed functions on native Windows, because the
@@ -2028,9 +2143,9 @@ pinned toolchain was blocked there (\cref{sec:pure}). Root finding (\lean{root},
 128-bit path (\lean{precision=128}) are wrapped; \lean{interval\_grid} and
 Taylor-model integration are not yet.
 
-\subsection{Interval arithmetic in Python (unreleased)}\label{sec:pyiv64}
+\subsection{Interval arithmetic in Python}\label{sec:pyiv64}
 
-The development version on \lean{main} also lets Python compute intervals
+Version~0.3.0 also lets Python compute intervals
 itself, without Lean. \lean{realfp.Interval64} is an immutable binary64
 interval whose operations follow the Lean definitions of
 \lean{Interval64} (\lean{Interval.lean}, \lean{Ops.lean}) bit for bit. A float
@@ -2113,7 +2228,122 @@ Linux aarch64 (\texttt{gx10}, Ubuntu 24.04, Python 3.12.3, gcc~13.3; WSL on
 (\texttt{cyber1}, Python 3.13.5) the extension built with MSVC
 (\lean{/O2 /fp:precise}), and $102$ tests passed with $47$ skipped, the
 \lean{ctypes} cases, because the test fixture builds that library with a
-Unix compiler. Windows on ARM64 and macOS have not yet been verified.
+Unix compiler. Later, the wheel builds on GitHub Actions ran the same test
+suite against the installed wheels on all six platforms, including macOS
+(x86-64 and arm64) and Windows ARM64 (\cref{sec:wheels}).
+
+\paragraph{Further interval, geometry and certificate functions.}
+Version~0.3.0 adds outward-rounded \lean{sin}, \lean{cos}, \lean{acos},
+\lean{atan2} and \lean{hypot}, exact export of endpoints as scaled integers
+or rational bounds, and a centered (mean-value) form
+$f(m)+\sum_k G_k\,(X_k-m_k)$, optionally intersected with a direct
+evaluation, which reduces the dependency problem on wide inputs. Geometry
+kernels cover dot and cross products, plane classification, triangle area and
+volume, point--segment, point--triangle and segment--segment squared
+distances, and segment--triangle, ray--triangle, triangle--triangle and
+two-dimensional segment--segment intersection tests, which return
+\emph{disjoint}, \emph{indeterminate} or \emph{intersects}. Small interval
+linear systems ($2\times2$ and $3\times3$) are solved by Cramer's rule
+intersected with a residual refinement. Robust geometric predicates
+(\lean{orient2d}, \lean{orient3d}, \lean{incircle}, \lean{insphere},
+\lean{plane\_side}) use an interval filter with an exact fallback; Lean has
+the same predicates with proofs that a definite interval sign gives the sign
+of the exact real determinant. Lean's own \lean{Interval64.div} and \lean{inv}, and the kernel versions,
+now use the tight IEEE~1788-style rule when the divisor has $0$ as an
+endpoint, for example $[1,2]/[0,4]=[0.25,+\infty]$; \lean{invTotal} keeps
+the earlier rule for the evaluators and checkers. Python can also turn a
+computed enclosure into a Lean theorem: \lean{certify.enclosure} writes a
+Lean file that checks the recorded result in kernel or native mode, and
+with \lean{lift\_real=True} proves the enclosure for the expression over
+$\R$; \lean{certify.trace} does the same for a recorded sequence of
+operations, checking each step once.
+
+\subsection{JavaScript and WebAssembly}\label{sec:wasm}
+
+The same binary64 kernels are compiled to WebAssembly
+(\texttt{wasm/}, package \texttt{@realfp/interval}) with an ES module and
+TypeScript declarations, for Node.js and browsers. The API has the scalar
+\lean{Interval64} type, batch kernels over \lean{Float64Array} buffers,
+fixed-order geometry kernels and the robust geometric predicates.
+WebAssembly has no directed rounding modes, so the small multiplication and
+division slow path uses exact software directed rounding. The test
+\lean{node wasm/test.mjs} checks the API and bit-for-bit parity with the
+native build (\texttt{docs/WASM.md}).
+
+\subsection{Wheels}\label{sec:wheels}
+
+The optional C extension is built into binary wheels by
+\texttt{cibuildwheel} on GitHub Actions, for CPython 3.9 to 3.13 on Linux
+(x86-64 and aarch64, manylinux), macOS (x86-64 and arm64) and Windows (AMD64
+and ARM64). Each of the six runners builds only its native architecture, and
+each wheel is tested with the \lean{Interval64} test suite after it is built.
+The source distribution contains the C sources, so \lean{pip install} from it
+compiles the extension when a compiler is available and otherwise installs
+the pure-Python fallback (\texttt{docs/PYPI.md}).
+
+\section{Applications}\label{sec:apps}
+
+\realfp{} was designed for Lean proofs of small problems as well as large
+ones. At the small end, a numerical lemma inside a larger argument is a single
+line, \lean{by realfp}, and takes seconds (\cref{sec:examples}). At the large
+end the same tactics and checkers are used in their search-and-check form: an
+untrusted program, running on a GPU or on many cores, finds a certificate with
+hundreds of millions of nodes; the certificate is split into generated Lean
+modules and checked by a checker whose soundness is a Lean theorem
+(\cref{sec:grid,sec:lp}); and the trust model is chosen for each proof
+(\cref{sec:gridtrust}). Two large projects of the author show this use. The
+numbers below are taken from the repositories and their documentation.
+
+\paragraph{Packing polygons on a sphere.}
+The sphere-packing project~\cite{spherepacking}, at
+\url{https://github.com/schlafly1/sphere-packing},
+holds Lean proofs of the optimal packings of congruent regular polygons on the
+unit sphere $S^2$: five triangles, six triangles and four squares, with the
+optimal size and the uniqueness of the optimal packing. \realfp{} is the checker
+for the theorem for six triangles (the $D_3$ antiprism, interior angle
+$\approx 96.0002279^\circ$), and it was developed in part to deal with
+the greater complexity of that problem. After the symmetries are fixed, the global
+step is a statement about 15 variables in a box. It is proved by a bisection
+certificate in the grid format of \cref{sec:grid}, whose bulk and cap stages
+have $706{,}358{,}883$ nodes; the data, about 2.9\,GB, are embedded in 1{,}413
+generated Lean modules and checked by 823 \lean{native\_decide} evaluations,
+and a local certificate of 78\,MB covers the neighbourhood of the optimum. Each
+of the three main theorems depends on the three standard axioms and these 823,
+and on no \lean{sorry}. In the \lean{c} trust model the global campaign builds
+in 69\,min on 2 threads. The same theorems were also verified end to end in the
+\lean{iv} trust model, which trusts no C grid checker, in 16\,h 20\,min on two
+20-core aarch64 machines (about 420 CPU-hours). A first Lean bound for four
+squares, conditional on a lemma proved only on paper, was checked by a
+\realfp{} campaign of 4{,}096 chunks with $4.7\cdot10^{7}$ nodes. The final
+theorem for four squares, which is exact, and the theorem for five triangles,
+a smaller problem, use certificate checkers written inside those proofs, with $5.5\cdot10^{8}$
+nodes and 8{,}108 \lean{native\_decide} evaluations respectively, and do not
+use \realfp{}.
+
+\paragraph{The Kepler conjecture.}
+The repository \url{https://github.com/schlafly1/kepler}~\cite{keplerlean} is a
+Lean~4 proof of the Kepler conjecture that follows the Flyspeck
+proof~\cite{flyspeck}. Its theorem \lean{Kepler.kepler\_conjecture} has no
+hypothesis and its proof has no \lean{sorry}. The project does Flyspeck's
+computations again by new methods and uses no Flyspeck certificate; \realfp{}
+carries two of the three. For the linear programs, 40{,}265 infeasibility
+certificates (88\,MB as text), covering the 19{,}715 tame graphs, are checked in
+about 2.5\,min (\cref{sec:lpkepler}). The nonlinear inequalities, 812 in
+Flyspeck's list, are proved in Lean; for 810 of them the proof is an
+\lean{interval\_grid} certificate. There are 1{,}113 certificates, found by a
+GPU search that took about 13\,h; they occupy 3.4\,GB as text, the largest
+having a billion bits. Checking all of them takes 1\,h with the boxes evaluated
+on a GPU, or 5\,h 10\,min (85 CPU-hours) with a CPU checker that adds no
+axiom. For scale, the verification of Flyspeck's nonlinear inequalities in HOL
+Light took approximately 5000 processor-hours on a cloud
+cluster~\cite{flyspeck}. This is not a direct comparison, because the
+hardware, the proof assistant and the certificates differ, but it is good
+evidence that \realfp{} can be efficient on a large proof project. The theorem depends on the three standard axioms and on 1{,}171
+\lean{native\_decide} evaluations (plus one axiom that trusts the GPU when the
+GPU checker is used). A fresh build of the whole proof took 2\,h 27\,min on a
+20-core workstation with one GPU (35 CPU-hours). The definitions are translated
+from HOL Light and Isabelle and are not proved equivalent to the originals, and
+the complete proof has so far been built on one machine.
 
 \section{Assurance}\label{sec:assurance}
 
@@ -2124,9 +2354,9 @@ axiom other than \lean{propext}, \lean{Classical.choice} and
 \lean{Quot.sound}; \lean{sorryAx} is never allowed. Only theorems in the
 \lean{RealFP.Demo} and \lean{RealFP.Examples} namespaces may use
 \lean{native\_decide}, and the audit counts them. At version~0.2.0 the
-full audit covered 2861 theorems; on \lean{main} after the Kepler merges it covers 4482
-(309 of them using \lean{native\_decide}, all in the Demo and Examples namespaces) as of
-11~December 2026. A script performs the same check for the
+full audit covered 2861 theorems; at version~0.3.0 it covers 4643
+(313 of them using \lean{native\_decide}, all in the Demo and Examples namespaces).
+A script performs the same check for the
 Mathlib-free core, where the corresponding audit covers 3934 theorems (138 using
 \lean{native\_decide}).
 % TODO(check): counts from /workspace/realfp-notes/kepler2/merge2 (memory merge, Dec 11); re-count when the release is cut.
@@ -2153,12 +2383,12 @@ differential test ($2\cdot10^5$ cases) and the core axiom audit; on
 \lean{windows-latest}, where pure is the default, it builds the core and
 runs a $10^5$-case differential test.
 
-\paragraph{Size.} At version~0.2.0 the library consisted of about 69{,}000 lines of Lean in
-280 files (the core, proofs, Mathlib layer, tests and examples, but not
-\texttt{experimental/}) and about 5{,}700 lines of C and CUDA, plus the
-unmodified CORE-MATH sources, counting the opt-in modules of
-\cref{sec:grid,sec:taylor,sec:sos,sec:lin}. The unreleased optimization modules
-(\cref{sec:lp,sec:sdp,sec:opt}) are not included in these counts.
+\paragraph{Size.} At version~0.3.0 the library consists of about 130{,}000 lines of Lean in
+605 files (the core, proofs, Mathlib layer, tests and examples, but not
+\texttt{experimental/} or the benchmark goals) and about 13{,}400 lines of C and
+CUDA, plus the unmodified CORE-MATH sources, counting the opt-in modules of
+\cref{sec:grid,sec:taylor,sec:sos,sec:lin,sec:lp,sec:sdp,sec:opt,sec:ode}.
+At version~0.2.0 the same count was about 70{,}000 lines of Lean in 292 files.
 % TODO(recount): lines of Lean/C for the draft (the new LP/SDP/MILP/QP/NL/Lyapunov/SOS-Gram modules are not counted).
 
 \section{Related work}\label{sec:related}
@@ -2226,10 +2456,19 @@ on the tight-at-infinity goals listed there.
 \paragraph{Sums of squares.} Rational SOS certificates obtained by
 rounding a numerical SDP, in the style of Peyrl and Parrilo and of
 Harrison's HOL Light procedure~\cite{peyrl2008,harrison2007}, are also
-used by the Lean~4 library \texttt{leanprover/sos}~\cite{leansos} (CSDP
-through FFI) and by \texttt{sostactic}. \realfp{}'s checker is a small
-self-contained rational identity, its search tool is a separate Python
-program, and certificates are plain text that can be committed.
+used by the Lean~4 library \texttt{leanprover/sos}~\cite{leansos} and by
+\texttt{sostactic}. As of December 2026 \texttt{sos} is pure Lean: its
+\lean{sos} tactic searches for the certificate with an interior-point
+semidefinite solver written in Lean, rounds the solution to rationals,
+decomposes it by $LDL^\top$ and checks it with \lean{decide +kernel}, with
+no external solver. It also provides symmetry reduction, \lean{sos?}
+witness printing, goals over $\mathbb N$, $\mathbb Z$ and $\mathbb Q$, and
+power refutations for non-SOS goals. \realfp{}'s search tool is still a
+separate Python program without symmetry reduction; its checker is a small
+self-contained rational identity that also admits Artin multipliers and
+Gram certificates checked by interval Cholesky, and certificates are plain
+text that can be committed. We have not compared the speed of the two
+searches.
 
 \paragraph{Linear and semidefinite programming.} Rigorous bounds on LP
 optima from approximate duals by directed rounding and interval arithmetic are due to
@@ -2245,7 +2484,19 @@ Mathlib's \lean{linarith} beyond the timings quoted in \cref{sec:lp}.
 \paragraph{Other Lean work.} Irving's \lean{interval}
 library~\cite{irvinginterval} provides conservative interval arithmetic in
 Lean~4 on a software 64+64-bit floating-point type, with proofs of
-conservativity.
+conservativity, complex boxes, and \lean{exp}, \lean{log} and powers.
+ComputableReal~\cite{computablereal} represents computable real and complex
+numbers as converging sequences of rational intervals and proves true
+inequalities with \lean{native\_decide}; a sign test on an exact zero does
+not terminate, and its \lean{log}, \lean{sin} and \lean{cos} are listed as
+future work. FloatSpec~\cite{floatspec} is a port of Flocq to Lean~4, a theory
+of floating-point rounding, \lean{ulp} and error bounds for verifying
+floating-point programs rather than proving statements about the reals.
+The \lean{eq\_as\_reals} tactic of ennreal-arith~\cite{ennrealarith}
+simplifies equalities in \lean{ENNReal}, and Eig3x3~\cite{eig3x3} is a
+closed-form $3\times 3$ symmetric eigensolver on \lean{Float} with runtime
+residual checks and no proofs; neither is a numerical-enclosure tool. We
+have not benchmarked any of these.
 
 \section{Limitations}\label{sec:limits}
 
@@ -2255,7 +2506,7 @@ repository.
 \item \emph{Shape of goals.} Domains are boxes with numeral endpoints, so
   $[0,\pi/2]$ must be replaced by a rational sub-interval or handled by a
   separate argument. Optimization certificates are first order, and argmin
-  localization is one-dimensional. \lean{integral\_bound} handles
+  localization works in one variable and for product boxes in several variables. \lean{integral\_bound} handles
   one-dimensional integrals (a two-dimensional Taylor quadrature exists at
   the library level).
 \item \emph{Dimension and dependency.} Like all interval methods, the cost
@@ -2304,7 +2555,7 @@ repository.
   binary64 enclosures, and eventual bounds cannot prove goals that are tight at
   infinity, such as $\arctan x\le\pi/2$ or $(1+1/n)^n\le e$
   (\cref{sec:sums,sec:eventual}).
-\item \emph{Optimization certificates.} All are unreleased. Float LP, SDP, MILP and QP/SOCP checks run
+\item \emph{Optimization certificates.} Float LP, SDP, MILP and QP/SOCP checks run
   under \lean{native\_decide}, and their bounds are slightly loose (about $10^{-10}$
   relative for LPs, $10^{-6}$ to $10^{-8}$ for QPs) because the duals are binary64. LP
   bounds need a finite box, or one-sided or free variables with the sign conditions of \cref{sec:lp}; derived
@@ -2314,11 +2565,10 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
   $500\times500$), so HiGHS is needed for large problems. Multi-block SDP checks cost $\sum_kn_k^3$, but the search for a single-block problem builds a
   dense $n\times n$ variable (16\,s at $n=100$); nonlinear enclosures are for boxes only and are slow in the
   kernel beyond about three variables; Lyapunov certificates cover strict stability only.
-  The Python optimization wrappers are unreleased.
-\item \emph{Python.} The PyPI package is the released version only, its scaffold pins the
-  release \lean{v0.2.0}, and its Lean-backed functions have not been run on
+\item \emph{Python.} The scaffold pins the
+  release \lean{v0.3.0}, and its Lean-backed functions have not been run on
   native Windows (\cref{sec:python}).
-\item \emph{Python intervals.} \lean{realfp.Interval64} is unreleased. It has
+\item \emph{Python intervals.} \lean{realfp.Interval64} has
   no trusted role: a Python interval computation is not a Lean theorem unless
   Lean checks it. Batch functions support a length-1 broadcast only, and
   outputs may alias inputs only exactly.
@@ -2339,21 +2589,11 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
 the Apache-2.0 license. A project uses it by adding
 \begin{lstlisting}
 require realfp_mathlib from git
-  "https://github.com/schlafly1/realfp" @ "v0.2.0" / "RealFPMathlib"
+  "https://github.com/schlafly1/realfp" @ "v0.3.0" / "RealFPMathlib"
 \end{lstlisting}
 to its lakefile and using the same Lean and Mathlib versions
-(\lean{v4.36.0}). The pin is the latest release (\lean{v0.2.0}), which includes the work
-listed in the introduction through the Python package. The GPU counting
-and singular-value paths, the matrix exponential and the sparse CSR layer
-of \cref{sec:lin}, the optimization certificates of
-\cref{sec:lp,sec:sdp,sec:opt}, Gram-matrix SOS certificates and the faster
-\lean{interval\_grid} closing step are on \lean{main} and unreleased, so a project that
-wants them must pin a commit of \lean{main} instead. The interval-data, batch and split-tree
-LP features of \cref{sec:lpkepler}, with the later fast conversion, memory reduction and
-extra-row split trees, are on \lean{main} too.
-% TODO(update): when the next release is tagged
-% (possibly v0.3.0), update the pin, the version sentence in the introduction, the title block, the Python
-% scaffold tag and the test counts. Not tagged here.
+(\lean{v4.36.0}). The pin is the latest release (\lean{v0.3.0}), which includes all the work
+described in this paper.
 The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in
 \cref{cor:trust}, the benchmark scripts and logs behind \cref{sec:bench},

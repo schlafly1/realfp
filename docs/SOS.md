@@ -286,13 +286,26 @@ quadratic problems, and often in practice).
 
 ## Related work
 
-* [`leanprover/sos`](https://github.com/leanprover/sos) (Kim Morrison, 2026): Harrison's SOS
-  procedure for Lean 4 + Mathlib with CSDP through FFI, a kernel-decidable polynomial library
-  (`Hex.MvPoly`), Putinar certificates, facial reduction and power refutations for non-SOS
-  goals. A larger system; it depends on a C SDP solver, BLAS/LAPACK and a different Lean
-  version than realfp. realfp's checker is self-contained (one small file of definitions plus
-  the proofs), its tool is a separate Python program, and certificates are plain text that
-  can be committed.
+* [`leanprover/sos`](https://github.com/leanprover/sos) (leanprover organization, 2026;
+  Apache-2.0): Harrison's SOS procedure for Lean 4 + Mathlib. As of December 2026 it is
+  **pure Lean**: earlier versions called CSDP through FFI, but `by sos` now does the search,
+  the rounding and the check inside Lean, with no external solver and no system libraries. It
+  reifies the goal, writes the Gram matrices as a linear matrix inequality (LMI), solves it by a
+  primal–dual interior-point method written in Lean, rounds the solution to rationals from a
+  strictly interior point, decomposes by rational `L D Lᵀ` and checks the certificate with
+  `decide +kernel`. It handles Putinar-form certificates under hypotheses (with products of
+  hypotheses), strict inequalities, infeasibility, and equality constraints, and uses a
+  kernel-decidable polynomial library (`Hex.MvPoly`), variable-permutation symmetry
+  reduction, facial reduction and Positivstellensatz power refutations for non-SOS goals
+  (`maxRefutationPower`), `by sos?` (prints the witness, so the proof can be frozen with
+  `sos_witness`), and lifting of goals over ℕ, ℤ and ℚ. It is a larger system, and it tracks
+  Lean 4.37.1 where realfp is on 4.36.0. Where realfp differs: its search is still an
+  external Python program (numpy, cvxpy, Clarabel) that does not use symmetry; its checker is
+  self-contained (one small file of definitions plus the proofs); it adds Artin multipliers
+  (`q · p = ε + Σ g_K σ_K`; see [What a certificate is](#what-a-certificate-is)), and Gram
+  certificates that Lean checks by interval Cholesky (`(float := true)`) and so avoid the
+  `L D Lᵀ` rationals; and certificates are plain text that can be committed. Both tools
+  have rational certificates only. We have not compared the speed of the two searches.
 * [`sostactic`](https://github.com/mmaaz-git/sostactic) (M. Maaz): Python (cvxpy) backend,
   certificates checked by `ring_nf` + `positivity`.
 * Mathlib's `nlinarith` / `polyrith` / `positivity`: `nlinarith` multiplies pairs of hypotheses

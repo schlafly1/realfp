@@ -176,9 +176,48 @@ lean4body itself was not timed on these machines. Its published cost is 7.6 CPU-
 
 **Kernel-only estimate (not built).** Direct kernel evaluation of the native search is infeasible: the native B&B used 307 CPU-s, about 6×10^10 interval operations, which at a measured ~0.3 ms per kernel KD operation is about **5000 CPU-h**. Replaying a recorded tree with KD slope jets (work counts from 1/64 of the cells, scaled by 64: about 716k Newton steps and 299k certifications; ~1.1 s and ~6.3 s per box in the kernel) is about **740 CPU-h** (certifications alone ~520 CPU-h), still far more than lean4body’s 7.6 CPU-h. Competing in kernel mode would need their design: low-precision fixed point tailored to the formulas, with search outputs stored as hints. four-body-realfp stays on `native_decide`.
 
+## Other Lean libraries (not measured)
+
+These were read, not run or timed. Facts are from each project's README, source tree and
+`lean-toolchain` on its default branch, checked on 2026-12-23 (Pacific).
+
+* [`leanprover/sos`](https://github.com/leanprover/sos) (Lean 4.37.1): a `by sos` tactic whose
+  SDP search, rational rounding (`L D Lᵀ`) and `decide +kernel` check all run in Lean, with no
+  external solver; it dropped CSDP in December 2026. realfp's `realfp_sos` searches with an
+  external Python tool. Details in [SOS.md](SOS.md#related-work).
+* [girving/interval](https://github.com/girving/interval) (Lean 4.35.0): conservative interval
+  arithmetic on a software 64+64-bit `Floating` type, with `Interval`, a complex `Box` (real and
+  imaginary intervals), an `Approx` typeclass, field arithmetic, `exp`, `log` and powers. realfp
+  uses binary64 and 128-bit endpoints with hardware directed rounding, and has more functions
+  and goal tactics, but no general complex-interval type (complex numbers enter only through
+  `Complex.arg` in inequalities and complex eigenvalue enclosures).
+* [Timeroot/ComputableReal](https://github.com/Timeroot/ComputableReal) (Lean 4.17.0-rc1, last
+  pushed July 2025): computable reals and complex numbers as converging sequences of rational
+  bounds; an `IsComputable` instance lets `native_decide` prove true inequalities and
+  rational equalities. A sign test on an exact zero (such as `√2 - √2 = 0`) does not
+  terminate. Supports `sqrt`, `exp`, `sinh`, `cosh`, `tanh` and `π`; its README lists `log`,
+  `sin`, `cos` and `arctan` as future work. It has no kernel-checked mode. realfp is fixed
+  precision (binary64 or 128-bit) with a kernel mode, and proves `log`, `sin`, `cos` and `arctan`
+  goals.
+* [Beneficial-AI-Foundation/FloatSpec](https://github.com/Beneficial-AI-Foundation/FloatSpec)
+  (Lean 4.34.0-rc2): a port of the Coq library Flocq: generic formats, rounding modes, `ulp`,
+  Sterbenz, double rounding, IEEE-754 encodings, and a VCFloat-style error-bound scaffold. It
+  is a theory of floating-point rounding for verifying floating-point programs. realfp proves
+  directed-rounding enclosure theorems only for its own binary64 operations, and uses them to
+  prove statements about ℝ. No overlap in goal shapes.
+* [wvhulle/ennreal-arith](https://github.com/wvhulle/ennreal-arith) (Lean 4.22.0-rc3): one
+  tactic, `eq_as_reals`, for equalities between `ENNReal` expressions (with `⊤` and casts). It
+  is symbolic algebra on extended non-negative reals, not numerics, and out of realfp's scope.
+* [israelflores8789/eig3x3-lean](https://github.com/israelflores8789/eig3x3-lean) (Lean
+  4.35.0-rc4): a closed-form eigensolver for 3×3 symmetric matrices on `Float`, with a runtime
+  `certify` check of residuals. It has no `theorem` or `lemma` in its sources, so its output is not
+  a proof. realfp's [eigenvalue and eigenvector enclosures](LINALG.md) are theorems, for any
+  size `n`.
+
 ## Sources
 
 - LeanCert vs realfp: goal files and rerun script in [`experimental/bench/leancert/`](../experimental/bench/leancert/) (21 goals plus roots); the optimisation problems o01–o10 and the original logs were local notes, not in this repository.
 - 8-point timings and axioms: the private `em8-realfp` README (branch `kernel-only`) and `NOTES-kernel.md`, plus local build-log notes.
 - Four-body native timings: local build-log notes; kernel estimates in `em8-realfp` README / `NOTES-kernel.md`.
 - FloatLib characterisation and the 0.159 s kernel dot-product figure: a local review of FloatLib's docs and source. realfp `addDown` micro-benchmark: this repo’s README.
+- Other Lean libraries: the projects' READMEs, `lean-toolchain` files and source trees on GitHub (default branches, 2026-12-23); not built or run.

@@ -3,12 +3,13 @@
 `refs.bib` and three versions of an arXiv-style paper on realfp (pdflatex + bibtex;
 arXiv-compatible packages only):
 
-- `realfp-v0.2.0.tex` / `realfp-v0.2.0.pdf`: the paper for release v0.2.0. Frozen; build with
-  `make v0.2.0`.
-- `realfp-v0.3.0.tex` / `realfp-v0.3.0.pdf`: the paper for release v0.3.0, based on the
-  post-v0.2.0 working draft and updated for v0.3.0. Build with `make v0.3.0`.
-- `realfp.tex` / `realfp.pdf`: the **working draft** for the release after v0.3.0
-  (marked as a draft in its title block). Build with `make` or `latexmk -pdf realfp.tex`.
+- `realfp.tex` / `realfp.pdf`: the **working draft**, which applies to the current `main`
+  branch (marked as a draft in its title block). Edit this one. Build with `make` or
+  `latexmk -pdf realfp.tex`.
+- `realfp-v0.2.0.tex` / `realfp-v0.2.0.pdf`: the paper for release v0.2.0. **Frozen**; build
+  with `make v0.2.0`.
+- `realfp-v0.3.0.tex` / `realfp-v0.3.0.pdf`: the paper for release v0.3.0. **Frozen** (it
+  applies to that version only; do not edit); build with `make v0.3.0`.
 
 - `snippets/PaperSnippets.lean`: every Lean snippet in the paper; `make snippets`
   checks them (all kernel-checked, standard axioms, except the one `trust := native` demo).

@@ -1,7 +1,7 @@
 # Build the papers (need pdflatex + bibtex, e.g. TeX Live).
-#   make               the working draft for the next release (realfp.pdf)
+#   make               the working draft, which applies to the current main (realfp.pdf)
 #   make v0.2.0        the paper that describes the v0.2.0 release (realfp-v0.2.0.pdf, frozen)
-#   make v0.3.0        the paper that describes the v0.3.0 release (realfp-v0.3.0.pdf)
+#   make v0.3.0        the paper that describes the v0.3.0 release (realfp-v0.3.0.pdf, frozen)
 #   latexmk -pdf realfp.tex   also works
 all: realfp.pdf
 

@@ -198,7 +198,7 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [Tutorial](docs/TUTORIAL.md) — hands-on guide; every snippet is compiled
 - [Examples](docs/EXAMPLES.md) — short proofs of famous inequalities and constants
 - [Reference](docs/REFERENCE.md) — operations, theorems, kernels, tactics, and precision 128
-- [Comparisons](docs/COMPARISONS.md) — FloatLib, LeanCert, and two research showcases
+- [Comparisons](docs/COMPARISONS.md) — FloatLib, LeanCert, two research showcases, and notes on other Lean libraries
 - [Limitations](docs/LIMITATIONS.md) — known gaps
 - [Pure-Lean backend](docs/PURE_LEAN.md) — no C compiler / native Windows, speed and tests
 - [Trust models](docs/TRUST_MODELS.md) — the grid trust tiers `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu`, `gpu`: what each trusts, how to select it, legacy names (`iv-tape` and `iv-gpu` cover `grid` and `xgrid`)
