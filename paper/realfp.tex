@@ -68,7 +68,7 @@ ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}
 %  - FloatLib has no hardware directed-rounding path (checked at d24844f only);
 %  - the em8/four-body numbers are recorded from earlier runs, not re-run;
 %  - the roughly 740 CPU-hour estimate for kernel replay of the four-body certificates.
-\date{\textbf{Working draft}\\ Text for the current \texttt{main}, which has the library of release~0.3.0; December 2026}
+\date{\textbf{Working draft}\\ Text for the current \texttt{main} (release~0.3.0 plus post-0.3.0 in-Lean SOS upgrades); December 2026}
 
 \emergencystretch=2em
 \begin{document}
@@ -217,9 +217,11 @@ Both theorems are checked by the Lean kernel and depend only on
   to the Kepler conjecture (\cref{sec:apps}).
 \end{itemize}
 This working draft describes the current \texttt{main} branch of the repository.
-At the time of writing the library on \texttt{main} is release~0.3.0 (the only later
-changes are a continuous-integration fix and documentation), so the text below
-describes version~0.3.0 and is revised as \texttt{main} advances. The texts of
+At the time of writing \texttt{main} contains release~0.3.0 together with
+post-0.3.0 sum-of-squares upgrades (a pure-Lean SDP solver with symmetry
+reduction, \lean{realfp\_sos?} witness printing, and lifting of $\mathbb N$,
+$\mathbb Z$ and $\mathbb Q$ goals; \cref{sec:sos}), and is revised as
+\texttt{main} advances. The texts of
 the releases are frozen: \texttt{paper/realfp-v0.2.0.pdf} and
 \texttt{paper/realfp-v0.3.0.pdf} in the repository. Version~0.2.0 adds to the earlier
 releases (0.1.0, and 0.1.1 with the touching-point features and build
@@ -1250,25 +1252,53 @@ holds identically over $\Q$, where $g_K=\prod_{k\in K}g_k$. Then $p\ge0$
 form with one multiplier per constraint, Schm\"udgen's with products, and
 Artin's when $q\ne1$, which is how the Motzkin polynomial is done.
 
-An untrusted Python tool (\texttt{sos/realfp\_sos.py}; cvxpy with Clarabel)
-finds the certificate: Newton polytopes, facial reduction at rational zeros
-and rationalised Gram kernels, exact projection onto the coefficient
-equations, and an exact $LDL^{\mathsf T}$ factorisation over $\Q$. Lean
-reifies the goal, proves that the reification equals $b-a$, and checks the
-identity by \lean{decide +kernel}. The theorems \lean{Cert.nonneg} and
+By default, a precompiled pure-Lean SDP solver (\lean{RealFPSOSSolve},
+compiled into \lean{RealFPSOSNative}) finds the certificate inside Lean
+without calling Python: it builds Newton-polytope-bounded monomial bases,
+applies built-in symmetry reduction (sign flips, transpositions $S_2$, and
+3-variable $S_3$ isotypic block-diagonalisation; disabled with
+\lean{(symmetry := false)}), solves the block-diagonal SDP by a Mehrotra
+predictor--corrector HKM primal--dual interior-point method, rounds and
+projects the Gram matrices onto the exact rational coefficient equations,
+and extracts either an exact $LDL^{\mathsf T}$ certificate over $\Q$ or
+(under \lean{(float := true)}) an interval-Cholesky Gram certificate,
+trying the Artin multiplier $q=1+\sum x_i^2$ automatically on small
+unconstrained goals (or directly with \lean{(mult := 1)}). For larger or
+harder SDPs the tactic falls back to the untrusted external Python tool
+(\texttt{sos/realfp\_sos.py}; cvxpy with Clarabel, using Newton polytopes,
+facial reduction at rational zeros and rationalised Gram kernels; selected
+explicitly with \lean{(tool := true)}, or disabled with \lean{(tool := false)}).
+Lean reifies the goal, proves that the reification equals $b-a$, and checks
+the identity by \lean{decide +kernel}. The theorems \lean{Cert.nonneg} and
 \lean{Cert.pos} turn a passing check into the inequality over $\R$, with
-only the three standard axioms. The tool is not trusted; a wrong
+only the three standard axioms. Neither solver is trusted; a wrong
 certificate is rejected. With \lean{(native := true)} the same check runs
 under \lean{native\_decide}.
+
+The companion tactic \lean{realfp\_sos?} prints a self-contained
+\texttt{Try this: realfp\_sos (cert := "...")} suggestion so subsequent builds
+replay the certificate without re-running numerical search. Both tactics
+also accept polynomial inequality goals and hypotheses over $\mathbb N$,
+$\mathbb Z$ and $\mathbb Q$, lifting them to $\R$; variables of type
+$\mathbb N$ automatically contribute $0\le(x:\R)$ constraints.
 
 \begin{lstlisting}
 example (x y : ℝ) : 2 * x * y ≤ x ^ 2 + y ^ 2 := by realfp_sos
 example (x y : ℝ) :
     0 ≤ x ^ 4 * y ^ 2 + x ^ 2 * y ^ 4 - 3 * x ^ 2 * y ^ 2 + 1 := by
-  realfp_sos   -- Motzkin; the tool finds the multiplier 1 + x^{2} + y^{2}
+  realfp_sos   -- Motzkin; solved in Lean with multiplier 1 + x^2 + y^2
+example (a b : ℕ) : a ^ 2 * b + a * b ^ 2 ≤ a ^ 3 + b ^ 3 := by
+  realfp_sos?  -- lifted to ℝ (a, b ≥ 0); prints Try this: (cert := "...")
 \end{lstlisting}
 
-On the development box, the tool finds a certificate in $0.7$--$3.3$\,s for
+On the development box, the precompiled in-Lean solver finds exact
+certificates in $2$--$13$\,ms on standard symmetric benchmarks
+($2$\,ms for $x^4+y^4+z^4\ge x^2y^2+y^2z^2+z^2x^2$ with $\mathrm{sign}(3){+}S_3$
+reduction shrinking the $6{\times}6$ Gram block to six $1{\times}1$ blocks;
+$7$\,ms for $x^4+y^4+z^4+1\ge 4xyz$ with $S_3$; $13$\,ms for four-variable
+AM--GM; and $10$\,ms for Motzkin with $\mathrm{sign}(2){+}S_2$ symmetry
+versus $80$\,ms without symmetry, an $8\times$ speedup). The external Python
+tool finds a certificate in $0.7$--$3.3$\,s for
 the twelve shipped examples (Motzkin on all of $\R^2$, AM--GM, Schur,
 Nesbitt with no margin, Cauchy--Schwarz in $\R^4$, Chebyshev $T_4\le1$ on
 $[-1,1]$, a strict univariate bound, and a box constraint). Kernel checking
@@ -2461,14 +2491,16 @@ used by the Lean~4 library \texttt{leanprover/sos}~\cite{leansos} and by
 \lean{sos} tactic searches for the certificate with an interior-point
 semidefinite solver written in Lean, rounds the solution to rationals,
 decomposes it by $LDL^\top$ and checks it with \lean{decide +kernel}, with
-no external solver. It also provides symmetry reduction, \lean{sos?}
+no external solver; it also provides symmetry reduction, \lean{sos?}
 witness printing, goals over $\mathbb N$, $\mathbb Z$ and $\mathbb Q$, and
-power refutations for non-SOS goals. \realfp{}'s search tool is still a
-separate Python program without symmetry reduction; its checker is a small
-self-contained rational identity that also admits Artin multipliers and
-Gram certificates checked by interval Cholesky, and certificates are plain
-text that can be committed. We have not compared the speed of the two
-searches.
+power refutations for non-SOS goals. On \texttt{main}, \realfp{} likewise
+includes a precompiled pure-Lean HKM interior-point solver with sign-flip,
+$S_2$ and $S_3$ symmetry reduction, \lean{realfp\_sos?} witness printing,
+and $\mathbb N$/$\mathbb Z$/$\mathbb Q$ lifting (\cref{sec:sos}), while
+retaining the external Python/Clarabel solver as a fallback for larger
+SDPs, Artin multipliers, Gram certificates checked by interval Cholesky,
+and plain-text committable certificates. We have not compared the speed of
+the two searches.
 
 \paragraph{Linear and semidefinite programming.} Rigorous bounds on LP
 optima from approximate duals by directed rounding and interval arithmetic are due to
