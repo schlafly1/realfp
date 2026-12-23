@@ -118,7 +118,8 @@ inequalities that hold for all sufficiently large $x$ or $n$ by
 half-line certificates; a Python package lets numerical search happen in
 Python while Lean alone decides. We describe the
 design, state the soundness theorems, give examples, compare with Arb/FLINT,
-CoqInterval, FloatLib and LeanCert, and report benchmarks.
+CoqInterval, FloatLib and LeanCert, report benchmarks, and describe two large
+applications.
 \end{abstract}
 
 \section{Introduction}
@@ -212,6 +213,8 @@ Both theorems are checked by the Lean kernel and depend only on
   (\cref{sec:pyiv64}).
 \item Benchmarks against other Lean tools and a downstream re-verification
   of a published formal proof (\cref{sec:bench}).
+\item Two large applications, to optimal packings of polygons on a sphere and
+  to the Kepler conjecture (\cref{sec:apps}).
 \end{itemize}
 This paper describes version~0.3.0; the text of
 version~0.2.0 alone is \texttt{paper/realfp-v0.2.0.pdf} in the repository. Version~0.2.0 adds to the earlier
@@ -2273,6 +2276,70 @@ each wheel is tested with the \lean{Interval64} test suite after it is built.
 The source distribution contains the C sources, so \lean{pip install} from it
 compiles the extension when a compiler is available and otherwise installs
 the pure-Python fallback (\texttt{docs/PYPI.md}).
+
+\section{Applications}\label{sec:apps}
+
+\realfp{} was designed for Lean proofs of small problems as well as large
+ones. At the small end, a numerical lemma inside a larger argument is a single
+line, \lean{by realfp}, and takes seconds (\cref{sec:examples}). At the large
+end the same tactics and checkers are used in their search-and-check form: an
+untrusted program, running on a GPU or on many cores, finds a certificate with
+hundreds of millions of nodes; the certificate is split into generated Lean
+modules and checked by a checker whose soundness is a Lean theorem
+(\cref{sec:grid,sec:lp}); and the trust model is chosen for each proof
+(\cref{sec:gridtrust}). Two large projects of the author show this use. The
+numbers below are taken from the repositories and their documentation.
+
+\paragraph{Packing polygons on a sphere.}
+The sphere-packing project~\cite{spherepacking}, at
+\url{https://github.com/schlafly1/sphere-packing},
+holds Lean proofs of the optimal packings of congruent regular polygons on the
+unit sphere $S^2$: five triangles, six triangles and four squares, with the
+optimal size and the uniqueness of the optimal packing. \realfp{} is the checker
+for the theorem for six triangles (the $D_3$ antiprism, interior angle
+$\approx 96.0002279^\circ$), and it was developed in part to deal with
+the greater complexity of that problem. After the symmetries are fixed, the global
+step is a statement about 15 variables in a box. It is proved by a bisection
+certificate in the grid format of \cref{sec:grid}, whose bulk and cap stages
+have $706{,}358{,}883$ nodes; the data, about 2.9\,GB, are embedded in 1{,}413
+generated Lean modules and checked by 823 \lean{native\_decide} evaluations,
+and a local certificate of 78\,MB covers the neighbourhood of the optimum. Each
+of the three main theorems depends on the three standard axioms and these 823,
+and on no \lean{sorry}. In the \lean{c} trust model the global campaign builds
+in 69\,min on 2 threads. The same theorems were also verified end to end in the
+\lean{iv} trust model, which trusts no C grid checker, in 16\,h 20\,min on two
+20-core aarch64 machines (about 420 CPU-hours). A first Lean bound for four
+squares, conditional on a lemma proved only on paper, was checked by a
+\realfp{} campaign of 4{,}096 chunks with $4.7\cdot10^{7}$ nodes. The final
+theorem for four squares, which is exact, and the theorem for five triangles,
+a smaller problem, use certificate checkers written inside those proofs, with $5.5\cdot10^{8}$
+nodes and 8{,}108 \lean{native\_decide} evaluations respectively, and do not
+use \realfp{}.
+
+\paragraph{The Kepler conjecture.}
+The repository \url{https://github.com/schlafly1/kepler}~\cite{keplerlean} is a
+Lean~4 proof of the Kepler conjecture that follows the Flyspeck
+proof~\cite{flyspeck}. Its theorem \lean{Kepler.kepler\_conjecture} has no
+hypothesis and its proof has no \lean{sorry}. The project does Flyspeck's
+computations again by new methods and uses no Flyspeck certificate; \realfp{}
+carries two of the three. For the linear programs, 40{,}265 infeasibility
+certificates (88\,MB as text), covering the 19{,}715 tame graphs, are checked in
+about 2.5\,min (\cref{sec:lpkepler}). The nonlinear inequalities, 812 in
+Flyspeck's list, are proved in Lean; for 810 of them the proof is an
+\lean{interval\_grid} certificate. There are 1{,}113 certificates, found by a
+GPU search that took about 13\,h; they occupy 3.4\,GB as text, the largest
+having a billion bits. Checking all of them takes 1\,h with the boxes evaluated
+on a GPU, or 5\,h 10\,min (85 CPU-hours) with a CPU checker that adds no
+axiom. For scale, the verification of Flyspeck's nonlinear inequalities in HOL
+Light took approximately 5000 processor-hours on a cloud
+cluster~\cite{flyspeck}. This is not a direct comparison, because the
+hardware, the proof assistant and the certificates differ, but it is good
+evidence that \realfp{} can be efficient on a large proof project. The theorem depends on the three standard axioms and on 1{,}171
+\lean{native\_decide} evaluations (plus one axiom that trusts the GPU when the
+GPU checker is used). A fresh build of the whole proof took 2\,h 27\,min on a
+20-core workstation with one GPU (35 CPU-hours). The definitions are translated
+from HOL Light and Isabelle and are not proved equivalent to the originals, and
+the complete proof has so far been built on one machine.
 
 \section{Assurance}\label{sec:assurance}
 
