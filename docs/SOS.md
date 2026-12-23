@@ -1,9 +1,11 @@
 # Sum-of-squares certificates (`realfp_sos`)
 
-`realfp_sos` proves polynomial inequalities over `ℝ`, globally or under polynomial
-hypotheses (boxes, orthants, semialgebraic sets), with an **exact** certificate: rational
-numbers only, no floating point in the proof. An untrusted tool finds the certificate with a
-semidefinite-programming (SDP) solver; Lean checks it with `decide +kernel`.
+`realfp_sos` proves polynomial inequalities over `ℝ`, `ℚ`, `ℤ`, or `ℕ`, globally or under
+polynomial hypotheses (boxes, orthants, semialgebraic sets), with an **exact** certificate:
+rational numbers only, no floating point in the proof. A built-in pure-Lean SDP solver
+(`RealFPSOSSolve`, with symmetry reduction and rational rounding) finds the certificate inside
+Lean — with an optional external Python tool (`sos/realfp_sos.py`) as fallback for larger
+problems — and Lean checks it with `decide +kernel`.
 
 ```lean
 import RealFPMathlib
@@ -11,7 +13,9 @@ import RealFPMathlib
 example (x y : ℝ) : 2 * x * y ≤ x ^ 2 + y ^ 2 := by realfp_sos
 example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, 8 * x ^ 4 - 8 * x ^ 2 + 1 ≤ 1 := by realfp_sos
 example (x y : ℝ) : 0 ≤ x ^ 4 * y ^ 2 + x ^ 2 * y ^ 4 - 3 * x ^ 2 * y ^ 2 + 1 := by
-  realfp_sos   -- Motzkin: not a sum of squares; the tool finds the multiplier 1 + x² + y²
+  realfp_sos   -- Motzkin: not a sum of squares; solved in Lean with multiplier 1 + x² + y²
+example (a b : ℕ) : a ^ 2 * b + a * b ^ 2 ≤ a ^ 3 + b ^ 3 := by
+  realfp_sos?  -- lifted to ℝ with a, b ≥ 0; prints Try this: realfp_sos (cert := "…")
 ```
 
 Contents: [When to use it](#when-to-use-it) · [Certificates](#what-a-certificate-is) ·
@@ -28,7 +32,7 @@ Contents: [When to use it](#when-to-use-it) · [Certificates](#what-a-certificat
 | domain | a box | a box | all of `ℝⁿ`, or any set given by polynomial hypotheses `g ≥ 0` |
 | bounds that are attained | only at isolated points, with `touch` | no (needs a margin) | yes, exactly |
 | proof | many boxes, binary64 enclosures | 10⁵–10¹⁰ boxes, `native_decide` | one polynomial identity over `ℚ`, `decide +kernel` |
-| needs | nothing | optionally a GPU | the Python tool to *find* a certificate (not to check it) |
+| needs | nothing | optionally a GPU | nothing (built-in Lean solver; optional Python tool for large problems) |
 
 Use `realfp_sos` for polynomial inequalities that are tight (equality is attained, possibly on
 curves), that hold on unbounded sets, or that have many variables but a small degree (Nesbitt,
@@ -120,25 +124,36 @@ Problem files are written by `realfp_sos (problem := "file")`:
 
 ## Usage
 
-* `realfp_sos` — find a certificate with the tool and check it. On success it prints the
-  certificate, ready to paste as `realfp_sos (cert := "…")`, so the proof no longer needs the
-  tool.
+* `realfp_sos` — find a certificate with the built-in pure-Lean SDP solver (falling back to the
+  external Python tool if available) and check it with `decide +kernel`.
+* `realfp_sos?` — same, and emits a `Try this: realfp_sos (cert := "…")` suggestion so future
+  builds check the certificate directly without re-running numerical search.
 * `realfp_sos (cert := "realfp-sos-cert 1 …")` — inline certificate.
 * `realfp_sos (cert := "file.cert")` — certificate file, relative to the Lean file. If it is
-  missing, the tool is run and the file written (commit it).
+  missing, the solver is run and the file written (commit it).
 * `realfp_sos [h₁, h₂]` — use exactly these proofs as constraints (any proofs of `a ≤ b`,
-  `a < b`, `a = b`, conjunctions, `Set` interval memberships). Without a list, every such
-  hypothesis in the context that mentions only the goal's variables is used.
-* `(args := "--mult 1 --products 3")` — options for the tool.
+  `a < b`, `a = b`, conjunctions, `Set` interval memberships, over `ℝ`, `ℚ`, `ℤ`, or `ℕ`).
+  Without a list, every such hypothesis in the context that mentions only the goal's variables
+  is used.
+* `(symmetry := false)` — disable automatic symmetry reduction (sign flips `ℤ₂ᵏ`, transpositions
+  `S₂`, and 3-variable `S₃` isotypic block-diagonalization are enabled by default in the
+  in-Lean solver).
+* `(mult := 1)` — force the Artin multiplier `1 + Σ xᵢ²` in the in-Lean solver (tried
+  automatically as a fallback on small unconstrained goals).
+* `(tool := false)` / `(tool := true)` — restrict to the pure-Lean solver (never call Python),
+  or force the external Python tool.
+* `(args := "--mult 1 --products 3")` — options for the external Python tool (implies external tool).
 * `(native := true)` — check with `native_decide`.
 * `(problem := "file")` — write the problem file and stop (for the command line).
-* `(timing := true)` — report the time of the check and of the polynomial identities.
-* `(float := true)` — ask the tool for a Gram-matrix certificate (`--gram`, see
+* `(timing := true)` — report solve time, symmetry reduction, check time, and polynomial-identity time.
+* `(float := true)` — produce/check a Gram-matrix certificate (`realfp-sos-gram 1`, see
   [Gram certificates](#gram-certificates)); checked by `native_decide`.
 
-Goals: `a ≤ b`, `a < b`, `a ≥ b`, `a > b` over `ℝ`, after `intros` (so `∀ x ∈ Set.Icc l u, …`
-works). `a`, `b` are built from `+ - * ^` (natural exponents), rational numerals and division
-by numerals; any other subterm (`x⁻¹`, `Real.sqrt x`, `f x`) is treated as a variable.
+Goals: `a ≤ b`, `a < b`, `a ≥ b`, `a > b` over `ℝ`, `ℚ`, `ℤ`, or `ℕ`, after `intros` (so
+`∀ x ∈ Set.Icc l u, …` works). Goals over `ℕ`, `ℤ`, and `ℚ` are lifted to `ℝ`; `ℕ` atoms
+automatically contribute `0 ≤ (x : ℝ)` constraints. `a`, `b` are built from `+ - * ^` (natural
+exponents), rational numerals and division by numerals; any other subterm (`x⁻¹`, `Real.sqrt x`,
+`f x`) is treated as a variable.
 
 By default the tool tries, in order: a plain SOS (Putinar, with products of two constraints
 when there are 2–6 constraints), the same at degree + 2 (constrained problems only), and the
@@ -299,12 +314,14 @@ quadratic problems, and often in practice).
   reduction, facial reduction and Positivstellensatz power refutations for non-SOS goals
   (`maxRefutationPower`), `by sos?` (prints the witness, so the proof can be frozen with
   `sos_witness`), and lifting of goals over ℕ, ℤ and ℚ. It is a larger system, and it tracks
-  Lean 4.37.1 where realfp is on 4.36.0. Where realfp differs: its search is still an
-  external Python program (numpy, cvxpy, Clarabel) that does not use symmetry; its checker is
-  self-contained (one small file of definitions plus the proofs); it adds Artin multipliers
-  (`q · p = ε + Σ g_K σ_K`; see [What a certificate is](#what-a-certificate-is)), and Gram
-  certificates that Lean checks by interval Cholesky (`(float := true)`) and so avoid the
-  `L D Lᵀ` rationals; and certificates are plain text that can be committed. Both tools
+  Lean 4.37.1 where realfp is on 4.36.0. Where realfp differs: realfp now includes both a pure-Lean precompiled HKM interior-point
+  solver (`RealFPSOSSolve`, with sign-flip, `S₂`, and `S₃` symmetry reduction, `realfp_sos?`,
+  and `ℕ`/`ℤ`/`ℚ` lifting) and the external Python fallback (`sos/realfp_sos.py`, Clarabel)
+  for larger SDPs; its checker is self-contained (one small file of definitions plus the
+  proofs); it adds Artin multipliers (`q · p = ε + Σ g_K σ_K`; see
+  [What a certificate is](#what-a-certificate-is)), and Gram certificates that Lean checks by
+  interval Cholesky (`(float := true)`) and so avoid the `L D Lᵀ` rationals; and certificates
+  are plain text that can be committed. Both tools
   have rational certificates only. We have not compared the speed of the two searches.
 * [`sostactic`](https://github.com/mmaaz-git/sostactic) (M. Maaz): Python (cvxpy) backend,
   certificates checked by `ring_nf` + `positivity`.

@@ -161,7 +161,7 @@ lean_lib RealFPGridSplitQ2 where
     `Rat`, compiled to native code for `native_decide` and the `realfp_sos` tactic. Imported by
     `RealFPMathlib.SOS.Basic` (so it is built with the default target). -/
 lean_lib RealFPSOSNative where
-  roots := #[`RealFPSOSNative, `RealFPSOSGram]
+  roots := #[`RealFPSOSNative, `RealFPSOSGram, `RealFPSOSSolve]
   precompileModules := true
 
 /-- Mathlib-free part of the LP certificates (`docs/LP.md`), compiled to native code:
