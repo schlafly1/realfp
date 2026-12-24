@@ -221,9 +221,9 @@ end Interval128
 namespace Interval128
 /-- Compiled backend of the Interval128 kernels: 0 = AVX-512, 1 = RN + exact error,
     2 = pure Lean (no C). -/
-@[extern "i128_backend_id"] opaque backendIdC (u : Unit) : UInt8
+@[extern "i128_backend_id"] opaque backendIdC (u : Unit) : IO UInt8
 
 /-- Compiled backend id (see `backendIdC`). -/
 @[iv64_by backendIdC]
-def backendId (_u : Unit) : UInt8 := 2
+def backendId (_u : Unit) : IO UInt8 := pure 2
 end Interval128

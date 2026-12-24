@@ -4,6 +4,12 @@
 #define INTERVAL64_H
 
 #include <stdint.h>
+#if defined(__has_include)
+#if __has_include(<lean/lean.h>)
+#include <lean/lean.h>
+#define IV64_HAVE_LEAN_H 1
+#endif
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -149,19 +155,20 @@ uint64_t iv64_bench_dot3_sq_cmp_fe_up_batch(const double *a, const double *b, ui
 /* Exhaustive-style differential test. Returns the number of mismatches.
    Prints a short report to *out_chars (NUL-terminated, cap out_cap). */
 uint64_t iv64_run_selftest(char *out, uint64_t out_cap);
-uint8_t iv64_has_avx512f_unit(void *u);
-uint64_t iv64_selftest_report(void *u);
-uint64_t iv64_run_benches(void *u);
+#ifdef IV64_HAVE_LEAN_H
+LEAN_EXPORT lean_obj_res iv64_has_avx512f_unit(lean_obj_arg u, lean_obj_arg w);
+LEAN_EXPORT lean_obj_res iv64_backend_id_unit(lean_obj_arg u, lean_obj_arg w);
+LEAN_EXPORT lean_obj_res iv64_backend_ok_unit(lean_obj_arg u, lean_obj_arg w);
+LEAN_EXPORT lean_obj_res iv64_selftest_report(lean_obj_arg u, lean_obj_arg w);
+LEAN_EXPORT lean_obj_res iv64_run_benches(lean_obj_arg u, lean_obj_arg w);
+LEAN_EXPORT lean_obj_res iv64_debug_reset(uint64_t token, lean_obj_arg w);
+LEAN_EXPORT lean_obj_res iv64_debug_count(uint64_t token, lean_obj_arg w);
+#endif
 
 #ifdef __cplusplus
 }
 #endif
 #endif
-
-/* Debug counters for verifying that Lean native_decide / #eval use the C path.
-   The hot AVX kernels used by C benches do not increment these. */
-uint64_t iv64_debug_reset(uint64_t token);
-uint64_t iv64_debug_count(uint64_t token);
 
 /* Optional counted wrappers (not on the `@[implemented_by]` hot path). */
 double iv64_debug_add_down(double a, double b);

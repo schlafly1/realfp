@@ -105,7 +105,7 @@ def test_pure_lean_texts():
     assert 'theorem A_valid : validV RealFP.N6.PairTab.qs 3 A Ws = true := by native_decide' in w
     assert 'import PFX.Guard' not in pure_lean.witness_text('PFX', 'tool')
     gtxt = pure_lean.guard_text('PFX', 'tool')
-    assert 'backendId () != 2' in gtxt and 'theorem' not in gtxt
+    assert 'backendId ()) != 2' in gtxt and 'theorem' not in gtxt
 
 
 def test_tab_lean_pure(tmp_path, monkeypatch):

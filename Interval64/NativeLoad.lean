@@ -18,7 +18,7 @@ import Interval64.LeanArgs
 namespace Interval64.NativeLoad
 
 /-- Calls a C kernel; evaluating it fails if the compiled code is not loaded. -/
-def nativeOk : Bool := Interval64.Directed.backendOk ()
+def nativeOk : IO Bool := Interval64.Directed.backendOk ()
 
 /-- Shared-library file name on this platform. -/
 def sharedLib (stem : String) : String :=

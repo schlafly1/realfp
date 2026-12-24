@@ -64,8 +64,8 @@ def withTrust {α} (v : Name) (k : TacticM α) : TacticM α := do
 
 open Meta in
 unsafe def requireNativeImpl : MetaM Unit := do
-  match (← getEnv).evalConst Bool (← getOptions) ``Interval64.NativeLoad.nativeOk with
-  | .ok _ => pure ()
+  match (← getEnv).evalConst (IO Bool) (← getOptions) ``Interval64.NativeLoad.nativeOk with
+  | .ok act => let _ ← act; pure ()
   | .error err =>
     let file ← getFileName
     let how ← match ← Interval64.NativeLoad.leanFlags file with

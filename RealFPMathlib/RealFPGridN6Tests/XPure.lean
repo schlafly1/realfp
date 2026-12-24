@@ -32,7 +32,7 @@ namespace RealFP.N6.XPureTest
 set_option linter.concreteInstances false
 
 #eval show IO Unit from do
-  IO.println s!"XPure smoke test: interval backend {Interval64.Directed.backendName} (backendId {Interval64.Directed.backendId ()})"
+  IO.println s!"XPure smoke test: interval backend {← Interval64.Directed.backendName} (backendId {← Interval64.Directed.backendId ()})"
 
 def DP : XPData P Ts := XPData.build P Ts
 def DP0 : XPData P0 Ts := XPData.build P0 Ts

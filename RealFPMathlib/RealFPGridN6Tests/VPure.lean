@@ -32,7 +32,7 @@ namespace RealFP.N6.VPureTest
 set_option linter.concreteInstances false
 
 #eval show IO Unit from do
-  IO.println s!"VPure smoke test: interval backend {Interval64.Directed.backendName} (backendId {Interval64.Directed.backendId ()})"
+  IO.println s!"VPure smoke test: interval backend {← Interval64.Directed.backendName} (backendId {← Interval64.Directed.backendId ()})"
 
 /-- The atoms' tapes (W builder, untrusted) and the validator's witnesses (untrusted). -/
 def A : Array AT := buildATs qs 3
@@ -84,7 +84,7 @@ def timePure (k : Nat) : IO Nat := do
 
 #eval show IO Unit from do
   let ms ← timePure 10
-  IO.println s!"pure checker, 10 x 200 cells: {ms} ms ({Interval64.Directed.backendName})"
+  IO.println s!"pure checker, 10 x 200 cells: {ms} ms ({← Interval64.Directed.backendName})"
 
 theorem hdr_ok : Th.ok = true := by native_decide
 

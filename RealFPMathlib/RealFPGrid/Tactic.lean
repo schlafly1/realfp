@@ -818,9 +818,10 @@ built with `IV64_BACKEND=pure` or without a C compiler), so that `lean` never si
 interval kernels. The backend is fixed when the core package is built; it cannot be changed by an
 option of this tactic. -/
 def checkLeanBackend : CoreM Unit := do
-  let id := Interval64.Directed.backendId ()
+  let id ← Interval64.Directed.backendId ()
   unless id == 2 do
-    throwError "interval_grid: (check := lean) needs the pure-Lean interval backend, but this build uses the C interval backend {Interval64.Directed.backendName} (backendId {id}). Rebuild the core with IV64_BACKEND=pure (in a separate checkout), or use (check := iv) (pure-Lean checker, C interval kernels)."
+    let name ← Interval64.Directed.backendName
+    throwError "interval_grid: (check := lean) needs the pure-Lean interval backend, but this build uses the C interval backend {name} (backendId {id}). Rebuild the core with IV64_BACKEND=pure (in a separate checkout), or use (check := iv) (pure-Lean checker, C interval kernels)."
 
 /-- Fast mode, the format, the check and the cache from the tactic options, the global options
 (`RealFPGrid/Options.lean`) and the environment variables (which take precedence). -/

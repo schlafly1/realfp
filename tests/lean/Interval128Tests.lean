@@ -231,7 +231,7 @@ def report (name : String) (st : Stats) : IO Unit := do
 
 def run (nRand : Nat := 20000) : IO Nat := do
   IO.println "----- Interval128 (double-double) -----"
-  IO.println s!"Interval128 C backend: {if Interval128.backendId () == 0 then "avx512 (embedded rounding)" else "rn+err"}"
+  IO.println s!"Interval128 C backend: {if (← Interval128.backendId ()) == 0 then "avx512 (embedded rounding)" else "rn+err"}"
   let mut g : Rng := ⟨0x1234567887654321⟩
   let (fbad, g') := fmaCheck g 200000
   g := g'

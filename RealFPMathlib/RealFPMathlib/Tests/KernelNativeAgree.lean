@@ -42,7 +42,7 @@ theorem agree_false : Interval128.Dy.quadBoundQ 6 (.exp (.neg (.pow (.var 0) 2))
 -- with them). The soundness evidence above (`agree_true` / `agree_false`) does not depend on it.
 open Lean Elab Command in
 run_cmd
-  if Interval64.Directed.backendId () != 2 then
+  if (← Interval64.Directed.backendId ()) != 2 then
     elabCommand (← `(command|
       example : True := by
         fail_if_success (have : (∫ x in (0:ℝ)..1, Real.exp (-x^2)) ≤ 0.7468241328124 := by integral_bound)

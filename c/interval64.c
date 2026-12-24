@@ -96,12 +96,17 @@ uint8_t iv64_has_avx512f(void) {
 
 /* 0 = AVX-512 embedded rounding, 1 = RN + exact error term. */
 uint8_t iv64_backend_id(void) { return IV64_BACKEND_AVX512 ? 0 : 1; }
-uint8_t iv64_backend_id_unit(void *u) { (void)u; return iv64_backend_id(); }
-/* 1 if the compiled backend can run on this CPU. */
-uint8_t iv64_backend_ok_unit(void *u) {
-  (void)u;
-  return IV64_BACKEND_AVX512 ? iv64_has_avx512f() : 1;
+#ifdef IV64_HAVE_LEAN_H
+LEAN_EXPORT lean_obj_res iv64_backend_id_unit(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
+  return lean_io_result_mk_ok(lean_box(iv64_backend_id()));
 }
+/* 1 if the compiled backend can run on this CPU. */
+LEAN_EXPORT lean_obj_res iv64_backend_ok_unit(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
+  return lean_io_result_mk_ok(lean_box((IV64_BACKEND_AVX512 ? iv64_has_avx512f() : 1) ? 1 : 0));
+}
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* RN + exact error term (portable; the aarch64 backend)                        */
@@ -1363,17 +1368,22 @@ uint64_t iv64_run_selftest(char *out, uint64_t out_cap) {
 
 #include <stdio.h>
 
-/* Lean compiled ABI wrappers: Unit is passed as a boxed/scalar object we ignore. */
-uint8_t iv64_has_avx512f_unit(void *u) { (void)u; return iv64_has_avx512f(); }
+/* Lean compiled ABI wrappers (IO): Unit and IO.RealWorld are scalar objects we ignore. */
+#ifdef IV64_HAVE_LEAN_H
+LEAN_EXPORT lean_obj_res iv64_has_avx512f_unit(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
+  return lean_io_result_mk_ok(lean_box(iv64_has_avx512f() ? 1 : 0));
+}
 
-uint64_t iv64_selftest_report(void *u) {
-  (void)u;
+LEAN_EXPORT lean_obj_res iv64_selftest_report(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
   char buf[8192];
   uint64_t n = iv64_run_selftest(buf, sizeof buf);
   fputs(buf, stdout);
   fflush(stdout);
-  return n;
+  return lean_io_result_mk_ok(lean_box_uint64(n));
 }
+#endif
 
 #include <time.h>
 #include <stdlib.h>
@@ -1465,8 +1475,9 @@ static double bench_scalar(uint64_t n, double (*op)(double,double)) {
   return (t1 - t0) / (double)n;
 }
 
-uint64_t iv64_run_benches(void *u) {
-  (void)u;
+#ifdef IV64_HAVE_LEAN_H
+LEAN_EXPORT lean_obj_res iv64_run_benches(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
   const uint64_t n = 3000;
   const uint64_t reps = 2000;
   const uint64_t seed = 0xC0FFEEULL;
@@ -1504,22 +1515,25 @@ uint64_t iv64_run_benches(void *u) {
   printf("  RN+ulp add_up:        %8.2f ns\n", s_wid);
   printf("sink=%llu\n", (unsigned long long)sink);
   fflush(stdout);
-  return (uint64_t)sink;
+  return lean_io_result_mk_ok(lean_box_uint64((uint64_t)sink));
 }
+#endif
 
 /* ---- Lean FFI debug wrappers (not used by C benches) ---- */
 static uint64_t iv64_debug_ops = 0;
 
-uint64_t iv64_debug_reset(uint64_t token) {
-  (void)token;
+#ifdef IV64_HAVE_LEAN_H
+LEAN_EXPORT lean_obj_res iv64_debug_reset(uint64_t token, lean_obj_arg w) {
+  (void)token; (void)w;
   iv64_debug_ops = 0;
-  return 0;
+  return lean_io_result_mk_ok(lean_box_uint64(0));
 }
 
-uint64_t iv64_debug_count(uint64_t token) {
-  (void)token;
-  return iv64_debug_ops;
+LEAN_EXPORT lean_obj_res iv64_debug_count(uint64_t token, lean_obj_arg w) {
+  (void)token; (void)w;
+  return lean_io_result_mk_ok(lean_box_uint64(iv64_debug_ops));
 }
+#endif
 
 /* Production Lean FFI is the backend kernels themselves (`iv64_dir_*`): no
    debug increment on the hot path. Optional counted wrappers below are

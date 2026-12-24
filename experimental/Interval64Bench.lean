@@ -246,9 +246,9 @@ def cBench : IO Unit := do
 
 def main : IO Unit := do
   IO.println "Interval64 benches"
-  IO.println s!"C backend: {backendName}  AVX-512F available: {avx512fAvailable}"
+  IO.println s!"C backend: {← backendName}  AVX-512F available: {← avx512fAvailable}"
   IO.println "----- C kernels (pinned by the caller if using taskset) -----"
-  let sinkC := runCBenches ()
+  let sinkC ← runCBenches ()
   IO.println s!"C bench returned sink={sinkC}"
   -- Lean Interval64 using AVX scalar externs (includes constructor allocation)
   let n := 3000

@@ -2174,15 +2174,15 @@ def sparseTests : IO Nat := do
 
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.36, compiled exe)"
-  IO.println s!"C backend: {backendName}"
-  IO.println s!"AVX-512F available: {avx512fAvailable}"
-  if !backendOk () then
+  IO.println s!"C backend: {← backendName}"
+  IO.println s!"AVX-512F available: {← avx512fAvailable}"
+  if !(← backendOk ()) then
     IO.println "ERROR: compiled backend needs AVX-512F, which is not available at runtime"
     return 1
 
   -- C self-test report (AVX vs FE vs software oracles)
   IO.println "----- C self-test -----"
-  let cFails := selftestReport ()
+  let cFails ← selftestReport ()
   IO.println s!"C selftest recorded failures (includes soft-oracle mismatches): {cFails}"
 
   -- Lean-side AVX vs fesetround over specials

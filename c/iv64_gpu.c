@@ -837,14 +837,14 @@ LEAN_EXPORT lean_obj_res iv64_gram_gpu(b_lean_obj_arg A) {
   return res;
 }
 
-/* Interval64.Lin.gpuStatusImpl (u : Unit) : String — "gpu: <device>" or "cpu: <reason>" */
-LEAN_EXPORT lean_obj_res iv64_gpu_status(lean_obj_arg u) {
-  (void)u;
-  return lean_mk_string(iv64gpu_status());
+/* Interval64.Lin.gpuStatusImpl (u : Unit) : IO String — "gpu: <device>" or "cpu: <reason>" */
+LEAN_EXPORT lean_obj_res iv64_gpu_status(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
+  return lean_io_result_mk_ok(lean_mk_string(iv64gpu_status()));
 }
-/* Interval64.Lin.gpuLastUsedImpl (u : Unit) : Bool */
-LEAN_EXPORT uint8_t iv64_gpu_last_used(lean_obj_arg u) {
-  (void)u;
-  return (uint8_t)iv64gpu_last_used();
+/* Interval64.Lin.gpuLastUsedImpl (u : Unit) : IO Bool */
+LEAN_EXPORT lean_obj_res iv64_gpu_last_used(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
+  return lean_io_result_mk_ok(lean_box(iv64gpu_last_used() ? 1 : 0));
 }
 #endif /* IV64GPU_NO_LEAN */

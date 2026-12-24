@@ -126,7 +126,7 @@ expect 0 "shard_lean.py --check c --shards 3" python3 ../shard_lean.py data/rose
 expect 0 "shard_lean.py --check iv --ranges" python3 ../shard_lean.py data/rosen.problem "$W/rosen.cert" "$W/lean_iv" TestShardIV --depth 3 --ranges "0:$MIDR,$MIDR:$MR" --check iv
 grep -q "VPure.proveCampaignRP" "$W/lean_iv/Main.lean" && ok "shard_lean --check iv uses VPure" || bad "shard_lean --check iv uses VPure"
 expect 0 "shard_lean.py --check lean" python3 ../shard_lean.py data/rosen.problem "$W/rosen.cert" "$W/lean_pure" TestShardPure --depth 3 --shards 2 --check lean
-[ -f "$W/lean_pure/Guard.lean" ] && grep -q "backendId () != 2" "$W/lean_pure/Guard.lean" && ok "shard_lean --check lean writes Guard.lean" || bad "shard_lean --check lean writes Guard.lean"
+[ -f "$W/lean_pure/Guard.lean" ] && grep -q "backendId ()) != 2" "$W/lean_pure/Guard.lean" && ok "shard_lean --check lean writes Guard.lean" || bad "shard_lean --check lean writes Guard.lean"
 expect 0 "shard_lean.py format 4c widest" python3 ../shard_lean.py "$W/rosen_w.problem" "$W/rosen_w.cert" "$W/lean_w" TestShardW --depth 3 --shards 2 --check c
 grep -q "proveCampaignR as bs d 1" "$W/lean_w/Main.lean" && ok "shard_lean widest uses proveCampaignR sr=1" || bad "shard_lean widest uses proveCampaignR sr=1"
 expect 1 "shard_lean.py rejects non-contiguous ranges" python3 ../shard_lean.py data/rosen.problem "$W/rosen.cert" "$W/bad1" Bad --depth 3 --ranges "0:1,2:$MR"

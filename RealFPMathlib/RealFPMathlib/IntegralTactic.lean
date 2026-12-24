@@ -58,12 +58,13 @@ def meets (l h : Float) (lower upper : Option (ℚ × Bool)) : Bool :=
 
 /-- Adaptive partition for order `K`: bisect the cells with the widest enclosures (C kernels, `quadF`
     cells) until the Float enclosure meets the bounds; at most `maxCells` cells. -/
-def adaptCells (e : IExpr) (K : Nat) (a b : Nat) (lower upper : Option (ℚ × Bool)) (maxCells : Nat) :
+def adaptCells (e : IExpr) (K : Nat) (a b : Nat) (lower upper : Option (ℚ × Bool)) (maxCells : Nat)
+    (useC : Bool := true) :
     Option (List (Nat × Nat × Nat)) := Id.run do
   -- C tape when available; registered functions (`IExpr.ext`) have no tape: Lean evaluator
   -- (not in the pure-Lean build, `backendId () = 2`: there is no C kernel to call)
   let cell : Float × Float × Float → Interval64 := match derivTape e K with
-    | some t => if Interval64.Directed.backendId () != 2 then cellTape t
+    | some t => if useC then cellTape t
         else let ds := derivs e K; fun c => sumF ds K (ds.getLastD e) [c]
     | none => let ds := derivs e K; fun c => sumF ds K (ds.getLastD e) [c]
   let mut cs : List (Nat × Nat × Nat) := [(a, midBits a b, b)]
@@ -121,7 +122,7 @@ def letCost : IExpr → Nat
     the kernel; the search checks the same conditions on the `Float` mirror (`quadF` cells are
     bit-identical to `quadK`, `domOKF` mirrors `domOK`). -/
 def searchQ (e : IExpr) (a b : Nat) (_qa _qb : ℚ) (lower upper : Option (ℚ × Bool)) (maxCells : Nat)
-    (orders : List Nat := [2, 4, 6, 8]) :
+    (orders : List Nat := [2, 4, 6, 8]) (useC : Bool := true) :
     Option (Nat × List (Nat × Nat × Nat) × ℚ × ℚ) := Id.run do
   let mut best : Option (Nat × Nat × List (Nat × Nat × Nat)) := none
   -- registered functions are evaluated by Lean code (no C tape): keep the orders low
@@ -130,7 +131,7 @@ def searchQ (e : IExpr) (a b : Nat) (_qa _qb : ℚ) (lower upper : Option (ℚ �
   for K in orders do
     let ds := derivs e K
     let cost1 := (shareDerivs e K).1.foldl (fun s d => s + letCost d) 1
-    if let some cs := adaptCells e K a b lower upper maxCells then
+    if let some cs := adaptCells e K a b lower upper maxCells useC then
       let dom := cs.all fun c => ds.dropLast.all fun d => domOKF [⟨KQ.toFl c.1, KQ.toFl c.2.2⟩] d
       let cost := cs.length * cost1
       if dom && (match best with | some (c, _, _) => cost < c | none => true) then
@@ -163,7 +164,8 @@ def addBound (I : Expr) (lower upper : Option (ℚ × Bool)) (cfg : ICfg := {}) 
   let e ← lambdaTelescope f fun xs body => do
     unless xs.size == 1 do throwError "integral_bound: unexpected integrand"
     reify xs body
-  let some (K, cs, ql, qh) := searchQ e a b qa qb lower upper cfg.maxCells cfg.orders |
+  let useC := (← Interval64.Directed.backendId ()) != 2
+  let some (K, cs, ql, qh) := searchQ e a b qa qb lower upper cfg.maxCells cfg.orders useC |
     throwError "integral_bound: no certificate with Taylor order K ∈ {cfg.orders} and ≤ \
       {cfg.maxCells} adaptive cells; loosen the bound or raise (maxBoxes := _)"
   let (lets, roots) := shareDerivs e K

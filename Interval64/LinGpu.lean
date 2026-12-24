@@ -27,7 +27,7 @@ open Mat
 /-! ### Status -/
 
 @[extern "iv64_gpu_status"]
-opaque gpuStatusImpl (u : Unit) : String
+opaque gpuStatusImpl (u : Unit) : IO String
 
 /-- `gpuStatus` in the pure-Lean build. -/
 def gpuStatusPure : IO String := pure "cpu: pure-Lean build (no C code, no GPU)"
@@ -38,14 +38,14 @@ def gpuLastUsedPure : IO Bool := pure false
 /-- `"gpu: <device> (sm_XY)"` if the GPU path is usable, else `"cpu: <reason>"`
     (no driver, no NVRTC, no device, `REALFP_NO_GPU` set, …). Diagnostics only. -/
 @[iv64_pure gpuStatusPure]
-def gpuStatus : IO String := pure (gpuStatusImpl ())
+def gpuStatus : IO String := gpuStatusImpl ()
 
 @[extern "iv64_gpu_last_used"]
-opaque gpuLastUsedImpl (u : Unit) : Bool
+opaque gpuLastUsedImpl (u : Unit) : IO Bool
 
 /-- Whether the last GPU-path call actually ran on the GPU (tests, benchmarks). -/
 @[iv64_pure gpuLastUsedPure]
-def gpuLastUsed : IO Bool := pure (gpuLastUsedImpl ())
+def gpuLastUsed : IO Bool := gpuLastUsedImpl ()
 
 /-! ### Trusted: the same specifications, GPU kernels attached -/
 

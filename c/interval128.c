@@ -25,5 +25,8 @@ LEAN_EXPORT lean_obj_res i128_mul(b_lean_obj_arg x, b_lean_obj_arg y) { return i
 LEAN_EXPORT lean_obj_res i128_div(b_lean_obj_arg x, b_lean_obj_arg y) { return i128_box(i128k_div(i128_get(x), i128_get(y))); }
 LEAN_EXPORT lean_obj_res i128_sqrt(b_lean_obj_arg x) { return i128_box(i128k_sqrt(i128_get(x))); }
 
-/* Backend id: 0 = AVX-512 embedded rounding, 1 = RN + exact error term. */
-LEAN_EXPORT uint8_t i128_backend_id(lean_obj_arg u) { (void)u; return I128_AVX512 ? 0 : 1; }
+/* Backend id (IO): 0 = AVX-512 embedded rounding, 1 = RN + exact error term. */
+LEAN_EXPORT lean_obj_res i128_backend_id(lean_obj_arg u, lean_obj_arg w) {
+  (void)u; (void)w;
+  return lean_io_result_mk_ok(lean_box(I128_AVX512 ? 0 : 1));
+}

@@ -770,8 +770,8 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
   if (!rfg_gpu_available()) {
     static int warned = 0;
     if (!__atomic_exchange_n(&warned, 1, __ATOMIC_ACQ_REL))
-      fprintf(stderr, "rfg_iv_tape_batch_gpu: no CUDA GPU available (%s)\n", rfg_gpu_status());
-    return 0;
+      fprintf(stderr, "rfg_iv_tape_batch_gpu: no CUDA GPU available (%s); falling back to CPU\n", rfg_gpu_status());
+    return rfg_iv_tape_batch_cpu(codes, kss, outss, condss, mt, d, tasks, fns, atan2fn);
   }
   rfg_gpu_job *own_job = NULL;   /* the job of this call when it is not cached */
 
@@ -801,13 +801,20 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
   if (ngpu > 0) {
     rfg_gpu_job *J = get_gpu_job(A, na, d, maxn, keep_gpu_ctx() ? NULL : &own_job);
     if (!J) {
-      fprintf(stderr, "rfg_iv_tape_batch_gpu: GPU job setup failed (%s)\n", rfg_gpu_status());
+      fprintf(stderr, "rfg_iv_tape_batch_gpu: GPU job setup failed (%s); falling back to CPU\n", rfg_gpu_status());
       ivtb_free_cen(A, na, d);
-      GPU_END(0);
+      if (own_job) rfg_gpu_job_free(own_job);
+      rfg_gpu_release();
+      return rfg_iv_tape_batch_cpu(codes, kss, outss, condss, mt, d, tasks, fns, atan2fn);
     }
     double *genv = (double *)malloc(sizeof(double) * 2 * d * ngpu);
     uint8_t *gmeta = (uint8_t *)malloc(ngpu);
-    if (!genv || !gmeta) { free(genv); free(gmeta); ivtb_free_cen(A, na, d); GPU_END(0); }
+    if (!genv || !gmeta) {
+      free(genv); free(gmeta); ivtb_free_cen(A, na, d);
+      if (own_job) rfg_gpu_job_free(own_job);
+      rfg_gpu_release();
+      lean_internal_panic_out_of_memory();
+    }
     size_t gi = 0;
     for (size_t t = 0; t < ntasks; t++) {
       lean_object *task = lean_array_get_core(tasks, t);
@@ -835,10 +842,20 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
       P.gpu_time += (t2 - t1);
     }
     if (!ran) {
-      ok = 0;
+      fprintf(stderr, "rfg_iv_tape_batch_gpu: GPU run failed (%s); falling back to CPU\n", rfg_gpu_status());
+      free(genv); free(gmeta);
+      ivtb_free_cen(A, na, d);
+      if (own_job) rfg_gpu_job_free(own_job);
+      rfg_gpu_release();
+      return rfg_iv_tape_batch_cpu(codes, kss, outss, condss, mt, d, tasks, fns, atan2fn);
     } else if (fail < ngpu) {
       iv *R = (iv *)malloc(sizeof(iv) * maxn);
-      if (!R) { ok = 0; }
+      if (!R) {
+        free(genv); free(gmeta); ivtb_free_cen(A, na, d);
+        if (own_job) rfg_gpu_job_free(own_job);
+        rfg_gpu_release();
+        lean_internal_panic_out_of_memory();
+      }
       else {
         iv E[IVTB_MAXD];
         for (size_t i = (size_t)fail; i < ngpu && ok; i++) {
@@ -858,7 +875,12 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_gpu(
   /* Any leaves whose atom uses GPU-unsupported opcodes run on the CPU flat-tape evaluator */
   if (ok && ncpu > 0) {
     iv *R = (iv *)malloc(sizeof(iv) * maxn);
-    if (!R) { ok = 0; }
+    if (!R) {
+      ivtb_free_cen(A, na, d);
+      if (own_job) rfg_gpu_job_free(own_job);
+      rfg_gpu_release();
+      lean_internal_panic_out_of_memory();
+    }
     else {
       iv E[IVTB_MAXD];
       for (size_t t = 0; t < ntasks && ok; t++) {
