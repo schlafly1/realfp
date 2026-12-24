@@ -39,6 +39,30 @@ curves), that hold on unbounded sets, or that have many variables but a small de
 AM–GM, Schur, Cauchy–Schwarz, Chebyshev bounds). Use `interval` / `interval_grid` for
 non-polynomial functions and for polynomials of high degree in few variables on a box.
 
+### Hybrid interval grid + local SOS (`interval (touch := sos)` / `realfp_hybrid`)
+
+For polynomial bounds on a box that have **degenerate/flat zeros**, **singular Hessians**, or
+**curves of zeros** (where `interval (touch := auto)`'s positive-definite Hessian check fails)
+or wide domains where global SOS is expensive, `interval (touch := sos)` (alias
+`realfp_hybrid`, and automatic fallback from `interval (touch := auto)` on polynomial goals)
+combines interval bisection with local Putinar SOS leaves inside `TCert`:
+
+* Subboxes away from the zero set are cleared quickly by ordinary interval leaves (`MCert`).
+* Remaining subboxes straddling zeros are discharged by local `TCert.sos` leaves using
+  `RealFPSOSSolve` on that subbox's exact rational bounds `xᵢ - lᵢ ≥ 0` and `uᵢ - xᵢ ≥ 0`.
+* Everything is kernel-checked (`decide +kernel`, standard axioms only).
+
+```lean
+example : ∀ x ∈ Set.Icc (-1 / 2 : ℝ) 2, 0 ≤ x ^ 4 + x ^ 5 := by realfp_hybrid
+example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+    0 ≤ (x ^ 2 - 2 * x * y + y ^ 2) * (2 + x + y) := by interval (touch := sos)
+example : ∀ x ∈ Set.Icc (-2 : ℝ) 2, ∀ y ∈ Set.Icc (-2 : ℝ) 2,
+    0 ≤ (x ^ 4 - 2 * x ^ 2 + 1) * (3 - x) + y ^ 4 := by realfp (touch := auto)
+```
+
+See `RealFPMathlib/RealFPMathlib/Examples/HybridSOS.lean` for 11 examples (flat 1D/2D zeros,
+line and circle zero curves, multiple degenerate zeros, and local-only positivity).
+
 ## What a certificate is
 
 For a goal `a ≤ b` (or `a < b`) put `p = b - a`, and let `g₁, …, gₘ` be the hypotheses

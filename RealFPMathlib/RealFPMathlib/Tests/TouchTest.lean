@@ -81,12 +81,12 @@ example : ∀ x ∈ Set.Icc (0 : ℝ) 10, Real.sqrt x ≤ (1 + x) / 2 := by
 example : ∀ x ∈ Set.Icc (-2 : ℝ) 3, 0 ≤ x ^ 4 - 2 * x ^ 2 + 1 := by
   fail_if_success interval (touch := [1])   -- a touching point is missing
   interval (touch := [1, -1])
--- bound attained exactly at an irrational point (`√2`): not provable numerically
+-- bound attained exactly at an irrational point (`√2`): point-touch fails, but `touch := auto`
+-- succeeds via the hybrid interval + local Putinar SOS fallback
 example : ∀ x ∈ Set.Icc (0 : ℝ) 3, 0 ≤ x ^ 4 - 4 * x ^ 2 + 4 := by
-  fail_if_success interval (touch := auto)
   fail_if_success interval (touch := [1.4142135623730951])
-  intro x _; nlinarith [sq_nonneg (x ^ 2 - 2)]
-/-- error: interval: (touch := _) takes `auto` or a list of points `[p₁, …]` -/
+  interval (touch := auto)
+/-- error: interval: (touch := _) takes `auto`, `sos`, or a list of points `[p₁, …]` -/
 #guard_msgs in
 example : ∀ x ∈ Set.Icc (0 : ℝ) 1, 0 ≤ (3 * x - 1) ^ 2 := by
   interval (touch := yes)

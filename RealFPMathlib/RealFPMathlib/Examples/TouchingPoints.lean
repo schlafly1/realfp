@@ -74,18 +74,16 @@ theorem near_touch :
       0 < x ^ 4 - 4 * x ^ 2 + 4 + 9 * y ^ 4 - 6 * y ^ 2 + 1 + 1 / 10 ^ 13 := by
   realfp (touch := auto)
 
-/-! ### 4. What cannot work: exact touching at an irrational point
+/-! ### 4. Exact touching at an irrational point
 
-`x⁴ − 4x² + 4 = (x² − 2)²` is `0` exactly at `x = √2`. Every rational point near `√2`
-has `f > 0`, but `f` cannot be evaluated there exactly enough to separate it from `0` once
-the box contains `√2`. Every interval enclosure of `f` near `√2` contains negative
-numbers. With `auto` realfp finds the point, the tangent-plane check fails, and the error
-explains that the goal needs symbolic help. Here that help is one `nlinarith` step. -/
+`x⁴ − 4x² + 4 = (x² − 2)²` is `0` exactly at `x = √2`. A rational point-touch leaf cannot
+prove it (no rational point has `f(p) = 0`), so `(touch := [1.4142135623730951])` fails.
+Because this goal is a polynomial, `realfp (touch := auto)` now falls back automatically
+to the hybrid interval + local Putinar SOS search (`TCert.sos`) and proves it directly. -/
 
 theorem sqrt_two_touch :
     ∀ x ∈ Set.Icc (0 : ℝ) 3, 0 ≤ x ^ 4 - 4 * x ^ 2 + 4 := by
-  fail_if_success realfp (touch := auto)
-  intro x _
-  nlinarith [sq_nonneg (x ^ 2 - 2)]
+  fail_if_success realfp (touch := [1.4142135623730951])
+  realfp (touch := auto)
 
 end RealFP.Examples.TouchingPoints

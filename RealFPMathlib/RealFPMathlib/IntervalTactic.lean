@@ -27,6 +27,7 @@ import RealFPMathlib.I128Roots
 import RealFPMathlib.IntervalDeriv
 import RealFPMathlib.Opt
 import RealFPMathlib.Touch
+import RealFPSOSSolve
 import RealFPMathlib.Roots
 import RealFPMathlib.Registry
 import RealFPMathlib.Trust
@@ -52,6 +53,7 @@ theorem inBoxes_cons {x : ℝ} {xs : List ℝ} {b : ℚ × ℚ} {bs : List (ℚ 
 theorem close_le {a b A B : ℝ} (h : A ≤ B) (ha : a = A) (hb : b = B) : a ≤ b := ha ▸ hb ▸ h
 theorem close_lt {a b A B : ℝ} (h : A < B) (ha : a = A) (hb : b = B) : a < b := ha ▸ hb ▸ h
 theorem le_of_sub {a b : ℝ} (h : a - b ≤ 0) : a ≤ b := sub_nonpos.mp h
+theorem ge_of_sub {a b : ℝ} (h : 0 ≤ b - a) : a ≤ b := sub_nonneg.mp h
 theorem lt_of_sub {a b : ℝ} (h : a - b < 0) : a < b := sub_neg.mp h
 theorem close_ne {a A : ℝ} (h : A ≠ 0) (ha : a = A) : a ≠ 0 := ha ▸ h
 theorem ne_of_sub_ne {a b : ℝ} (h : a - b ≠ 0) : a ≠ b := fun e => h (by rw [e, sub_self])
@@ -755,6 +757,8 @@ structure Cfg where
   touch : List (List ℚ) := []
   /-- `(touch := auto)`: locate the touching points numerically. -/
   touchAuto : Bool := false
+  /-- `(touch := sos)`: hybrid interval bisection + local Putinar SOS leaves near zeros. -/
+  touchSos : Bool := false
 
 def denoteSimp : TacticM Unit := do
   let ids ← (← extSimpLemmas).mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
@@ -1069,16 +1073,33 @@ def tLeaves : TCert → Nat
   | .split _ _ l r => tLeaves l + tLeaves r
   | .touch _ => 1
   | .tan _ => 1
+  | .sos _ _ => 1
 
-/-- (ordinary leaves, touch leaves) -/
+/-- (ordinary leaves, touch/SOS leaves) -/
 def tStats : TCert → Nat × Nat
   | .m c => (mLeaves c, 0)
   | .split _ _ l r => let a := tStats l; let b := tStats r; (a.1 + b.1, a.2 + b.2)
   | .touch _ => (0, 1)
   | .tan _ => (0, 1)
+  | .sos _ _ => (0, 1)
+
+/-- (ordinary interval leaves, touch/tan leaves, local SOS leaves) -/
+def tStats3 : TCert → Nat × Nat × Nat
+  | .m c => (mLeaves c, 0, 0)
+  | .split _ _ l r =>
+    let (a1, a2, a3) := tStats3 l
+    let (b1, b2, b3) := tStats3 r
+    (a1 + b1, a2 + b2, a3 + b3)
+  | .touch _ => (0, 1, 0)
+  | .tan _ => (0, 1, 0)
+  | .sos _ _ => (0, 0, 1)
 
 def touchToExpr (t : Touch) : Expr :=
   mkApp4 (mkConst ``Touch.mk) (toExpr t.p) (toExpr t.C) (toExpr t.rho) (toExpr t.X)
+
+def sosCertToExpr (c : RealFP.SOS.Cert) : Expr :=
+  mkApp5 (mkConst ``RealFP.SOS.Cert.mk)
+    (toExpr c.qc) (toExpr c.qsq) (toExpr c.eps) (toExpr c.blocks) (toExpr c.qlin)
 
 partial def tcertToExpr : TCert → Expr
   | .m c => mkApp (mkConst ``TCert.m) (mcertToExpr c)
@@ -1086,6 +1107,7 @@ partial def tcertToExpr : TCert → Expr
     mkApp4 (mkConst ``TCert.split) (toExpr i) (toExpr m) (tcertToExpr l) (tcertToExpr r)
   | .touch t => mkApp (mkConst ``TCert.touch) (touchToExpr t)
   | .tan t => mkApp (mkConst ``TCert.tan) (touchToExpr t)
+  | .sos c cert => mkApp2 (mkConst ``TCert.sos) (toExpr c) (sosCertToExpr cert)
 
 /-- `q` rounded to a multiple of `2^-k` (down, or up if `up`). -/
 def roundQ (q : ℚ) (k : Nat) (up : Bool) : ℚ :=
@@ -1443,7 +1465,7 @@ where
       let h ← proveCheckM chunk eE gE upperE mc envE
       trace[interval] "touch check (ordinary part, {mLeaves mc} leaves): {(← IO.monoMsNow) - t0} ms"
       return mkAppN (← mkC ``RealFP.checkT_m_of) #[eE, gE, upperE, mcertToExpr mc, envE, h]
-    | .touch _ | .tan _ => leafChunk eE gE upperE cert envE
+    | .touch _ | .tan _ | .sos _ _ => leafChunk eE gE upperE cert envE
   leafChunk (eE gE upperE : Expr) (cert : TCert) (envE : Expr) : TacticM Expr := do
     let chk := mkApp5 (← mkC ``checkT) eE gE upperE (tcertToExpr cert) envE
     let hM ← mkFreshExprMVar (← mkEq chk (mkConst ``Bool.true))
@@ -1452,6 +1474,215 @@ where
     let t0 ← IO.monoMsNow
     RealFP.closeCheck
     trace[interval] "touch check ({tLeaves cert} leaves): {(← IO.monoMsNow) - t0} ms"
+    setGoals saved
+    instantiateMVars hM
+
+/-! ### Hybrid interval grid + local Putinar SOS leaves (`touch := sos` / `realfp_hybrid`) -/
+
+/-- Try to discharge a subbox `env` with a local Putinar SOS certificate via `RealFPSOSSolve`.
+If `globalCert?` is present (pure unconstrained SOS already found at the root), reuses it
+immediately in O(1). Otherwise tries compact linear Putinar (`maxProd := 1`) first; when
+`escalate` is true, also tries `maxProd := 2` and full solver escalation. Pre-checks `sosOK`
+natively so only valid certificates are emitted. -/
+def tryLocalSOS (e : IExpr) (pTarget : RealFP.SOS.Poly) (g : KI → Bool) (upper : Bool)
+    (c : ℚ) (n : Nat) (env : List KI) (globalCert? : Option RealFP.SOS.Cert)
+    (escalate : Bool) : Option TCert := do
+  let checkCert := fun (cert : RealFP.SOS.Cert) =>
+    if sosOK e g upper c cert env then some (.sos c cert) else none
+  if let some gc := globalCert? then
+    if let some r := checkCert gc then return r
+  let gs ← boxPolys? env
+  -- Linear Putinar on the subbox bounds (compact, well-conditioned, small denominators)
+  match RealFP.SOS.Solve.solveSOS pTarget gs n false
+      { maxProd := 1, escalate := false, maxIter := 80 } with
+  | .exact cert _ _ =>
+    if let some r := checkCert cert then return r
+  | _ => pure ()
+  if escalate then
+    match RealFP.SOS.Solve.solveSOS pTarget gs n false
+        { maxProd := 2, escalate := false, maxIter := 100 } with
+    | .exact cert _ _ =>
+      if let some r := checkCert cert then return r
+    | _ => pure ()
+  none
+
+/-- Hybrid bisection search: clears subboxes away from zeros with fast interval leaves (`MCert`)
+and closes remaining near-zero subboxes with local Putinar SOS leaves (`TCert.sos`). -/
+partial def buildHybridSOS (cfg : Cfg) (e : IExpr) (pTarget : RealFP.SOS.Poly)
+    (ds : Array IExpr) (g : KI → Bool) (upper : Bool) (c : ℚ) (n : Nat)
+    (globalCert? : Option RealFP.SOS.Cert)
+    (minSosDepth maxDepth maxSosCalls : Nat) :
+    Nat → List KI → StateM (Nat × Nat) (Except String TCert)
+  | depth, env => do
+    let (leaves, sosCalls) ← get
+    if leaves ≥ cfg.maxBoxes then
+      return .error s!"exceeded maxBoxes ({cfg.maxBoxes})"
+    -- Fast interval check: natural enclosure or centered form
+    if g (evalF env e) then
+      modify fun (l, sc) => (l + 1, sc)
+      return .ok (.m (.enc .nat))
+    if domOK env e then
+      let k := cenCert env
+      if g (encKd e ds k env) then
+        modify fun (l, sc) => (l + 1, sc)
+        return .ok (.m (.enc k))
+    -- Clear strictly positive/negative subboxes (with dependency cancellation) using interval
+    -- bisection BEFORE invoking SOS, so SOS only runs on subboxes actually near a zero.
+    let (mcFast?, _) := (searchM 64 e ds g upper 6 env).run 0
+    if let some mc := mcFast? then
+      modify fun (l, sc) => (l + mLeaves mc, sc)
+      return .ok (.m mc)
+    -- At or past minSosDepth, try fast local Putinar SOS on this subbox
+    if depth ≥ minSosDepth then
+      if globalCert?.isNone && sosCalls ≥ maxSosCalls then
+        return .error s!"exceeded local SOS failure budget ({maxSosCalls})"
+      if let some sc := tryLocalSOS e pTarget g upper c n env globalCert? false then
+        modify fun (l, s) => (l + 1, s)
+        return .ok sc
+      if globalCert?.isNone then modify fun (l, sc) => (l, sc + 1)
+    -- Otherwise bisect if depth allows
+    if depth < maxDepth then
+      if let some (i, m) := pickSplitLook e ds g env then
+        let X := env.getD i zeroK
+        match ← buildHybridSOS cfg e pTarget ds g upper c n globalCert? minSosDepth maxDepth
+            maxSosCalls (depth + 1) (env.set i ⟨X.lo, m⟩) with
+        | .error err => return .error err
+        | .ok l =>
+          match ← buildHybridSOS cfg e pTarget ds g upper c n globalCert? minSosDepth maxDepth
+              maxSosCalls (depth + 1) (env.set i ⟨m, X.hi⟩) with
+          | .error err => return .error err
+          | .ok r => return .ok (.split i m l r)
+    -- At maxDepth (or unsplittable box): try escalated local SOS, then full interval search
+    let (_, sosCalls2) ← get
+    if globalCert?.isNone && sosCalls2 ≥ maxSosCalls then
+      return .error s!"exceeded local SOS failure budget ({maxSosCalls})"
+    if let some sc := tryLocalSOS e pTarget g upper c n env globalCert? true then
+      modify fun (l, s) => (l + 1, s)
+      return .ok sc
+    if globalCert?.isNone then modify fun (l, sc) => (l, sc + 1)
+    if let some mc := plainCert cfg e g upper n env then
+      modify fun (l, s) => (l + mLeaves mc, s)
+      return .ok (.m mc)
+    return .error s!"local SOS and interval search failed on subbox {boxStr env}"
+
+/-- Prove a polynomial bound on `bs` using the hybrid interval-grid + local-SOS certificate
+(`TCert` with `.m` and `.sos` leaves), checked in the kernel via `checkT`. -/
+def proveHybridSOS (cfg : Cfg) (strict upper : Bool) (c : ℚ) (vars : Array Expr)
+    (e : IExpr) (bs : Array (ℚ × ℚ)) : TacticM Unit := do
+  -- If c is non-dyadic (so g (KI.ofRat c) = false) on a non-strict bound, shift to bound 0
+  let g0 : KI → Bool := match strict, upper with
+    | false, true => gLe (KI.ofRat c).lo | true, true => gLt (KI.ofRat c).lo
+    | false, false => gGe (KI.ofRat c).hi | true, false => gGt (KI.ofRat c).hi
+  let (e, c, g) ← do
+    if g0 (KI.ofRat c) then
+      pure (e, c, g0)
+    else if !strict then
+      let goal ← getMainGoal
+      if upper then
+        let gs ← goal.apply (mkConst ``le_of_sub)
+        replaceMainGoal gs
+        pure (.sub e (.rat c), (0 : ℚ), gLe (KI.ofRat 0).lo)
+      else
+        let gs ← goal.apply (mkConst ``ge_of_sub)
+        replaceMainGoal gs
+        pure (.sub e (.rat c), (0 : ℚ), gGe (KI.ofRat 0).hi)
+    else
+      throwError "interval (touch := sos): strict bound with non-dyadic constant {fmtRat c} \
+        is not supported by SOS leaves"
+  let some p := e.toPoly?
+    | throwError "interval (touch := sos): expression is not a polynomial"
+  let pTarget := if upper then RealFP.SOS.Poly.sub (RealFP.SOS.Poly.const c) p
+                 else RealFP.SOS.Poly.sub p (RealFP.SOS.Poly.const c)
+  let n := vars.size
+  let env := boxes bs.toList
+  let ds := partials e n
+  let maxDepth := min cfg.depth (2 * n + 4)
+  let minSosDepth := min (if n ≤ 1 then 2 else if n == 2 then 3 else 2) maxDepth
+  let t0 ← IO.monoMsNow
+  -- Check once at the root whether pTarget is already globally SOS (reused on near-zero leaves)
+  let globalCert? : Option RealFP.SOS.Cert :=
+    match RealFP.SOS.Solve.solveSOS pTarget [] n false
+        { maxProd := 1, escalate := false, maxIter := 50 } with
+    | .exact cert _ _ => if sosOK e g upper c cert env then some cert else none
+    | _ => none
+  let (res, _) :=
+    (buildHybridSOS cfg e pTarget ds g upper c n globalCert? minSosDepth maxDepth 16 0 env).run (0, 0)
+  let cert ← match res with
+    | .ok cert => pure cert
+    | .error err =>
+      -- Fallback: try Putinar SOS on the root box (e.g. when the polynomial uses the outer box
+      -- constraints directly)
+      match tryLocalSOS e pTarget g upper c n env globalCert? true with
+      | some sc => pure sc
+      | none =>
+        match boxPolys? env with
+        | some gs =>
+          match RealFP.SOS.Solve.solveSOS pTarget gs n false
+              { maxProd := 2, escalate := true, maxIter := 120 } with
+          | .exact cert _ _ =>
+            if sosOK e g upper c cert env then pure (.sos c cert)
+            else throwError "interval (touch := sos): {err}"
+          | _ => throwError "interval (touch := sos): {err}"
+        | none => throwError "interval (touch := sos): {err}"
+  let (nInt, _, nSos) := tStats3 cert
+  trace[interval] "hybrid SOS search: {n} variable(s), {nInt} interval leaf/leaves, \
+    {nSos} local SOS leaf/leaves ({(← IO.monoMsNow) - t0} ms)"
+  withCurrHeartbeats do
+    if tLeaves cert > cfg.maxBoxes then
+      throwError "interval (touch := sos): certificate needs {tLeaves cert} boxes > maxBoxes \
+        {cfg.maxBoxes}"
+    let eE := iexprToExpr e
+    let bsE := toExpr bs.toList
+    let cE := toExpr c
+    let xsE ← mkListLit (mkConst ``Real) vars.toList
+    let kc := mkApp (mkConst (if upper then ``KI.lo else ``KI.hi))
+      (mkApp (mkConst ``KI.ofRat) cE)
+    let gE := mkApp (mkConst (match strict, upper with
+      | false, true => ``gLe | true, true => ``gLt
+      | false, false => ``gGe | true, false => ``gGt)) kc
+    let envE := mkApp (mkConst ``boxes) bsE
+    let saved ← getGoals
+    let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
+    let hM ← proveCheckTHybrid cfg.chunk eE gE (toExpr upper) cert envE
+    setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
+    let pf := mkAppN (← mkC (match strict, upper with
+      | false, true => ``RealFP.proveT_le | true, true => ``RealFP.proveT_lt
+      | false, false => ``RealFP.proveT_ge | true, false => ``RealFP.proveT_gt))
+      #[eE, bsE, cE, tcertToExpr cert, hM, xsE, hxsM]
+    closeWith strict pf
+where
+  proveCheckTHybrid (chunk : Nat) (eE gE upperE : Expr) (cert : TCert) (envE : Expr) :
+      TacticM Expr := do
+    match cert with
+    | .split i m l r =>
+      let (_, _, nSos) := tStats3 cert
+      if tLeaves cert > chunk || nSos > 1 then
+        let lem := mkAppN (← mkC ``RealFP.checkT_split_of)
+          #[eE, gE, upperE, toExpr i, toExpr m, tcertToExpr l, tcertToExpr r, envE]
+        let ty ← inferType lem
+        let .forallE _ _ b1 _ := ty | throwError "interval: internal (split lemma)"
+        let .forallE _ hlT b2 _ := b1 | throwError "interval: internal (split lemma)"
+        let .forallE _ hrT _ _ := b2 | throwError "interval: internal (split lemma)"
+        let hm ← mkEqRefl (mkConst ``Bool.true)
+        let getEnv (t : Expr) : MetaM Expr := do
+          let some (_, lhs, _) := t.eq? | throwError "interval: internal (env)"
+          return lhs.appArg!
+        let hl ← proveCheckTHybrid chunk eE gE upperE l (← getEnv hlT)
+        let hr ← proveCheckTHybrid chunk eE gE upperE r (← getEnv hrT)
+        return mkAppN lem #[hm, hl, hr]
+      else leafChunkH eE gE upperE cert envE
+    | .m mc =>
+      let h ← proveCheckM chunk eE gE upperE mc envE
+      return mkAppN (← mkC ``RealFP.checkT_m_of) #[eE, gE, upperE, mcertToExpr mc, envE, h]
+    | .touch _ | .tan _ | .sos _ _ => leafChunkH eE gE upperE cert envE
+  leafChunkH (eE gE upperE : Expr) (cert : TCert) (envE : Expr) : TacticM Expr := do
+    let chk := mkApp5 (← mkC ``checkT) eE gE upperE (tcertToExpr cert) envE
+    let hM ← mkFreshExprMVar (← mkEq chk (mkConst ``Bool.true))
+    let saved ← getGoals
+    setGoals [hM.mvarId!]
+    let t0 ← IO.monoMsNow
+    RealFP.closeCheck
+    trace[interval] "hybrid SOS check ({tLeaves cert} leaves): {(← IO.monoMsNow) - t0} ms"
     setGoals saved
     instantiateMVars hM
 
@@ -1489,6 +1720,10 @@ def proveCmp (cfg : Cfg) (strict : Bool) (lhs rhs : Expr) : TacticM Unit := do
     let pts := cfg.touch.map fun p => vars.toList.map fun v =>
       p.getD ((sorted.findIdx? (· == v)).getD 0) 0
     return ← proveTouch cfg strict upper c vars e bs pts
+  if cfg.touchSos then
+    if cfg.precision == 128 then
+      throwError "interval: (touch := sos) is implemented at precision 64 only"
+    return ← proveHybridSOS cfg strict upper c vars e bs
   let mut autoNote : MessageData := m!""
   if cfg.touchAuto then
     if cfg.precision == 128 then
@@ -1505,11 +1740,19 @@ def proveCmp (cfg : Cfg) (strict : Bool) (lhs rhs : Expr) : TacticM Unit := do
       try
         return ← proveTouch cfg strict upper c vars e bs pts
       catch ex =>
-        trace[interval] "touch := auto: {ex.toMessageData}; trying the ordinary search"
+        trace[interval] "touch := auto: {ex.toMessageData}; trying fallback"
         s.restore
         autoNote := m!"\n(touch := auto) at {pts.map (·.map fmtRat)}: {ex.toMessageData}\n\
           (if the bound is attained exactly at an irrational point, interval arithmetic cannot \
           prove it: rewrite the goal so the touching point is rational, or give it symbolically)"
+    -- Automatic fallback to hybrid interval + local Putinar SOS for polynomial goals
+    if e.toPoly?.isSome then
+      let s ← saveState
+      try
+        return ← proveHybridSOS cfg strict upper c vars e bs
+      catch ex =>
+        trace[interval] "touch := auto (hybrid SOS fallback): {ex.toMessageData}; trying ordinary search"
+        s.restore
   if cfg.precision == 128 then return ← proveCmp128 cfg strict upper c vars e bs
   let env := boxes bs.toList
   let cK := KI.ofRat c
@@ -1695,7 +1938,7 @@ partial def intervalCore (cfg : Cfg) : TacticM Unit := do
     match p.getAppFnArgs with
     | (``Eq, #[ty, a, b]) =>
       unless ← isDefEq ty (mkConst ``Real) do throwError "interval: goal is not over ℝ"
-      unless cfg.touch.isEmpty && !cfg.touchAuto do
+      unless cfg.touch.isEmpty && !cfg.touchAuto && !cfg.touchSos do
         throwError "interval: (touch := _) applies to `≤` / `≥` goals, not `≠`"
       proveNe cfg a b
     | _ => throwError "interval: unsupported goal {t}"
@@ -1747,10 +1990,10 @@ def parseTouch (o : Syntax) : TacticM (List (List ℚ)) := withMainContext do
     `(touch := [p₁, …])`, `(touch := auto)`. -/
 syntax (name := intervalTac) "interval" (ppSpace intervalOpt)* : tactic
 
-@[tactic intervalTac] def evalInterval : Tactic := fun stx => do
-  let mut cfg : Cfg := {}
+def evalIntervalWith (initCfg : Cfg) (opts : Array Syntax) : TacticM Unit := do
+  let mut cfg : Cfg := initCfg
   let mut trust : Name := `inherit
-  for o in stx[1].getArgs do
+  for o in opts do
     if o.getKind == ``touchOpt then
       cfg := { cfg with touch := ← parseTouch o }
       continue
@@ -1764,9 +2007,12 @@ syntax (name := intervalTac) "interval" (ppSpace intervalOpt)* : tactic
     else if k == `deriv then cfg := { cfg with deriv := v.getId != `false }
     else if k == `trust then trust := v.getId
     else if k == `touch then
-      unless v.getId == `auto do
-        throwErrorAt o "interval: (touch := _) takes `auto` or a list of points `[p₁, …]`"
-      cfg := { cfg with touchAuto := true }
+      if v.getId == `auto then
+        cfg := { cfg with touchAuto := true }
+      else if v.getId == `sos then
+        cfg := { cfg with touchSos := true }
+      else
+        throwErrorAt o "interval: (touch := _) takes `auto`, `sos`, or a list of points `[p₁, …]`"
     else if k == `precision then
       match n with
       | some 64 => cfg := { cfg with precision := 64 }
@@ -1785,5 +2031,15 @@ syntax (name := intervalTac) "interval" (ppSpace intervalOpt)* : tactic
     ge_iff_le, gt_iff_lt] at *))
   evalTactic (← `(tactic| try casesm* _ ∧ _))
   withRegistered (intervalCore cfg)
+
+@[tactic intervalTac] def evalInterval : Tactic := fun stx =>
+  evalIntervalWith {} stx[1].getArgs
+
+/-- `realfp_hybrid`: hybrid interval-grid + local Putinar SOS tactic (alias for
+`interval (touch := sos)`). Accepts the same options as `interval`. -/
+syntax (name := realfpHybridTac) "realfp_hybrid" (ppSpace intervalOpt)* : tactic
+
+@[tactic realfpHybridTac] def evalRealfpHybrid : Tactic := fun stx =>
+  evalIntervalWith { touchSos := true } stx[1].getArgs
 
 end RealFP.IntervalTactic

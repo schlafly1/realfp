@@ -34,6 +34,7 @@ points `RealFP.proveT_le` / `_lt` / `_ge` / `_gt`.
 -/
 import RealFPMathlib.Opt
 import RealFPMathlib.PosDefQ
+import RealFPMathlib.SOS.Basic
 
 open Interval64 Interval64.Spec Interval64.KF
 open Interval64Proofs.FloatBits
@@ -153,12 +154,70 @@ def tanOK (e : IExpr) (g : KI → Bool) (upper : Bool) (t : Touch) (env : List K
   RealFP.PDQ.congrCheckQ n (fun i j => RealFP.PDQ.qg t.C i j - if i = j then t.rho.getD i 0 else 0)
     (RealFP.PDQ.qg t.X)
 
-/-- Bisection tree with ordinary (`m`), touch and tangent-plane (`tan`) leaves. -/
+/-- Convert a polynomial `IExpr` to a sparse `RealFP.SOS.Poly`, returning `none` if `e`
+contains non-polynomial operations or division by a non-constant / zero. -/
+def IExpr.toPoly? : IExpr → Option RealFP.SOS.Poly
+  | .var i => some [(RealFP.SOS.Mon.var i, 1)]
+  | .rat q => some (RealFP.SOS.Poly.const q)
+  | .add a b => match a.toPoly?, b.toPoly? with
+    | some pa, some pb => some (RealFP.SOS.Poly.add pa pb)
+    | _, _ => none
+  | .sub a b => match a.toPoly?, b.toPoly? with
+    | some pa, some pb => some (RealFP.SOS.Poly.sub pa pb)
+    | _, _ => none
+  | .mul a b => match a.toPoly?, b.toPoly? with
+    | some pa, some pb => some (RealFP.SOS.Poly.mul pa pb)
+    | _, _ => none
+  | .div a b => match a.toPoly?, b with
+    | some pa, .rat q => if q = 0 then none else some (RealFP.SOS.Poly.scale [] q⁻¹ pa)
+    | _, _ => none
+  | .neg a => a.toPoly?.map RealFP.SOS.Poly.neg
+  | .inv a => match a with
+    | .rat q => if q = 0 then none else some (RealFP.SOS.Poly.const q⁻¹)
+    | _ => none
+  | .pow a n => a.toPoly?.map fun pa => RealFP.SOS.Poly.pow pa n
+  | _ => none
+
+/-- Exact rational box constraints `x_i - l_i ≥ 0` and `u_i - x_i ≥ 0` extracted from the
+binary64 endpoints of `env`. Returns `none` if any endpoint is NaN or `±∞`. -/
+def boxPolysFrom? : Nat → List KI → Option (List RealFP.SOS.Poly)
+  | _, [] => some []
+  | i, X :: rest =>
+    if !isNaN X.lo && !isNaN X.hi then
+      match Spec.bitsToRat? (UInt64.ofNat X.lo), Spec.bitsToRat? (UInt64.ofNat X.hi),
+            boxPolysFrom? (i + 1) rest with
+      | some l, some u, some gs =>
+        let xi : RealFP.SOS.Poly := [(RealFP.SOS.Mon.var i, 1)]
+        some (RealFP.SOS.Poly.sub xi (RealFP.SOS.Poly.const l) ::
+              RealFP.SOS.Poly.sub (RealFP.SOS.Poly.const u) xi :: gs)
+      | _, _, _ => none
+    else none
+
+/-- Exact rational box constraints for all coordinates of `env`. -/
+def boxPolys? (env : List KI) : Option (List RealFP.SOS.Poly) :=
+  boxPolysFrom? 0 env
+
+/-- Check of a local Putinar SOS leaf on the subbox `env`:
+`g (KI.ofRat c)` checks that `c` satisfies the goal predicate, and `cert.checkPoly` checks
+`e - c ≥ 0` (or `c - e ≥ 0` when `upper`) on the rational box constraints of `env`. -/
+def sosOK (e : IExpr) (g : KI → Bool) (upper : Bool) (c : ℚ) (cert : RealFP.SOS.Cert)
+    (env : List KI) : Bool :=
+  g (KI.ofRat c) &&
+  match e.toPoly?, boxPolys? env with
+  | some p, some gs =>
+    let pTarget := if upper then RealFP.SOS.Poly.sub (RealFP.SOS.Poly.const c) p
+                   else RealFP.SOS.Poly.sub p (RealFP.SOS.Poly.const c)
+    cert.checkPoly pTarget gs
+  | _, _ => false
+
+/-- Bisection tree with ordinary (`m`), touch, tangent-plane (`tan`), and local Putinar SOS
+(`sos`) leaves. -/
 inductive TCert where
   | m (c : MCert)
   | split (i : Nat) (m : Nat) (l r : TCert)
   | touch (t : Touch)
   | tan (t : Touch)
+  | sos (c : ℚ) (cert : RealFP.SOS.Cert)
   deriving Repr, Inhabited
 
 def checkT (e : IExpr) (g : KI → Bool) (upper : Bool) : TCert → List KI → Bool
@@ -169,6 +228,7 @@ def checkT (e : IExpr) (g : KI → Bool) (upper : Bool) : TCert → List KI → 
       checkT e g upper r (env.set i ⟨m, (env.getD i zeroK).hi⟩)
   | .touch t, env => touchOK e g upper t env
   | .tan t, env => tanOK e g upper t env
+  | .sos c cert, env => sosOK e g upper c cert env
 
 end Interval64.KF
 
@@ -852,6 +912,148 @@ theorem tanOK_sound (e : IExpr) (g : KI → Bool) (upper : Bool) (P : ℝ → Pr
     rw [he] at hnon
     linarith
 
+/-! ### Local Putinar SOS leaf soundness -/
+
+theorem toPoly?_sound (xs : List ℝ) :
+    ∀ (e : IExpr) (p : RealFP.SOS.Poly), e.toPoly? = some p →
+      p.eval (fun i => xs.getD i 0) = e.denote xs
+  | .var i, p, h => by
+    simp only [IExpr.toPoly?, Option.some.injEq] at h
+    subst h
+    simp [RealFP.SOS.Poly.eval, RealFP.SOS.Mon.eval_var, IExpr.denote]
+  | .rat q, p, h => by
+    simp only [IExpr.toPoly?, Option.some.injEq] at h
+    subst h
+    simp [RealFP.SOS.Poly.eval_const, IExpr.denote]
+  | .add a b, p, h => by
+    simp only [IExpr.toPoly?] at h
+    cases ha : a.toPoly? <;> cases hb : b.toPoly? <;>
+      simp only [ha, hb, reduceCtorEq, Option.some.injEq] at h
+    subst h
+    rw [RealFP.SOS.Poly.eval_add, toPoly?_sound xs a _ ha, toPoly?_sound xs b _ hb]
+    rfl
+  | .sub a b, p, h => by
+    simp only [IExpr.toPoly?] at h
+    cases ha : a.toPoly? <;> cases hb : b.toPoly? <;>
+      simp only [ha, hb, reduceCtorEq, Option.some.injEq] at h
+    subst h
+    rw [RealFP.SOS.Poly.eval_sub, toPoly?_sound xs a _ ha, toPoly?_sound xs b _ hb]
+    rfl
+  | .mul a b, p, h => by
+    simp only [IExpr.toPoly?] at h
+    cases ha : a.toPoly? <;> cases hb : b.toPoly? <;>
+      simp only [ha, hb, reduceCtorEq, Option.some.injEq] at h
+    subst h
+    rw [RealFP.SOS.Poly.eval_mul, toPoly?_sound xs a _ ha, toPoly?_sound xs b _ hb]
+    rfl
+  | .div a b, p, h => by
+    simp only [IExpr.toPoly?] at h
+    cases ha : a.toPoly? <;> cases b <;>
+      simp only [ha, reduceCtorEq] at h
+    split_ifs at h with hq
+    simp only [Option.some.injEq] at h
+    subst h
+    rw [RealFP.SOS.Poly.eval_scale, toPoly?_sound xs a _ ha]
+    simp [RealFP.SOS.Mon.eval, RealFP.SOS.Mon.evalFrom, IExpr.denote, div_eq_inv_mul]
+  | .neg a, p, h => by
+    simp only [IExpr.toPoly?, Option.map_eq_some_iff] at h
+    obtain ⟨pa, ha, rfl⟩ := h
+    rw [RealFP.SOS.Poly.eval_neg, toPoly?_sound xs a _ ha]
+    rfl
+  | .inv a, p, h => by
+    simp only [IExpr.toPoly?] at h
+    cases a <;> simp only [reduceCtorEq] at h
+    split_ifs at h with hq
+    simp only [Option.some.injEq] at h
+    subst h
+    simp [RealFP.SOS.Poly.eval_const, IExpr.denote]
+  | .pow a n, p, h => by
+    simp only [IExpr.toPoly?, Option.map_eq_some_iff] at h
+    obtain ⟨pa, ha, rfl⟩ := h
+    rw [RealFP.SOS.Poly.eval_pow, toPoly?_sound xs a _ ha]
+    rfl
+  | .sqrt _, _, h | .abs _, _, h | .exp _, _, h | .log _, _, h | .sin _, _, h
+  | .cos _, _, h | .pi, _, h | .atan _, _, h | .atan2 _ _, _, h | .sinh _, _, h
+  | .cosh _, _, h | .tanh _, _, h | .log2 _, _, h | .log10 _, _, h | .tan _, _, h
+  | .asin _, _, h | .acos _, _, h | .matan _, _, h | .ext _ _ _, _, h
+  | .extN _ _ _, _, h => by
+    simp [IExpr.toPoly?] at h
+
+omit [ExtTbl] [ExtSem] in
+theorem boxPolysFrom?_sound (env0 : ℕ → ℝ) :
+    ∀ (i : ℕ) (env : List KI) (gs : List RealFP.SOS.Poly),
+      boxPolysFrom? i env = some gs →
+      (∀ X ∈ env, WF X) →
+      (∀ k < env.length, env0 (i + k) ∈ (toI (env.getD k zeroK)).toSet) →
+      ∀ g ∈ gs, 0 ≤ g.eval env0
+  | _, [], gs, h, _, _ => by
+    simp only [boxPolysFrom?, Option.some.injEq] at h
+    subst h; simp
+  | i, X :: rest, gs, h, hw, hmem => by
+    simp only [boxPolysFrom?] at h
+    split at h
+    · rename_i hnan
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hnan
+      cases hl : Spec.bitsToRat? (UInt64.ofNat X.lo) <;>
+      cases hu : Spec.bitsToRat? (UInt64.ofNat X.hi) <;>
+      cases hrest : boxPolysFrom? (i + 1) rest <;>
+        simp only [hl, hu, hrest, reduceCtorEq, Option.some.injEq] at h
+      rename_i l u restGs
+      subst h
+      have hX : WF X := hw X List.mem_cons_self
+      have hxm : env0 i ∈ (toI X).toSet := by
+        simpa using hmem 0 (by simp)
+      have hl' : Spec.bitsToRat? (toI X).lo.toBits = some l := by
+        show Spec.bitsToRat? (toF X.lo).toBits = some l
+        rw [toBits_toF_of_not_nan hX.1 hnan.1]; exact hl
+      have hu' : Spec.bitsToRat? (toI X).hi.toBits = some u := by
+        show Spec.bitsToRat? (toF X.hi).toBits = some u
+        rw [toBits_toF_of_not_nan hX.2 hnan.2]; exact hu
+      have hle := mt_le_of_mem_lo hl' hxm
+      have hge := mt_ge_of_mem_hi hu' hxm
+      intro g hg
+      simp only [List.mem_cons] at hg
+      rcases hg with rfl | rfl | hg
+      · rw [RealFP.SOS.Poly.eval_sub, RealFP.SOS.Poly.eval_const]
+        simp [RealFP.SOS.Poly.eval, RealFP.SOS.Mon.eval_var]
+        linarith
+      · rw [RealFP.SOS.Poly.eval_sub, RealFP.SOS.Poly.eval_const]
+        simp [RealFP.SOS.Poly.eval, RealFP.SOS.Mon.eval_var]
+        linarith
+      · refine boxPolysFrom?_sound env0 (i + 1) rest _ hrest
+          (fun Y hY => hw Y (List.mem_cons_of_mem _ hY)) ?_ g hg
+        intro k hk
+        have hk' := hmem (k + 1) (by simpa using Nat.succ_lt_succ hk)
+        simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hk'
+    · simp at h
+
+theorem sosOK_sound (e : IExpr) (g : KI → Bool) (upper : Bool) (P : ℝ → Prop)
+    (hg : ∀ F, WF F → g F = true → ∀ y ∈ (toI F).toSet, P y)
+    (hP : ∀ y z, (if upper then z ≤ y else y ≤ z) → P y → P z)
+    (c : ℚ) (cert : RealFP.SOS.Cert) (env : List KI) (xs : List ℝ)
+    (hw : ∀ X ∈ env, WF X)
+    (hxs : List.Forall₂ (fun x X => x ∈ (toI X).toSet) xs env)
+    (h : sosOK e g upper c cert env = true) : P (e.denote xs) := by
+  simp only [sosOK, Bool.and_eq_true] at h
+  obtain ⟨hgc, hcheck⟩ := h
+  cases hp : e.toPoly? <;> cases hgs : boxPolys? env <;>
+    simp only [hp, hgs, Bool.false_eq_true] at hcheck
+  rename_i p gs
+  have hPc : P (c : ℝ) := by
+    have hof := ofRat_toI c
+    exact hg (KI.ofRat c) hof.2 hgc (c : ℝ) (hof.1 ▸ mem_toSet_ofRat c)
+  have hgs_nn : ∀ q ∈ gs, 0 ≤ q.eval (fun i => xs.getD i 0) :=
+    boxPolysFrom?_sound (fun i => xs.getD i 0) 0 env gs hgs hw fun k _ => by
+      simpa using getD_mem_toI hxs k
+  have hnn := RealFP.SOS.Cert.nonneg_poly cert _ gs hcheck (fun i => xs.getD i 0) hgs_nn
+  have hpe : p.eval (fun i => xs.getD i 0) = e.denote xs := toPoly?_sound xs e p hp
+  cases upper
+  · simp only [Bool.false_eq_true, ↓reduceIte, RealFP.SOS.Poly.eval_sub,
+      RealFP.SOS.Poly.eval_const, hpe] at hnn
+    exact hP (c : ℝ) (e.denote xs) (by simp; linarith) hPc
+  · simp only [↓reduceIte, RealFP.SOS.Poly.eval_sub, RealFP.SOS.Poly.eval_const, hpe] at hnn
+    exact hP (c : ℝ) (e.denote xs) (by simp; linarith) hPc
+
 theorem checkT_sound : ∀ (c : TCert) (e : IExpr) (g : KI → Bool) (upper : Bool) (P : ℝ → Prop),
     (∀ F, WF F → g F = true → ∀ y ∈ (toI F).toSet, P y) →
     (∀ y z, (if upper then z ≤ y else y ≤ z) → P y → P z) →
@@ -869,6 +1071,9 @@ theorem checkT_sound : ∀ (c : TCert) (e : IExpr) (g : KI → Bool) (upper : Bo
   | tan t =>
     intro e g upper P hg hP env xs hw hxs hc
     exact tanOK_sound e g upper P hg hP t env xs hw hxs hc
+  | sos c cert =>
+    intro e g upper P hg hP env xs hw hxs hc
+    exact sosOK_sound e g upper P hg hP c cert env xs hw hxs hc
   | split i m l r ihl ihr =>
     intro e g upper P hg hP env xs hw hxs hc
     simp only [checkT, Bool.and_eq_true, Bool.not_eq_true'] at hc

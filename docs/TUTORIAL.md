@@ -578,6 +578,29 @@ that point; `sInf`/`sSup` statements are reduced by Mathlib lemmas (`le_csInf` e
 bound plus a witness, so an exact `sInf = v` needs `v` to be attained at a rational point.
 `Examples/Optimization.lean` has the six-hump camel, Rosenbrock and 3-variable problems.
 
+### Hybrid interval grid + local SOS (`interval (touch := sos)` / `realfp_hybrid`)
+
+When a polynomial bound on a box touches its target at a **degenerate/flat zero** (e.g. `x⁴`),
+a **singular Hessian**, or a **curve of zeros**, `interval (touch := auto)`'s second-order
+Taylor leaf cannot certify a positive-definite Hessian. `interval (touch := sos)` (alias
+`realfp_hybrid`, and automatic fallback from `interval (touch := auto)` on polynomial goals)
+clears the bulk of the box with fast interval bisection leaves (`MCert`) and closes the
+remaining near-zero subboxes with local Putinar SOS leaves (`TCert.sos`), all checked by
+`decide +kernel`:
+
+```lean
+-- flat 4th-order zero at x = 0, negative for x < -1
+example : ∀ x ∈ Set.Icc (-1 / 2 : ℝ) 2, 0 ≤ x ^ 4 + x ^ 5 := by realfp_hybrid
+-- vanishes along the entire diagonal x = y
+example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+    0 ≤ (x ^ 2 - 2 * x * y + y ^ 2) * (2 + x + y) := by interval (touch := sos)
+-- automatic fallback from (touch := auto) on degenerate polynomial zeros
+example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+    0 ≤ x ^ 2 - 2 * x * y + y ^ 2 + x ^ 4 := by realfp (touch := auto)
+```
+
+See `RealFPMathlib/RealFPMathlib/Examples/HybridSOS.lean` and [SOS.md](SOS.md).
+
 ## 6. Lower level: certificates by hand
 
 File: `Tutorial.lean` §6. Reference: [Mathlib layer](REFERENCE.md#mathlib-layer-optional-theorems-over-ℝ),

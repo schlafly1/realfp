@@ -1013,6 +1013,8 @@ example : 1.414 < Real.sqrt 2 := by interval
 example … := by interval (depth := 30) (maxBoxes := 100000) (chunk := 32)
 example … := by interval (touch := [(1, 1)])   -- bound attained at (1, 1); see below
 example … := by interval (touch := auto)       -- touching points located automatically
+example … := by interval (touch := sos)        -- hybrid interval grid + local Putinar SOS
+example … := by realfp_hybrid                  -- alias for interval (touch := sos)
 ```
 
 * **Goals**: `f ≤ c`, `f < c`, `c ≤ f`, `c < f`, `≥`, `>`, conjunctions, `f ∈ Set.Icc a b`;
@@ -1078,7 +1080,7 @@ example (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 1) : x - x^3/6 ≤ Real.sin x := by
   Per test 2.5–3.7 s including ~2 s Lean startup (before: up to 12.6 s).
 * Tests: `RealFPMathlib/RealFPMathlib/Tests/IntervalTest.lean`.
 
-### Touching points: `(touch := [p₁, …])`, `(touch := auto)` (`RealFPMathlib/Touch.lean`)
+### Touching points and hybrid SOS: `(touch := [p₁, …])`, `(touch := auto)`, `(touch := sos)`, `realfp_hybrid` (`RealFPMathlib/Touch.lean`)
 
 Bisection can only prove a touching bound (`f(p) = c` at an interior point `p`) when it
 happens to split exactly at `p`: then monotonicity takes over on each side. The examples
@@ -1100,7 +1102,8 @@ example : ∀ x ∈ Set.Icc (0 : ℝ) 2, ∀ y ∈ Set.Icc (0 : ℝ) 2,
   * `(touch := [p₁, …])` takes a list of points. A point is a numeral (one variable) or a
     tuple `(a, b, …)` with one coordinate per variable, in binder (local context) order.
     Coordinates are any rationals `norm_num` evaluates (`1`, `-1/2`, `1/3`, `0.25`).
-  * `(touch := auto)` finds the points itself (see *Locating points*).
+  * `(touch := auto)` finds the points itself (see *Locating points*). On polynomial goals where no nondegenerate (positive-definite Hessian) touching point is found or the Hessian check fails (degenerate/flat zeros, singular Hessians, curves of zeros), it automatically falls back to the hybrid interval + local Putinar SOS search.
+  * `(touch := sos)` (alias `realfp_hybrid`) directly runs the hybrid interval-grid + local Putinar SOS search: interval bisection (`MCert` leaves) clears subboxes away from zeros, and `TCert.sos` leaves close near-zero subboxes with exact rational Putinar SOS certificates over the subbox bounds `lᵢ ≤ xᵢ ≤ uᵢ`, checked by `decide +kernel`. Examples: `RealFPMathlib/RealFPMathlib/Examples/HybridSOS.lean`.
   * Both work with `interval` and `realfp`, and combine with `trust`, `depth`, `maxBoxes`
     and `chunk`.
 * **Goals**: `f ≤ c`, `c ≤ f`, `<`, `>`, `≥`; `f ≤ g` becomes `f - g ≤ 0`. A strict bound
