@@ -11,7 +11,7 @@ A problem with none of the new features is checked exactly as the basic `xgrid` 
 | problem, tree, decoder, rule (spec) | `RealFPGridX/W.lean`: `WProb`, `WCert`, `decodeW`, `checkW`, `checkGridW` | |
 | C checker (trusted under `native_decide`) | `checkGridWT`, `checkGridWT_eq : … = checkGridW … := rfl` | `c/grid_w.c`: `rfg_check_w` (it includes `grid_x.c` with the exported names renamed) |
 | soundness | `RealFPGridXSound/W.lean` | |
-| tests | `RealFPGridN6Tests/W.lean`, `RealFPGridN6Tests/WSound.lean`, `grid/n6/WSpotCheck.lean` | |
+| tests | `RealFPGridN6Tests/W.lean`, `RealFPGridN6Tests/WSound.lean`, `sphere-packing/n6/realfp/WSpotCheck.lean` | |
 
 `WProb.ofX P` turns a basic `xgrid` problem into an extended one with no new feature. For it:
 * `problemTextW (ofX P) = problemTextX P`, so the fnv is the same. This was tested on the basic `xgrid` test problems and on

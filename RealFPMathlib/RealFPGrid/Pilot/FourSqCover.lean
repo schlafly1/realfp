@@ -1,19 +1,19 @@
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 import Mathlib.Order.Interval.Set.Basic
 
-/-! # The four-squares cover statement (pilot `grid/pilot/foursq`)
+/-! # The four-squares cover statement (pilot `sphere-packing/lean-realfp/foursq`)
 
-`FourSqCover` is the statement of `grid/pilot/foursq/FourSqWidest.lean` (there an `example`, which
+`FourSqCover` is the statement of `sphere-packing/lean-realfp/foursq/FourSqWidest.lean` (there an `example`, which
 cannot be referred to), verbatim: the SHA-256 of the statement text, from the first `∀` to the
 last atom and without surrounding whitespace, is
 `9bb944e578e3c855298a0ec92702046b1aa1ae52305aa9beb9a88e45cc5c0604`. It says: at every point of the
 rationally rounded gauge box of four squares at least one of the 59 overlap tests holds
-(5 `minpair`, 6 `mid`, 48 `vert`). `grid/pilot/foursq/check_cover_digest.py` rechecks the digest
+(5 `minpair`, 6 `mid`, 48 `vert`). `sphere-packing/lean-realfp/foursq/check_cover_digest.py` rechecks the digest
 against `FourSqWidest.lean`.
 
 This module is light: it imports Mathlib's trigonometric functions only, not the grid checker, so
 importing it does not build or load the campaign machinery. It proves nothing. The proof comes
-from the widest-rule campaign (`grid/pilot/foursq/README.md`, "Widest rule"): the generated
+from the widest-rule campaign (`sphere-packing/lean-realfp/foursq/README.md`, "Widest rule"): the generated
 module `….Main` proves `holds : ∀ xs, InBoxes xs bs → AnyHolds as xs`, and the tactic
 `realfp_any_holds` (`RealFPGrid/AnyHolds.lean`) turns that into `FourSqCover`. The generated
 files are not committed. -/

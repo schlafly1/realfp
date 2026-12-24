@@ -9,7 +9,7 @@ import RealFPGridN6Sound.Problem6Stages
 /-! # The N=6 campaign on box0 by the pure-Lean checker (opt-in; choices (2) and (3))
 
 The pure counterpart of `RealFPGridN6NDFull.lean`: the same campaign (stage 0, the 187 bulk shards, the 5 near-root
-chains, the links), from the generated, gitignored modules `RealFPGridN6NDGenPure.*` (`grid/n6/gen_ndfull.py --pure`,
+chains, the links), from the generated, gitignored modules `RealFPGridN6NDGenPure.*` (`sphere-packing/n6/realfp/gen_ndfull.py --pure`,
 which checks every sha256 first), checked by the pure-Lean format-5 checker `XP.ND.ndRange` / `XP.ND.ndLeafRange`
 (RealFPGridND/CheckPure.lean; soundness RealFPGridNDSound/NDPure.lean), over the pure table modules. No module here
 imports a C grid checker. Which interval arithmetic the compiled checker runs on is a build setting

@@ -292,7 +292,7 @@ counts, replay of every chunk).
 
 ## Pilot: four squares without witnesses
 
-[`grid/pilot/foursq/`](../grid/pilot/foursq/README.md) redoes four squares (`R_opt(4) < RT`)
+[`lean-realfp/foursq/`](https://github.com/schlafly1/sphere-packing/tree/main/lean-realfp/foursq) of schlafly1/sphere-packing (formerly in this repository under `grid/pilot/`) redoes four squares (`R_opt(4) < RT`)
 as a campaign with 59 witness-free `grid` atoms: pair distances, centre midpoints, and vertices
 inside squares. Passes 0–1 took 45.7M nodes and about 41 minutes on gx10 (20 cores), leaving 17,490
 open boxes. Four squares closed with 78.7M nodes in total, but it splits adaptively and uses

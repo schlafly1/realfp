@@ -6,7 +6,7 @@ import RealFPGridXSound.Roots
 
 The table is math's `data/tab_d2.table` (format sha256 `9c8719bd5b785a80f3e619957505a1457ed91a549377a06f5d84f374f88dadaa`).
 Its header and L literal are in the generated module `RealFPGridN6TabGen.Data`, written by
-`grid/n6/gen_tabcert.py` (which checks the sha256 first); the generated modules are gitignored.
+`sphere-packing/n6/realfp/gen_tabcert.py` (which checks the sha256 first); the generated modules are gitignored.
 `tab_d2` is the `XTab` to pass as the table list `[tab_d2]` to `XData.build`, `proveX` and
 `proveCampaignX`; `tab_d2_hT` discharges their table hypothesis.
 

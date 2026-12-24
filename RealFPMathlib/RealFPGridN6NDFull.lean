@@ -16,7 +16,7 @@ The whole campaign of the realfp N=6 run (N6-ndfull.md, sphere-packing; realfp h
   roots in order.
 
 All chunk data is embedded verbatim in the generated, gitignored modules `RealFPGridN6NDGen.*` (written by
-`grid/n6/gen_ndfull.py`, which checks every sha256 first). native_decide appears only in the generated
+`sphere-packing/n6/realfp/gen_ndfull.py`, which checks every sha256 first). native_decide appears only in the generated
 check modules (`C*`, `L*`, `Opens`, `Link`) and, through `tab_d2_hT` / `tab_d2f_hT` / `tab_d2f_hR`, in the table
 and refinement certificates (`RealFPGridN6TabGen.Rows*` / `Hdr`, `RealFPGridN6FineGen.Recs*` / `Hdr`).
 `RealFPGridN6NDFullAudit` checks this. -/

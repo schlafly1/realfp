@@ -114,7 +114,7 @@ into the combining box's `.lake/build/`, and run `lake build MyPkg.Shards.Main`.
 * The table hypothesis `hT` is generic: for N=6 use `Ts := [tab_d2]` and `hT := tab_d2_hT`
   (`RealFP.N6.TabCertD2`).
 
-## Driver (`RealFPGridX/ShardIO.lean`, N=6 entry `grid/n6/ShardCheck.lean`)
+## Driver (`RealFPGridX/ShardIO.lean`, N=6 entry `sphere-packing/n6/realfp/ShardCheck.lean`)
 
 Not part of a proof: it evaluates the specification with compiled code (`checkGridXT`, the C checker,
 `= checkGridX` by `rfl`), the same trust as other `checkGridXT` runs, not a kernel or `native_decide`
@@ -137,7 +137,7 @@ theorem.
 Run (from `RealFPMathlib/`):
 
     RFG_SHARDS_ARGS="shards=s000,s028,s029 jobs=4 override=<bulk>/caproots/manifest.txt:<sha256> out=/var/tmp/n6shards/x" \
-      lake lean ../grid/n6/ShardCheck.lean
+      lake lean SP/n6/realfp/ShardCheck.lean
 
 ## Example: sample run on the N=6 application (2026-12-13, PST; not the full campaign)
 

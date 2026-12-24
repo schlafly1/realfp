@@ -3,7 +3,7 @@
 
 Generic generator of the gitignored Lean modules that turn the chunk files of a format-5 campaign into
 native_decide theorems (the check is RealFPGridND/Check.lean, the soundness RealFPGridNDSound/ND.lean).
-It knows nothing about a particular problem: the layout is a Python dict (see grid/n6/n6_nd_config.py for the
+It knows nothing about a particular problem: the layout is a Python dict (see sphere-packing/n6/realfp/n6_nd_config.py for the
 N=6 one, which this generator reproduces byte for byte):
 
   prefix       module prefix and namespace of the generated modules (e.g. RealFPGridN6NDGen)
@@ -21,13 +21,13 @@ N=6 one, which this generator reproduces byte for byte):
   ndq          optional name prefix of the D-dependent drivers in the generated text (ndRange, ndLeafRange,
                ndRange_trans, ndLeafRange_trans, ndRange_of_leaves); default '' (RealFPGridND/Check.lean). 'XP.ND.':
                the pure-Lean drivers (RealFPGridND/CheckPure.lean, RealFPGridNDSound/NDPure.lean), see
-               grid/n6/n6_nd_config.py make_config(pure=True)
+               sphere-packing/n6/realfp/n6_nd_config.py make_config(pure=True)
 
 Per group G: G/Roots (rootsTxt), G/D<j> (blob parts), G/Blob, G/C<a> (ndRange over consecutive small roots),
 G/L<i>_<a> (ndLeafRange over the closed leaves of a big root i), G/Opens (open-box check and leaf counts),
 G/Assemble (cert; no native_decide). Everything is sha256-checked before it is written.
 
-Usage (from a config module): gen_nd.main(CONFIG)  or  python3 grid/gen_nd.py --config grid/n6/n6_nd_config.py [options]
+Usage (from a config module): gen_nd.main(CONFIG)  or  python3 grid/gen_nd.py --config sphere-packing/n6/realfp/n6_nd_config.py [options]
 Options: --bulk DIR --out DIR --part-mb --bulk-mb --big-mb --z0-mb --fine-mb --only G1,G2"""
 import argparse, hashlib, json, os, sys, importlib.util
 

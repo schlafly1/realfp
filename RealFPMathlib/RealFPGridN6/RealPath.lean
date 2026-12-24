@@ -7,7 +7,7 @@ Loads math's `tab_d2.table` into `table6`, builds `XData` for `n6Prob` (optional
 **[D4]** auto flag) and runs the real Lean-backed `checkGridXT` (C walker, Lean `sin`/`cos`/`acos`
 closures) on small samples of math's trees files and of the pass-0 chunk's job records, decoding
 the chunk top here (`topTreeX`, `openRootsD`) and comparing the open roots and depths with math's
-`cuts.open.f64` / `cuts.open.depth`. Run from RealFPMathlib/: `lake lean ../grid/n6/RealPath.lean`. -/
+`cuts.open.f64` / `cuts.open.depth`. Run from RealFPMathlib/: `lake lean SP/n6/realfp/RealPath.lean`. -/
 
 open Interval64 Interval64.KF RealFP.Grid RealFP.N6.P6
 

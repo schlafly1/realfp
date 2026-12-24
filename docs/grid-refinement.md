@@ -20,7 +20,7 @@ finite entries); `refineText` emits it; `refineTab` attaches it to a table (base
 `problemTextX` (`RealFPGridX/X.lean`) writes `refine <body sha> <n0f> <n1f> <sub>` right after the
 `table` line when the table has a refinement. The file layout is in
 [CertificateFormats.md §2.9.6](CertificateFormats.md#296-refinements-fine-leaf-and-realfp-grid-refine-1).
-Example check (`grid/n6/ShardCheck.lean`, `stage=fine`): round trip `refineText = body`, and the N=6
+Example check (`sphere-packing/n6/realfp/ShardCheck.lean`, `stage=fine`): round trip `refineText = body`, and the N=6
 problem file `n6_w25_fine.problem` byte for byte.
 
 ## 2. Leaf code and checker
@@ -45,15 +45,15 @@ through Roots, Stages and Shards; `noRefs rfl` discharges it for tables without 
 ## 4. Refinement certificate
 Like the table certificate: a generator writes gitignored modules `Data`, `Hdr`, `Recs<k0>`, `Assemble`
 (`native_decide` only in `Hdr` and `Recs*`), and a glue module assembles `RefCert` and applies `proveX`.
-For the N=6 example the generator is `grid/n6/gen_finecert.py REFINE JOBS OUT` (modules
+For the N=6 example the generator is `sphere-packing/n6/realfp/gen_finecert.py REFINE JOBS OUT` (modules
 `RealFPGridN6FineGen/`), the glue is `RealFPGridN6FineCert.lean` (`tab_d2f`, `fine_cert`, `tab_d2f_hT`,
 `tab_d2f_hR`, `proveX_d2f`, `proveCampaignX_d2f`, `xHolds_d2f_iff`), and the audit is
-`RealFPGridN6FineCertAudit.lean`. Jobs: `grid/n6/fine_jobs.py` writes `realfp-grid-finejobs 1` files.
-`grid/n6/FineRun.lean` runs the same `checkRefRecs` on every record directly (IO only, not part of the proof).
+`RealFPGridN6FineCertAudit.lean`. Jobs: `sphere-packing/n6/realfp/fine_jobs.py` writes `realfp-grid-finejobs 1` files.
+`sphere-packing/n6/realfp/FineRun.lean` runs the same `checkRefRecs` on every record directly (IO only, not part of the proof).
 The pure-Lean variant (generators' `--pure`, the `iv` / `lean` tiers) is described in [PURE_LEAN.md](PURE_LEAN.md).
 
 ## 5. Sharded driver (passes 3/4, refs `@3:q/j`)
-`RealFP.Grid.ShardIO` and `grid/n6/ShardCheck.lean`: 5-column manifest lines, extra accepted problem fnvs,
+`RealFP.Grid.ShardIO` and `sphere-packing/n6/realfp/ShardCheck.lean`: 5-column manifest lines, extra accepted problem fnvs,
 `stage=fine`, `nomanifests=1`, `nopass0=1`, `roots=path:sha`, `keymap`, `overridedir`, `expectopens`,
 `problem`, `allowopen=none`. See [grid-shards.md](grid-shards.md) for the base driver.
 
@@ -105,8 +105,8 @@ nodes, 620,525,514 chunk bytes, 3 jobs, wall 923.1 s (15 min 35 s real), summed 
 - Trusted beyond the axioms: the compiled checker (C tape walker, `implemented_by`), as for every native_decide check in RealFP.
 
 ## 8. Building the generated modules (N=6 example)
-`python3 grid/n6/fine_jobs.py …` writes the job files (134 files; 117,128 records, 2,048 jobs in the last, 0 vacuous), then
-`python3 grid/n6/gen_finecert.py REFINE JOBS OUT` writes the gitignored `RealFPMathlib/RealFPGridN6FineGen/` (69 files: `Data`, `Hdr`,
+`python3 sphere-packing/n6/realfp/fine_jobs.py …` writes the job files (134 files; 117,128 records, 2,048 jobs in the last, 0 vacuous), then
+`python3 sphere-packing/n6/realfp/gen_finecert.py REFINE JOBS OUT` writes the gitignored `RealFPMathlib/RealFPGridN6FineGen/` (69 files: `Data`, `Hdr`,
 66 × `Recs<k0>` of 1800 records, `Assemble`). On this box the build directory is on /var/tmp (/workspace is nearly full): build
 the `Recs` modules three at a time (`lake build RealFPGridN6FineGen.Recs<k0> …`), then
 `lake build RealFPGridN6FineGen.Assemble RealFPGridN6FineCert RealFPGridN6FineCertAudit`. Generated oleans: 182 MB.

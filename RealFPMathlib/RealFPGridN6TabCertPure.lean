@@ -10,7 +10,7 @@ import RealFPGridXSound.XPure
 /-! # The N=6 pair table certified by the pure-Lean table check (opt-in; choices (2) and (3))
 
 The pure counterpart of `RealFPGridN6TabCert.lean`. The table literal and its certificate are in the generated,
-gitignored modules `RealFPGridN6TabGenPure.*`, written by `grid/n6/gen_tabcert.py --pure` (which checks the
+gitignored modules `RealFPGridN6TabGenPure.*`, written by `sphere-packing/n6/realfp/gen_tabcert.py --pure` (which checks the
 table's sha256 first). Its rows are checked by `checkTabRowsP` (RealFPGridX/VPureTab.lean) with the tapes
 validated by `A_valid` (`validV`), and assembled by `rowsOK_of_checkP`; no module here imports a C grid
 checker.

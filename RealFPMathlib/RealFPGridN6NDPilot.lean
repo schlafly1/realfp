@@ -5,7 +5,7 @@ import RealFPGridN6TabCert
 
 Pilot for turning the campaign's compiled bulk run into Lean theorems (N6-ndpilot.md, sphere-packing; realfp history 5caf049). Shard s028 of the
 bulk stage: roots 7000 … 7249 of `pass0/cuts.roots`, their pass-1 chunks (22.4 MB) embedded verbatim in the generated,
-gitignored module `RealFPGridN6NDGen.S028.Data` (written by `grid/n6/gen_ndcert.py`, which checks every sha256 first).
+gitignored module `RealFPGridN6NDGen.S028.Data` (written by `sphere-packing/n6/realfp/gen_ndcert.py`, which checks every sha256 first).
 `expTxt` lists the three roots left open as single-open stubs (7035, 7042, 7043), as in the compiled run.
 
 native_decide: only in the generated `RealFPGridN6NDGen.S028.C*` (one `ndRange … = true` per module) and
