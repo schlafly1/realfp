@@ -328,8 +328,9 @@ quadratic problems, and often in practice).
   monomials per block a few seconds; beyond, use `(native := true)` or Gram certificates
   (`(float := true)`), which avoid the `L D Lᵀ` rationals. The SDP grows with
   `C(n + d, d)²`; problems with more than ~100 basis monomials per block are slow on a laptop.
-* **Hybrid with the interval grid**: not yet. A natural next step is SOS near the zeros of
-  `p` (where the grid needs infinitely many boxes) and the grid elsewhere.
+* **Non-polynomial hybrid with the interval grid**: polynomial goals are supported via
+  `realfp_hybrid` / `interval (touch := sos)`; combining local SOS with Taylor remainders
+  for transcendental functions is not yet implemented.
 * The tool does not use symmetry or sparsity (correlative/term sparsity), so large symmetric
   problems are solved in full.
 
