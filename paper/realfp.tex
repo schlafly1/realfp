@@ -68,7 +68,7 @@ ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}
 %  - FloatLib has no hardware directed-rounding path (checked at d24844f only);
 %  - the em8/four-body numbers are recorded from earlier runs, not re-run;
 %  - the roughly 740 CPU-hour estimate for kernel replay of the four-body certificates.
-\date{\textbf{Working draft}\\ Text for the current \texttt{main} (release~0.3.0 plus post-0.3.0 in-Lean SOS upgrades); December 2026}
+\date{\textbf{Working draft}\\ Text for the current \texttt{main} (release~0.3.0 plus post-0.3.0 upgrades: in-Lean SOS, hybrid SOS and interval grid, complex intervals, registered functions, kernel-checked linear algebra); December 2026}
 
 \emergencystretch=2em
 \begin{document}
@@ -101,7 +101,13 @@ checker re-verifies in Lean, turning such bounds into theorems in minutes;
 the same module accepts elementary functions and first- and second-order
 Taylor-model leaves. Exact rational sum-of-squares certificates prove
 polynomial inequalities, including bounds that are attained and goals on
-unbounded sets. A verified linear-algebra layer certifies linear systems,
+unbounded sets; for polynomial bounds on a box, a hybrid certificate clears
+subboxes away from the zeros by interval bisection and closes the subboxes
+near zeros by local Putinar sum-of-squares certificates, which proves bounds
+attained at degenerate zeros, along curves of zeros, and exactly at
+irrational points. Complex box and disk bounds, including inverse
+trigonometric and hyperbolic functions, are proved by rectangular complex
+interval arithmetic. A verified linear-algebra layer certifies linear systems,
 eigenvalues, singular values and least squares, with an optional GPU path
 and multithreaded CPU kernels for the trusted checks, a matrix exponential,
 and sparse CSR systems. It also has linear-programming
@@ -162,7 +168,9 @@ Both theorems are checked by the Lean kernel and depend only on
   certificate checkers: bisection, derivative and monotonicity certificates,
   multivariate centred forms, Krawczyk systems, Taylor-model integration,
   exact positive-definiteness, optimization, and touching-point
-  certificates; and a 128-bit dyadic mode for all of them (\cref{sec:tactics}).
+  certificates, hybrid touching certificates that combine interval
+  bisection with local sum-of-squares leaves, and complex box and disk
+  bounds; and a 128-bit dyadic mode for all of them (\cref{sec:tactics}).
 \item A pure-Lean backend with emulated directed rounding (TwoSum and
   Dekker TwoProduct), selected automatically when no C compiler is available
   and on native Windows, bit-identical to the C kernels and to the
@@ -178,15 +186,18 @@ Both theorems are checked by the Lean kernel and depend only on
   ten minutes (\cref{sec:grid,sec:taylor}); version~0.3.0 speeds up
   the closing step of large disjunction goals (\cref{sec:grid}).
 \item Exact rational sum-of-squares certificates for polynomial inequalities,
-  found by an untrusted SDP tool and checked by \lean{decide +kernel}
-  (\cref{sec:sos}).
+  found by an untrusted SDP solver and checked by \lean{decide +kernel}, and
+  a hybrid of interval bisection and local sum-of-squares leaves for
+  polynomial bounds on a box (\cref{sec:sos}).
 \item Verified linear algebra: a Rump/Krawczyk solver, determinants,
   symmetric and complex eigenvalues, singular values and least squares,
   with a double-double residual path, an optional GPU implementation of
   the trusted matrix products, and multithreaded CPU kernels for the same
   products; version~0.3.0 adds GPU paths for counting,
   singular values, nonsymmetric checks and least squares, a matrix
-  exponential, and sparse CSR systems (\cref{sec:lin}).
+  exponential, and sparse CSR systems (\cref{sec:lin}); on current
+  \texttt{main}, linear solves, determinants and symmetric eigenvalue
+  bounds for small matrices are also checked by the kernel.
 \item Linear-programming certificates: exact rational duals checked by the
   kernel, and binary64 Neumaier--Shcherbina duals checked in outward-rounded
   interval arithmetic for problems with up to $5\cdot10^5$ nonzeros, with infinite bounds,
@@ -218,10 +229,18 @@ Both theorems are checked by the Lean kernel and depend only on
 \end{itemize}
 This working draft describes the current \texttt{main} branch of the repository.
 At the time of writing \texttt{main} contains release~0.3.0 together with
-post-0.3.0 sum-of-squares upgrades (a pure-Lean SDP solver with symmetry
-reduction, \lean{realfp\_sos?} witness printing, and lifting of $\mathbb N$,
-$\mathbb Z$ and $\mathbb Q$ goals; \cref{sec:sos}), and is revised as
-\texttt{main} advances. The texts of
+post-0.3.0 upgrades, and is revised as \texttt{main} advances. These are
+sum-of-squares upgrades (a pure-Lean SDP solver with symmetry reduction,
+\lean{realfp\_sos?} witness printing, lifting of $\mathbb N$, $\mathbb Z$
+and $\mathbb Q$ goals, and further certificate forms and escalation steps;
+\cref{sec:sos}), a hybrid of interval bisection and local sum-of-squares
+leaves for polynomial bounds on a box (\cref{par:hybrid}), complex interval
+bounds with automatic dispatch from \lean{interval} and \lean{realfp}, disk
+hypotheses and inverse trigonometric and hyperbolic functions
+(\cref{par:complex}), smooth treatment of $\operatorname{sinc}$ across $0$
+and multi-argument registered functions (\cref{par:registry}), and
+kernel-checked linear solves, determinants and symmetric eigenvalue bounds
+for small matrices (\cref{par:klin}). The texts of
 the releases are frozen: \texttt{paper/realfp-v0.2.0.pdf} and
 \texttt{paper/realfp-v0.3.0.pdf} in the repository. Version~0.2.0 adds to the earlier
 releases (0.1.0, and 0.1.1 with the touching-point features and build
@@ -385,7 +404,8 @@ are allowed, so overflow is harmless) and a NaN endpoint makes the set
 empty. Expressions are reified into an inductive type \lean{IExpr} with
 variables, rational constants, $+,-,\times,\div$, negation, inverse,
 $\sqrt{\cdot}$, $|\cdot|$, natural powers, the elementary functions above,
-$\pi$, $\operatorname{atan2}$, and user-registered unary functions. Its
+$\pi$, $\operatorname{atan2}$, and user-registered functions of one or
+several arguments (\cref{par:registry}). Its
 denotation \lean{e.denote xs} uses Mathlib's (total) real functions, so for
 example $\log 0=0$ and $1/0=0$ are covered by the enclosures as Mathlib
 defines them.
@@ -581,6 +601,31 @@ an exact touching point such as $(1/3,1/5)$ is exact. With
 \lean{touch := auto} the points are found by an untrusted multistart Newton
 search on $\nabla f=0$.
 
+The tangent-plane leaf needs a positive definite Hessian at $p$, so it fails
+at degenerate zeros, along curves of zeros, and at irrational touching
+points, where $f(p)$ cannot be evaluated exactly. For polynomial goals the
+touching certificate \lean{TCert} therefore also has a local sum-of-squares
+leaf.
+
+\begin{theorem}[Local sum-of-squares leaf; \lean{sosOK\_sound}, \lean{checkT\_sound}]
+\label{thm:sosleaf}
+Let $B$ be a subbox with finite binary64 endpoints, and let $e$ be a
+polynomial expression. The leaf \lean{.sos (c :}\,$\Q$\,) (\lean{cert : RealFP.SOS.Cert)}
+is accepted on $B$ when $c$ satisfies the goal predicate and \lean{cert}
+passes the exact rational check of \cref{sec:sos} for $e-c\ge0$ (or
+$c-e\ge0$ for an upper bound), with the constraints $x_i-l_i\ge0$ and
+$u_i-x_i\ge0$ formed from the exact rational values $l_i,u_i$ of the
+endpoints of $B$ (\lean{boxPolys?}). Then the goal holds for every point of
+$B$.
+\end{theorem}
+The proof converts $e$ to the sparse polynomial representation of the
+sum-of-squares checker (\lean{IExpr.toPoly?}, \lean{toPoly?\_sound}), shows
+that the extracted constraints hold on $B$ (\lean{boxPolysFrom?\_sound}), and
+applies \lean{Cert.nonneg\_poly}. The leaf uses exact rational arithmetic
+only, so it is unaffected by the rounding that defeats interval evaluation
+near an irrational zero.
+
+
 \section{Tactics}\label{sec:tactics}
 
 \lean{realfp} inspects the goal and dispatches:
@@ -601,25 +646,78 @@ search on $\nabla f=0$.
   branch-and-bound search, then the same certificates.
 \end{itemize}
 Complex box inequalities, non-vanishing ($e \ne 0$, $e_1 \ne e_2$), and
-rectangle enclosures ($e \in \operatorname{CBox.ofRatRect}$) over $\mathbb{C}$
+rectangle enclosures ($e \in \operatorname{CBox.ofRatRect}$) over $\C$
 are handled by \lean{realfp\_complex}, built on rectangular boxes
 \lean{CBox}/\lean{KCBox} with proved-sound arithmetic, powers, conjugation,
 elementary functions ($\exp,\sin,\cos,\tan,\sinh,\cosh,\tanh,\log,\sqrt{\cdot}$),
 real observations ($\operatorname{re},\operatorname{im},\|\cdot\|,\operatorname{normSq},\arg$),
-and adaptive box bisection (kernel-checked by default).
+and adaptive box bisection (kernel-checked by default); \cref{par:complex}
+describes the later additions.
 Polynomial inequalities over $\R$, globally or under polynomial hypotheses,
 are handled by \lean{realfp\_sos} (\cref{sec:sos}). Very large box
 inequalities, including those with elementary functions, go through
 \lean{interval\_grid} (\cref{sec:grid,sec:taylor}).
 Options include \lean{trust := kernel | native}, \lean{precision := 64 | 128},
-\lean{depth}, and \lean{touch := [p$_1$, \dots] | auto}. Failure messages name
+\lean{depth}, and \lean{touch := [p$_1$, \dots] | auto | sos}. Failure messages name
 the failing box in the user's variables and report whether the bound appears
 false (with an estimate of the true minimum) or merely too tight.
 \lean{\#realfp\_min} and \lean{\#realfp\_max} report numeric extrema
-interactively. New unary functions can be registered with an attribute by
-supplying an interval extension, its derivative and a soundness proof; the
-library itself registers $\operatorname{erf}$, $\operatorname{arsinh}$,
-$\operatorname{artanh}$ and $\operatorname{sinc}$ this way.
+interactively. New functions can be registered with an attribute by
+supplying an interval extension, derivatives and a soundness proof
+(\cref{par:registry}); the library itself registers $\operatorname{erf}$,
+$\operatorname{arsinh}$, $\operatorname{artanh}$, $\operatorname{sinc}$ and
+the two-argument $\log_b$ this way.
+
+\paragraph{Complex bounds.}\label{par:complex}
+On current \texttt{main}, \lean{interval} and \lean{realfp} forward a goal
+whose statement or hypotheses involve $\C$ to \lean{realfp\_complex}; goals
+over $\R$ are handled as before. Besides bounds on $\operatorname{re} z$ and
+$\operatorname{im} z$ and rectangle membership, hypotheses may be disks
+$\|z\|\le r$, $\|z-z_0\|\le r$, $\|z+z_0\|\le r$ or
+$\operatorname{normSq}(z-z_0)\le r$ (and strict variants), with rational
+centre $z_0$ and rational radius $r$. A disk gives its circumscribing square
+as the starting box. During bisection, a subbox proved strictly outside the
+disk (\lean{CDisk.disjoint}) is discarded by a pruning node of the
+certificate (\lean{CCert.prune}, checked by \lean{checkCD}, with soundness
+\lean{checkCDGo\_sound}), so bounds that hold on the disk but fail at the
+corners of the circumscribing square can be proved. The functions now
+include $\operatorname{arctan}$ on $\C$ (Mathlib's \lean{Complex.arctan}) and
+the principal branches \lean{RealFP.carcsin}, \lean{carccos},
+\lean{carsinh}, \lean{carcosh} and \lean{cartanh}; a box that meets a branch
+cut is not enclosed. \lean{RealFPMathlib/Examples/Complex.lean} has 21
+theorems, all checked by the kernel with the three standard axioms; for
+example, $\|z\|\le1$ implies $\|z^2+1\|<21/10$, although
+$\|1+2i\|=\sqrt5>21/10$ at a corner of $[-1,1]^2$.
+
+\paragraph{Registered functions.}\label{par:registry}
+A user function is registered by tagging its soundness theorem with
+\lean{@[realfp\_fn]}. A unary function supplies an \lean{ExtFn} (kernel
+enclosure, domain test and derivative template) with either \lean{ExtSound},
+when the derivative template uses built-in functions only, or
+\lean{ExtSoundDep}, when the derivative is itself another registered unary
+function. A function of $k$ arguments is a node \lean{IExpr.extN} with an
+\lean{ExtFnN} (enclosure and domain test on a list of intervals, and
+templates for the $k$ partial derivatives) and \lean{ExtSound2},
+\lean{ExtSound3} or the general \lean{ExtSoundN}; differentiation uses the
+multivariate chain rule. The partial-derivative templates of multi-argument
+functions must use built-in functions only. The library registers
+$\log_b b\,x=\log x/\log b$ for $b>0$, $b\ne1$ and $x>0$ this
+way (\lean{RealFPMathlib/Extensions/Logb.lean}); examples, including
+user-defined two- and three-argument log-sum-exp functions, are in
+\lean{RealFPMathlib/Examples/MultiArgExt.lean}.
+
+$\operatorname{sinc} x=\sin x/x$ (with $\operatorname{sinc}0=1$) is now
+smooth for the tactics on all of $\R$. Near $0$ its enclosure uses the
+alternating Taylor series $1-q^2/6+q^4/120-q^6/5040$, which avoids the
+cancellation in $\sin q/q$. Its derivatives are chained by
+\lean{ExtSoundDep} through the registered functions \lean{sincD1} and
+\lean{sincD2}, which are smooth at $0$, so centred forms, touching bounds at
+$0$, optimisation and \lean{integral\_bound} work across $0$; the third and
+higher derivatives at $0$ fall back to the formula away from $0$, so
+integration across $0$ uses order-2 Taylor quadrature. Examples are in
+\lean{RealFPMathlib/Examples/Sinc.lean}, for instance
+$1-x^2/5\le\operatorname{sinc}x$ on $[-1/2,1/2]$ and
+$\int_{-1}^1\operatorname{sinc}x\,dx\in[1.891,1.893]$.
 
 \section{Examples}\label{sec:examples}
 
@@ -691,6 +789,47 @@ theorem near_touch :
       0 < x ^ 4 - 4 * x ^ 2 + 4 + 9 * y ^ 4 - 6 * y ^ 2 + 1 + 1 / 10 ^ 13 := by
   realfp (touch := auto)
 \end{lstlisting}
+Exact touching at an irrational point, $(x^2-2)^2\ge0$ at $\sqrt2$ on
+$[0,3]$, defeated the tangent-plane leaf, because no rational point has
+$f(p)=0$. On current \texttt{main}, \lean{realfp (touch := auto)} falls back
+to the hybrid search of \cref{par:hybrid} on polynomial goals and proves it
+(\lean{sqrt\_two\_touch} in
+\lean{RealFPMathlib/Examples/TouchingPoints.lean}).
+
+\paragraph{Hybrid interval and sum-of-squares certificates.}
+\lean{touch := sos}, or its alias \lean{realfp\_hybrid}, runs the hybrid
+search directly. It handles flat zeros, singular Hessians and curves of
+zeros, where the positive-definite Hessian test of the tangent-plane leaf
+fails. The certificates use ordinary interval leaves away from the zeros and
+local sum-of-squares leaves near them (\cref{par:hybrid}).
+\begin{lstlisting}
+theorem flat_quintic_1d : ∀ x ∈ Set.Icc (-1 / 2 : ℝ) 2, 0 ≤ x ^ 4 + x ^ 5 := by
+  realfp_hybrid
+
+theorem degenerate_2d_origin :
+    ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+      0 ≤ x ^ 2 - 2 * x * y + y ^ 2 + x ^ 4 := by
+  interval (touch := sos)
+
+theorem zero_line_2d :
+    ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+      0 ≤ (x ^ 2 - 2 * x * y + y ^ 2) * (2 + x + y) := by
+  realfp_hybrid
+
+theorem sqrt_two_touch :
+    ∀ x ∈ Set.Icc (0 : ℝ) 3, 0 ≤ x ^ 4 - 4 * x ^ 2 + 4 := by
+  realfp (touch := auto)
+\end{lstlisting}
+Here $x^4+x^5$ has a flat zero at $0$, $(x-y)^2+x^4$ has a singular Hessian
+at the origin, and $(x-y)^2(2+x+y)$ vanishes along the diagonal $x=y$.
+\lean{RealFPMathlib/Examples/HybridSOS.lean} has 11 theorems of this kind,
+including a zero along the unit circle, a double well $(x^2-1)^2+y^4$, a
+polynomial that is negative outside the box, an upper bound, and a
+non-dyadic bound $1/3$; all are checked by the kernel with the three
+standard axioms. With tracing on, the first of these certificates has 2
+interval leaves and 1 local sum-of-squares leaf, the degenerate
+two-variable example 26 and 2, the zero line 2 and 4, and the bound at
+$\sqrt2$ 8 and 1.
 
 \paragraph{Roots, systems, extrema, matrices.}
 \begin{lstlisting}
@@ -1250,14 +1389,19 @@ identity exists. The tactic \lean{realfp\_sos} proves such goals with an
 exact rational certificate and no floating point in the proof. Writing
 $p=b-a$ for a goal $a\le b$, and $g_i\ge0$ for the polynomial hypotheses
 (boxes, orthants, equations), a certificate is a multiplier
-$q=q_c+\sum d_i\ell_i^2$ with $q_c>0$, weighted sums of squares
-$\sigma_K=\sum d_i\ell_i^2$, and a constant $\varepsilon\ge0$
-($\varepsilon>0$ for a strict goal) such that
+$q=q_c+\sum_j c_j g_{k_j}+\sum d_i\ell_i^2$ with $c_j>0$ and $d_i\ge0$,
+weighted sums of squares $\sigma_K=\sum d_i\ell_i^2$, and a constant
+$\varepsilon\ge0$ ($\varepsilon>0$ for a strict goal) such that
 \[
 q\cdot p\;=\;\varepsilon+\sum_K g_K\cdot\sigma_K
 \]
-holds identically over $\Q$, where $g_K=\prod_{k\in K}g_k$. Then $p\ge0$
-(and $p>0$ if $\varepsilon>0$) wherever every $g_i\ge0$. This is Putinar's
+holds identically over $\Q$, where $g_K=\prod_{k\in K}g_k$. Either $q_c>0$
+(usually $q=1$), or, for a non-strict goal, $q_c=0$ with a nonempty sum
+$\sum_j c_j g_{k_j}$ (\lean{qlin}) in which each $g_{k_j}$ is a positive
+multiple of a variable and $p$ vanishes whenever those variables are zero;
+then $q=0$ forces those variables to be zero, where the checker verifies
+$p=0$. Otherwise $q>0$ wherever every $g_i\ge0$, so $p\ge0$
+(and $p>0$ if $\varepsilon>0$) there. This is Putinar's
 form with one multiplier per constraint, Schm\"udgen's with products, and
 Artin's when $q\ne1$, which is how the Motzkin polynomial is done.
 
@@ -1272,7 +1416,13 @@ projects the Gram matrices onto the exact rational coefficient equations,
 and extracts either an exact $LDL^{\mathsf T}$ certificate over $\Q$ or
 (under \lean{(float := true)}) an interval-Cholesky Gram certificate,
 trying the Artin multiplier $q=1+\sum x_i^2$ automatically on small
-unconstrained goals (or directly with \lean{(mult := 1)}). For larger or
+unconstrained goals (or directly with \lean{(mult := 1)}). Both solvers
+escalate automatically: plain sum of squares (with products of up to two
+constraints when there are 2--6 constraints), degree raised by 2 on
+constrained problems, Artin multipliers $(1+\sum x_i^2)^k$, products of up to
+three constraints, and the constraint-sum multiplier \lean{qlin} (for
+example $q=x+y+z$ for the degree-1 Schur inequality on $x,y,z\ge0$); the
+built-in solver also applies facial reduction at rational zeros. For larger or
 harder SDPs the tactic falls back to the untrusted external Python tool
 (\texttt{sos/realfp\_sos.py}; cvxpy with Clarabel, using Newton polytopes,
 facial reduction at rational zeros and rationalised Gram kernels; selected
@@ -1352,6 +1502,38 @@ down to a short decimal, and Lean proves $\gamma\le p$ (\lean{realfp.SOS.lower\_
 from Python). The result is the SOS bound of the chosen degree, which can be
 below the true minimum.
 
+\paragraph{Hybrid interval and sum-of-squares certificates.}\label{par:hybrid}
+Sum-of-squares certificates prove bounds on unbounded sets, but a global
+certificate can be expensive on a wide box, and interval bisection cannot
+close a box that contains a zero of $p=b-a$. On current \texttt{main},
+\lean{interval (touch := sos)} (alias \lean{realfp\_hybrid}, also
+\lean{realfp (touch := sos)}) combines the two for polynomial bounds on a
+box. The touching certificate \lean{TCert} of the soundness section gains
+the leaf \lean{.sos (c :}\,$\Q$\,) (\lean{cert : RealFP.SOS.Cert)} (\cref{thm:sosleaf}),
+whose soundness is part of \lean{checkT\_sound}.
+
+The search first tries, once at the root, an unconstrained sum-of-squares
+certificate for $p$, and reuses it on later leaves if it succeeds.
+Otherwise it bisects. On each subbox it tries the natural and centred
+interval enclosures and a short interval bisection, so that ordinary leaves
+clear subboxes away from the zeros before any sum-of-squares search runs.
+From a small depth on, a subbox that interval methods do not clear is given
+to the built-in solver \lean{RealFPSOSSolve.solveSOS} with the subbox bounds
+$x_i-l_i\ge0$ and $u_i-x_i\ge0$ as constraints: first a linear Putinar form
+(no constraint products), and at the depth limit also products of two
+constraints. Every candidate certificate is checked natively against
+\lean{sosOK} before it is emitted. If the search fails, a last attempt runs
+the solver with full escalation on the whole box. A non-dyadic bound $c$ on
+a non-strict goal is moved to the bound $0$ by rewriting $f\ge c$ as
+$f-c\ge0$; a strict goal with a non-dyadic bound is rejected, and so is
+\lean{precision := 128}.
+
+If \lean{touch := auto} fails on a polynomial goal, it now falls back to
+this hybrid search before the ordinary search. This is how bounds attained
+at degenerate zeros, along curves of zeros, and exactly at irrational
+points are proved (\cref{sec:examples}). The whole certificate is checked
+by \lean{decide +kernel}, with large trees split into chunks. The mode is
+for polynomials only.
 \section{Linear-programming certificates}\label{sec:lp}
 % Source: docs/LP.md on main (exact, float, lp2, interval data, batches, split trees,
 % extra-row trees, memory, running batch files), CHANGELOG Unreleased, and the notes
@@ -1730,7 +1912,8 @@ sparse systems, for a point matrix or every
 real matrix in an interval box~\cite{rump2010}. Fast untrusted code produces
 an approximate inverse or eigendecomposition; a trusted interval check,
 proved sound over $\R$ (or $\C$), is then evaluated under
-\lean{native\_decide}. There is no kernel-only path.
+\lean{native\_decide}. On current \texttt{main} small matrices also have a
+kernel-only path (\cref{par:klin}).
 
 \paragraph{Linear systems and determinants.} The certificate is an
 approximate inverse $R$ and solution $\widetilde X$. The check computes
@@ -1908,6 +2091,35 @@ structured interval matrices in CSR form (\lean{ISparse}) have certified
 matrix--vector products, triangular solves and a sparse \lean{linCheck}
 (\lean{spLinCheck\_sound}); the C kernels are bit-identical to the
 specification for every input, including malformed CSR data.
+
+\paragraph{Kernel-checked linear algebra for small matrices.}\label{par:klin}
+On current \texttt{main}, binary64 linear solves, determinant bounds and
+real symmetric eigenvalue bounds for small matrices can also be checked by
+\lean{decide +kernel}, without \lean{native\_decide}. The checkers
+(\lean{linCheckL}, \lean{solveWithinL}, \lean{detCheckL}, \lean{detWithinL},
+\lean{eigCheckL}, \lean{eigWithinL}, \lean{lamMinGeL}, \lean{lamMaxLeL},
+\lean{eigIsPDL}) are in \lean{Interval64/Kernel/LinAlg.lean} (namespace
+\lean{Interval64.KF.KLin}). Their soundness proofs are in
+\lean{RealFPMathlib/KLinAlg.lean} (namespace \lean{RealFP.KLin}); they
+reflect the pure-\lean{Nat} bit-pattern interval arithmetic into the
+existing \lean{native\_decide} checkers, so the real-number proofs are not
+duplicated. As for positive definiteness by \lean{KMatrix}, elaboration
+macros (\lean{lin\_cert\%}, \lean{det\_cert\%}, \lean{eig\_cert\%},
+\lean{ki\_lit\%}) compute the untrusted witnesses and the interval data
+natively and splice them as literals, so the kernel checks each entry once.
+\lean{RealFPMathlib/Examples/KLinAlg.lean} has kernel-checked examples: a
+$3\times3$ interval box system (\lean{box3\_solve\_kernel}), $H_5x=1$
+(\lean{hilbert5\_solve\_kernel}), the inverse of $H_4$
+(\lean{hilbert4\_inv\_kernel}), determinant bounds
+(\lean{hilbert4\_det\_kernel}, \lean{hilbert5\_det\_kernel}), and positive
+definiteness and eigenvalue bounds (\lean{sym2\_posDef\_kernel},
+\lean{box3\_eig\_bounds\_kernel}, \lean{hilbert4\_posDef\_kernel}). The
+documentation (\texttt{docs/LINALG.md}) reports \lean{decide +kernel} times
+from $0.14$\,s for a $2\times2$ eigenvalue check to $4.96$\,s for an
+$8\times8$ Hilbert solve, and says the kernel checks are practical up to
+about $n=6$--$8$. Larger matrices, and the double-double, counting,
+nonsymmetric, least-squares, matrix-exponential, sparse and GPU paths,
+remain \lean{native\_decide} only.
 
 \section{Verified ODE enclosures}\label{sec:ode}
 
@@ -2566,9 +2778,13 @@ repository.
 \item \emph{Touching points.} A bound attained \emph{exactly} at an
   irrational point, such as $(x^2-2)^2\ge0$ at $\sqrt2$, cannot be proved by
   interval evaluation at all, because every enclosure of $f$ near $\sqrt2$
-  contains negative numbers; such goals need a symbolic step
-  (\lean{nlinarith} suffices here). Degenerate minima such as $(x-1)^4$ are
-  rejected, \lean{touch := auto} only finds interior non-degenerate minima
+  contains negative numbers. For polynomials this is no longer a
+  limitation: the hybrid search (\cref{par:hybrid}) proves such bounds,
+  including $(x^2-2)^2\ge0$ at $\sqrt2$; for non-polynomial functions a
+  symbolic step is still needed (\lean{nlinarith} suffices here). The
+  tangent-plane leaf rejects degenerate minima such as $(x-1)^4$, but the
+  hybrid search proves polynomial bounds of this kind too.
+  \lean{touch := auto} only finds interior non-degenerate minima
   (up to six variables), and touching certificates are binary64 only.
 \item \emph{Precision 128.} Some functions ($\arctan$, $\tan$, $\arcsin$,
   $\arccos$, registered functions) are still evaluated with binary64
@@ -2576,7 +2792,12 @@ repository.
   is a binary64 inverse.
 \item \emph{Function coverage.} Compared with Arb, the set of functions is
   small; there are no special functions beyond $\operatorname{erf}$ and the
-  registered examples, and no complex interval arithmetic.
+  registered examples. Complex bounds use rectangular boxes only: a disk
+  hypothesis is handled through its circumscribing square with pruning, so
+  tight disk bounds can need more splits, and disk centres and radii must
+  be rational. \lean{(touch := \_)} and some real-only options are not
+  supported for goals over $\C$, and a box that meets a branch cut of a
+  complex inverse trigonometric or hyperbolic function is not enclosed.
 \item \emph{Toolchain.} The library is pinned to Lean and Mathlib
   \lean{v4.37.1}. On x86-64 the default backend needs AVX-512F and a C
   compiler; other machines use the portable backend, and machines without a
@@ -2613,7 +2834,9 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
   no trusted role: a Python interval computation is not a Lean theorem unless
   Lean checks it. Batch functions support a length-1 broadcast only, and
   outputs may alias inputs only exactly.
-\item \emph{Linear algebra.} Checks are \lean{native\_decide} only.
+\item \emph{Linear algebra.} Checks are \lean{native\_decide} only, except
+  for binary64 solves, determinants and symmetric eigenvalue bounds on small
+  matrices, which can be checked by the kernel (\cref{par:klin}).
   Binary64 residuals certify Hilbert invertibility and positive
   definiteness through $n=11$; the double-double path reaches $n=21$.
   Nonsymmetric eigenvalue disks are a union enclosure, with no per-disk
