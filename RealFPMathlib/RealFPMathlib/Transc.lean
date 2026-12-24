@@ -24,18 +24,92 @@ open Finset
 
 namespace RealFP.Transc
 
-/-! ### Rational helpers -/
+/-! ### Rational & dyadic helpers -/
 
 theorem fact_eq (n : ℕ) : fact n = n.factorial := by
   induction n with
   | zero => rfl
   | succ n ih => simp [fact, Nat.factorial, ih]
 
+theorem mkDyadicAux_eq (num : ℤ) (w : ℕ) :
+    ((mkDyadicAux num w : ℚ) : ℝ) = (num : ℝ) / (2 : ℝ) ^ w := by
+  induction w generalizing num with
+  | zero => simp [mkDyadicAux]
+  | succ w ih =>
+    unfold mkDyadicAux
+    split_ifs with h
+    · rw [ih]
+      have h2 : (2 : ℤ) ∣ num := by
+        rw [← Int.natAbs_dvd_natAbs]; exact Nat.dvd_of_mod_eq_zero h
+      have hed : num.ediv 2 * 2 = num := Int.ediv_mul_cancel h2
+      have hedR : ((num.ediv 2 : ℤ) : ℝ) * 2 = (num : ℝ) := by exact_mod_cast hed
+      rw [pow_succ]
+      field_simp
+      linarith
+    · rw [Rat.cast_def]
+      push_cast
+      rfl
+
+theorem mkDyadic_eq (num : ℤ) (w : ℕ) :
+    ((mkDyadic num w : ℚ) : ℝ) = (num : ℝ) / (2 : ℝ) ^ w := by
+  unfold mkDyadic
+  split_ifs with h
+  · simp [h]
+  · exact mkDyadicAux_eq num w
+
+theorem idivFloor_le (x : ℤ) {d : ℕ} (hd : 0 < d) :
+    (idivFloor x d : ℝ) * d ≤ x := by
+  unfold idivFloor
+  have hd0 : (d : ℤ) ≠ 0 := by omega
+  have h : x.ediv d * d ≤ x := by
+    have hm : (d : ℤ) * x.ediv d + x.emod d = x := Int.mul_ediv_add_emod x d
+    have hnn : 0 ≤ x.emod d := Int.emod_nonneg x hd0
+    linarith [Int.mul_comm (x.ediv d) d]
+  exact_mod_cast h
+
+theorem le_idivCeil (x : ℤ) {d : ℕ} (hd : 0 < d) :
+    (x : ℝ) ≤ (idivCeil x d : ℝ) * d := by
+  unfold idivCeil
+  have h := idivFloor_le (-x) hd
+  unfold idivFloor at h
+  push_cast at h ⊢
+  linarith
+
+theorem ivMulDiv_spec {lo hi a : ℤ} {d : ℕ} (hd : 0 < d) {x : ℝ}
+    (hlo : (lo : ℝ) ≤ x) (hhi : x ≤ hi) :
+    ((ivMulDiv lo hi a d).1 : ℝ) ≤ x * a / d ∧ x * a / d ≤ (ivMulDiv lo hi a d).2 := by
+  have hdR : (0 : ℝ) < d := by exact_mod_cast hd
+  unfold ivMulDiv
+  split_ifs with ha
+  · have haR : (0 : ℝ) ≤ a := by exact_mod_cast ha
+    have h1 : (lo : ℝ) * a ≤ x * a := mul_le_mul_of_nonneg_right hlo haR
+    have h2 : x * a ≤ (hi : ℝ) * a := mul_le_mul_of_nonneg_right hhi haR
+    have hf : (idivFloor (lo * a) d : ℝ) * d ≤ (lo : ℝ) * a := by
+      simpa [Int.cast_mul] using idivFloor_le (lo * a) hd
+    have hc : (hi : ℝ) * a ≤ (idivCeil (hi * a) d : ℝ) * d := by
+      simpa [Int.cast_mul] using le_idivCeil (hi * a) hd
+    exact ⟨(le_div_iff₀ hdR).mpr (le_trans hf h1), (div_le_iff₀ hdR).mpr (le_trans h2 hc)⟩
+  · have haR : (a : ℝ) ≤ 0 := by exact_mod_cast (not_le.mp ha).le
+    have h1 : (hi : ℝ) * a ≤ x * a := mul_le_mul_of_nonpos_right hhi haR
+    have h2 : x * a ≤ (lo : ℝ) * a := mul_le_mul_of_nonpos_right hlo haR
+    have hf : (idivFloor (hi * a) d : ℝ) * d ≤ (hi : ℝ) * a := by
+      simpa [Int.cast_mul] using idivFloor_le (hi * a) hd
+    have hc : (lo : ℝ) * a ≤ (idivCeil (lo * a) d : ℝ) * d := by
+      simpa [Int.cast_mul] using le_idivCeil (lo * a) hd
+    exact ⟨(le_div_iff₀ hdR).mpr (le_trans hf h1), (div_le_iff₀ hdR).mpr (le_trans h2 hc)⟩
+
 theorem floorP_le (q : ℚ) (p : ℕ) : floorP q p ≤ q := by
-  unfold floorP
-  have h : (((q * 2 ^ p).floor : ℤ) : ℚ) ≤ q * 2 ^ p := Int.floor_le (q * 2 ^ p)
-  rw [div_le_iff₀ (by positivity)]
-  exact h
+  have hR : ((floorP q p : ℚ) : ℝ) ≤ (q : ℝ) := by
+    unfold floorP
+    rw [mkDyadic_eq]
+    have hd : (0 : ℝ) < q.den := by exact_mod_cast q.den_pos
+    have h2p : (0 : ℝ) < (2 : ℝ) ^ p := by positivity
+    have hf := idivFloor_le (q.num * (2 ^ p : ℕ)) q.den_pos
+    have hq : (q : ℝ) = (q.num : ℝ) / (q.den : ℝ) := by rw [Rat.cast_def]
+    rw [hq, div_le_div_iff₀ h2p hd]
+    push_cast at hf ⊢
+    nlinarith
+  exact_mod_cast hR
 
 theorem le_ceilP (q : ℚ) (p : ℕ) : q ≤ ceilP q p := by
   unfold ceilP
@@ -58,47 +132,239 @@ theorem expTaylor_eq (r : ℚ) (n : ℕ) :
   | zero => simp [expTaylor]
   | succ n ih => rw [expTaylor, sum_range_succ, ← ih, fact_eq]; push_cast; ring
 
+theorem expErrFast_ge {r : ℚ} (hr : |r| ≤ 1) {n : ℕ} (hn : 0 < n) (extra : ℕ) :
+    (expErr (ratAbs' r) n : ℝ) ≤ (expErrFast r n extra : ℝ) := by
+  unfold expErrFast
+  split_ifs with h0
+  · have hr0 : r = 0 := Rat.num_eq_zero.mp h0
+    subst hr0
+    simp [expErr, ratAbs', zero_pow hn.ne']
+  · set k := Nat.log2 r.den - Nat.log2 r.num.natAbs
+    set shift := if k ≤ 1 then 0 else min ((k - 1) * n) (5 * k + 200)
+    have hpow : |(r : ℝ)| ^ n ≤ 1 / (2 : ℝ) ^ shift := by
+      have hrR : |(r : ℝ)| ≤ 1 := by exact_mod_cast hr
+      by_cases hk : k ≤ 1
+      · simp only [shift, hk, ↓reduceIte, pow_zero, div_one]
+        exact pow_le_one₀ (abs_nonneg _) hrR
+      · simp only [shift, hk, ↓reduceIte]
+        have ha_pos : 0 < r.num.natAbs := Int.natAbs_pos.mpr h0
+        have ha_lt : r.num.natAbs < 2 ^ (Nat.log2 r.num.natAbs + 1) := Nat.lt_log2_self
+        have hb_ge : 2 ^ Nat.log2 r.den ≤ r.den := Nat.log2_self_le r.den_pos.ne'
+        have habs : |(r : ℝ)| = (r.num.natAbs : ℝ) / (r.den : ℝ) := by
+          rw [Rat.cast_def, abs_div, Nat.abs_cast]
+          congr 1
+          rw [← Int.cast_natCast, Int.natCast_natAbs, Int.cast_abs]
+        have h1 : |(r : ℝ)| ≤ 1 / (2 : ℝ) ^ (k - 1) := by
+          rw [habs, div_le_div_iff₀ (by exact_mod_cast r.den_pos) (by positivity)]
+          have hsub : Nat.log2 r.num.natAbs + 1 + (k - 1) = Nat.log2 r.den := by omega
+          have hltR : (r.num.natAbs : ℝ) < (2 : ℝ) ^ (Nat.log2 r.num.natAbs + 1) := by
+            exact_mod_cast ha_lt
+          have hgeR : (2 : ℝ) ^ Nat.log2 r.den ≤ (r.den : ℝ) := by exact_mod_cast hb_ge
+          calc (r.num.natAbs : ℝ) * (2 : ℝ) ^ (k - 1)
+              ≤ (2 : ℝ) ^ (Nat.log2 r.num.natAbs + 1) * (2 : ℝ) ^ (k - 1) :=
+                mul_le_mul_of_nonneg_right hltR.le (by positivity)
+            _ = (2 : ℝ) ^ (Nat.log2 r.num.natAbs + 1 + (k - 1)) := (pow_add 2 _ _).symm
+            _ = (2 : ℝ) ^ Nat.log2 r.den := by rw [hsub]
+            _ ≤ 1 * (r.den : ℝ) := by linarith
+        calc |(r : ℝ)| ^ n ≤ (1 / (2 : ℝ) ^ (k - 1)) ^ n :=
+              pow_le_pow_left₀ (abs_nonneg _) h1 n
+          _ = 1 / (2 : ℝ) ^ ((k - 1) * n) := by rw [one_div_pow, ← pow_mul]
+          _ ≤ 1 / (2 : ℝ) ^ min ((k - 1) * n) (5 * k + 200) := by
+              apply one_div_le_one_div_of_le (by positivity)
+              exact pow_le_pow_right₀ (by norm_num) (Nat.min_le_left _ _)
+    rw [mkDyadic_eq]
+    have hden_pos : 0 < fact n * n := Nat.mul_pos (by rw [fact_eq]; exact Nat.factorial_pos n) hn
+    have hceil := le_idivCeil ((n + 1 : ℕ) * (2 ^ extra : ℕ)) hden_pos
+    have hdenR : (0 : ℝ) < (fact n * n : ℕ) := by exact_mod_cast hden_pos
+    have h2e : (0 : ℝ) < (2 : ℝ) ^ extra := by positivity
+    have h2s : (0 : ℝ) < (2 : ℝ) ^ shift := by positivity
+    have hcoef : ((n + 1 : ℕ) : ℝ) / ((fact n : ℝ) * (n : ℝ)) ≤
+        (idivCeil ((n + 1 : ℕ) * (2 ^ extra : ℕ)) (fact n * n) : ℝ) / (2 : ℝ) ^ extra := by
+      have hfnR : (0 : ℝ) < (fact n : ℝ) * (n : ℝ) := by exact_mod_cast hden_pos
+      rw [div_le_div_iff₀ hfnR h2e]
+      push_cast at hceil ⊢
+      linarith
+    have he : (expErr (ratAbs' r) n : ℝ) = |(r : ℝ)| ^ n * (((n + 1 : ℕ) : ℝ) / ((fact n : ℝ) * (n : ℝ))) := by
+      simp [expErr, ratAbs'_eq]
+    rw [he, pow_add]
+    calc |(r : ℝ)| ^ n * (((n + 1 : ℕ) : ℝ) / ((fact n : ℝ) * (n : ℝ)))
+        ≤ (1 / (2 : ℝ) ^ shift) *
+          ((idivCeil ((n + 1 : ℕ) * (2 ^ extra : ℕ)) (fact n * n) : ℝ) / (2 : ℝ) ^ extra) :=
+          mul_le_mul hpow hcoef (by positivity) (by positivity)
+      _ = (idivCeil ((n + 1 : ℕ) * (2 ^ extra : ℕ)) (fact n * n) : ℝ) / ((2 : ℝ) ^ shift * (2 : ℝ) ^ extra) := by
+          ring
+
+theorem expTaylorLoop_spec (r : ℚ) (W : ℕ) :
+    ∀ (rem m : ℕ) (tLo tHi sLo sHi : ℤ),
+      (tLo : ℝ) ≤ (2 : ℝ) ^ W * ((r : ℝ) ^ m / m.factorial) →
+      (2 : ℝ) ^ W * ((r : ℝ) ^ m / m.factorial) ≤ tHi →
+      (sLo : ℝ) ≤ (2 : ℝ) ^ W * ∑ k ∈ range m, (r : ℝ) ^ k / k.factorial →
+      (2 : ℝ) ^ W * ∑ k ∈ range m, (r : ℝ) ^ k / k.factorial ≤ sHi →
+      ((expTaylorLoop r.num r.den rem m tLo tHi sLo sHi).1 : ℝ) ≤
+        (2 : ℝ) ^ W * ∑ k ∈ range (m + rem), (r : ℝ) ^ k / k.factorial ∧
+      (2 : ℝ) ^ W * ∑ k ∈ range (m + rem), (r : ℝ) ^ k / k.factorial ≤
+        ((expTaylorLoop r.num r.den rem m tLo tHi sLo sHi).2 : ℝ)
+  | 0, m, tLo, tHi, sLo, sHi, _, _, hs1, hs2 => by
+      simpa [expTaylorLoop] using ⟨hs1, hs2⟩
+  | rem + 1, m, tLo, tHi, sLo, sHi, ht1, ht2, hs1, hs2 => by
+      simp only [expTaylorLoop]
+      have hd : 0 < (m + 1) * r.den := Nat.mul_pos (Nat.succ_pos m) r.den_pos
+      have hnext : (2 : ℝ) ^ W * ((r : ℝ) ^ (m + 1) / (m + 1).factorial) =
+          ((2 : ℝ) ^ W * ((r : ℝ) ^ m / m.factorial)) * (r.num : ℝ) / (((m + 1) * r.den : ℕ) : ℝ) := by
+        have hq : (r : ℝ) = (r.num : ℝ) / (r.den : ℝ) := by rw [Rat.cast_def]
+        rw [pow_succ, Nat.factorial_succ, hq]
+        push_cast
+        have hfac : (m.factorial : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero m)
+        have hm1 : ((m : ℝ) + 1) ≠ 0 := by positivity
+        have hden : (r.den : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr r.den_pos.ne'
+        field_simp
+      obtain ⟨ht1', ht2'⟩ := ivMulDiv_spec hd ht1 ht2
+      rw [← hnext] at ht1' ht2'
+      have hsum : (2 : ℝ) ^ W * ∑ k ∈ range (m + 1), (r : ℝ) ^ k / k.factorial =
+          (2 : ℝ) ^ W * ∑ k ∈ range m, (r : ℝ) ^ k / k.factorial +
+          (2 : ℝ) ^ W * ((r : ℝ) ^ m / m.factorial) := by
+        rw [sum_range_succ, mul_add]
+      have hs1' : ((sLo + tLo : ℤ) : ℝ) ≤ (2 : ℝ) ^ W * ∑ k ∈ range (m + 1), (r : ℝ) ^ k / k.factorial := by
+        rw [hsum]; push_cast; linarith
+      have hs2' : (2 : ℝ) ^ W * ∑ k ∈ range (m + 1), (r : ℝ) ^ k / k.factorial ≤ ((sHi + tHi : ℤ) : ℝ) := by
+        rw [hsum]; push_cast; linarith
+      have key := expTaylorLoop_spec r W rem (m + 1) _ _ (sLo + tLo) (sHi + tHi) ht1' ht2' hs1' hs2'
+      rwa [show m + 1 + rem = m + (rem + 1) by omega] at key
+
 theorem expSmall_spec {r : ℚ} (h0 : 0 ≤ r) (h1 : r ≤ 1) {n : ℕ} (hn : 0 < n) :
     ((expSmall r n).1 : ℝ) ≤ Real.exp r ∧ Real.exp r ≤ (expSmall r n).2 := by
   have h0' : (0 : ℝ) ≤ r := by exact_mod_cast h0
+  have hr : |r| ≤ 1 := by rw [abs_of_nonneg h0]; exact h1
   have hb := Real.exp_bound (x := (r : ℝ)) (by rw [abs_of_nonneg h0']; exact_mod_cast h1) hn
-  have he : (expErr r n : ℝ) = |(r : ℝ)| ^ n * (n.succ / (n.factorial * n)) := by
-    rw [abs_of_nonneg h0']; simp [expErr, fact_eq]
-  rw [← expTaylor_eq, ← he] at hb
+  have he : (expErr (ratAbs' r) n : ℝ) = |(r : ℝ)| ^ n * (n.succ / (n.factorial * n)) := by
+    simp [expErr, fact_eq, ratAbs'_eq]
+  rw [← he] at hb
   obtain ⟨hl, hh⟩ := abs_le.mp hb
-  simp only [expSmall]; push_cast
+  set extra := 20 * n + 40
+  set W := extra + 3 * min (ratShift r) 1080
+  have h2W : (0 : ℝ) < (2 : ℝ) ^ W := by positivity
+  obtain ⟨hs1, hs2⟩ := expTaylorLoop_spec r W n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0
+    (by simp) (by simp) (by simp) (by simp)
+  simp only [zero_add] at hs1 hs2
+  have hs1' : ((mkDyadic (expTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0).1 W : ℚ) : ℝ) ≤
+      ∑ k ∈ range n, (r : ℝ) ^ k / k.factorial := by
+    rw [mkDyadic_eq, div_le_iff₀ h2W]; linarith
+  have hs2' : ∑ k ∈ range n, (r : ℝ) ^ k / k.factorial ≤
+      ((mkDyadic (expTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0).2 W : ℚ) : ℝ) := by
+    rw [mkDyadic_eq, le_div_iff₀ h2W]; linarith
+  have heFast := expErrFast_ge hr hn extra
+  change ((mkDyadic (expTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0).1 W - expErrFast r n extra : ℚ) : ℝ) ≤ Real.exp r ∧
+    Real.exp r ≤ ((mkDyadic (expTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0).2 W + expErrFast r n extra : ℚ) : ℝ)
+  rw [Rat.cast_sub, Rat.cast_add]
   constructor <;> linarith
+
+theorem sqIterNat_spec (p : ℕ) : ∀ (s : ℕ) (l u : ℕ) (x : ℝ),
+    (l : ℝ) / (2 : ℝ) ^ p ≤ Real.exp x → Real.exp x ≤ (u : ℝ) / (2 : ℝ) ^ p →
+    ((sqIterNat p s l u).1 : ℝ) / (2 : ℝ) ^ p ≤ Real.exp (2 ^ s * x) ∧
+    Real.exp (2 ^ s * x) ≤ ((sqIterNat p s l u).2 : ℝ) / (2 : ℝ) ^ p
+  | 0, l, u, x, h1, h2 => by simpa [sqIterNat] using ⟨h1, h2⟩
+  | s + 1, l, u, x, h1, h2 => by
+      simp only [sqIterNat]
+      have h2p : (0 : ℝ) < (2 : ℝ) ^ p := by positivity
+      have hx2 : Real.exp (2 * x) = Real.exp x * Real.exp x := by
+        rw [← Real.exp_add]; ring_nf
+      have hep := Real.exp_pos x
+      have hlo : (((l * l) >>> p : ℕ) : ℝ) / (2 : ℝ) ^ p ≤ Real.exp (2 * x) := by
+        rw [Nat.shiftRight_eq_div_pow]
+        have hdiv : ((l * l / 2 ^ p : ℕ) : ℝ) * (2 : ℝ) ^ p ≤ (l * l : ℕ) := by
+          exact_mod_cast Nat.div_mul_le_self (l * l) (2 ^ p)
+        have hsq : ((l * l / 2 ^ p : ℕ) : ℝ) / (2 : ℝ) ^ p ≤ ((l : ℝ) / (2 : ℝ) ^ p) * ((l : ℝ) / (2 : ℝ) ^ p) := by
+          rw [div_mul_div_comm, div_le_div_iff₀ h2p (by positivity)]
+          push_cast at hdiv ⊢
+          nlinarith
+        calc ((l * l / 2 ^ p : ℕ) : ℝ) / (2 : ℝ) ^ p
+            ≤ ((l : ℝ) / (2 : ℝ) ^ p) * ((l : ℝ) / (2 : ℝ) ^ p) := hsq
+          _ ≤ Real.exp x * Real.exp x := mul_le_mul h1 h1 (by positivity) hep.le
+          _ = Real.exp (2 * x) := hx2.symm
+      have hhi : Real.exp (2 * x) ≤ (((u * u + 2 ^ p - 1) >>> p : ℕ) : ℝ) / (2 : ℝ) ^ p := by
+        rw [Nat.shiftRight_eq_div_pow]
+        have hposN : 0 < 2 ^ p := Nat.two_pow_pos p
+        have hdiv : u * u ≤ ((u * u + 2 ^ p - 1) / 2 ^ p) * 2 ^ p := by
+          have hm := Nat.div_add_mod (u * u + 2 ^ p - 1) (2 ^ p)
+          rw [Nat.mul_comm] at hm
+          have hlt := Nat.mod_lt (u * u + 2 ^ p - 1) hposN
+          omega
+        have hdivR : (u : ℝ) * u ≤ (((u * u + 2 ^ p - 1) / 2 ^ p : ℕ) : ℝ) * (2 : ℝ) ^ p := by
+          exact_mod_cast hdiv
+        have hsq : ((u : ℝ) / (2 : ℝ) ^ p) * ((u : ℝ) / (2 : ℝ) ^ p) ≤
+            (((u * u + 2 ^ p - 1) / 2 ^ p : ℕ) : ℝ) / (2 : ℝ) ^ p := by
+          rw [div_mul_div_comm, div_le_div_iff₀ (by positivity) h2p]
+          nlinarith
+        calc Real.exp (2 * x) = Real.exp x * Real.exp x := hx2
+          _ ≤ ((u : ℝ) / (2 : ℝ) ^ p) * ((u : ℝ) / (2 : ℝ) ^ p) :=
+              mul_le_mul h2 h2 hep.le (by positivity)
+          _ ≤ (((u * u + 2 ^ p - 1) / 2 ^ p : ℕ) : ℝ) / (2 : ℝ) ^ p := hsq
+      have key := sqIterNat_spec p s ((l * l) >>> p) ((u * u + 2 ^ p - 1) >>> p) (2 * x) hlo hhi
+      rwa [show (2 : ℝ) ^ (s + 1) * x = 2 ^ s * (2 * x) by ring]
 
 theorem sqIter_spec (p : ℕ) : ∀ (s : ℕ) (b : ℚ × ℚ) (x : ℝ),
     (b.1 : ℝ) ≤ Real.exp x → Real.exp x ≤ b.2 →
     ((sqIter p s b).1 : ℝ) ≤ Real.exp (2 ^ s * x) ∧ Real.exp (2 ^ s * x) ≤ (sqIter p s b).2
   | 0, b, x, h1, h2 => by simpa [sqIter] using ⟨h1, h2⟩
   | s + 1, b, x, h1, h2 => by
-    simp only [sqIter]
-    have hx2 : Real.exp (2 * x) = Real.exp x * Real.exp x := by
-      rw [← Real.exp_add]; ring_nf
-    have hep := Real.exp_pos x
-    have key := sqIter_spec p s
-      (floorP ((if b.1 < 0 then 0 else b.1) * (if b.1 < 0 then 0 else b.1)) p,
-        ceilP (b.2 * b.2) p) (2 * x) ?_ ?_
-    · rwa [show (2 : ℝ) ^ (s + 1) * x = 2 ^ s * (2 * x) by ring]
-    · set l : ℚ := if b.1 < 0 then 0 else b.1 with hl
-      have hl0 : (0 : ℝ) ≤ l := by
-        rw [hl]; split_ifs with h
-        · simp
-        · exact_mod_cast not_lt.mp h
-      have hlx : (l : ℝ) ≤ Real.exp x := by
-        rw [hl]; split_ifs with h
+      simp only [sqIter]
+      have hep := Real.exp_pos x
+      have h2p : (0 : ℝ) < (2 : ℝ) ^ p := by positivity
+      set l0 : ℚ := if b.1 < 0 then 0 else b.1
+      set u0 : ℚ := if b.2 < 0 then 0 else b.2
+      have hl0_nn : 0 ≤ l0 := by
+        dsimp [l0]; split_ifs with h
+        · exact le_refl 0
+        · exact not_lt.mp h
+      have hu0_nn : 0 ≤ u0 := by
+        dsimp [u0]; split_ifs with h
+        · exact le_refl 0
+        · exact not_lt.mp h
+      have hl0_le : (l0 : ℝ) ≤ Real.exp x := by
+        dsimp [l0]; split_ifs with h
         · simpa using hep.le
         · exact h1
-      calc ((floorP (l * l) p : ℚ) : ℝ) ≤ ((l * l : ℚ) : ℝ) := by exact_mod_cast floorP_le _ _
-        _ = (l : ℝ) * l := by push_cast; ring
-        _ ≤ Real.exp x * Real.exp x := mul_le_mul hlx hlx hl0 hep.le
-        _ = Real.exp (2 * x) := hx2.symm
-    · calc Real.exp (2 * x) = Real.exp x * Real.exp x := hx2
-        _ ≤ (b.2 : ℝ) * b.2 := mul_le_mul h2 h2 hep.le (le_trans hep.le h2)
-        _ = ((b.2 * b.2 : ℚ) : ℝ) := by push_cast; ring
-        _ ≤ ((ceilP (b.2 * b.2) p : ℚ) : ℝ) := by exact_mod_cast le_ceilP _ _
+      have hu0_ge : Real.exp x ≤ (u0 : ℝ) := by
+        dsimp [u0]; split_ifs with h
+        · have : (b.2 : ℝ) < 0 := by exact_mod_cast h
+          linarith
+        · exact h2
+      have hlNum_nn : 0 ≤ idivFloor (l0.num * (2 ^ p : ℕ)) l0.den := by
+        unfold idivFloor
+        exact Int.ediv_nonneg (mul_nonneg (Rat.num_nonneg.mpr hl0_nn) (by positivity))
+          (Int.natCast_nonneg _)
+      have huNum_nn : 0 ≤ idivCeil (u0.num * (2 ^ p : ℕ)) u0.den := by
+        have hc := le_idivCeil (u0.num * (2 ^ p : ℕ)) u0.den_pos
+        have hnn : (0 : ℝ) ≤ ((u0.num * (2 ^ p : ℕ) : ℤ) : ℝ) := by
+          exact_mod_cast mul_nonneg (Rat.num_nonneg.mpr hu0_nn) (by positivity)
+        have hd : (0 : ℝ) < u0.den := by exact_mod_cast u0.den_pos
+        have hR : (0 : ℝ) ≤ (idivCeil (u0.num * (2 ^ p : ℕ)) u0.den : ℝ) := by nlinarith
+        exact_mod_cast hR
+      have hl_cast : (((idivFloor (l0.num * (2 ^ p : ℕ)) l0.den).toNat : ℕ) : ℝ) =
+          (idivFloor (l0.num * (2 ^ p : ℕ)) l0.den : ℝ) := by
+        exact_mod_cast Int.toNat_of_nonneg hlNum_nn
+      have hu_cast : (((idivCeil (u0.num * (2 ^ p : ℕ)) u0.den).toNat : ℕ) : ℝ) =
+          (idivCeil (u0.num * (2 ^ p : ℕ)) u0.den : ℝ) := by
+        exact_mod_cast Int.toNat_of_nonneg huNum_nn
+      have hlo : (((idivFloor (l0.num * (2 ^ p : ℕ)) l0.den).toNat : ℕ) : ℝ) / (2 : ℝ) ^ p ≤ Real.exp x := by
+        rw [hl_cast]
+        have hf := idivFloor_le (l0.num * (2 ^ p : ℕ)) l0.den_pos
+        have hq : (l0 : ℝ) = (l0.num : ℝ) / (l0.den : ℝ) := by rw [Rat.cast_def]
+        have hd : (0 : ℝ) < l0.den := by exact_mod_cast l0.den_pos
+        have hle : (idivFloor (l0.num * (2 ^ p : ℕ)) l0.den : ℝ) / (2 : ℝ) ^ p ≤ (l0 : ℝ) := by
+          rw [hq, div_le_div_iff₀ h2p hd]; push_cast at hf ⊢; nlinarith
+        exact le_trans hle hl0_le
+      have hhi : Real.exp x ≤ (((idivCeil (u0.num * (2 ^ p : ℕ)) u0.den).toNat : ℕ) : ℝ) / (2 : ℝ) ^ p := by
+        rw [hu_cast]
+        have hc := le_idivCeil (u0.num * (2 ^ p : ℕ)) u0.den_pos
+        have hq : (u0 : ℝ) = (u0.num : ℝ) / (u0.den : ℝ) := by rw [Rat.cast_def]
+        have hd : (0 : ℝ) < u0.den := by exact_mod_cast u0.den_pos
+        have hge : (u0 : ℝ) ≤ (idivCeil (u0.num * (2 ^ p : ℕ)) u0.den : ℝ) / (2 : ℝ) ^ p := by
+          rw [hq, div_le_div_iff₀ hd h2p]; push_cast at hc ⊢; nlinarith
+        exact le_trans hu0_ge hge
+      obtain ⟨k1, k2⟩ := sqIterNat_spec p (s + 1) _ _ x hlo hhi
+      rw [mkDyadic_eq, mkDyadic_eq]
+      exact ⟨by simpa using k1, by simpa using k2⟩
 
 theorem expTerms_pos (p : ℕ) : 0 < expTerms p := by unfold expTerms; omega
 
@@ -184,15 +450,152 @@ theorem log_one_sub_bounds {y : ℚ} (hy : |y| ≤ 1 / 2) (n : ℕ) :
   push_cast
   constructor <;> linarith
 
+theorem logSeriesLoop_spec (y : ℚ) (W : ℕ) :
+    ∀ (rem i : ℕ) (pLo pHi sLo sHi : ℤ),
+      (pLo : ℝ) ≤ (2 : ℝ) ^ W * (y : ℝ) ^ i →
+      (2 : ℝ) ^ W * (y : ℝ) ^ i ≤ pHi →
+      (sLo : ℝ) ≤ (2 : ℝ) ^ W * ∑ k ∈ range i, (y : ℝ) ^ (k + 1) / (k + 1) →
+      (2 : ℝ) ^ W * ∑ k ∈ range i, (y : ℝ) ^ (k + 1) / (k + 1) ≤ sHi →
+      let r := logSeriesLoop y.num y.den rem i pLo pHi sLo sHi
+      (r.1 : ℝ) ≤ (2 : ℝ) ^ W * (y : ℝ) ^ (i + rem) ∧
+      (2 : ℝ) ^ W * (y : ℝ) ^ (i + rem) ≤ r.2.1 ∧
+      (r.2.2.1 : ℝ) ≤ (2 : ℝ) ^ W * ∑ k ∈ range (i + rem), (y : ℝ) ^ (k + 1) / (k + 1) ∧
+      (2 : ℝ) ^ W * ∑ k ∈ range (i + rem), (y : ℝ) ^ (k + 1) / (k + 1) ≤ r.2.2.2
+  | 0, i, pLo, pHi, sLo, sHi, hp1, hp2, hs1, hs2 => by
+      simpa [logSeriesLoop] using ⟨hp1, hp2, hs1, hs2⟩
+  | rem + 1, i, pLo, pHi, sLo, sHi, hp1, hp2, hs1, hs2 => by
+      simp only [logSeriesLoop]
+      have hnext : (2 : ℝ) ^ W * (y : ℝ) ^ (i + 1) =
+          ((2 : ℝ) ^ W * (y : ℝ) ^ i) * (y.num : ℝ) / (y.den : ℝ) := by
+        have hq : (y : ℝ) = (y.num : ℝ) / (y.den : ℝ) := by rw [Rat.cast_def]
+        rw [pow_succ, hq]; ring
+      obtain ⟨hp1', hp2'⟩ := ivMulDiv_spec y.den_pos hp1 hp2
+      rw [← hnext] at hp1' hp2'
+      have hi1 : 0 < i + 1 := Nat.succ_pos i
+      have hi1R : (0 : ℝ) < (i + 1 : ℕ) := by exact_mod_cast hi1
+      have ht1 : (idivFloor (ivMulDiv pLo pHi y.num y.den).1 (i + 1) : ℝ) ≤
+          (2 : ℝ) ^ W * ((y : ℝ) ^ (i + 1) / ((i : ℝ) + 1)) := by
+        have hf := idivFloor_le (ivMulDiv pLo pHi y.num y.den).1 hi1
+        rw [← mul_div_assoc, le_div_iff₀ (by positivity)]
+        push_cast at hf ⊢
+        linarith
+      have ht2 : (2 : ℝ) ^ W * ((y : ℝ) ^ (i + 1) / ((i : ℝ) + 1)) ≤
+          (idivCeil (ivMulDiv pLo pHi y.num y.den).2 (i + 1) : ℝ) := by
+        have hc := le_idivCeil (ivMulDiv pLo pHi y.num y.den).2 hi1
+        rw [← mul_div_assoc, div_le_iff₀ (by positivity)]
+        push_cast at hc ⊢
+        linarith
+      have hsum : (2 : ℝ) ^ W * ∑ k ∈ range (i + 1), (y : ℝ) ^ (k + 1) / (k + 1) =
+          (2 : ℝ) ^ W * ∑ k ∈ range i, (y : ℝ) ^ (k + 1) / (k + 1) +
+          (2 : ℝ) ^ W * ((y : ℝ) ^ (i + 1) / ((i : ℝ) + 1)) := by
+        rw [sum_range_succ, mul_add]
+      have hs1' : ((sLo + idivFloor (ivMulDiv pLo pHi y.num y.den).1 (i + 1) : ℤ) : ℝ) ≤
+          (2 : ℝ) ^ W * ∑ k ∈ range (i + 1), (y : ℝ) ^ (k + 1) / (k + 1) := by
+        rw [hsum]; push_cast; linarith
+      have hs2' : (2 : ℝ) ^ W * ∑ k ∈ range (i + 1), (y : ℝ) ^ (k + 1) / (k + 1) ≤
+          ((sHi + idivCeil (ivMulDiv pLo pHi y.num y.den).2 (i + 1) : ℤ) : ℝ) := by
+        rw [hsum]; push_cast; linarith
+      have key := logSeriesLoop_spec y W rem (i + 1) _ _ _ _ hp1' hp2' hs1' hs2'
+      rwa [show i + 1 + rem = i + (rem + 1) by omega] at key
+
+theorem logSeriesBounds_spec {y : ℚ} (hy : |y| ≤ 1 / 2) (n p : ℕ) :
+    ((logSeriesBounds y n p).1 : ℝ) ≤ -Real.log (1 - y) ∧
+    -Real.log (1 - y) ≤ ((logSeriesBounds y n p).2 : ℝ) := by
+  obtain ⟨h1, h2⟩ := log_one_sub_bounds hy n
+  push_cast at h1 h2
+  set W := p + 24 + min (ratShift y) 1080
+  have h2W : (0 : ℝ) < (2 : ℝ) ^ W := by positivity
+  obtain ⟨hp1, hp2, hs1, hs2⟩ := logSeriesLoop_spec y W n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0
+    (by simp) (by simp) (by simp) (by simp)
+  simp only [zero_add] at hp1 hp2 hs1 hs2
+  set r := logSeriesLoop y.num y.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0
+  have hyn : (2 : ℝ) ^ W * |(y : ℝ)| ^ n ≤ (max (-r.1) r.2.1 : ℤ) := by
+    rw [← abs_pow, ← abs_of_pos h2W, ← abs_mul, abs_le]
+    push_cast
+    constructor
+    · have : (-r.1 : ℝ) ≤ max (-r.1 : ℝ) (r.2.1 : ℝ) := le_max_left _ _
+      linarith
+    · exact le_trans hp2 (le_max_right _ _)
+  have habs_y : |(y : ℝ)| = (y.num.natAbs : ℝ) / (y.den : ℝ) := by
+    rw [Rat.cast_def, abs_div, Nat.abs_cast]
+    congr 1
+    rw [← Int.cast_natCast, Int.natCast_natAbs, Int.cast_abs]
+  have hdR : (0 : ℝ) < y.den := by exact_mod_cast y.den_pos
+  have herr_pow : (2 : ℝ) ^ W * |(y : ℝ)| ^ (n + 1) ≤
+      (idivCeil (max (-r.1) r.2.1 * (y.num.natAbs : ℤ)) y.den : ℝ) := by
+    have hc := le_idivCeil (max (-r.1) r.2.1 * (y.num.natAbs : ℤ)) y.den_pos
+    rw [Int.cast_mul, Int.cast_natCast] at hc
+    have hmul : (2 : ℝ) ^ W * |(y : ℝ)| ^ (n + 1) * (y.den : ℝ) =
+        ((2 : ℝ) ^ W * |(y : ℝ)| ^ n) * (y.num.natAbs : ℝ) := by
+      rw [pow_succ, habs_y]; field_simp
+    have hle : ((2 : ℝ) ^ W * |(y : ℝ)| ^ n) * (y.num.natAbs : ℝ) ≤
+        ((max (-r.1) r.2.1 : ℤ) : ℝ) * (y.num.natAbs : ℝ) :=
+      mul_le_mul_of_nonneg_right hyn (by positivity)
+    nlinarith
+  have hyR : |(y : ℝ)| ≤ 1 / 2 := by
+    have : ((|y| : ℚ) : ℝ) ≤ ((1 / 2 : ℚ) : ℝ) := Rat.cast_le.mpr hy
+    simpa [Rat.cast_abs] using this
+  have hlogErr : (logErr y n : ℝ) ≤
+      (2 * (idivCeil (max (-r.1) r.2.1 * (y.num.natAbs : ℤ)) y.den : ℝ)) / (2 : ℝ) ^ W := by
+    have he : (logErr y n : ℝ) = |(y : ℝ)| ^ (n + 1) / (1 - |(y : ℝ)|) := by
+      simp [logErr, ratAbs'_eq]
+    rw [he, div_le_div_iff₀ (by linarith) h2W]
+    have hnn : (0 : ℝ) ≤ (2 : ℝ) ^ W * |(y : ℝ)| ^ (n + 1) := by positivity
+    nlinarith
+  rw [logSeries_eq] at h1 h2
+  have hs1' : (r.2.2.1 : ℝ) / (2 : ℝ) ^ W ≤ ∑ k ∈ range n, (y : ℝ) ^ (k + 1) / (k + 1) := by
+    rw [div_le_iff₀ h2W]; linarith
+  have hs2' : ∑ k ∈ range n, (y : ℝ) ^ (k + 1) / (k + 1) ≤ (r.2.2.2 : ℝ) / (2 : ℝ) ^ W := by
+    rw [le_div_iff₀ h2W]; linarith
+  have h1' : ((logSeriesBounds y n p).1 : ℝ) =
+      (r.2.2.1 : ℝ) / (2 : ℝ) ^ W -
+        2 * (idivCeil (max (-r.1) r.2.1 * (y.num.natAbs : ℤ)) y.den : ℝ) / (2 : ℝ) ^ W := by
+    unfold logSeriesBounds
+    dsimp only
+    rw [mkDyadic_eq]
+    change (((r.2.2.1 - 2 * idivCeil (max (-r.1) r.2.1 * (y.num.natAbs : ℤ)) y.den : ℤ) : ℝ) / (2 : ℝ) ^ W) = _
+    rw [Int.cast_sub, Int.cast_mul, Int.cast_ofNat, sub_div]
+  have h2' : ((logSeriesBounds y n p).2 : ℝ) =
+      (r.2.2.2 : ℝ) / (2 : ℝ) ^ W +
+        2 * (idivCeil (max (-r.1) r.2.1 * (y.num.natAbs : ℤ)) y.den : ℝ) / (2 : ℝ) ^ W := by
+    unfold logSeriesBounds
+    dsimp only
+    rw [mkDyadic_eq]
+    change (((r.2.2.2 + 2 * idivCeil (max (-r.1) r.2.1 * (y.num.natAbs : ℤ)) y.den : ℤ) : ℝ) / (2 : ℝ) ^ W) = _
+    rw [Int.cast_add, Int.cast_mul, Int.cast_ofNat, add_div]
+  rw [h1', h2']
+  constructor <;> linarith
+
+theorem ln2Check_spec (p : ℕ) :
+    ((ln2Check p).1 : ℝ) ≤ Real.log 2 ∧ Real.log 2 ≤ (ln2Check p).2 := by
+  obtain ⟨h1, h2⟩ := logSeriesBounds_spec (y := 1 / 2) (by norm_num) (p + 2) p
+  have hl : -Real.log (1 - ((1 / 2 : ℚ) : ℝ)) = Real.log 2 := by
+    rw [show (1 : ℝ) - ((1 / 2 : ℚ) : ℝ) = (2 : ℝ)⁻¹ by push_cast; norm_num, Real.log_inv, neg_neg]
+  rw [hl] at h1 h2
+  exact ⟨h1, h2⟩
+
+theorem ln2Cache_spec {i : ℕ} {t : Thunk (ℚ × ℚ)} (h : ln2Cache[i]? = some t) :
+    ∃ p, t.get = ln2Check p := by
+  simp only [ln2Cache, Array.getElem?_map, List.getElem?_toArray] at h
+  cases h' : (List.range 5)[i]? with
+  | none => simp [h'] at h
+  | some j =>
+    simp only [h', Option.map_some, Option.some.injEq] at h
+    subst h
+    exact ⟨zivPrec j, rfl⟩
+
 theorem ln2Bounds_spec (p : ℕ) :
     ((ln2Bounds p).1 : ℝ) ≤ Real.log 2 ∧ Real.log 2 ≤ (ln2Bounds p).2 := by
-  obtain ⟨h1, h2⟩ := log_one_sub_bounds (y := 1 / 2) (by norm_num) (p + 2)
-  have hl : Real.log (1 - ((1 / 2 : ℚ) : ℝ)) = -Real.log 2 := by
-    rw [show (1 : ℝ) - ((1 / 2 : ℚ) : ℝ) = (2 : ℝ)⁻¹ by push_cast; norm_num, Real.log_inv]
-  rw [hl] at h1 h2
-  simp only [ln2Bounds]
-  push_cast at h1 h2 ⊢
-  constructor <;> linarith
+  unfold ln2Bounds
+  split_ifs
+  · cases h : ln2Cache[Nat.log2 (p / 128)]? with
+    | none => exact ln2Check_spec p
+    | some t =>
+      dsimp only
+      obtain ⟨p', hp'⟩ := ln2Cache_spec h
+      rw [hp']
+      exact ln2Check_spec p'
+  · exact ln2Check_spec p
 
 theorem logBounds_spec {q : ℚ} (hq : 0 < q) (p : ℕ) :
     ((logBounds q p).1 : ℝ) ≤ Real.log q ∧ Real.log q ≤ (logBounds q p).2 := by
@@ -203,7 +606,7 @@ theorem logBounds_spec {q : ℚ} (hq : 0 < q) (p : ℕ) :
     set e := logRedExp q
     set y : ℚ := 1 - q / pow2 e with hydef
     rw [ratAbs'_eq] at hy
-    obtain ⟨hB1, hB2⟩ := log_one_sub_bounds hy (logTerms y p)
+    obtain ⟨hB1, hB2⟩ := logSeriesBounds_spec hy (logTerms y p) p
     obtain ⟨hL1, hL2⟩ := ln2Bounds_spec p
     have h2e : (0 : ℝ) < (2 : ℝ) ^ e := zpow_pos (by norm_num) e
     have hlog : Real.log q = Real.log (1 - (y : ℝ)) + e * Real.log 2 := by
@@ -211,7 +614,6 @@ theorem logBounds_spec {q : ℚ} (hq : 0 < q) (p : ℕ) :
         rw [hydef]; push_cast; rw [pow2_cast]; ring
       rw [this, Real.log_div (by exact_mod_cast hq.ne') h2e.ne', Real.log_zpow]; ring
     rw [hlog]
-    push_cast at hB1 hB2
     by_cases he : 0 ≤ e
     · simp only [he, ↓reduceIte]
       have he' : (0 : ℝ) ≤ e := by exact_mod_cast he

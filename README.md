@@ -93,6 +93,8 @@ realfp targets Lean `leanprover/lean4:v4.37.1` and Mathlib `v4.37.1`. Your
 project must use the same toolchain; copy `RealFPMathlib/lean-toolchain` into
 the project.
 
+> **Warning (Lean `v4.38.0-rc2`):** Do not bump to `v4.38.0-rc2` yet. Lean `v4.38.0-rc2` rejects `native_decide` unless `trustEvalAsAxioms := true` (`-DtrustEvalAsAxioms=true` or `set_option trustEvalAsAxioms true`) is set, and removes GMP (`USE_GMP` is gone) in favor of pure-Lean bignums (`Lean.Runtime.Big`). Our dyadic series workarounds already eliminate the main `Nat.gcd` bottleneck, but `native_decide` targets still require `trustEvalAsAxioms` and heavy kernel reductions (e.g., `Examples/Sinc.lean`) can still need higher `maxHeartbeats` on `v4.38.0-rc2`.
+
 In a Mathlib project, add this to the lakefile, then run `lake update`,
 `lake exe cache get`, and `lake build`:
 

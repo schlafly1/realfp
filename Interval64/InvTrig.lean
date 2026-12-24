@@ -29,7 +29,8 @@ open Float.Model Float.Model.UnpackedFloat
 /-! ## Candidate (not trusted) -/
 
 /-- `⌊√y · 2^W⌋ / 2^W` for `y ≥ 0`. -/
-def sqrtD (y : Rat) (W : Nat) : Rat := (Nat.sqrt (y * 4 ^ W).floor.toNat : Rat) / 2 ^ W
+def sqrtD (y : Rat) (W : Nat) : Rat :=
+  mkDyadic (Nat.sqrt (idivFloor (y.num * (4 ^ W : Nat)) y.den).toNat) W
 
 /-- Half-angle steps while `t > 2^-12` (at most `fuel`); returns `(t, k)`. -/
 def atanHalve (W : Nat) : Nat → Rat → Nat → Rat × Nat

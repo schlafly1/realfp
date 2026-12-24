@@ -42,6 +42,8 @@ about 7 GB more for each separate project of your own (each project gets its own
 copy of Mathlib). **8 GB of RAM** is enough for the examples; 16 GB is
 comfortable.
 
+> **Toolchain note (`v4.38.0-rc2`):** Stick to the pinned **Lean 4.37.1** toolchain. Lean `v4.38.0-rc2` makes `native_decide` an error unless `trustEvalAsAxioms` is enabled (`-DtrustEvalAsAxioms=true`) and removes GMP (`USE_GMP` is gone) in favor of pure-Lean bignums (`Lean.Runtime.Big`). Although realfp's transcendental series avoid `Nat.gcd` loops, `native_decide` targets still require `trustEvalAsAxioms` and heavy kernel reductions (such as `Examples/Sinc.lean`) can need a higher `maxHeartbeats` budget on `v4.38.0-rc2`.
+
 **Why a C compiler?** realfp's speed comes from small C routines that use the
 processor's rounding modes. They are compiled on your machine the first time you
 build. Lean ships its own copy of `clang`, but without the C library headers that

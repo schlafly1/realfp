@@ -47,11 +47,27 @@ structure TB where
   cl : Rat
   ch : Rat
 
-/-- Enclosures of `sin r`, `cos r` for `|r| ≤ 1`, `n ≥ 1`. -/
+/-- Fixed-point (`2^-W`) interval enclosure `(cLo, cHi, sLo, sHi)` of `cisTaylor r n`. -/
+def cisTaylorLoop (a : Int) (b : Nat) :
+    Nat → Nat → Int → Int → Int → Int → Int → Int → Int × Int × Int × Int
+  | 0, _, _, _, cLo, cHi, sLo, sHi => (cLo, cHi, sLo, sHi)
+  | rem + 1, m, tLo, tHi, cLo, cHi, sLo, sHi =>
+    let (cLo', cHi', sLo', sHi') :=
+      if m % 4 = 0 then (cLo + tLo, cHi + tHi, sLo, sHi)
+      else if m % 4 = 1 then (cLo, cHi, sLo + tLo, sHi + tHi)
+      else if m % 4 = 2 then (cLo - tHi, cHi - tLo, sLo, sHi)
+      else (cLo, cHi, sLo - tHi, sHi - tLo)
+    let (tLo', tHi') := ivMulDiv tLo tHi a ((m + 1) * b)
+    cisTaylorLoop a b rem (m + 1) tLo' tHi' cLo' cHi' sLo' sHi'
+
+/-- Enclosures of `sin r`, `cos r` for `|r| ≤ 1`, `n ≥ 1` (dyadic fixed-point, zero `Nat.gcd`). -/
 def trigSmall (r : Rat) (n : Nat) : TB :=
-  let c := cisTaylor r n
-  let e := expErr (ratAbs' r) n
-  ⟨c.2 - e, c.2 + e, c.1 - e, c.1 + e⟩
+  let extra := 5 * n + 40
+  let W := extra + 5 * min (ratShift r) 1080
+  let pow := (2 ^ W : Nat)
+  let (cLo, cHi, sLo, sHi) := cisTaylorLoop r.num r.den n 0 pow pow 0 0 0 0
+  let e := expErrFast r n extra
+  ⟨mkDyadic sLo W - e, mkDyadic sHi W + e, mkDyadic cLo W - e, mkDyadic cHi W + e⟩
 
 def trigTerms (p : Nat) : Nat := p / 4 + 10
 
@@ -63,8 +79,25 @@ def atanInvSum (m : Nat) : Nat → Rat
   | j + 1 => atanInvSum m j +
       (if j % 2 = 0 then 1 else -1) / (((2 * j + 1 : Nat) : Rat) * (m : Rat) ^ (2 * j + 1))
 
+/-- Fixed-point (`2^-W`) candidate `∑_{j<n} (-1)^j / ((2j+1) m^(2j+1))` (not trusted, zero `Nat.gcd`). -/
+def atanInvSumFp (m W : Nat) (n : Nat) : Int :=
+  let m2 := m * m
+  let rec go : Nat → Nat → Nat → Int → Int
+    | 0, _, _, acc => acc
+    | rem + 1, j, p, acc =>
+      if p = 0 then acc
+      else
+        let term : Int := p / (2 * j + 1)
+        let acc' := if j % 2 = 0 then acc + term else acc - term
+        go rem (j + 1) (p / m2) acc'
+  go n 0 ((2 ^ W) / m) 0
+
 /-- Machin: `π ≈ 16 atan(1/5) - 4 atan(1/239)` (only a candidate). -/
-def machinPi (P : Nat) : Rat := 16 * atanInvSum 5 (P / 4 + 4) - 4 * atanInvSum 239 (P / 4 + 4)
+def machinPi (P : Nat) : Rat :=
+  let W := P + 16
+  let n := P / 4 + 4
+  let s := 16 * atanInvSumFp 5 W n - 4 * atanInvSumFp 239 W n
+  mkDyadic s W
 
 /-- Certified enclosure of `π` (width about `2^(1-P)`), or `[3, 3.15]`. -/
 def piCheck (P : Nat) : Rat × Rat :=

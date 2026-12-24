@@ -345,10 +345,9 @@ theorem shiftRight_keeps_residual (em : ExtendedMantissa) (k : Nat)
     (h : em.roundBit = true ∨ em.stickyBit = true) :
     (em >>> k).roundBit = true ∨ (em >>> k).stickyBit = true := by
   induction k with
-  | zero => simpa [HShiftRight.hShiftRight, Nat.repeat] using h
+  | zero => exact h
   | succ k ih =>
-    have : (em >>> (k + 1)) = (em >>> k).shiftRightOne := by
-      simp [HShiftRight.hShiftRight, Nat.repeat]
+    have : (em >>> (k + 1)) = (em >>> k).shiftRightOne := rfl
     rw [this]
     exact shiftRightOne_keeps_residual _ ih
 

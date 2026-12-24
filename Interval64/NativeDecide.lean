@@ -23,6 +23,9 @@ def demoHi : Float := (demoIv * demoIv + demoIv).hi
     Production `@[implemented_by]` kernels do not increment the debug
     counter (that is reserved for optional `iv64_debug_*` wrappers).
     The runtime exe checks the C path by timing `addDown` vs `addDownSpec`. -/
+-- Note (Lean >= v4.38.0): `native_decide` requires opting in with
+-- `set_option trustEvalAsAxioms true in` (per declaration) or
+-- `-DtrustEvalAsAxioms=true` / `trustEvalAsAxioms := true` in `leanOptions`.
 theorem demoHi_le : demoHi ≤ 3.75 := by native_decide
 
 def demoHi_le_bool : Bool := decide (demoHi ≤ 3.75)

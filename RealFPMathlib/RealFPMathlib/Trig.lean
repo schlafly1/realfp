@@ -34,6 +34,69 @@ theorem cisTaylor_eq (r : ℚ) (n : ℕ) :
     simp only [cisTaylor]
     rcases h4 with h | h | h | h <;> simp [h, fact_eq, pow_succ] <;> ring
 
+theorem cisTaylorLoop_spec (r : ℚ) (W : ℕ) :
+    ∀ (rem m : ℕ) (tLo tHi cLo cHi sLo sHi : ℤ),
+      (tLo : ℝ) ≤ (2 : ℝ) ^ W * ((r : ℝ) ^ m / m.factorial) →
+      (2 : ℝ) ^ W * ((r : ℝ) ^ m / m.factorial) ≤ tHi →
+      (cLo : ℝ) ≤ (2 : ℝ) ^ W * ((cisTaylor r m).1 : ℝ) →
+      (2 : ℝ) ^ W * ((cisTaylor r m).1 : ℝ) ≤ cHi →
+      (sLo : ℝ) ≤ (2 : ℝ) ^ W * ((cisTaylor r m).2 : ℝ) →
+      (2 : ℝ) ^ W * ((cisTaylor r m).2 : ℝ) ≤ sHi →
+      let res := cisTaylorLoop r.num r.den rem m tLo tHi cLo cHi sLo sHi
+      (res.1 : ℝ) ≤ (2 : ℝ) ^ W * ((cisTaylor r (m + rem)).1 : ℝ) ∧
+      (2 : ℝ) ^ W * ((cisTaylor r (m + rem)).1 : ℝ) ≤ res.2.1 ∧
+      (res.2.2.1 : ℝ) ≤ (2 : ℝ) ^ W * ((cisTaylor r (m + rem)).2 : ℝ) ∧
+      (2 : ℝ) ^ W * ((cisTaylor r (m + rem)).2 : ℝ) ≤ res.2.2.2
+  | 0, m, _, _, cLo, cHi, sLo, sHi, _, _, hc1, hc2, hs1, hs2 => by
+      simpa [cisTaylorLoop] using ⟨hc1, hc2, hs1, hs2⟩
+  | rem + 1, m, tLo, tHi, cLo, cHi, sLo, sHi, ht1, ht2, hc1, hc2, hs1, hs2 => by
+      simp only [cisTaylorLoop]
+      have hd : 0 < (m + 1) * r.den := Nat.mul_pos (Nat.succ_pos m) r.den_pos
+      have hnext : (2 : ℝ) ^ W * ((r : ℝ) ^ (m + 1) / (m + 1).factorial) =
+          ((2 : ℝ) ^ W * ((r : ℝ) ^ m / m.factorial)) * (r.num : ℝ) / (((m + 1) * r.den : ℕ) : ℝ) := by
+        have hq : (r : ℝ) = (r.num : ℝ) / (r.den : ℝ) := by rw [Rat.cast_def]
+        rw [pow_succ, Nat.factorial_succ, hq]
+        push_cast
+        have hfac : (m.factorial : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero m)
+        have hm1 : ((m : ℝ) + 1) ≠ 0 := by positivity
+        have hden : (r.den : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr r.den_pos.ne'
+        field_simp
+      obtain ⟨ht1', ht2'⟩ := ivMulDiv_spec hd ht1 ht2
+      rw [← hnext] at ht1' ht2'
+      have hterm : (((r ^ m / (fact m : ℚ) : ℚ) : ℝ)) = (r : ℝ) ^ m / m.factorial := by
+        rw [fact_eq]; push_cast; rfl
+      have h4 : m % 4 = 0 ∨ m % 4 = 1 ∨ m % 4 = 2 ∨ m % 4 = 3 := by omega
+      rcases h4 with h | h | h | h
+      · simp only [h, ↓reduceIte]
+        have key := cisTaylorLoop_spec r W rem (m + 1) _ _ (cLo + tLo) (cHi + tHi) sLo sHi ht1' ht2'
+          (by simp [cisTaylor, h, hterm, mul_add]; linarith)
+          (by simp [cisTaylor, h, hterm, mul_add]; linarith)
+          (by simp [cisTaylor, h]; exact hs1)
+          (by simp [cisTaylor, h]; exact hs2)
+        rwa [show m + 1 + rem = m + (rem + 1) by omega] at key
+      · simp only [h, show (1 : ℕ) ≠ 0 by decide, ↓reduceIte]
+        have key := cisTaylorLoop_spec r W rem (m + 1) _ _ cLo cHi (sLo + tLo) (sHi + tHi) ht1' ht2'
+          (by simp [cisTaylor, h]; exact hc1)
+          (by simp [cisTaylor, h]; exact hc2)
+          (by simp [cisTaylor, h, hterm, mul_add]; linarith)
+          (by simp [cisTaylor, h, hterm, mul_add]; linarith)
+        rwa [show m + 1 + rem = m + (rem + 1) by omega] at key
+      · simp only [h, show (2 : ℕ) ≠ 0 by decide, show (2 : ℕ) ≠ 1 by decide, ↓reduceIte]
+        have key := cisTaylorLoop_spec r W rem (m + 1) _ _ (cLo - tHi) (cHi - tLo) sLo sHi ht1' ht2'
+          (by simp [cisTaylor, h, hterm, mul_sub]; linarith)
+          (by simp [cisTaylor, h, hterm, mul_sub]; linarith)
+          (by simp [cisTaylor, h]; exact hs1)
+          (by simp [cisTaylor, h]; exact hs2)
+        rwa [show m + 1 + rem = m + (rem + 1) by omega] at key
+      · simp only [h, show (3 : ℕ) ≠ 0 by decide, show (3 : ℕ) ≠ 1 by decide,
+          show (3 : ℕ) ≠ 2 by decide, ↓reduceIte]
+        have key := cisTaylorLoop_spec r W rem (m + 1) _ _ cLo cHi (sLo - tHi) (sHi - tLo) ht1' ht2'
+          (by simp [cisTaylor, h]; exact hc1)
+          (by simp [cisTaylor, h]; exact hc2)
+          (by simp [cisTaylor, h, hterm, mul_sub]; linarith)
+          (by simp [cisTaylor, h, hterm, mul_sub]; linarith)
+        rwa [show m + 1 + rem = m + (rem + 1) by omega] at key
+
 theorem trigSmall_spec {r : ℚ} (hr : |r| ≤ 1) {n : ℕ} (hn : 0 < n) :
     ((trigSmall r n).sl : ℝ) ≤ Real.sin r ∧ Real.sin r ≤ (trigSmall r n).sh ∧
     ((trigSmall r n).cl : ℝ) ≤ Real.cos r ∧ Real.cos r ≤ (trigSmall r n).ch := by
@@ -66,8 +129,30 @@ theorem trigSmall_spec {r : ℚ} (hr : |r| ≤ 1) {n : ℕ} (hn : 0 < n) :
   obtain ⟨h1a, h1b⟩ := abs_le.mp (le_trans h1 hb)
   obtain ⟨h2a, h2b⟩ := abs_le.mp (le_trans h2 hb)
   rw [← he] at h1a h1b h2a h2b
-  simp only [trigSmall]
-  push_cast
+  set extra := 5 * n + 40
+  set W := extra + 5 * min (ratShift r) 1080
+  have h2W : (0 : ℝ) < (2 : ℝ) ^ W := by positivity
+  obtain ⟨hc1, hc2, hs1, hs2⟩ := cisTaylorLoop_spec r W n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0
+    (by simp) (by simp) (by simp [cisTaylor]) (by simp [cisTaylor])
+    (by simp [cisTaylor]) (by simp [cisTaylor])
+  simp only [zero_add] at hc1 hc2 hs1 hs2
+  have heFast := expErrFast_ge hr hn extra
+  change ((mkDyadic (cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).2.2.1 W - expErrFast r n extra : ℚ) : ℝ) ≤ Real.sin r ∧
+    Real.sin r ≤ ((mkDyadic (cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).2.2.2 W + expErrFast r n extra : ℚ) : ℝ) ∧
+    ((mkDyadic (cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).1 W - expErrFast r n extra : ℚ) : ℝ) ≤ Real.cos r ∧
+    Real.cos r ≤ ((mkDyadic (cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).2.1 W + expErrFast r n extra : ℚ) : ℝ)
+  rw [Rat.cast_sub, Rat.cast_add, Rat.cast_sub, Rat.cast_add,
+      mkDyadic_eq, mkDyadic_eq, mkDyadic_eq, mkDyadic_eq]
+  have hc1' : ((cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).1 : ℝ) / (2 : ℝ) ^ W ≤
+      ((cisTaylor r n).1 : ℝ) := by rw [div_le_iff₀ h2W]; linarith
+  have hc2' : ((cisTaylor r n).1 : ℝ) ≤
+      ((cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).2.1 : ℝ) / (2 : ℝ) ^ W := by
+    rw [le_div_iff₀ h2W]; linarith
+  have hs1' : ((cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).2.2.1 : ℝ) / (2 : ℝ) ^ W ≤
+      ((cisTaylor r n).2 : ℝ) := by rw [div_le_iff₀ h2W]; linarith
+  have hs2' : ((cisTaylor r n).2 : ℝ) ≤
+      ((cisTaylorLoop r.num r.den n 0 (2 ^ W : ℕ) (2 ^ W : ℕ) 0 0 0 0).2.2.2 : ℝ) / (2 : ℝ) ^ W := by
+    rw [le_div_iff₀ h2W]; linarith
   refine ⟨by linarith, by linarith, by linarith, by linarith⟩
 
 theorem trigTerms_pos (p : ℕ) : 0 < trigTerms p := by unfold trigTerms; omega
