@@ -316,8 +316,10 @@ modes. The Lake file selects the backend when it is evaluated: C
 (AVX-512 or portable) on Linux, macOS and WSL when a working compiler is
 found; pure Lean on native Windows, or when no compiler works; and
 \lean{IV64\_BACKEND=pure} or \lean{-Kbackend=pure} force it.
-\lean{backendId} reports the choice at run time (0 for AVX-512, 1 for
-RN+error, 2 for pure Lean).
+\lean{backendId () : IO UInt8} reports the choice at run time in \lean{IO}
+(0 for AVX-512, 1 for RN+error, 2 for pure Lean); keeping backend, CPU-feature,
+and GPU status queries in \lean{IO} prevents \lean{native\_decide} from
+comparing a compiled runtime probe against its pure-Lean fallback.
 
 The scalar operations $+,-,\times,\div,\sqrt{\cdot}$ use ordinary
 round-to-nearest \lean{Float} arithmetic with error-free transformations:
@@ -598,6 +600,13 @@ search on $\nabla f=0$.
   $\exists m\,\forall x$ bounds, witnesses and one-variable argmin:
   branch-and-bound search, then the same certificates.
 \end{itemize}
+Complex box inequalities, non-vanishing ($e \ne 0$, $e_1 \ne e_2$), and
+rectangle enclosures ($e \in \operatorname{CBox.ofRatRect}$) over $\mathbb{C}$
+are handled by \lean{realfp\_complex}, built on rectangular boxes
+\lean{CBox}/\lean{KCBox} with proved-sound arithmetic, powers, conjugation,
+elementary functions ($\exp,\sin,\cos,\tan,\sinh,\cosh,\tanh,\log,\sqrt{\cdot}$),
+real observations ($\operatorname{re},\operatorname{im},\|\cdot\|,\operatorname{normSq},\arg$),
+and adaptive box bisection (kernel-checked by default).
 Polynomial inequalities over $\R$, globally or under polynomial hypotheses,
 are handled by \lean{realfp\_sos} (\cref{sec:sos}). Very large box
 inequalities, including those with elementary functions, go through

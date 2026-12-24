@@ -173,8 +173,9 @@ evaluator in `c/iv_tape_batch.c`: the multithreaded CPU evaluator `rfg_iv_tape_b
   checkers (`gridMaxD`; `RFG_MAXD` in `c/grid_gpu_kernel.cu`, `RFG_IVGPU_MAXD` in `c/grid_gpu.h`),
   so every problem the checkers accept can have its batched leaves evaluated on the GPU, except
   leaves of atoms with opcodes the kernel lacks (`exp`, `log`, `atan2`, ...), which run on the CPU
-  flat-tape evaluator. A usable CUDA GPU is still required at run time: without one,
-  `rfg_iv_tape_batch_gpu` returns `false`. The legacy `gpu` tier still uses the CPU above 16
+  flat-tape evaluator. Without a usable CUDA GPU (or with `REALFP_NO_GPU=1`), `rfg_iv_tape_batch_gpu` falls back to
+  the CPU flat-tape evaluator `rfg_iv_tape_batch_cpu` so native-mode evaluations stay consistent
+  with `evalLeafBatchSpec` across GPU and CPU-only builds. The legacy `gpu` tier still uses the CPU above 16
   variables (`RFG_GPU_MAXD` = 16).
 * **Axioms.** `iv-gpu` for `xgrid` uses the same single GPU axiom as `iv-gpu` for `grid`,
   `RealFP.Grid.VPure.gpu_tape_batch_trusted`; no new axiom is added. `iv-tape` adds no axiom

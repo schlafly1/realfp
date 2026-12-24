@@ -948,6 +948,29 @@ built-in `log`/`sin` evaluations (~0.1 s each), so tight bounds over many boxes 
 `(trust := native)`. Examples: `RealFPMathlib/Examples/{Arsinh,Artanh,Sinc}.lean` (bounds, `∃!`
 roots, integrals, optimisation).
 
+## Complex interval arithmetic and `realfp_complex`
+
+`RealFPMathlib/Complex.lean` defines rectangular complex interval boxes `CBox` (over `Interval64`)
+and their kernel-reducible counterpart `KCBox` (over `KI`) with proved-sound operations over `ℂ`:
+`+`, `-`, `*`, `/`, negation, `⁻¹`, `^n`, `^k`, `^w`, `conj` (`star` / `starRingEnd ℂ`),
+`Complex.exp`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `log`, `sqrt` (`^(1/2)`),
+`re`, `im`, `‖·‖`, `Complex.normSq`, and `Complex.arg`.
+
+`RealFPMathlib/ComplexTactic.lean` (re-exported by `RealFPMathlib`) provides the `realfp_complex`
+tactic for kernel-checked bounds over `ℂ`:
+- **Goals:** `<`, `≤`, `>`, `≥` on real observations (`.re`, `.im`, `‖·‖`, `normSq`, `arg`
+  and their `+`, `-`, `*`, unary `-`), conjunctions, `e ≠ 0`, `e₁ ≠ e₂` / `¬ e₁ = e₂`, and
+  `e ∈ CBox.ofRatRect a b c d`.
+- **Hypotheses:** bounds on `z.re`, `z.im`, and coerced `ℝ` variables, `z ∈ CBox.ofRatRect …`,
+  and `Set.Icc` / `Ioo` / `Ico` / `Ioc`.
+- **Options:** `(depth := n)` / `(splits := n)` (default `12`, adaptive box bisection),
+  `(native := true)`, `(trust := kernel | native)` (default `kernel`, standard axioms only).
+
+Note on runtime status queries: `Interval64.Directed.backendId`, `backendOk`, `hasAvx512f`,
+`avx512fAvailable`, `backendName`, `Interval128.backendId`, `Interval64.Lin.gpuStatus`, and
+`Interval64.Lin.gpuLastUsed` all return `IO` values so hardware/build/environment probes cannot
+be reduced by `rfl` or `native_decide`.
+
 ## `interval` tactic (Mathlib layer, `RealFPMathlib/IntervalTactic.lean`)
 
 ```lean

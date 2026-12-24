@@ -5,7 +5,7 @@
 
 **realfp** is a Lean 4 library for proving facts about real numbers with interval
 arithmetic. It uses hardware directed rounding (IEEE 754 binary64), so bounds
-are both fast and rigorous. By default the tactics (`realfp`, `interval`, roots,
+are both fast and rigorous. By default the tactics (`realfp`, `interval`, `realfp_complex`, roots,
 integrals, sums, eventual bounds, `pos_def`, `realfp_sos`) are checked by the
 Lean kernel and depend only on Lean's standard axioms (`propext`,
 `Classical.choice`, `Quot.sound`). The verified linear algebra (solve, inverse,
@@ -208,6 +208,7 @@ you can also `#eval` interval expressions such as `Interval64.sqrt 2`.
 - [SDP bounds](docs/SDP.md) — `realfp_sdp`: weak-duality bounds for semidefinite programs (max-cut, Lovász theta), exact or binary64 certificates from `sdp/realfp_sdp.py`; Python: `realfp.SDP` ([PYTHON](docs/PYTHON.md#linear-and-semidefinite-programs-lp-sdp))
 - [Certified optimization](docs/Optimization.md) — mixed-integer LPs (`realfp_milp`: branch-and-bound trees with LP-dual leaves, float or exact), convex QPs and SOCPs (`realfp_qp`: Clarabel dual certificates, exact cone multipliers, interval-Cholesky curvature), two-sided enclosures `sInf (f '' box) ∈ Set.Icc lo hi` (inner side by `realfp` or SOS), and Lyapunov / Stein stability certificates (kernel); Python `realfp.MILP`, `QP`, `enclose_min`/`enclose_max`, `lyapunov`; CLI `realfp milp|qp|enclose|lyapunov`
 - [Sum-of-squares certificates](docs/SOS.md) — `realfp_sos`: exact polynomial inequalities, global or under polynomial hypotheses, with an untrusted SDP search tool (`sos/`)
+- [Complex interval arithmetic & `realfp_complex`](docs/REFERENCE.md#complex-interval-arithmetic-and-realfp_complex) — proved-sound rectangular boxes `CBox` and kernel-reducible `KCBox` over `ℂ` (`RealFPMathlib/Complex.lean`, `ComplexTactic.lean`) with adaptive bisection for `+ - * / ^n ^k ^w conj exp sin cos tan sinh cosh tanh log sqrt`, `re`, `im`, `‖·‖`, `normSq`, `arg`, `≠ 0`, `e₁ ≠ e₂`, and `∈ CBox.ofRatRect`
 - [Python package](docs/PYTHON.md) — search for certificates in Python (numpy, cvxpy), have Lean check them: `realfp.bound`, `solve`, `eigenvalues`, `prove_sos`, `finite_sum`, `eventually`, `python -m realfp check` (source in [`python/`](python/); `pip install realfp`; [releasing](docs/PYPI.md))
 - [Python `Interval64`](docs/PYTHON_INTERVAL64.md) — binary64 interval arithmetic in Python, bit-identical to Lean's `Interval64`: optional C11 CPython extension (`rn+err` or AVX-512) with ctypes and pure-Python fallbacks, tight division, `errstate(invalid=...)`, buffer-protocol `batch_*` functions (numpy optional), trig/arc functions, centered (mean-value) form, 2D/3D geometry distance/intersection kernels, 2x2 / 3x3 interval linear solves; since v0.3.0
 - [JavaScript / WebAssembly](docs/WASM.md) — `@realfp/interval`: the binary64 interval kernels compiled to WebAssembly, scalar `Interval64`, `Float64Array` batch and geometry kernels, Lean's semantics; since v0.3.0
