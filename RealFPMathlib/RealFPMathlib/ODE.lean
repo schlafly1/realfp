@@ -182,14 +182,71 @@ theorem hasDerivAt_tdiff {u : ℝ → List ℝ} {vel : List IExpr} {t0 : ℝ}
     intro h
     obtain ⟨ha, hD, hd⟩ := h
     subst hd
-    have hc : HasDerivAt (ExtSem.fn k) ((ExtTbl.get k).deriv.denoteB [a.denote (u t0)])
-        ((fun t => a.denote (u t)) t0) := by
-      exact (ExtSem.sound k).deriv _ hD
+    have hc : HasDerivAt (ExtSem.fn k)
+        ((ExtTbl.get k).deriv.denoteWith ExtSem.fn ExtSem.fnN [a.denote (u t0)])
+        ((fun t => a.denote (u t)) t0) :=
+      ExtSem.deriv_sound k _ hD
     have h3 := HasDerivAt.comp (h₂ := ExtSem.fn k) (h := fun t => a.denote (u t))
       t0 hc (iha ha)
     refine h3.congr_deriv ?_
     show _ = ((ExtTbl.get k).deriv.subst a.subst0).denote (u t0) * (a.tdiff vel).denote (u t0)
     rw [denote_template]
+  | extN k ds args _ ih =>
+    intro h
+    obtain ⟨hdom, hD, hlen, hds, _⟩ := h
+    subst hds
+    let gs : List (ℝ → ℝ) := args.map fun a t => a.denote (u t)
+    let g's : List ℝ := args.map fun a => (a.tdiff vel).denote (u t0)
+    have hgs_at : gs.map (· t0) = args.map (IExpr.denote (u t0)) := by
+      simp only [gs, List.map_map]; rfl
+    have hfor2 : List.Forall₂ (fun g g' => HasDerivAt g g' t0) gs g's := by
+      have hgo : ∀ l : List IExpr,
+          (∀ a ∈ l, HasDerivAt (fun t => a.denote (u t)) ((a.tdiff vel).denote (u t0)) t0) →
+          List.Forall₂ (fun g g' => HasDerivAt g g' t0)
+            (l.map fun a t => a.denote (u t)) (l.map fun a => (a.tdiff vel).denote (u t0)) := by
+        intro l hl; induction l with
+        | nil => simp
+        | cons a rest ih' =>
+          exact List.Forall₂.cons (hl a (by simp)) (ih' (fun b hb => hl b (by simp [hb])))
+      exact hgo args (fun a ha => ih a ha ((domList_iff (u t0) args).1 hdom a ha))
+    have hchain := (ExtSem.soundN k).deriv t0 gs g's
+      (by simp [gs, hlen]) (by simp [g's, hlen]) (hgs_at ▸ hD) hfor2
+    have hfn : (fun t => ExtSem.fnN k (gs.map (· t))) =
+        (fun t => (IExpr.extN k (ExtTbl.getN k).derivs args).denote (u t)) := by
+      funext t; simp [gs, IExpr.denote, denoteList_eq_map, List.map_map]; rfl
+    rw [hfn] at hchain
+    refine hchain.congr_deriv ?_
+    rw [hgs_at]
+    have hgo : ∀ (dl al : List IExpr), dl.all IExpr.extFree = true →
+        (IExpr.tdiffExtN vel args dl al).denote (u t0) =
+          (List.zipWith (fun d g' => d.denoteB (args.map (IExpr.denote (u t0))) * g')
+            dl (al.map fun a => (a.tdiff vel).denote (u t0))).sum := by
+      intro dl
+      induction dl with
+      | nil => intro al _; cases al <;> simp [IExpr.tdiffExtN, IExpr.denote]
+      | cons d dr ihd =>
+        intro al hfree
+        simp only [List.all_cons, Bool.and_eq_true] at hfree
+        cases al with
+        | nil => simp [IExpr.tdiffExtN, IExpr.denote]
+        | cons a ar =>
+          have hd_eq : (d.subst (IExpr.substL args)).denote (u t0) =
+              d.denoteB (args.map (IExpr.denote (u t0))) := by
+            rw [denote_subst _ (substL_denote args), denote_of_extFree _ hfree.1]
+          cases dr with
+          | nil =>
+            cases ar with
+            | nil => simp [IExpr.tdiffExtN, IExpr.denote, hd_eq]
+            | cons _ _ => simp [IExpr.tdiffExtN, IExpr.denote, hd_eq]
+          | cons d2 dr2 =>
+            cases ar with
+            | nil => simp [IExpr.tdiffExtN, IExpr.denote, hd_eq]
+            | cons a2 ar2 =>
+              simp only [IExpr.tdiffExtN, IExpr.denote, hd_eq, List.map_cons, List.zipWith_cons_cons,
+                List.sum_cons]
+              rw [ihd (a2 :: ar2) hfree.2]
+              simp
+    exact (hgo (ExtTbl.getN k).derivs args (ExtSem.soundN k).derivs_extFree).symm
 /-! ### Boxes -/
 
 /-- The vector field of `fs`: `fᵢ(t, y) = fs[i].denote (t :: y)`. -/

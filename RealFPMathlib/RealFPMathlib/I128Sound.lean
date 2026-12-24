@@ -210,6 +210,38 @@ theorem evalD_sound {xs : List ℝ} {env : List I}
   | acos a iha => exact lift1_mem (.acos (.var 0)) iha
   | matan a iha => exact lift1_mem (.matan (.var 0)) iha
   | ext k d a _ iha => exact lift1_mem (.ext k d (.var 0)) iha
+  | extN k _ args _ ih =>
+    simp only [evalD, IExpr.denote, denoteList_eq_map]
+    cases hKs : Interval128.Refl.evalDListK env args with
+    | none => exact mem_whole _
+    | some Ks =>
+      have hgo : ∀ (l : List IExpr) (Ks : List KI),
+          (∀ a ∈ l, a.denote xs ∈ toSet (evalD env a)) →
+          Interval128.Refl.evalDListK env l = some Ks →
+          (∀ K ∈ Ks, WF K) ∧ List.Forall₂ (fun x K => x ∈ (toI K).toSet) (l.map (IExpr.denote xs)) Ks := by
+        intro l; induction l with
+        | nil => intro Ks _ h; simp [Interval128.Refl.evalDListK] at h; subst h; simp
+        | cons a rest ih' =>
+          intro Ks hl h
+          simp only [Interval128.Refl.evalDListK] at h
+          cases hK : hull64 (evalD env a) with
+          | none => simp [hK] at h
+          | some K0 =>
+            cases hrest : Interval128.Refl.evalDListK env rest with
+            | none => simp [hK, hrest] at h
+            | some Kr =>
+              simp [hK, hrest] at h; subst h
+              have hR := ih' Kr (fun b hb => hl b (by simp [hb])) hrest
+              have ⟨hKmem, hKwf⟩ := hull64_mem hK (hl a (by simp))
+              refine ⟨fun K hK => ?_, List.Forall₂.cons hKmem hR.2⟩
+              rcases List.mem_cons.1 hK with rfl | hK'
+              · exact hKwf
+              · exact hR.1 K hK'
+      have ⟨hwf, hmem⟩ := hgo args Ks ih hKs
+      have hE := Interval64.KF.extNK_toI k hwf
+      have hR := extNI_mem k (forall2_map hmem)
+      rw [← hE.1] at hR
+      exact mem_ofInterval64 hR
 
 /-! ### Bisection -/
 

@@ -1254,7 +1254,7 @@ partial def reportGo (maximize : Bool) (bs : Array (TSyntax `realfpBinder)) (bod
     Term.synthesizeSyntheticMVarsNoPostponing
     let e ← instantiateMVars e
     let ie ← reify vars e
-    let tbl ← runtimeTbl (← entriesIn e)
+    let tbl ← runtimeTbls (← entriesIn e) (← entriesNIn e)
     if prec128 then
       let g := if maximize then IExpr.neg ie else ie
       let (l, u, arg, nb) := @bnbMinQ tbl g box.toList 20000 (1 / 10 ^ 32)

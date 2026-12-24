@@ -900,16 +900,22 @@ continuity.
 ### Adding a function (`RealFPMathlib/Registry.lean`, `RealFPMathlib/Extensions/*.lean`)
 
 Real functions beyond the built-in ones are plugged into all realfp tactics through a registry,
-without editing the library. The reflected expressions have a node `IExpr.ext k d a` (key `k`,
-derivative template `d`, argument `a`); the evaluators, derivatives, domain checks and all
+without editing the library. The reflected expressions have `IExpr.ext k d a` (unary: key `k`, derivative template `d`,
+argument `a`) and `IExpr.extN k ds args` (multi-argument: key `k`, list of partial-derivative
+templates `ds`, argument list `args`); the evaluators, derivatives, domain checks and all
 certificate checkers take an extension table `[ExtTbl]` (kernel enclosures, core) and the
 soundness theorems additionally `[ExtSem]` (real functions and proofs). A user registers
 
-* `f : ℝ → ℝ` (a constant),
-* `F : ExtFn` — `evK : KI → KI` (kernel enclosure, optionally `@[implemented_by]` a faster
-  native version), `domK` (differentiability test) and `deriv` (an ext-free `IExpr` template);
-  `ExtFn.ofMono` builds `evK` for monotone functions from rational point bounds,
-* a theorem `ExtSound f D F`, tagged `@[realfp_fn]`.
+* **Unary (`f : ℝ → ℝ`):** an `ExtFn` (`evK : KI → KI`, `domK`, `deriv : IExpr`) and either
+  `ExtSound f D F` (for an ext-free derivative template) or `ExtSoundDep f D F k' f'` (whose
+  derivative is another registered unary function `f'` with key `k'`, automatically pulled into
+  the table by `entriesIn`), tagged `@[realfp_fn]`. `ExtFn.ofMono` / `ExtFn.ofMonoK` build
+  `evK` for monotone functions from point bounds.
+* **Multi-argument (`k`-ary):** an `ExtFnN` (`arity : Nat`, `evK : List KI → KI`,
+  `domK : List KI → Bool`, `derivs : List IExpr` — ext-free partial-derivative templates in
+  `var 0, …, var (k - 1)`) and `ExtSound2 f D F` (for `ℝ → ℝ → ℝ`), `ExtSound3 f D F` (for
+  `ℝ → ℝ → ℝ → ℝ`), or general `ExtSoundN f D F` (for `List ℝ → ℝ`), tagged `@[realfp_fn]`.
+  Differentiation applies the multivariate chain rule `∑ j, (∂_j F)(args) · ∂_i (args[j])`.
 
 The tactics reify `f a` for registered `f`, run the native search with a runtime table of the
 registered functions occurring in the goal, and state the proof for auxiliary definitions
@@ -920,8 +926,9 @@ Goals without registered functions are unchanged (empty default table).
 has none): monotone enclosure from the integrated alternating Taylor bounds of `e^{-t²}`
 (input rounded to `2⁻³⁰`, odd symmetry, clamped at `|x| ≥ 6`), derivative `2/√π e^{-x²}`.
 `RealFPMathlib/Examples/Erf.lean` has bounds, `erf x = 1/2` (∃ and ∃!), a 2×2 system,
-`∫₀¹ erf`, and a maximum/argmax. Limitations: unary functions applied as `f a`; ext-free
-derivative templates; no C tape for registered functions (Lean evaluation in the search);
+`∫₀¹ erf`, and a maximum/argmax. Limitations: multi-argument partial-derivative templates must be ext-free (unary functions may
+chain to another registered unary derivative via `ExtSoundDep`); no C tape for registered
+functions (Lean evaluation in the search);
 `integral_bound` orders ≤ 4 for them; not supported by 2D quadrature or `Interval64.Quad`.
 
 Further registered functions, using Mathlib's definitions (`import RealFPMathlib` includes all):
@@ -934,12 +941,21 @@ Further registered functions, using Mathlib's definitions (`import RealFPMathlib
   `-1 < lo ∧ hi < 1` (exact endpoint values; boxes touching `±1` give `whole` and fail `domK`);
   `q + q³/3 ≤ artanh q ≤ q + q³/3 + q⁵/4` for small `q`, else `½ log ((1 + q)/(1 - q))`.
   Derivative `1/(1 - x²)`, proved here (Mathlib has no derivative lemma for `artanh`).
-* `Real.sinc` (`Extensions/Sinc.lean`): on boxes in `[-3, 3]`, evenness and monotonicity in `|x|`
-  (proved from `sin x - x cos x ≥ 0` on `[0, π]`) give the bounds from endpoint values (`1` at
-  `0`, else `sin q / q`; upper bound `1` when `0 ∈ X`); away from `0`, interval `sin x / x`;
-  otherwise `[-1, 1]`. Derivative `(x cos x - sin x)/x²` with `D x := x ≠ 0`: boxes containing
-  `0` fail `domK`, so derivative-based modes (monotonicity, centred forms, Taylor quadrature,
-  Newton/Krawczyk) are unavailable there and bounds tight at `0` cannot be proved.
+* `Real.sinc` (`Extensions/Sinc.lean`): smooth everywhere (`D := fun _ => True`,
+  `domK := fun _ => true`), including across `0`. On boxes in `[-3, 3]`, evenness and
+  monotonicity in `|x|` give bounds from endpoint values, using the pure-rational alternating
+  Taylor series `1 - q²/6 + q⁴/120 (- q⁶/5040)` for `|q| ≤ 1/4` (avoiding `sin q / q`
+  cancellation near `0`) and `sin q / q` otherwise; away from `0`, interval `sin x / x`;
+  otherwise `[-1, 1]`. Its derivatives are chained via `ExtSoundDep` through registered
+  `sincD1` (smooth everywhere, alternating Taylor enclosure on `[-1, 1]`) and `sincD2` (smooth
+  Taylor enclosure on `[-1, 1]`), so centred forms, monotonicity pruning, touching bounds at `0`,
+  optimisation, and `integral_bound` across `0` (e.g. `∫ x in (-1)..1, Real.sinc x`) all work
+  under `decide +kernel`.
+* `Real.logb` (`Extensions/Logb.lean`): built-in 2-argument extension (`ExtSound2`) for
+  variable-base logarithms `Real.logb b x = Real.log x / Real.log b` on `b > 0, b ≠ 1, x > 0`
+  (bases `2` and `10` continue to use the native `IExpr.log2` / `IExpr.log10` nodes), with both
+  partial derivatives `∂₀ = -(log x)/(b (log b)²)` and `∂₁ = 1/(x log b)`. Examples (including
+  user-defined 2-arg and 3-arg `logSumExp`): `RealFPMathlib/Examples/MultiArgExt.lean`.
 
 Point enclosures have relative error of a few ulps except just above the series threshold
 (`≲ 10⁻¹²` relative for `arsinh`/`artanh` near `2⁻¹²`), near zeros of `sinc` (as for `sin`) and

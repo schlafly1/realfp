@@ -13,6 +13,7 @@ import Interval64.Kernel.Quad
 
 namespace Interval64.KF
 
+mutual
 /-- All variables `< n`. -/
 def IExpr.varsLt (n : Nat) : IExpr → Bool
   | .var i => Nat.blt i n
@@ -23,6 +24,11 @@ def IExpr.varsLt (n : Nat) : IExpr → Bool
   | .sinh a | .cosh a | .tanh a | .log2 a | .log10 a | .tan a | .asin a | .acos a
   | .matan a => a.varsLt n
   | .ext _ _ a => a.varsLt n
+  | .extN _ _ args => IExpr.varsLtList n args
+def IExpr.varsLtList (n : Nat) : List IExpr → Bool
+  | [] => true
+  | a :: as => a.varsLt n && IExpr.varsLtList n as
+end
 
 namespace KQ
 

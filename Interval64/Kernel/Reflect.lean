@@ -53,10 +53,168 @@ inductive IExpr where
   extension table (`ExtTbl`), applied to `a`. `d` is the function's derivative as an expression
   in `var 0` (built-in functions only); `domOK` checks it is the registered one. -/
   | ext (k : Nat) (d : IExpr) (a : IExpr)
+  /-- A registered multi-argument extension function: key `k` in `ExtTbl.getN`, applied to `args`.
+  `ds` are the partial derivative templates in `var 0, …, var (arity - 1)` (built-in functions only). -/
+  | extN (k : Nat) (ds : List IExpr) (args : List IExpr)
   deriving Repr, Inhabited
 
-deriving instance DecidableEq for IExpr
+def IExpr.beq : IExpr → IExpr → Bool
+  | .var i, .var j => i == j
+  | .rat p, .rat q => p == q
+  | .add a₁ b₁, .add a₂ b₂ => a₁.beq a₂ && b₁.beq b₂
+  | .sub a₁ b₁, .sub a₂ b₂ => a₁.beq a₂ && b₁.beq b₂
+  | .mul a₁ b₁, .mul a₂ b₂ => a₁.beq a₂ && b₁.beq b₂
+  | .div a₁ b₁, .div a₂ b₂ => a₁.beq a₂ && b₁.beq b₂
+  | .neg a₁, .neg a₂ => a₁.beq a₂
+  | .inv a₁, .inv a₂ => a₁.beq a₂
+  | .sqrt a₁, .sqrt a₂ => a₁.beq a₂
+  | .abs a₁, .abs a₂ => a₁.beq a₂
+  | .pow a₁ n₁, .pow a₂ n₂ => a₁.beq a₂ && n₁ == n₂
+  | .exp a₁, .exp a₂ => a₁.beq a₂
+  | .log a₁, .log a₂ => a₁.beq a₂
+  | .sin a₁, .sin a₂ => a₁.beq a₂
+  | .cos a₁, .cos a₂ => a₁.beq a₂
+  | .pi, .pi => true
+  | .atan a₁, .atan a₂ => a₁.beq a₂
+  | .atan2 a₁ b₁, .atan2 a₂ b₂ => a₁.beq a₂ && b₁.beq b₂
+  | .sinh a₁, .sinh a₂ => a₁.beq a₂
+  | .cosh a₁, .cosh a₂ => a₁.beq a₂
+  | .tanh a₁, .tanh a₂ => a₁.beq a₂
+  | .log2 a₁, .log2 a₂ => a₁.beq a₂
+  | .log10 a₁, .log10 a₂ => a₁.beq a₂
+  | .tan a₁, .tan a₂ => a₁.beq a₂
+  | .asin a₁, .asin a₂ => a₁.beq a₂
+  | .acos a₁, .acos a₂ => a₁.beq a₂
+  | .matan a₁, .matan a₂ => a₁.beq a₂
+  | .ext k₁ d₁ a₁, .ext k₂ d₂ a₂ => k₁ == k₂ && d₁.beq d₂ && a₁.beq a₂
+  | .extN k₁ ds₁ as₁, .extN k₂ ds₂ as₂ =>
+    k₁ == k₂ && go ds₁ ds₂ && go as₁ as₂
+  | _, _ => false
+where
+  go : List IExpr → List IExpr → Bool
+    | [], [] => true
+    | a :: as, b :: bs => a.beq b && go as bs
+    | _, _ => false
 
+theorem IExpr.beq_iff (a b : IExpr) : a.beq b = true ↔ a = b := by
+  have hgo : ∀ (l₁ l₂ : List IExpr),
+      (∀ x ∈ l₁, ∀ y, x.beq y = true ↔ x = y) →
+      (IExpr.beq.go l₁ l₂ = true ↔ l₁ = l₂) := by
+    intro l₁
+    induction l₁ with
+    | nil => intro l₂ _; cases l₂ <;> simp [IExpr.beq.go]
+    | cons x xs ih =>
+      intro l₂ hx
+      cases l₂ with
+      | nil => simp [IExpr.beq.go]
+      | cons y ys =>
+        simp only [IExpr.beq.go, Bool.and_eq_true, List.cons.injEq]
+        rw [hx x (by simp) y, ih ys (fun z hz => hx z (by simp [hz]))]
+  match a with
+  | .var i => cases b <;> simp [IExpr.beq]
+  | .rat p => cases b <;> simp [IExpr.beq]
+  | .add a₁ b₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁, IExpr.beq_iff b₁]
+  | .sub a₁ b₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁, IExpr.beq_iff b₁]
+  | .mul a₁ b₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁, IExpr.beq_iff b₁]
+  | .div a₁ b₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁, IExpr.beq_iff b₁]
+  | .neg a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .inv a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .sqrt a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .abs a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .pow a₁ n₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .exp a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .log a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .sin a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .cos a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .pi => cases b <;> simp [IExpr.beq]
+  | .atan a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .atan2 a₁ b₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁, IExpr.beq_iff b₁]
+  | .sinh a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .cosh a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .tanh a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .log2 a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .log10 a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .tan a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .asin a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .acos a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .matan a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff a₁]
+  | .ext k₁ d₁ a₁ => cases b <;> simp [IExpr.beq, IExpr.beq_iff d₁, IExpr.beq_iff a₁, and_assoc]
+  | .extN k₁ ds₁ as₁ =>
+    cases b <;> try (simp [IExpr.beq]; done)
+    rename_i k₂ ds₂ as₂
+    simp only [IExpr.beq, Bool.and_eq_true, beq_iff_eq, IExpr.extN.injEq]
+    rw [hgo ds₁ ds₂ (fun x hx y => IExpr.beq_iff x y),
+        hgo as₁ as₂ (fun x hx y => IExpr.beq_iff x y)]
+    exact and_assoc
+
+instance : DecidableEq IExpr := fun a b => decidable_of_iff (a.beq b = true) (IExpr.beq_iff a b)
+
+/-- Induction principle for `IExpr` (handles the nested `List IExpr` in `extN`). -/
+@[induction_eliminator]
+theorem IExpr.ind {motive : IExpr → Prop}
+    (var : ∀ i, motive (.var i))
+    (rat : ∀ q, motive (.rat q))
+    (add : ∀ a b, motive a → motive b → motive (.add a b))
+    (sub : ∀ a b, motive a → motive b → motive (.sub a b))
+    (mul : ∀ a b, motive a → motive b → motive (.mul a b))
+    (div : ∀ a b, motive a → motive b → motive (.div a b))
+    (neg : ∀ a, motive a → motive (.neg a))
+    (inv : ∀ a, motive a → motive (.inv a))
+    (sqrt : ∀ a, motive a → motive (.sqrt a))
+    (abs : ∀ a, motive a → motive (.abs a))
+    (pow : ∀ a n, motive a → motive (.pow a n))
+    (exp : ∀ a, motive a → motive (.exp a))
+    (log : ∀ a, motive a → motive (.log a))
+    (sin : ∀ a, motive a → motive (.sin a))
+    (cos : ∀ a, motive a → motive (.cos a))
+    (pi : motive .pi)
+    (atan : ∀ a, motive a → motive (.atan a))
+    (atan2 : ∀ y x, motive y → motive x → motive (.atan2 y x))
+    (sinh : ∀ a, motive a → motive (.sinh a))
+    (cosh : ∀ a, motive a → motive (.cosh a))
+    (tanh : ∀ a, motive a → motive (.tanh a))
+    (log2 : ∀ a, motive a → motive (.log2 a))
+    (log10 : ∀ a, motive a → motive (.log10 a))
+    (tan : ∀ a, motive a → motive (.tan a))
+    (asin : ∀ a, motive a → motive (.asin a))
+    (acos : ∀ a, motive a → motive (.acos a))
+    (matan : ∀ a, motive a → motive (.matan a))
+    (ext : ∀ k d a, motive d → motive a → motive (.ext k d a))
+    (extN : ∀ k ds args, (∀ d ∈ ds, motive d) → (∀ a ∈ args, motive a) → motive (.extN k ds args)) :
+    ∀ e : IExpr, motive e := fun e =>
+  match e with
+  | .var i => var i
+  | .rat q => rat q
+  | .add a b => add a b (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a) (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN b)
+  | .sub a b => sub a b (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a) (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN b)
+  | .mul a b => mul a b (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a) (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN b)
+  | .div a b => div a b (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a) (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN b)
+  | .neg a => neg a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .inv a => inv a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .sqrt a => sqrt a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .abs a => abs a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .pow a n => pow a n (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .exp a => exp a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .log a => log a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .sin a => sin a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .cos a => cos a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .pi => pi
+  | .atan a => atan a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .atan2 y x => atan2 y x (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN y) (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN x)
+  | .sinh a => sinh a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .cosh a => cosh a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .tanh a => tanh a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .log2 a => log2 a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .log10 a => log10 a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .tan a => tan a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .asin a => asin a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .acos a => acos a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .matan a => matan a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .ext k d a => ext k d a (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN d) (IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+  | .extN k ds args => extN k ds args (fun d _ => IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN d) (fun a _ => IExpr.ind var rat add sub mul div neg inv sqrt abs pow exp log sin cos pi atan atan2 sinh cosh tanh log2 log10 tan asin acos matan ext extN a)
+
+
+mutual
 /-- Substitute `σ i` for `var i`. -/
 def IExpr.subst (σ : Nat → IExpr) : IExpr → IExpr
   | .var i => σ i
@@ -87,6 +245,11 @@ def IExpr.subst (σ : Nat → IExpr) : IExpr → IExpr
   | .acos a => .acos (a.subst σ)
   | .matan a => .matan (a.subst σ)
   | .ext k d a => .ext k d (a.subst σ)
+  | .extN k ds args => .extN k ds (IExpr.substList σ args)
+def IExpr.substList (σ : Nat → IExpr) : List IExpr → List IExpr
+  | [] => []
+  | a :: as => a.subst σ :: IExpr.substList σ as
+end
 
 /-- `e` uses no extension function. -/
 def IExpr.extFree : IExpr → Bool
@@ -94,11 +257,15 @@ def IExpr.extFree : IExpr → Bool
   | .add a b | .sub a b | .mul a b | .div a b | .atan2 a b => a.extFree && b.extFree
   | .neg a | .inv a | .sqrt a | .abs a | .pow a _ | .exp a | .log a | .sin a | .cos a | .atan a
   | .sinh a | .cosh a | .tanh a | .log2 a | .log10 a | .tan a | .asin a | .acos a | .matan a => a.extFree
-  | .ext .. => false
+  | .ext .. | .extN .. => false
 
 /-- Substitution for `var 0` (other variables become `0`): the argument of a derivative
 template. -/
 def IExpr.subst0 (a : IExpr) : Nat → IExpr := fun i => bif Nat.beq i 0 then a else .rat 0
+
+/-- Substitution for `var 0, …, var (n - 1)` (other variables become `0`): arguments of a
+multi-argument derivative template. -/
+def IExpr.substL (args : List IExpr) : Nat → IExpr := fun i => args.getD i (.rat 0)
 
 /-! ### Extension functions
 
@@ -124,12 +291,27 @@ instance : Inhabited ExtFn := ⟨{ evK := fun _ => KI.whole }⟩
 /-- No function: enclosure `whole`, never differentiable. -/
 def ExtFn.none : ExtFn := { evK := fun _ => KI.whole }
 
-/-- The extension table: key ↦ function. The default instance is empty; the tactics supply
-the registered functions (`RealFPMathlib/Registry.lean`). -/
+/-- Multi-argument extension function: key ↦ arity, kernel enclosure, domain test, and partial
+derivative templates `[∂₀ f, ∂₁ f, …]` in `var 0, …, var (arity - 1)`. -/
+structure ExtFnN where
+  name : String := "extN"
+  arity : Nat := 2
+  evK : List KI → KI
+  domK : List KI → Bool := fun _ => false
+  derivs : List IExpr := []
+
+instance : Inhabited ExtFnN := ⟨{ evK := fun _ => KI.whole }⟩
+
+/-- No multi-argument function: enclosure `whole`, never differentiable. -/
+def ExtFnN.none : ExtFnN := { arity := 0, evK := fun _ => KI.whole }
+
+/-- The extension table: key ↦ function (unary and multi-argument). The default instance is empty;
+the tactics supply the registered functions (`RealFPMathlib/Registry.lean`). -/
 class ExtTbl where
   get : Nat → ExtFn
+  getN : Nat → ExtFnN := fun _ => ExtFnN.none
 
-instance (priority := low) ExtTbl.empty : ExtTbl := ⟨fun _ => ExtFn.none⟩
+instance (priority := low) ExtTbl.empty : ExtTbl := ⟨fun _ => ExtFn.none, fun _ => ExtFnN.none⟩
 
 /-- Out-of-range bit patterns are replaced by `whole` (so the result is always well formed). -/
 def sanitizeK (Y : KI) : KI :=
@@ -151,6 +333,20 @@ def extI [ExtTbl] (k : Nat) (X : Interval64) : Interval64 :=
 /-- Domain test of extension `k` on `X` (false on NaN input). -/
 def extDomK [ExtTbl] (k : Nat) (X : KI) : Bool :=
   !isNaN X.lo && !isNaN X.hi && (ExtTbl.get k).domK X
+
+/-- Kernel enclosure of multi-argument extension `k` on `Xs` (`whole` on NaN input). -/
+def extNK [ExtTbl] (k : Nat) (Xs : List KI) : KI :=
+  bif !Nat.beq Xs.length (ExtTbl.getN k).arity || Xs.any (fun X => isNaN X.lo || isNaN X.hi) then KI.whole
+  else sanitizeK ((ExtTbl.getN k).evK Xs)
+
+/-- `Interval64` enclosure of multi-argument extension `k` (through the kernel enclosure). -/
+def extNI [ExtTbl] (k : Nat) (Xs : List Interval64) : Interval64 :=
+  if !Nat.beq Xs.length (ExtTbl.getN k).arity || Xs.any (fun X => X.lo.isNaN || X.hi.isNaN) then whole
+  else toIv (sanitizeK ((ExtTbl.getN k).evK (Xs.map ofI)))
+
+/-- Domain test of multi-argument extension `k` on `Xs` (false on NaN input). -/
+def extNDomK [ExtTbl] (k : Nat) (Xs : List KI) : Bool :=
+  !(Xs.any (fun X => isNaN X.lo || isNaN X.hi)) && (ExtTbl.getN k).domK Xs
 
 
 variable [ExtTbl]
@@ -235,6 +431,7 @@ def matanI (X : Interval64) : Interval64 :=
   | some a, none => if -1 < a then ⟨0, (matanPtI X.lo).hi⟩ else whole
   | none, _ => whole
 
+mutual
 def evalI (env : List Interval64) : IExpr → Interval64
   | .var i => env.getD i zeroI
   | .rat q => ofRat q
@@ -264,6 +461,11 @@ def evalI (env : List Interval64) : IExpr → Interval64
   | .acos a => Interval64.acos (evalI env a)
   | .matan a => matanI (evalI env a)
   | .ext k _ a => extI k (evalI env a)
+  | .extN k _ args => extNI k (evalIList env args)
+def evalIList (env : List Interval64) : List IExpr → List Interval64
+  | [] => []
+  | a :: as => evalI env a :: evalIList env as
+end
 
 /-! ### Kernel semantics -/
 
@@ -321,6 +523,7 @@ def matanK (X : KI) : KI :=
 /-- `matanK` for `evalK` (`whole` on NaN input). -/
 def matanKs (X : KI) : KI := bif isNaN X.lo || isNaN X.hi then KI.whole else matanK X
 
+mutual
 def evalK (env : List KI) : IExpr → KI
   | .var i => env.getD i zeroK
   | .rat q => KI.ofRat q
@@ -350,6 +553,11 @@ def evalK (env : List KI) : IExpr → KI
   | .acos a => KI.acos (evalK env a)
   | .matan a => matanKs (evalK env a)
   | .ext k _ a => extK k (evalK env a)
+  | .extN k _ args => extNK k (evalKList env args)
+def evalKList (env : List KI) : List IExpr → List KI
+  | [] => []
+  | a :: as => evalK env a :: evalKList env as
+end
 
 /-! ### Goal predicates on the enclosure `F` of the expression -/
 

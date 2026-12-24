@@ -41,6 +41,7 @@ theorem set_getD_self {xs : List ℝ} {i : Nat} (hi : i < xs.length) : xs.set i 
 
 /-! ### Real domain of differentiability -/
 
+mutual
 /-- `e` is differentiable at `xs` (denominators and `|·|` arguments `≠ 0`, `√`/`log` arguments `> 0`). -/
 def Dom (xs : List ℝ) : IExpr → Prop
   | .var _ => True
@@ -71,13 +72,43 @@ def Dom (xs : List ℝ) : IExpr → Prop
   | .acos a => Dom xs a ∧ 0 < 1 - a.denote xs ^ 2
   | .matan _ => False
   | .ext k d a => Dom xs a ∧ ExtSem.dom k (a.denote xs) ∧ d = (ExtTbl.get k).deriv
+  | .extN k ds args =>
+    DomList xs args ∧ ExtSem.domN k (args.map (IExpr.denote xs)) ∧
+      args.length = (ExtTbl.getN k).arity ∧ ds = (ExtTbl.getN k).derivs ∧
+      ds.length = (ExtTbl.getN k).arity
+def DomList (xs : List ℝ) : List IExpr → Prop
+  | [] => True
+  | a :: as => Dom xs a ∧ DomList xs as
+end
 
-/-- Substitution: `e[σ]` at `xs` is `e` at `ys` when `σ i` denotes `ys[i]`. -/
+theorem domList_iff (xs : List ℝ) : ∀ l : List IExpr, DomList xs l ↔ ∀ a ∈ l, Dom xs a
+  | [] => by simp [DomList]
+  | a :: as => by simp [DomList, domList_iff xs as]
+
+omit [ExtTbl] [ExtSem] in
+theorem substList_eq_map (σ : Nat → IExpr) : ∀ l : List IExpr, IExpr.substList σ l = l.map (IExpr.subst σ)
+  | [] => rfl
+  | a :: as => congrArg (a.subst σ :: ·) (substList_eq_map σ as)
+
+omit [ExtTbl] [ExtSem] in
+theorem dsimpList_eq_map : ∀ l : List IExpr, IExpr.dsimpList l = l.map IExpr.dsimp
+  | [] => rfl
+  | a :: as => congrArg (a.dsimp :: ·) (dsimpList_eq_map as)
+
+omit [ExtSem] in
+theorem domOKList_eq_all (env : List KI) : ∀ l : List IExpr, domOKList env l = l.all (domOK env)
+  | [] => rfl
+  | a :: as => congrArg (domOK env a && ·) (domOKList_eq_all env as)
+
 theorem denote_subst {xs ys : List ℝ} (σ : Nat → IExpr)
     (hσ : ∀ i, (σ i).denote xs = ys.getD i 0) :
     ∀ e : IExpr, (e.subst σ).denote xs = e.denote ys := by
   intro e
-  induction e <;> simp only [IExpr.subst, IExpr.denote, *]
+  induction e with
+  | extN k ds args _ ih =>
+    simp only [IExpr.subst, IExpr.denote, substList_eq_map, denoteList_eq_map, List.map_map]
+    congr 1; exact List.map_congr_left ih
+  | _ => simp only [IExpr.subst, IExpr.denote, *]
 
 theorem denote_of_extFree {xs : List ℝ} : ∀ e : IExpr, e.extFree = true → e.denote xs = e.denoteB xs := by
   intro e
@@ -88,9 +119,17 @@ theorem subst0_denote {xs : List ℝ} (a : IExpr) :
   intro i; cases i <;> simp [IExpr.subst0, IExpr.denote]
 
 /-- The derivative template of a registered function, at `a`. -/
+theorem substL_denote {xs : List ℝ} (args : List IExpr) :
+    ∀ i, (IExpr.substL args i).denote xs = (args.map (IExpr.denote xs)).getD i 0 := by
+  intro i
+  simp only [IExpr.substL, List.getD_eq_getElem?_getD, List.getElem?_map]
+  cases args[i]? <;> simp [IExpr.denote]
+
+/-- The derivative template of a registered function, at `a`. -/
 theorem denote_template {xs : List ℝ} (k : Nat) (a : IExpr) :
-    ((ExtTbl.get k).deriv.subst a.subst0).denote xs = (ExtTbl.get k).deriv.denoteB [a.denote xs] := by
-  rw [denote_subst _ (subst0_denote a), denote_of_extFree _ (ExtSem.sound k).deriv_extFree]
+    ((ExtTbl.get k).deriv.subst a.subst0).denote xs =
+      (ExtTbl.get k).deriv.denoteWith ExtSem.fn ExtSem.fnN [a.denote xs] := by
+  rw [denote_subst _ (subst0_denote a), denote_eq_denoteWith]
 
 omit [ExtTbl] [ExtSem] in
 /-- `|f|' = sign(f) · f' = (f / |f|) · f'` where `f ≠ 0`. -/
@@ -283,14 +322,70 @@ theorem hasDerivAt_denote {xs : List ℝ} {i : Nat} (hi : i < xs.length) :
     intro h
     obtain ⟨ha, hD, hd⟩ := h
     subst hd
-    have hc : HasDerivAt (ExtSem.fn k) ((ExtTbl.get k).deriv.denoteB [a.denote xs])
+    have hc : HasDerivAt (ExtSem.fn k) ((ExtTbl.get k).deriv.denoteWith ExtSem.fn ExtSem.fnN [a.denote xs])
         ((fun t => a.denote (xs.set i t)) (xs.getD i 0)) := by
-      simp only [hs]; exact (ExtSem.sound k).deriv _ hD
+      simp only [hs]; exact ExtSem.deriv_sound k _ hD
     have h3 := HasDerivAt.comp (h₂ := ExtSem.fn k) (h := fun t => a.denote (xs.set i t))
       (xs.getD i 0) hc (iha ha)
     refine h3.congr_deriv ?_
     show _ = ((ExtTbl.get k).deriv.subst a.subst0).denote xs * (a.diff i).denote xs
     rw [denote_template]
+  | extN k ds args _ ih =>
+    intro h
+    obtain ⟨hdom, hD, hlen, hds, _⟩ := h
+    subst hds
+    let gs : List (ℝ → ℝ) := args.map fun a t => a.denote (xs.set i t)
+    let g's : List ℝ := args.map fun a => (a.diff i).denote xs
+    have hgs_at : gs.map (· (xs.getD i 0)) = args.map (IExpr.denote xs) := by
+      simp only [gs, List.map_map]; exact List.map_congr_left fun a _ => by show a.denote (xs.set i (xs.getD i 0)) = a.denote xs; rw [hs]
+    have hfor2 : List.Forall₂ (fun g g' => HasDerivAt g g' (xs.getD i 0)) gs g's := by
+      have hgo : ∀ l : List IExpr,
+          (∀ a ∈ l, HasDerivAt (fun t => a.denote (xs.set i t)) ((a.diff i).denote xs) (xs.getD i 0)) →
+          List.Forall₂ (fun g g' => HasDerivAt g g' (xs.getD i 0))
+            (l.map fun a t => a.denote (xs.set i t)) (l.map fun a => (a.diff i).denote xs) := by
+        intro l hl; induction l with
+        | nil => simp
+        | cons a rest ih' =>
+          exact List.Forall₂.cons (hl a (by simp)) (ih' (fun b hb => hl b (by simp [hb])))
+      exact hgo args (fun a ha => ih a ha ((domList_iff xs args).1 hdom a ha))
+    have hchain := (ExtSem.soundN k).deriv (xs.getD i 0) gs g's
+      (by simp [gs, hlen]) (by simp [g's, hlen]) (hgs_at ▸ hD) hfor2
+    have hfn : (fun t => ExtSem.fnN k (gs.map (· t))) =
+        (fun t => (IExpr.extN k (ExtTbl.getN k).derivs args).denote (xs.set i t)) := by
+      funext t; simp [gs, IExpr.denote, denoteList_eq_map, List.map_map]; rfl
+    rw [hfn] at hchain
+    refine hchain.congr_deriv ?_
+    rw [hgs_at]
+    have hgo : ∀ (dl al : List IExpr), dl.all IExpr.extFree = true →
+        (IExpr.diffExtN i args dl al).denote xs =
+          (List.zipWith (fun d g' => d.denoteB (args.map (IExpr.denote xs)) * g')
+            dl (al.map fun a => (a.diff i).denote xs)).sum := by
+      intro dl
+      induction dl with
+      | nil => intro al _; cases al <;> simp [IExpr.diffExtN, IExpr.denote]
+      | cons d dr ihd =>
+        intro al hfree
+        simp only [List.all_cons, Bool.and_eq_true] at hfree
+        cases al with
+        | nil => simp [IExpr.diffExtN, IExpr.denote]
+        | cons a ar =>
+          have hd_eq : (d.subst (IExpr.substL args)).denote xs =
+              d.denoteB (args.map (IExpr.denote xs)) := by
+            rw [denote_subst _ (substL_denote args), denote_of_extFree _ hfree.1]
+          cases dr with
+          | nil =>
+            cases ar with
+            | nil => simp [IExpr.diffExtN, IExpr.denote, hd_eq]
+            | cons _ _ => simp [IExpr.diffExtN, IExpr.denote, hd_eq]
+          | cons d2 dr2 =>
+            cases ar with
+            | nil => simp [IExpr.diffExtN, IExpr.denote, hd_eq]
+            | cons a2 ar2 =>
+              simp only [IExpr.diffExtN, IExpr.denote, hd_eq, List.map_cons, List.zipWith_cons_cons,
+                List.sum_cons]
+              rw [ihd (a2 :: ar2) hfree.2]
+              simp
+    exact (hgo (ExtTbl.getN k).derivs args (ExtSem.soundN k).derivs_extFree).symm
 
 
 /-! ### Simplification preserves the denotation -/
@@ -343,6 +438,9 @@ theorem denote_dsimp : ∀ e : IExpr, e.dsimp.denote xs = e.denote xs := by
   | div a b iha ihb => simp [IExpr.dsimp, denote_mkDiv, iha, ihb, IExpr.denote]
   | neg a iha => simp [IExpr.dsimp, denote_mkNeg, iha, IExpr.denote]
   | pow a n iha => simp [IExpr.dsimp, denote_mkPow, iha, IExpr.denote]
+  | extN k ds args _ ih =>
+    simp only [IExpr.dsimp, IExpr.denote, dsimpList_eq_map, denoteList_eq_map, List.map_map]
+    congr 1; exact List.map_congr_left ih
   | _ => simp_all [IExpr.dsimp, IExpr.denote]
 
 theorem denote_deriv (i : Nat) (e : IExpr) : (e.deriv i).denote xs = (e.diff i).denote xs :=
@@ -463,7 +561,34 @@ theorem domOK_sound {xs : List ℝ} {env : List KI} (hw : ∀ X ∈ env, WF X)
     obtain ⟨⟨ha, hk⟩, hd⟩ := h
     have m := memK hw hxs a
     simp only [extDomK, Bool.and_eq_true, Bool.not_eq_true'] at hk
-    exact ⟨iha ha, (ExtSem.sound k).dom _ m.2 hk.1.1 hk.1.2 hk.2 _ m.1, hd⟩
+    exact ⟨iha ha, ExtSem.dom_sound k _ m.2 hk.1.1 hk.1.2 hk.2 _ m.1, hd⟩
+  | extN k ds args _ ih =>
+    intro h
+    simp only [domOK, domOKList_eq_all, evalKList_eq_map, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
+    obtain ⟨⟨⟨⟨hdom, hk⟩, hlen⟩, hds⟩, hdslen⟩ := h
+    simp only [extNDomK, Bool.and_eq_true, Bool.not_eq_true'] at hk
+    have hwf : ∀ Y ∈ args.map (evalK env), WF Y ∧ isNaN Y.lo = false ∧ isNaN Y.hi = false := by
+      intro Y hY
+      rcases List.mem_map.1 hY with ⟨a, ha, rfl⟩
+      have h1 : (isNaN (evalK env a).lo || isNaN (evalK env a).hi) = false := by
+        by_contra hc
+        have hc' := Bool.eq_true_of_not_eq_false hc
+        have : ((args.map (evalK env)).any fun X => isNaN X.lo || isNaN X.hi) = true :=
+          List.any_eq_true.2 ⟨evalK env a, List.mem_map.2 ⟨a, ha, rfl⟩, hc'⟩
+        rw [hk.1] at this; exact Bool.false_ne_true this
+      have h2 := Bool.or_eq_false_iff.1 h1
+      exact ⟨(memK hw hxs a).2, h2.1, h2.2⟩
+    have hmem : List.Forall₂ (fun x Y => x ∈ (toI Y).toSet)
+        (args.map (IExpr.denote xs)) (args.map (evalK env)) := by
+      have hgo : ∀ l : List IExpr,
+          List.Forall₂ (fun x Y => x ∈ (toI Y).toSet) (l.map (IExpr.denote xs)) (l.map (evalK env)) := by
+        intro l; induction l with
+        | nil => simp
+        | cons a rest ih' => exact List.Forall₂.cons (memK hw hxs a).1 ih'
+      exact hgo args
+    exact ⟨(domList_iff xs args).2 (fun a ha => ih a ha (hdom a ha)),
+      (ExtSem.soundN k).dom (args.map (evalK env)) (by simp [hlen]) hwf hk.2 _ hmem,
+      hlen, hds, hdslen⟩
 
 /-! ### Points, segments, intersection -/
 

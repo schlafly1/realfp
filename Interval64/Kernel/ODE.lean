@@ -20,6 +20,7 @@ import Interval64.Kernel.Deriv
 
 namespace Interval64.KF
 
+mutual
 /-- Derivative along a curve: `var j ↦ vel[j]` (the velocity of variable `j`), chain rule
 elsewhere (mirrors `IExpr.diff`, which is the case `vel = eᵢ`). -/
 def IExpr.tdiff (vel : List IExpr) : IExpr → IExpr
@@ -54,6 +55,12 @@ def IExpr.tdiff (vel : List IExpr) : IExpr → IExpr
   | .acos a => .neg (.div (a.tdiff vel) (.sqrt (.sub (.rat 1) (.pow a 2))))
   | .matan _ => .rat 0
   | .ext _ d a => .mul (d.subst a.subst0) (a.tdiff vel)
+  | .extN _ ds args => IExpr.tdiffExtN vel args ds args
+def IExpr.tdiffExtN (vel : List IExpr) (args : List IExpr) : List IExpr → List IExpr → IExpr
+  | [], _ | _, [] => .rat 0
+  | [d], [a] => .mul (d.subst (IExpr.substL args)) (a.tdiff vel)
+  | d :: ds, a :: as => .add (.mul (d.subst (IExpr.substL args)) (a.tdiff vel)) (IExpr.tdiffExtN vel args ds as)
+end
 
 /-- Derivative of `e(t, x(t))` along solutions of `x' = fs(t, x)` (`t` = `var 0`). -/
 def lieDeriv (fs : List IExpr) (e : IExpr) : IExpr := (e.tdiff (.rat 1 :: fs)).dsimp

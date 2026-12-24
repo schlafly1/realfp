@@ -81,6 +81,7 @@ def piD : I :=
   Interval128.ofDD (Interval128.ddOfRatDown piLo)
     (Interval128.ddOfRatUp piHi)
 
+mutual
 def evalD (env : List I) : IExpr → I
   | .var i => env.getD i zeroD
   | .rat q => Interval128.ofRat q
@@ -110,6 +111,17 @@ def evalD (env : List I) : IExpr → I
   | .acos a => lift1 (.acos (.var 0)) (evalD env a)
   | .matan a => lift1 (.matan (.var 0)) (evalD env a)
   | .ext k d a => lift1 (.ext k d (.var 0)) (evalD env a)
+  | .extN k _ args =>
+    match evalDListK env args with
+    | some Ks => Interval128.ofInterval64 (toIv (extNK k Ks))
+    | none => Interval128.whole
+def evalDListK (env : List I) : List IExpr → Option (List KI)
+  | [] => some []
+  | a :: as =>
+    match hull64 (evalD env a), evalDListK env as with
+    | some K, some Ks => some (K :: Ks)
+    | _, _ => none
+end
 
 /-- Functions evaluated at Interval64 precision under `evalD` (for messages). -/
 def lifted : IExpr → List String
@@ -132,6 +144,7 @@ def lifted : IExpr → List String
   | .acos a => "arccos" :: lifted a
   | .matan a => "matan" :: lifted a
   | .ext _ _ a => "extension function" :: lifted a
+  | .extN _ _ args => "extension function" :: (args.flatMap lifted)
 
 /-! ### Goal predicates: exact comparison of a double-double endpoint with a rational -/
 

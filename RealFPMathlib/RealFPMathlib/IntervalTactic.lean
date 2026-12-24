@@ -576,6 +576,11 @@ partial def iexprToExpr : IExpr → Expr
   | .acos a => mkApp (mkConst ``IExpr.acos) (iexprToExpr a)
   | .matan a => mkApp (mkConst ``IExpr.matan) (iexprToExpr a)
   | .ext k d a => mkApp3 (mkConst ``IExpr.ext) (toExpr k) (iexprToExpr d) (iexprToExpr a)
+  | .extN k ds args =>
+    let mkL (l : List IExpr) : Expr :=
+      l.foldr (fun x acc => mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``IExpr) (iexprToExpr x) acc)
+        (mkApp (mkConst ``List.nil [Level.zero]) (mkConst ``IExpr))
+    mkApp3 (mkConst ``IExpr.extN) (toExpr k) (mkL ds) (mkL args)
 
 partial def dcertToExpr : DCert → Expr
   | .leaf => mkConst ``DCert.leaf
@@ -648,12 +653,20 @@ partial def reify (vars : Array Expr) (e : Expr) : MetaM IExpr := do
   | (``Real.arccos, #[a]) => return .acos (← r a)
   | (``RealFP.matan, #[a]) => return .matan (← r a)
   | (``Real.logb, #[b, a]) =>
-    match ← r b with
+    let rb ← r b
+    match rb with
     | .rat q =>
       if q == 2 then return .log2 (← r a)
       else if q == 10 then return .log10 (← r a)
-      else throwError "interval: only `Real.logb 2` and `Real.logb 10` are supported: {e}"
-    | _ => throwError "interval: only `Real.logb 2` and `Real.logb 10` are supported: {e}"
+      else if let some en ← findEntryN? ``Real.logb then
+        let F ← evalExtFnN en.ext
+        return .extN en.key F.derivs [rb, ← r a]
+      else throwError "interval: only Real.logb 2 and Real.logb 10 are supported (import RealFPMathlib.Extensions.Logb for general bases): {e}"
+    | _ =>
+      if let some en ← findEntryN? ``Real.logb then
+        let F ← evalExtFnN en.ext
+        return .extN en.key F.derivs [rb, ← r a]
+      else throwError "interval: only Real.logb 2 and Real.logb 10 are supported (import RealFPMathlib.Extensions.Logb for general bases): {e}"
   | (``Complex.arg, #[z]) =>
     -- `Complex.arg (↑x + ↑y * Complex.I)` is `atan2 y x`
     match z.getAppFnArgs with
@@ -675,10 +688,16 @@ partial def reify (vars : Array Expr) (e : Expr) : MetaM IExpr := do
   | _ =>
     -- registered functions (`@[realfp_fn]`, see `RealFPMathlib.Registry`)
     if let .const c _ := e.getAppFn then
-      if e.getAppNumArgs == 1 then
+      let args := e.getAppArgs
+      if args.size == 1 then
         if let some en ← findEntry? c then
           let F ← evalExtFn en.ext
-          return .ext en.key F.deriv (← r e.appArg!)
+          return .ext en.key F.deriv (← r args[0]!)
+      if let some en ← findEntryN? c then
+        if args.size == en.arity then
+          let F ← evalExtFnN en.ext
+          let rargs ← args.toList.mapM r
+          return .extN en.key F.derivs rargs
     throwError "interval: cannot interpret {e} (variables need numeral bounds in context)"
 
 partial def gatherFVars (e : Expr) (acc : Array FVarId) : Array FVarId :=
@@ -743,7 +762,7 @@ def denoteSimp : TacticM Unit := do
   evalTactic (← `(tactic|
     first
     | (with_reducible rfl)
-    | ((try simp only [Interval64.KF.IExpr.denote, List.getD_cons_zero, List.getD_cons_succ]); $ext:tactic
+    | ((try simp only [Interval64.KF.IExpr.denote, Interval64.KF.IExpr.denoteList, List.getD_cons_zero, List.getD_cons_succ]); $ext:tactic
        all_goals first
        | (with_reducible rfl)
        | (push_cast; done)

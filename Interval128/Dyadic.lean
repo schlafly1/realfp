@@ -415,6 +415,7 @@ def lift2 (f : IExpr) (X Y : DI) : DI :=
     ⟨decLo R.lo, decHi R.hi⟩
   | _, _, _, _ => DI.whole
 
+mutual
 def evalQ (env : List DI) : IExpr → DI
   | .var i => env.getD i DI.zero
   | .rat q => DI.ofRat q
@@ -452,6 +453,17 @@ def evalQ (env : List DI) : IExpr → DI
   | .acos a => lift1 (.acos (.var 0)) (evalQ env a)
   | .matan a => lift1 (.matan (.var 0)) (evalQ env a)
   | .ext k d a => lift1 (.ext k d (.var 0)) (evalQ env a)
+  | .extN k _ args =>
+    match evalQListK env args with
+    | some Ks => let R := extNK k Ks; ⟨decLo R.lo, decHi R.hi⟩
+    | none => DI.whole
+def evalQListK (env : List DI) : List IExpr → Option (List KI)
+  | [] => some []
+  | a :: as =>
+    match (evalQ env a).lo, (evalQ env a).hi, evalQListK env as with
+    | some l, some u, some Ks => some (KI.ofRatInterval (toRat l) (toRat u) :: Ks)
+    | _, _, _ => none
+end
 
 /-- Functions evaluated through Interval64 (binary64 precision) at precision 128. `log`,
 `logb 2`, `logb 10` are listed too: they fall back when the argument is not known to be `> 0`. -/
@@ -470,6 +482,7 @@ def lifted : IExpr → List String
   | .acos a => "arccos" :: lifted a
   | .matan a => "matan" :: lifted a
   | .ext _ _ a => "extension function" :: lifted a
+  | .extN _ _ args => "extension function" :: (args.flatMap lifted)
 
 /-! ### Goal predicates and certificates -/
 
@@ -588,7 +601,7 @@ def domOKQ (env : List DI) : IExpr → Bool
   | .asin a => domOKQ env a && posQ (evalQ env (.sub (.rat 1) (.pow a 2)))
   | .acos a => domOKQ env a && posQ (evalQ env (.sub (.rat 1) (.pow a 2)))
   | .matan _ => false
-  | .ext _ _ _ => false
+  | .ext _ _ _ | .extN _ _ _ => false
 
 /-- Intersection (`none` = unbounded). -/
 def DI.meet (A B : DI) : DI :=

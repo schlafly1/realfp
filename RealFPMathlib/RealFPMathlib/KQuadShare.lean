@@ -21,11 +21,25 @@ set_option linter.concreteInstances false
 variable [ExtTbl] [ExtSem]
 
 omit [ExtSem] in
+omit [ExtTbl] [ExtSem] in
+theorem varsLtList_eq_all (n : Nat) : ∀ l : List IExpr, IExpr.varsLtList n l = l.all (IExpr.varsLt n)
+  | [] => rfl
+  | a :: as => congrArg (a.varsLt n && ·) (varsLtList_eq_all n as)
+
+omit [ExtSem] in
 theorem evalK_subst {env env' : List KI} {σ : Nat → IExpr} {n : Nat}
     (h : ∀ i < n, evalK env (σ i) = env'.getD i zeroK) :
     ∀ e : IExpr, e.varsLt n = true → evalK env (e.subst σ) = evalK env' e := by
   intro e
-  induction e <;> intro hv <;>
+  induction e with
+  | extN k ds args _ ih =>
+    intro hv
+    simp only [IExpr.varsLt, varsLtList_eq_all, List.all_eq_true] at hv
+    simp only [IExpr.subst, evalK, substList_eq_map, evalKList_eq_map, List.map_map]
+    congr 1
+    exact List.map_congr_left fun a ha => ih a ha (hv a ha)
+  | _ =>
+    intro hv
     simp_all [IExpr.subst, IExpr.varsLt, evalK, Nat.blt_eq]
 
 omit [ExtTbl] [ExtSem] in

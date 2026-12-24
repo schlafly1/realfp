@@ -140,6 +140,7 @@ partial def mapLeaves (fv : Nat → IExpr) (fr : Rat → IExpr) : IExpr → IExp
   | .acos a => .acos (mapLeaves fv fr a)
   | .matan a => .matan (mapLeaves fv fr a)
   | .ext k d a => .ext k d (mapLeaves fv fr a)
+  | .extN k ds args => .extN k ds (args.map (mapLeaves fv fr))
 
 /-- The rational constants of `e`, in order of occurrence. -/
 partial def ratsOf : IExpr → Array Rat → Array Rat
@@ -150,6 +151,7 @@ partial def ratsOf : IExpr → Array Rat → Array Rat
   | .log a, acc | .sin a, acc | .cos a, acc | .atan a, acc | .sinh a, acc | .cosh a, acc
   | .tanh a, acc | .log2 a, acc | .log10 a, acc | .tan a, acc | .asin a, acc | .acos a, acc
   | .matan a, acc | .ext _ _ a, acc => ratsOf a acc
+  | .extN _ _ args, acc => args.foldl (fun s a => ratsOf a s) acc
   | _, acc => acc
 
 /-- The summand as an `IExpr` in its constants and atoms; `↑i` is always the first atom, and the
@@ -207,7 +209,7 @@ def proveVal (term : Expr) (spec : SumSpec) : TacticM Expr := do
   let valC ← mkC ``SumSpec.val
   let ty ← mkEq term (mkApp valC (← specToExpr spec))
   let ids ← (← extSimpLemmas).mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
-  let base : Array (TSyntax ``Lean.Parser.Tactic.simpLemma) ← #[``IExpr.denote, ``List.map, ``SAtom.real,
+  let base : Array (TSyntax ``Lean.Parser.Tactic.simpLemma) ← #[``IExpr.denote, ``IExpr.denoteList, ``List.map, ``SAtom.real,
     ``SumSpec.rs, ``List.cons_append, ``List.nil_append, ``List.getD_cons_zero, ``List.getD_cons_succ].mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
   let args := base ++ ids
   runTac ty do
@@ -283,7 +285,7 @@ def prove [ExtTbl] (outer : IExpr) (terms : Array Expr) (ss : List SumSpec) (rel
   let h := mkIdent `hS
   let ids ← (← extSimpLemmas).mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
   evalTactic (← `(tactic|
-    (simp only [IExpr.denote, List.getD_cons_zero, List.getD_cons_succ, $ids,*] at $h:ident
+    (simp only [IExpr.denote, IExpr.denoteList, List.getD_cons_zero, List.getD_cons_succ, $ids,*] at $h:ident
      try push_cast at $h:ident
      first
      | linarith

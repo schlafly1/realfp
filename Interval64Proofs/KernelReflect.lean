@@ -467,70 +467,131 @@ theorem matanKs_toI {Y : KI} (hY : WF Y) :
 section
 variable [ExtTbl]
 
+
+theorem extNK_toI (k : Nat) {Ys : List KI} (hYs : ∀ Y ∈ Ys, WF Y) :
+    toI (extNK k Ys) = extNI k (Ys.map toI) ∧ WF (extNK k Ys) := by
+  have hs : ∀ Z : KI, WF (sanitizeK Z) := by
+    intro Z; unfold sanitizeK
+    cases h1 : Nat.blt Z.lo (2 ^ 64) <;> cases h2 : Nat.blt Z.hi (2 ^ 64) <;>
+      simp only [Bool.and_true, Bool.and_false, Bool.cond_true, Bool.cond_false]
+    all_goals first | exact wf_whole | exact ⟨Nat.blt_eq ▸ h1, Nat.blt_eq ▸ h2⟩
+  have hany : (Ys.map toI).any (fun X => X.lo.isNaN || X.hi.isNaN) =
+      Ys.any (fun X => isNaN X.lo || isNaN X.hi) := by
+    induction Ys with
+    | nil => rfl
+    | cons Y rest ih =>
+      have hY := hYs Y (by simp)
+      simp only [List.map_cons, List.any_cons, toI, isNaN_toF hY.1, isNaN_toF hY.2,
+        ih (fun Z hZ => hYs Z (by simp [hZ]))]
+  unfold extNK extNI
+  rw [List.length_map, hany]
+  cases hlen : Nat.beq Ys.length (ExtTbl.getN k).arity
+  · simp [toI_whole, wf_whole]
+  · simp only [Bool.not_true, Bool.false_or]
+    cases hnan : Ys.any (fun X => isNaN X.lo || isNaN X.hi)
+    · simp only [Bool.cond_false, Bool.false_eq_true, ite_false]
+      have hmap : (Ys.map toI).map ofI = Ys := by
+        clear hany hlen
+        induction Ys with
+        | nil => rfl
+        | cons Y rest ih =>
+          simp only [List.any_cons, Bool.or_eq_false_iff] at hnan
+          have hY := hYs Y (by simp)
+          simp only [List.map_cons, ih (fun Z hZ => hYs Z (by simp [hZ])) hnan.2,
+            List.cons.injEq, and_true]
+          unfold ofI toI
+          have h1 : (toF Y.lo).toBits.toNat = Y.lo := by
+            rw [toBits_toF_of_not_nan hY.1 hnan.1.1]; exact Nat.mod_eq_of_lt hY.1
+          have h2 : (toF Y.hi).toBits.toNat = Y.hi := by
+            rw [toBits_toF_of_not_nan hY.2 hnan.1.2]; exact Nat.mod_eq_of_lt hY.2
+          cases Y; simp_all
+      rw [hmap]
+      exact ⟨rfl, hs _⟩
+    · simp only [Bool.cond_true, ite_true]
+      exact ⟨toI_whole, wf_whole⟩
+
+theorem evalKList_eq_map (env : List KI) : ∀ l : List IExpr, evalKList env l = l.map (evalK env)
+  | [] => rfl
+  | a :: as => congrArg (evalK env a :: ·) (evalKList_eq_map env as)
+
+theorem evalIList_eq_map (env : List Interval64) : ∀ l : List IExpr, evalIList env l = l.map (evalI env)
+  | [] => rfl
+  | a :: as => congrArg (evalI env a :: ·) (evalIList_eq_map env as)
+
 theorem evalK_toI {env : List KI} (h : ∀ X ∈ env, WF X) :
     ∀ e : IExpr, toI (evalK env e) = evalI (env.map toI) e ∧ WF (evalK env e) := by
   intro e
   induction e with
-  | var i => exact ⟨getD_toI env i, getD_wf h i⟩
-  | rat q => exact ofRat_toI q
+  | var i => simp only [evalK, evalI]; exact ⟨getD_toI env i, getD_wf h i⟩
+  | rat q => simp only [evalK, evalI]; exact ofRat_toI q
   | add a b iha ihb =>
-    exact ⟨by simp only [evalK, evalI]; rw [add_toI iha.2 ihb.2, iha.1, ihb.1],
+    simp only [evalK, evalI]; exact ⟨by rw [add_toI iha.2 ihb.2, iha.1, ihb.1],
       add_wf iha.2 ihb.2⟩
   | sub a b iha ihb =>
-    exact ⟨by simp only [evalK, evalI]; rw [sub_toI iha.2 ihb.2, iha.1, ihb.1],
+    simp only [evalK, evalI]; exact ⟨by rw [sub_toI iha.2 ihb.2, iha.1, ihb.1],
       sub_wf iha.2 ihb.2⟩
   | mul a b iha ihb =>
-    exact ⟨by simp only [evalK, evalI]; rw [mul_toI iha.2 ihb.2, iha.1, ihb.1],
+    simp only [evalK, evalI]; exact ⟨by rw [mul_toI iha.2 ihb.2, iha.1, ihb.1],
       mul_wf iha.2 ihb.2⟩
   | div a b iha ihb =>
-    exact ⟨by simp only [evalK, evalI]; rw [mul_toI iha.2 (invTotal_wf ihb.2), invTotal_toI ihb.2, iha.1, ihb.1],
+    simp only [evalK, evalI]; exact ⟨by rw [mul_toI iha.2 (invTotal_wf ihb.2), invTotal_toI ihb.2, iha.1, ihb.1],
       mul_wf iha.2 (invTotal_wf ihb.2)⟩
   | neg a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [neg_toI iha.2, iha.1], neg_wf iha.2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [neg_toI iha.2, iha.1], neg_wf iha.2⟩
   | inv a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [invTotal_toI iha.2, iha.1], invTotal_wf iha.2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [invTotal_toI iha.2, iha.1], invTotal_wf iha.2⟩
   | sqrt a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(sqrtK_toI iha.2).1, iha.1], (sqrtK_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(sqrtK_toI iha.2).1, iha.1], (sqrtK_toI iha.2).2⟩
   | abs a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [abs_toI iha.2, iha.1], abs_wf iha.2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [abs_toI iha.2, iha.1], abs_wf iha.2⟩
   | pow a n iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(pown_toI iha.2 n).1, iha.1], (pown_toI iha.2 n).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(pown_toI iha.2 n).1, iha.1], (pown_toI iha.2 n).2⟩
   | exp a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(exp_toI iha.2).1, iha.1], (exp_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(exp_toI iha.2).1, iha.1], (exp_toI iha.2).2⟩
   | log a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(logK_toI iha.2).1, iha.1], (logK_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(logK_toI iha.2).1, iha.1], (logK_toI iha.2).2⟩
   | sin a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(sin_toI iha.2).1, iha.1], (sin_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(sin_toI iha.2).1, iha.1], (sin_toI iha.2).2⟩
   | cos a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(cos_toI iha.2).1, iha.1], (cos_toI iha.2).2⟩
-  | pi => exact pi_toI
+    simp only [evalK, evalI]; exact ⟨by rw [(cos_toI iha.2).1, iha.1], (cos_toI iha.2).2⟩
+  | pi => simp only [evalK, evalI]; exact pi_toI
   | atan a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(atan_toI iha.2).1, iha.1], (atan_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(atan_toI iha.2).1, iha.1], (atan_toI iha.2).2⟩
   | atan2 a b iha ihb =>
-    exact ⟨by simp only [evalK, evalI]; rw [(atan2K_toI iha.2 ihb.2).1, iha.1, ihb.1],
+    simp only [evalK, evalI]; exact ⟨by rw [(atan2K_toI iha.2 ihb.2).1, iha.1, ihb.1],
       (atan2K_toI iha.2 ihb.2).2⟩
   | sinh a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(sinh_toI iha.2).1, iha.1], (sinh_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(sinh_toI iha.2).1, iha.1], (sinh_toI iha.2).2⟩
   | cosh a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(cosh_toI iha.2).1, iha.1], (cosh_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(cosh_toI iha.2).1, iha.1], (cosh_toI iha.2).2⟩
   | tanh a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(tanh_toI iha.2).1, iha.1], (tanh_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(tanh_toI iha.2).1, iha.1], (tanh_toI iha.2).2⟩
   | log2 a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(logBK_toI false iha.2).1, iha.1],
+    simp only [evalK, evalI]; exact ⟨by rw [(logBK_toI false iha.2).1, iha.1],
       (logBK_toI false iha.2).2⟩
   | log10 a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(logBK_toI true iha.2).1, iha.1],
+    simp only [evalK, evalI]; exact ⟨by rw [(logBK_toI true iha.2).1, iha.1],
       (logBK_toI true iha.2).2⟩
   | tan a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(tan_toI iha.2).1, iha.1], (tan_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(tan_toI iha.2).1, iha.1], (tan_toI iha.2).2⟩
   | asin a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(asin_toI iha.2).1, iha.1], (asin_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(asin_toI iha.2).1, iha.1], (asin_toI iha.2).2⟩
   | acos a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(acos_toI iha.2).1, iha.1], (acos_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(acos_toI iha.2).1, iha.1], (acos_toI iha.2).2⟩
   | matan a iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(matanKs_toI iha.2).1, iha.1], (matanKs_toI iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(matanKs_toI iha.2).1, iha.1], (matanKs_toI iha.2).2⟩
   | ext k _ a _ iha =>
-    exact ⟨by simp only [evalK, evalI]; rw [(extK_toI k iha.2).1, iha.1], (extK_toI k iha.2).2⟩
+    simp only [evalK, evalI]; exact ⟨by rw [(extK_toI k iha.2).1, iha.1], (extK_toI k iha.2).2⟩
+  | extN k _ args _ hargs =>
+    have hwf : ∀ Y ∈ args.map (evalK env), WF Y := by
+      intro Y hY
+      rcases List.mem_map.1 hY with ⟨a, ha, rfl⟩
+      exact (hargs a ha).2
+    have hmap : (args.map (evalK env)).map toI = args.map (evalI (env.map toI)) := by
+      rw [List.map_map]
+      exact List.map_congr_left fun a ha => (hargs a ha).1
+    have hE := extNK_toI k hwf
+    simp only [evalK, evalI, evalKList_eq_map, evalIList_eq_map]; exact ⟨by rw [hE.1, hmap], hE.2⟩
 
 end
 

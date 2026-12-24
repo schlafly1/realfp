@@ -81,6 +81,42 @@ theorem evalQ_sound {xs : List ℝ} {env : List DI} (h : List.Forall₂ mem xs e
   | acos a iha => exact mem_lift1 (.acos (.var 0)) iha
   | matan a iha => exact mem_lift1 (.matan (.var 0)) iha
   | ext k d a _ iha => exact mem_lift1 (.ext k d (.var 0)) iha
+  | extN k _ args _ ih =>
+    simp only [Interval128.Dy.evalQ, IExpr.denote, denoteList_eq_map]
+    cases hKs : Interval128.Dy.evalQListK env args with
+    | none => exact mem_whole _
+    | some Ks =>
+      have hgo : ∀ (l : List IExpr) (Ks : List KI),
+          (∀ a ∈ l, mem (a.denote xs) (Interval128.Dy.evalQ env a)) →
+          Interval128.Dy.evalQListK env l = some Ks →
+          (∀ K ∈ Ks, WF K) ∧ List.Forall₂ (fun x K => x ∈ (toI K).toSet) (l.map (IExpr.denote xs)) Ks := by
+        intro l; induction l with
+        | nil => intro Ks _ h; simp [Interval128.Dy.evalQListK] at h; subst h; simp
+        | cons a rest ih' =>
+          intro Ks hl h
+          simp only [Interval128.Dy.evalQListK] at h
+          cases hlo : (Interval128.Dy.evalQ env a).lo with
+          | none => simp [hlo] at h
+          | some l0 =>
+            cases hhi : (Interval128.Dy.evalQ env a).hi with
+            | none => simp [hlo, hhi] at h
+            | some u0 =>
+              cases hrest : Interval128.Dy.evalQListK env rest with
+              | none => simp [hlo, hhi, hrest] at h
+              | some Kr =>
+                simp [hlo, hhi, hrest] at h; subst h
+                have hR := ih' Kr (fun b hb => hl b (by simp [hb])) hrest
+                have ha := hl a (by simp)
+                obtain ⟨hmem, hKwf⟩ := ofRat_mem (ha.1 l0 hlo) (ha.2 u0 hhi)
+                refine ⟨fun K hK => ?_, List.Forall₂.cons hmem hR.2⟩
+                rcases List.mem_cons.1 hK with rfl | hK'
+                · exact hKwf
+                · exact hR.1 K hK'
+      have ⟨hwf, hmem⟩ := hgo args Ks ih hKs
+      have hE := Interval64.KF.extNK_toI k hwf
+      have hR := extNI_mem k (forall2_map hmem)
+      rw [← hE.1] at hR
+      exact ⟨decLo_le hE.2 hR, decHi_ge hE.2 hR⟩
 
 /-! ### Bisection -/
 

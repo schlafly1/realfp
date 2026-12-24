@@ -60,6 +60,7 @@ def domConds : IExpr → List DCond
   | .acos a => domConds a ++ [.pos (.sub (.rat 1) (.pow a 2))]
   | .matan _ => [.never]
   | .ext _ _ _ => [.never]
+  | .extN _ _ _ => [.never]
 
 def condF [ExtTbl] (env : List Interval64) : DCond → Bool
   | .pos a => posK (bitsOf (evalFE env (compile a)))

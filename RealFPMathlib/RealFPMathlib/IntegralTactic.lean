@@ -108,6 +108,10 @@ def domOKF (env : List Interval64) : IExpr → Bool
   | .acos a => domOKF env a && posF (evalI env (.sub (.rat 1) (.pow a 2)))
   | .matan _ => false
   | .ext k d a => domOKF env a && extDomK k (ofI (evalI env a)) && decide (d = (ExtTbl.get k).deriv)
+  | .extN k ds args =>
+    args.all (domOKF env) && extNDomK k (args.map (fun a => ofI (evalI env a))) &&
+      decide (args.length = (ExtTbl.getN k).arity) &&
+      decide (ds = (ExtTbl.getN k).derivs) && decide (ds.length = (ExtTbl.getN k).arity)
 where
   posF (X : Interval64) : Bool := !X.lo.isNaN && !X.hi.isNaN && 0 < X.lo
   nzF (X : Interval64) : Bool := !X.lo.isNaN && !X.hi.isNaN && (0 < X.lo || X.hi < 0)
@@ -320,7 +324,7 @@ def closeTac : TacticM Unit := do
   let ids ← (← extSimpLemmas).mapM fun n => `(Lean.Parser.Tactic.simpLemma| $(mkIdent n):ident)
   let ext ← if ids.isEmpty then `(tactic| skip) else `(tactic| try simp only [$ids,*] at $h:ident)
   evalTactic (← `(tactic|
-    (simp only [Interval64.KF.IExpr.denote, List.getD_cons_zero, List.getD_cons_succ] at $h:ident
+    (simp only [Interval64.KF.IExpr.denote, Interval64.KF.IExpr.denoteList, List.getD_cons_zero, List.getD_cons_succ] at $h:ident
      $ext:tactic
      push_cast at $h:ident
      obtain ⟨$h1:ident, $h2:ident⟩ := $h:ident

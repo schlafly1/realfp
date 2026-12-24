@@ -51,6 +51,7 @@ inductive DN where
   | pow (a n : Nat)
   | un (f : UF) (a : Nat)
   | ext (k : Nat) (d : IExpr) (a : Nat)
+  | extN (k : Nat) (ds : List IExpr) (args : List Nat)
   deriving Inhabited
 
 def DN.key : DN → String
@@ -69,6 +70,7 @@ def DN.key : DN → String
   | .pow a n => s!"^{a} {n}"
   | .un f a => s!"f{f.code} {a}"
   | .ext k d a => s!"x{k} {a} {reprStr d}"
+  | .extN k ds args => s!"X{k} {args} {reprStr ds}"
 
 /-- State: the DAG (nodes, key → id), the memos of `diff` (key `i:n`) and `dsimp`, and the tape
 (instructions, constants, compact key → register, node → register). -/
@@ -126,6 +128,7 @@ def ofI : IExpr → WM Nat
   | .acos a => do intern (.un .acos (← ofI a))
   | .matan a => do intern (.un .matan (← ofI a))
   | .ext k d a => do intern (.ext k d (← ofI a))
+  | .extN k ds args => do intern (.extN k ds (← args.mapM ofI))
 
 def UF.toI (f : UF) (a : IExpr) : IExpr := match f with
   | .exp => .exp a | .log => .log a | .sin => .sin a | .cos => .cos a | .atan => .atan a
@@ -150,6 +153,7 @@ partial def toI (i : Nat) : WM IExpr := do
   | .pow a n => return .pow (← toI a) n
   | .un f a => return f.toI (← toI a)
   | .ext k d a => return .ext k d (← toI a)
+  | .extN k ds args => return .extN k ds (← args.mapM toI)
 
 def rat (q : Rat) : WM Nat := intern (.rat q)
 
@@ -201,7 +205,7 @@ partial def diffD (i : Nat) (n : Nat) : WM Nat := do
       | .asin => intern (.div x (← intern (.sqrt (← intern (.sub (← rat 1) (← intern (.pow a 2)))))))
       | .acos => intern (.neg (← intern (.div x (← intern (.sqrt (← intern (.sub (← rat 1) (← intern (.pow a 2)))))))))
       | .matan => rat 0
-    | .ext _ _ _ => do ofI ((← toI n).diff i)
+    | .ext _ _ _ | .extN _ _ _ => do ofI ((← toI n).diff i)
   modify fun s => { s with dm := s.dm.insert key r }
   return r
 
@@ -265,6 +269,7 @@ partial def dsimpD (n : Nat) : WM Nat := do
     | .abs a => do intern (.abs (← dsimpD a))
     | .un f a => do intern (.un f (← dsimpD a))
     | .ext k d a => do intern (.ext k d (← dsimpD a))
+    | .extN k ds args => do intern (.extN k ds (← args.mapM dsimpD))
     | _ => return n
   modify fun s => { s with sm := s.sm.insert n r }
   return r
@@ -325,7 +330,7 @@ partial def regD (n : Nat) : WM Nat := do
     | .abs a => un "a" 10 a 0
     | .inv a => un "i" 11 a 0
     | .un f a => un s!"f{f.code}:" 9 a f.code
-    | .ext _ _ _ => failure
+    | .ext _ _ _ | .extN _ _ _ => failure
   modify fun s => { s with rm := s.rm.insert n r }
   return r
 
@@ -340,7 +345,7 @@ def ownD (n : Nat) : WM (List (Nat × Nat)) := do
   | .un .asin a | .un .acos a => do
     let p ← intern (.pow a 2)
     return [(0, ← intern (.sub (← rat 1) p))]
-  | .atan2 _ _ | .un .matan _ | .ext _ _ _ => return [(2, 0)]
+  | .atan2 _ _ | .un .matan _ | .ext _ _ _ | .extN _ _ _ => return [(2, 0)]
   | _ => return []
 
 /-- The walk of `condsD`: visited set and the conditions so far. -/

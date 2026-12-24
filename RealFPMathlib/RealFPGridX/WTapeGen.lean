@@ -118,7 +118,7 @@ def ins : IExpr → GM Nat
   | .asin a => do let x ← ins a; fnd (.un 11 x)
   | .acos a => do let x ← ins a; fnd (.un 12 x)
   | .matan a => do let x ← ins a; fnd (.un 13 x)
-  | .ext _ _ _ => do modify fun s => { s with ok := false }; fnd (.rat 0)
+  | .ext _ _ _ | .extN _ _ _ => do modify fun s => { s with ok := false }; fnd (.rat 0)
 
 partial def dsim (x : Nat) : GM Nat := do
   match (← get).S[x]? with

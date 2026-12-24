@@ -18,6 +18,7 @@ import Interval64.Kernel.Reflect
 
 namespace Interval64.KF
 
+mutual
 /-- Symbolic partial derivative in variable `i`. -/
 def IExpr.diff (i : Nat) : IExpr → IExpr
   | .var j => .rat (bif Nat.beq j i then 1 else 0)
@@ -54,6 +55,12 @@ def IExpr.diff (i : Nat) : IExpr → IExpr
   -- no derivative rule (`domOK` is `false`): zeroth-order modes only
   | .matan _ => .rat 0
   | .ext _ d a => .mul (d.subst a.subst0) (a.diff i)
+  | .extN _ ds args => IExpr.diffExtN i args ds args
+def IExpr.diffExtN (i : Nat) (args : List IExpr) : List IExpr → List IExpr → IExpr
+  | [], _ | _, [] => .rat 0
+  | [d], [a] => .mul (d.subst (IExpr.substL args)) (a.diff i)
+  | d :: ds, a :: as => .add (.mul (d.subst (IExpr.substL args)) (a.diff i)) (IExpr.diffExtN i args ds as)
+end
 
 /-! ### Light algebraic simplification (exact rational constant folding)
 
@@ -96,6 +103,7 @@ def mkPow : IExpr → Nat → IExpr
   | .rat p, n => .rat (p ^ n)
   | a, n => bif Nat.beq n 0 then .rat 1 else bif Nat.beq n 1 then a else .pow a n
 
+mutual
 def IExpr.dsimp : IExpr → IExpr
   | .add a b => mkAdd a.dsimp b.dsimp
   | .sub a b => mkSub a.dsimp b.dsimp
@@ -121,7 +129,12 @@ def IExpr.dsimp : IExpr → IExpr
   | .acos a => .acos a.dsimp
   | .matan a => .matan a.dsimp
   | .ext k d a => .ext k d a.dsimp
+  | .extN k ds args => .extN k ds (IExpr.dsimpList args)
   | e => e
+def IExpr.dsimpList : List IExpr → List IExpr
+  | [] => []
+  | a :: as => a.dsimp :: IExpr.dsimpList as
+end
 
 /-- Simplified partial derivative (used by the checker). -/
 def IExpr.deriv (i : Nat) (e : IExpr) : IExpr := (e.diff i).dsimp
@@ -133,6 +146,7 @@ def nzK (X : KI) : Bool := !isNaN X.lo && !isNaN X.hi && (lt 0 X.lo || lt X.hi 0
 
 variable [ExtTbl]
 
+mutual
 def domOK (env : List KI) : IExpr → Bool
   | .var _ => true
   | .rat _ => true
@@ -162,6 +176,14 @@ def domOK (env : List KI) : IExpr → Bool
   | .acos a => domOK env a && posK (evalK env (.sub (.rat 1) (.pow a 2)))
   | .matan _ => false
   | .ext k d a => domOK env a && extDomK k (evalK env a) && decide (d = (ExtTbl.get k).deriv)
+  | .extN k ds args =>
+    domOKList env args && extNDomK k (evalKList env args) &&
+      decide (args.length = (ExtTbl.getN k).arity) &&
+      decide (ds = (ExtTbl.getN k).derivs) && decide (ds.length = (ExtTbl.getN k).arity)
+def domOKList (env : List KI) : List IExpr → Bool
+  | [] => true
+  | a :: as => domOK env a && domOKList env as
+end
 
 /-- Finite float bit pattern. -/
 def finK (p : Nat) : Bool := !isNaN p && !isInf p && Nat.blt p (2 ^ 64)

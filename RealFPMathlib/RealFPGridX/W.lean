@@ -463,7 +463,7 @@ def dcW : IExpr → StateM DCW Nat
   | .asin a => do let x ← dcW a; dcNode s!"(asin{x})" [.pos (.sub (.rat 1) (.pow a 2))]
   | .acos a => do let x ← dcW a; dcNode s!"(acos{x})" [.pos (.sub (.rat 1) (.pow a 2))]
   | e@(.matan _) => dcNode s!"!{reprStr e}" [.never]
-  | e@(.ext _ _ _) => dcNode s!"!{reprStr e}" [.never]
+  | e@(.ext _ _ _) | e@(.extN _ _ _) => dcNode s!"!{reprStr e}" [.never]
 
 /-- The side conditions of `e`, each distinct subexpression's once (fresh visited set). -/
 def domCondsW (e : IExpr) : List DCond := ((dcW e).run ({}, #[])).2.2.toList

@@ -1138,7 +1138,7 @@ def matchE (G : Array VN) : IExpr → Nat → Bool
   | .matan a, x => match G[x]? with
     | some (.un f p) => f == 13 && matchE G a p
     | _ => false
-  | .ext _ _ _, _ => false
+  | .ext _ _ _, _ | .extN _ _ _, _ => false
 
 theorem matchE_den {G : Array VN} (hw : wfV G = true) : ∀ (e : IExpr) (x : Nat), matchE G e x = true → den G x = e := by
   intro e
@@ -1147,6 +1147,7 @@ theorem matchE_den {G : Array VN} (hw : wfV G = true) : ∀ (e : IExpr) (x : Nat
   | rat q => intro x h; rw [den_eq hw (of_decide_eq_true h)]; rfl
   | pi => intro x h; rw [den_eq hw (of_decide_eq_true h)]; rfl
   | ext k f a ih => intro x h; simp [matchE] at h
+  | extN k ds args _ ih => intro x h; simp [matchE] at h
   | add a b iha ihb =>
     intro x h
     simp only [matchE] at h

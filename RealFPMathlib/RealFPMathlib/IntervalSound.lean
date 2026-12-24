@@ -59,6 +59,59 @@ def _root_.Interval64.KF.IExpr.denoteB (xs : List ℝ) : IExpr → ℝ
   | .acos a => Real.arccos (a.denoteB xs)
   | .matan a => RealFP.matan (a.denoteB xs)
   | .ext _ _ _ => 0
+  | .extN _ _ _ => 0
+
+end RealFP
+namespace Interval64.KF.IExpr
+mutual
+/-- Real value of an expression parameterized by extension semantics (no typeclass needed). -/
+def denoteWith (fn : Nat → ℝ → ℝ) (fnN : Nat → List ℝ → ℝ)
+    (xs : List ℝ) : IExpr → ℝ
+  | .var i => xs.getD i 0
+  | .rat q => (q : ℝ)
+  | .add a b => a.denoteWith fn fnN xs + b.denoteWith fn fnN xs
+  | .sub a b => a.denoteWith fn fnN xs - b.denoteWith fn fnN xs
+  | .mul a b => a.denoteWith fn fnN xs * b.denoteWith fn fnN xs
+  | .div a b => a.denoteWith fn fnN xs / b.denoteWith fn fnN xs
+  | .neg a => -a.denoteWith fn fnN xs
+  | .inv a => (a.denoteWith fn fnN xs)⁻¹
+  | .sqrt a => Real.sqrt (a.denoteWith fn fnN xs)
+  | .abs a => |a.denoteWith fn fnN xs|
+  | .pow a n => a.denoteWith fn fnN xs ^ n
+  | .exp a => Real.exp (a.denoteWith fn fnN xs)
+  | .log a => Real.log (a.denoteWith fn fnN xs)
+  | .sin a => Real.sin (a.denoteWith fn fnN xs)
+  | .cos a => Real.cos (a.denoteWith fn fnN xs)
+  | .pi => Real.pi
+  | .atan a => Real.arctan (a.denoteWith fn fnN xs)
+  | .atan2 a b => Complex.arg (((b.denoteWith fn fnN xs : ℝ) : ℂ) + ((a.denoteWith fn fnN xs : ℝ) : ℂ) * Complex.I)
+  | .sinh a => Real.sinh (a.denoteWith fn fnN xs)
+  | .cosh a => Real.cosh (a.denoteWith fn fnN xs)
+  | .tanh a => Real.tanh (a.denoteWith fn fnN xs)
+  | .log2 a => Real.logb 2 (a.denoteWith fn fnN xs)
+  | .log10 a => Real.logb 10 (a.denoteWith fn fnN xs)
+  | .tan a => Real.tan (a.denoteWith fn fnN xs)
+  | .asin a => Real.arcsin (a.denoteWith fn fnN xs)
+  | .acos a => Real.arccos (a.denoteWith fn fnN xs)
+  | .matan a => RealFP.matan (a.denoteWith fn fnN xs)
+  | .ext k _ a => fn k (a.denoteWith fn fnN xs)
+  | .extN k _ args => fnN k (denoteWithList fn fnN xs args)
+def denoteWithList (fn : Nat → ℝ → ℝ) (fnN : Nat → List ℝ → ℝ)
+    (xs : List ℝ) : List IExpr → List ℝ
+  | [] => []
+  | a :: as => denoteWith fn fnN xs a :: denoteWithList fn fnN xs as
+end
+end Interval64.KF.IExpr
+namespace RealFP
+
+theorem denoteWithList_eq_map (fn : Nat → ℝ → ℝ) (fnN : Nat → List ℝ → ℝ) (xs : List ℝ) :
+    ∀ l : List IExpr, _root_.Interval64.KF.IExpr.denoteWithList fn fnN xs l = l.map (IExpr.denoteWith fn fnN xs)
+  | [] => rfl
+  | a :: as => congrArg (a.denoteWith fn fnN xs :: ·) (denoteWithList_eq_map fn fnN xs as)
+
+theorem denoteWith_of_extFree {fn : Nat → ℝ → ℝ} {fnN : Nat → List ℝ → ℝ} {xs : List ℝ} :
+    ∀ e : IExpr, e.extFree = true → e.denoteWith fn fnN xs = e.denoteB xs := by
+  intro e; induction e <;> simp_all [IExpr.extFree, IExpr.denoteWith, IExpr.denoteB]
 
 /-! ### Extension functions: the real side
 
@@ -83,11 +136,35 @@ structure ExtSound (f : ℝ → ℝ) (D : ℝ → Prop) (F : ExtFn) : Prop where
   /-- The derivative template is the derivative on `D`. -/
   deriv : ∀ x, D x → HasDerivAt f (F.deriv.denoteB [x]) x
 
-/-- The real semantics of the extension table. -/
-class ExtSem [T : ExtTbl] where
-  fn : Nat → ℝ → ℝ
-  dom : Nat → ℝ → Prop
-  sound : ∀ k, ExtSound (fn k) (dom k) (T.get k)
+/-- Soundness of a unary extension whose derivative is another registered extension `k'` (with
+real function `f'`), e.g. `Real.sinc` whose derivative `sincDeriv` is smooth across `0`. -/
+structure ExtSoundDep (f : ℝ → ℝ) (D : ℝ → Prop) (F : ExtFn) (k' : Nat) (f' : ℝ → ℝ) : Prop where
+  enc : ∀ X : KI, WF X → isNaN X.lo = false → isNaN X.hi = false → WF (F.evK X) →
+    ∀ x : ℝ, x ∈ (toI X).toSet → f x ∈ (toI (F.evK X)).toSet
+  dom : ∀ X : KI, WF X → isNaN X.lo = false → isNaN X.hi = false → F.domK X = true →
+    ∀ x : ℝ, x ∈ (toI X).toSet → D x
+  deriv_eq : ∃ d', F.deriv = .ext k' d' (.var 0)
+  deriv : ∀ x, D x → HasDerivAt f (f' x) x
+
+/-- `F` is a sound kernel implementation of `f : List ℝ → ℝ`, differentiable on `D`. -/
+structure ExtSoundN (f : List ℝ → ℝ) (D : List ℝ → Prop) (F : ExtFnN) : Prop where
+  enc : ∀ Xs : List KI, Xs.length = F.arity →
+    (∀ X ∈ Xs, WF X ∧ isNaN X.lo = false ∧ isNaN X.hi = false) →
+    WF (F.evK Xs) →
+    ∀ xs : List ℝ, List.Forall₂ (fun x X => x ∈ (toI X).toSet) xs Xs →
+      f xs ∈ (toI (F.evK Xs)).toSet
+  dom : ∀ Xs : List KI, Xs.length = F.arity →
+    (∀ X ∈ Xs, WF X ∧ isNaN X.lo = false ∧ isNaN X.hi = false) →
+    F.domK Xs = true →
+    ∀ xs : List ℝ, List.Forall₂ (fun x X => x ∈ (toI X).toSet) xs Xs → D xs
+  derivs_len : F.derivs.length = F.arity
+  derivs_extFree : F.derivs.all IExpr.extFree = true
+  deriv : ∀ (x₀ : ℝ) (gs : List (ℝ → ℝ)) (g's : List ℝ),
+    gs.length = F.arity → g's.length = F.arity →
+    D (gs.map (· x₀)) →
+    List.Forall₂ (fun g g' => HasDerivAt g g' x₀) gs g's →
+    HasDerivAt (fun t => f (gs.map (· t)))
+      ((List.zipWith (fun d g' => d.denoteB (gs.map (· x₀)) * g') F.derivs g's).sum) x₀
 
 theorem extSound_none : ExtSound (fun _ => 0) (fun _ => False) ExtFn.none where
   enc _ _ _ _ _ x _ := by show _ ∈ (toI KI.whole).toSet; rw [toI_whole]; exact mem_toSet_whole _
@@ -95,14 +172,48 @@ theorem extSound_none : ExtSound (fun _ => 0) (fun _ => False) ExtFn.none where
   deriv_extFree := rfl
   deriv _ h := h.elim
 
-instance (priority := low) ExtSem.empty : @ExtSem ExtTbl.empty :=
-  @ExtSem.mk ExtTbl.empty (fun _ _ => 0) (fun _ _ => False) (fun _ => extSound_none)
+theorem extSoundN_none : ExtSoundN (fun _ => 0) (fun _ => False) ExtFnN.none where
+  enc _ _ _ _ _ _ := by show _ ∈ (toI KI.whole).toSet; rw [toI_whole]; exact mem_toSet_whole _
+  dom _ _ _ h := by simp [ExtFnN.none] at h
+  derivs_len := rfl
+  derivs_extFree := rfl
+  deriv _ _ _ _ _ h := h.elim
+
+/-- The real semantics of the extension table (unary and multi-argument). -/
+class ExtSem [T : ExtTbl] where
+  fn : Nat → ℝ → ℝ
+  fnN : Nat → List ℝ → ℝ := fun _ _ => 0
+  dom : Nat → ℝ → Prop
+  domN : Nat → List ℝ → Prop := fun _ _ => False
+  enc : ∀ k (X : KI), WF X → isNaN X.lo = false → isNaN X.hi = false →
+    WF ((T.get k).evK X) → ∀ x : ℝ, x ∈ (toI X).toSet → fn k x ∈ (toI ((T.get k).evK X)).toSet
+  dom_sound : ∀ k (X : KI), WF X → isNaN X.lo = false → isNaN X.hi = false →
+    (T.get k).domK X = true → ∀ x : ℝ, x ∈ (toI X).toSet → dom k x
+  deriv_sound : ∀ k x, dom k x →
+    HasDerivAt (fn k) ((T.get k).deriv.denoteWith fn fnN [x]) x
+  soundN : ∀ k, ExtSoundN (fnN k) (domN k) (T.getN k)
+
+instance (priority := low) ExtSem.empty : @ExtSem ExtTbl.empty where
+  fn := fun _ _ => 0
+  fnN := fun _ _ => 0
+  dom := fun _ _ => False
+  domN := fun _ _ => False
+  enc := fun _ => extSound_none.enc
+  dom_sound := fun _ => extSound_none.dom
+  deriv_sound := fun _ _ h => h.elim
+  soundN := fun _ => extSoundN_none
 
 set_option linter.concreteInstances false
 variable [ExtTbl] [ExtSem]
 
+end RealFP
+namespace Interval64.KF.IExpr
+section
+set_option linter.concreteInstances false
+variable [ExtTbl] [RealFP.ExtSem]
+mutual
 /-- Real value of an expression; `xs` gives the variables (missing ones are `0`). -/
-def _root_.Interval64.KF.IExpr.denote (xs : List ℝ) : IExpr → ℝ
+def denote (xs : List ℝ) : IExpr → ℝ
   | .var i => xs.getD i 0
   | .rat q => (q : ℝ)
   | .add a b => a.denote xs + b.denote xs
@@ -130,7 +241,29 @@ def _root_.Interval64.KF.IExpr.denote (xs : List ℝ) : IExpr → ℝ
   | .asin a => Real.arcsin (a.denote xs)
   | .acos a => Real.arccos (a.denote xs)
   | .matan a => RealFP.matan (a.denote xs)
-  | .ext k _ a => ExtSem.fn k (a.denote xs)
+  | .ext k _ a => RealFP.ExtSem.fn k (a.denote xs)
+  | .extN k _ args => RealFP.ExtSem.fnN k (denoteList xs args)
+def denoteList (xs : List ℝ) : List IExpr → List ℝ
+  | [] => []
+  | a :: as => denote xs a :: denoteList xs as
+end
+end
+end Interval64.KF.IExpr
+namespace RealFP
+
+set_option linter.concreteInstances false
+variable [ExtTbl] [ExtSem]
+
+theorem denoteList_eq_map (xs : List ℝ) : ∀ l : List IExpr, _root_.Interval64.KF.IExpr.denoteList xs l = l.map (IExpr.denote xs)
+  | [] => rfl
+  | a :: as => congrArg (a.denote xs :: ·) (denoteList_eq_map xs as)
+
+theorem denote_eq_denoteWith (xs : List ℝ) : ∀ e : IExpr, e.denote xs = e.denoteWith ExtSem.fn ExtSem.fnN xs := by
+  intro e; induction e with
+  | extN k _ args _ ih =>
+    simp only [IExpr.denote, IExpr.denoteWith, denoteList_eq_map, denoteWithList_eq_map]
+    congr 1; exact List.map_congr_left ih
+  | _ => simp_all [IExpr.denote, IExpr.denoteWith]
 
 omit [ExtTbl] [ExtSem] in
 theorem zero_mem_zeroI : (0 : ℝ) ∈ zeroI.toSet := by
@@ -248,7 +381,51 @@ theorem extI_mem (k : Nat) {X : Interval64} {x : ℝ} (hx : x ∈ X.toSet) :
       simp only [Bool.and_true, Bool.and_false, Bool.cond_true, Bool.cond_false, toIv_eq, toI_whole]
     all_goals first
       | exact mem_toSet_whole _
-      | exact (ExtSem.sound k).enc _ hY hl hh ⟨Nat.blt_eq ▸ h1, Nat.blt_eq ▸ h2⟩ x (hset ▸ hx)
+      | exact ExtSem.enc k _ hY hl hh ⟨Nat.blt_eq ▸ h1, Nat.blt_eq ▸ h2⟩ x (hset ▸ hx)
+
+theorem extNI_mem (k : Nat) {Xs : List Interval64} {xs : List ℝ}
+    (hxs : List.Forall₂ (fun x X => x ∈ X.toSet) xs Xs) :
+    ExtSem.fnN k xs ∈ (extNI k Xs).toSet := by
+  unfold extNI
+  split_ifs with h
+  · exact mem_toSet_whole _
+  · simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false, Nat.beq_eq] at h
+    obtain ⟨hlen, hnan⟩ := h
+    have hnan' : ∀ X ∈ Xs, X.lo.isNaN = false ∧ X.hi.isNaN = false := by
+      intro X hX
+      have h1 : (X.lo.isNaN || X.hi.isNaN) = false := by
+        by_contra hc
+        have hc' : (X.lo.isNaN || X.hi.isNaN) = true := Bool.eq_true_of_not_eq_false hc
+        exact hnan (List.any_eq_true.2 ⟨X, hX, hc'⟩)
+      exact Bool.or_eq_false_iff.1 h1
+    have hwf : ∀ Y ∈ Xs.map ofI, WF Y ∧ isNaN Y.lo = false ∧ isNaN Y.hi = false := by
+      intro Y hY
+      rcases List.mem_map.1 hY with ⟨X, hX, rfl⟩
+      have hn := hnan' X hX
+      exact ⟨ofI_wf X, by simp only [ofI, isNaN_toBits]; exact hn.1,
+        by simp only [ofI, isNaN_toBits]; exact hn.2⟩
+    have hmem : List.Forall₂ (fun x Y => x ∈ (toI Y).toSet) xs (Xs.map ofI) := by
+      let rec hgo : ∀ {as : List ℝ} {Bs : List Interval64},
+          List.Forall₂ (fun x X => x ∈ X.toSet) as Bs →
+          (∀ X ∈ Bs, X.lo.isNaN = false ∧ X.hi.isNaN = false) →
+          List.Forall₂ (fun x Y => x ∈ (toI Y).toSet) as (Bs.map ofI) := by
+        intro as Bs hab hnb
+        match as, Bs, hab with
+        | [], [], .nil => simp
+        | x :: as', X :: Bs', .cons hxX hrest =>
+          have hn := hnb X (by simp)
+          have hset : (toI (ofI X)).toSet = X.toSet := by
+            simp only [Interval64.toSet, toI, ofI, toBits_toF_toBits hn.1, toBits_toF_toBits hn.2]
+          exact List.Forall₂.cons (hset ▸ hxX) (hgo hrest (fun Z hZ => hnb Z (by simp [hZ])))
+      exact hgo hxs hnan'
+    unfold sanitizeK
+    cases h1 : Nat.blt ((ExtTbl.getN k).evK (Xs.map ofI)).lo (2 ^ 64) <;>
+      cases h2 : Nat.blt ((ExtTbl.getN k).evK (Xs.map ofI)).hi (2 ^ 64) <;>
+      simp only [Bool.and_true, Bool.and_false, Bool.cond_true, Bool.cond_false, toIv_eq, toI_whole]
+    all_goals first
+      | exact mem_toSet_whole _
+      | exact (ExtSem.soundN k).enc (Xs.map ofI) (by simp [hlen]) hwf
+          ⟨Nat.blt_eq ▸ h1, Nat.blt_eq ▸ h2⟩ xs hmem
 
 /-! ### `matan`: soundness of `matanI`
 
@@ -452,6 +629,16 @@ theorem eval_sound {xs : List ℝ} {env : List Interval64}
   | acos a iha => exact RealFP.Asin.acos_mem_toSet iha
   | matan a iha => exact matanI_mem iha
   | ext k _ a _ iha => exact extI_mem k iha
+  | extN k _ args _ ih =>
+    simp only [IExpr.denote, evalI, denoteList_eq_map, evalIList_eq_map]
+    apply extNI_mem k
+    have hgo : ∀ l : List IExpr, (∀ a ∈ l, a.denote xs ∈ (evalI env a).toSet) →
+        List.Forall₂ (fun x X => x ∈ X.toSet) (l.map (IExpr.denote xs)) (l.map (evalI env)) := by
+      intro l hl; induction l with
+      | nil => simp
+      | cons a rest ih' =>
+        exact List.Forall₂.cons (hl a (by simp)) (ih' (fun b hb => hl b (by simp [hb])))
+    exact hgo args ih
 
 /-! ### Bisection -/
 

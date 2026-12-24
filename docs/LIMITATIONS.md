@@ -35,15 +35,16 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   the `grid` walker. See [TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu).
 
 ## Extension registry (`Registry.lean`)
-- Registered functions must be unary (`f a`), and their derivatives must be built from built-in functions.
+- Multi-argument registered functions (`ExtSound2`, `ExtSound3`, `ExtSoundN`) require ext-free partial-derivative templates; unary functions can chain to another registered unary derivative via `ExtSoundDep`.
 - There is no C fast path for registered functions; they are evaluated through the Lean spec.
 - `integral_bound` uses order ≤ 4 by default for registered functions.
 - There is no 2D quadrature for registered functions.
 
 ## Specific functions
-- **sinc:** the derivative formula (x cos x − sin x)/x² is undefined at 0, so boxes containing 0
-  get plain bounds only (no derivative-based methods). An integral over a range containing 0,
-  such as ∫₀¹ sinc, currently fails.
+- **sinc:** smooth through 2nd derivative across 0 (`sincD1` → `sincD2` via `ExtSoundDep`, so
+  centred forms, touching bounds at 0, optimisation, and `integral_bound` across 0 all work).
+  3rd+ derivatives at 0 fall back to the away-from-0 template, so `integral_bound` across 0
+  uses order-2 Taylor quadrature.
 - **artanh:** boxes must lie strictly inside (−1, 1); boxes touching ±1 are rejected.
 - **erf:** defined via its integral (Mathlib has no erf); enclosures are about 1e-9 wide.
 

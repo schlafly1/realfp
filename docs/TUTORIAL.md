@@ -361,7 +361,7 @@ All backends share one expression language: `+ − × ÷ ⁻¹`, `^ n` (numeral 
 `cosh`, `tanh`, `Real.pi`, rational numerals, plus `|x|` and atan2
 (`Complex.arg (↑x + ↑y * I)`) for inequalities only. Registered functions (§6, "Adding a
 function"; import their `RealFPMathlib.Extensions.*` module, included in `import RealFPMathlib`):
-`RealFP.erf`, `Real.sinc`, `Real.artanh` (on `(-1, 1)`), `Real.arsinh`.
+`RealFP.erf`, `Real.sinc`, `Real.artanh` (on `(-1, 1)`), `Real.arsinh`, and 2-argument `Real.logb` (variable base).
 
 ### `interval`: bounds on a box
 
@@ -733,19 +733,25 @@ example : ∀ x ∈ Set.Icc (0 : ℝ) 3, erf x - x / 2 ≤ 0.346912 := by realfp
 The proofs still depend only on `propext`, `Classical.choice`, `Quot.sound`: the tactics state
 every certificate for a table built from the registered `ExtFn`s, and its soundness comes from
 your `ExtSound` theorems. For the optimisation forms that need continuity, also tag a
-continuity lemma `@[fun_prop]` (`continuous_erf`). Limitations: the function must be unary and
-applied as `f a`; its derivative template must use built-in functions only (no `f` itself);
+continuity lemma `@[fun_prop]` (`continuous_erf`). Multi-argument functions (`f : ℝ → ℝ → ℝ`, `ℝ → ℝ → ℝ → ℝ`, or general `k`-ary) are registered
+the same way using `ExtFnN` (with `arity`, `evK : List KI → KI`, `domK : List KI → Bool`, and
+partial-derivative templates `derivs : List IExpr` in `var 0, …, var (k - 1)`) and
+`ExtSound2` / `ExtSound3` / `ExtSoundN` tagged `@[realfp_fn]` (see `Extensions/Logb.lean` and
+`Examples/MultiArgExt.lean`). Unary functions whose derivative is itself another registered unary
+function can chain via `ExtSoundDep` (as `Real.sinc` does). Limitations: multi-argument
+partial-derivative templates must use built-in functions only;
 registered functions are evaluated in Lean, not by the C tape, so searches over them are
 slower; `integral_bound` uses Taylor orders ≤ 4 for them; 2D quadrature and the adaptive
 `Interval64.Quad` rules do not support them.
 
-Three more registered functions use Mathlib's definitions directly:
+More registered functions use Mathlib's definitions directly:
 
 | function | file | enclosure | derivative template | domain `D` |
 |---|---|---|---|---|
 | `Real.arsinh` | `Extensions/Arsinh.lean` | monotone; series `q - q³/6 (+ 3q⁵/40)` for `\|q\| ≤ 2⁻¹²`, else `log (\|q\| + √(1+q²))` | `1/√(1+x²)` | all `x` |
 | `Real.artanh` | `Extensions/Artanh.lean` | monotone on `(-1, 1)`; series `q + q³/3 (+ q⁵/4)` for small `q`, else `½ log ((1+q)/(1-q))`; `whole` on boxes touching `±1` | `1/(1-x²)` | `-1 < x < 1` |
-| `Real.sinc` | `Extensions/Sinc.lean` | even, decreasing in `\|x\|` on `[0, 3]`: endpoint values (`1` at `0`, `sin q / q` else); `sin x / x` on boxes away from `0` | `(x cos x - sin x)/x²` | `x ≠ 0` |
+| `Real.sinc` | `Extensions/Sinc.lean` | even, decreasing in `\|x\|` on `[0, 3]`: endpoint values (`1` at `0`, alternating Taylor series for `\|q\| ≤ 1/4`, `sin q / q` else); `sin x / x` on boxes away from `0` | `sincD1` (smooth: `0` at `0`, else `(x cos x - sin x)/x²`), chained via `ExtSoundDep` to `sincD2` | all `x` |
+| `Real.logb` (2 arguments) | `Extensions/Logb.lean` | `log x / log b` | `∂₀ = -(log x)/(b (log b)²)`, `∂₁ = 1/(x log b)` | `b > 0`, `b ≠ 1`, `x > 0` |
 
 `ExtFn.ofMonoK P guard domK deriv` is the helper for the first two: `P b : KI` encloses `f` at
 the double with bit pattern `b`, usually a built-in expression evaluated at that point:
@@ -754,16 +760,18 @@ the double with bit pattern `b`, usually a built-in expression evaluated at that
 def arsinhExt : ExtFn := ExtFn.ofMonoK "arsinh" Arsinh.pt (fun _ => true) (fun _ => true) arsinhDeriv
 ```
 
-`sinc`'s template is undefined at `0`, so boxes containing `0` fail the domain check and only
-zeroth-order (plain interval) bounds are available there: a bound that is tight *at* `0` (e.g.
-`sinc x ≤ 1 - x²/7` near `0`) cannot be proved, and `integral_bound` cannot integrate over a range containing `0` (every cell
-needs the derivative). Examples (`Examples/{Arsinh,Artanh,Sinc}.lean`):
+`sinc` chains its derivatives through registered `sincD1` and `sincD2` (`ExtSoundDep`), using
+alternating Taylor enclosures on `[-1, 1]`, so touching bounds at `0` (such as
+`sinc x ≤ 1 - x²/7` on `[-1/2, 1/2]`), optimisation across `0`, and `integral_bound` over
+ranges containing `0` all work under `decide +kernel`. Examples
+(`Examples/{Arsinh,Artanh,Sinc,MultiArgExt}.lean`):
 
 ```lean
 example : (9.99999999983e-6 : ℝ) < arsinh 1e-5 ∧ arsinh 1e-5 < 9.99999999984e-6 := by realfp
 example : ∃! x ∈ Set.Icc (0 : ℝ) 0.9, artanh x = 1 := by realfp
 example : ∃ x ∈ Set.Icc (1.89549 : ℝ) 1.8955, sinc x = 1/2 := by root_exists
-example : (∫ x in (1 : ℝ)..2, sinc x) ∈ Set.Icc (0.655 : ℝ) 0.663 := by integral_bound
+example : (∫ x in (-1 : ℝ)..1, sinc x) ∈ Set.Icc (1.891 : ℝ) 1.893 := by integral_bound
+example : (∫ b in (2 : ℝ)..4, logb b 8) ∈ Set.Icc (3.99 : ℝ) 4.01 := by integral_bound
 ```
 
 ## 7. Troubleshooting, performance, limitations
@@ -816,9 +824,10 @@ minutes instead of days) and for what it trusts.
 - Optimisation uses first-order (centred-form) bounds only; a minimiser can be localised in
   one variable and in several variables (product boxes `Set.Icc ×ˢ … ×ˢ Set.Icc`); exact
   `sInf = v` needs `v` attained at a rational point.
-- `erf`, `sinc`, `artanh`, `arsinh` are registered functions (no C tape: slower searches).
-  `sinc` has no derivative information on boxes containing `0` (zeroth-order bounds only
-  there); `artanh` only works on boxes strictly inside `(-1, 1)`.
+- `erf`, `sinc`, `artanh`, `arsinh`, and variable-base `logb` are registered functions (no C
+  tape: slower searches). `sinc` is smooth across `0` (first and second derivatives via
+  `ExtSoundDep`); `artanh` only works on boxes strictly inside `(-1, 1)`; `logb` requires
+  `b > 0, b ≠ 1, x > 0`.
 - At `(precision := 128)`: `arctan`, `tan`, `arcsin`, `arccos`, `atan2` and registered
   functions are still evaluated at binary64 precision; integrals need `+ - * / ^`, `exp`,
   `sin`, `cos`, `log`, `π` only (see [LIMITATIONS.md](LIMITATIONS.md)).
