@@ -33,7 +33,7 @@ Contents: [Install](#1-install) · [Stating inequalities](#2-stating-inequalitie
 
 ## 1. Install
 
-You need the realfp Lean library (Lean `v4.36.0`, Mathlib `v4.36.0`; see the
+You need the realfp Lean library (Lean `v4.37.1`, Mathlib `v4.37.1`; see the
 [README](../README.md#install)) and, for speed, the search tool `realfp-grid`.
 
 **Lean side** (in your Mathlib project's `lakefile.lean`):

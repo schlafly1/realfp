@@ -4,7 +4,7 @@ Full reference for [realfp](../README.md) (core package name: `realfp_core`).
 For a short introduction and install instructions, see the [README](../README.md).
 For a hands-on guide, start with the [tutorial](TUTORIAL.md).
 
-A small Lean 4 (v4.36.0) library for **binary64 interval arithmetic** with
+A small Lean 4 (v4.37.1) library for **binary64 interval arithmetic** with
 **hardware directed rounding**, including correctly rounded directed `exp`
 and `log` ([transcendentals](#transcendentals-exp-log-sin-cos)). The core has **no
 Mathlib / FloatLib dependency**.
@@ -1330,8 +1330,8 @@ and restates the core theorems over Mathlib's real numbers. Users who only
 want fast intervals never build or download Mathlib.
 
 **Toolchain pinning.** Mathlib must be built for exactly the same Lean as the
-core. `RealFPMathlib/lean-toolchain` is `leanprover/lean4:v4.36.0` (same as
-the root) and the lakefile pins Mathlib tag `v4.36.0`. When you upgrade Lean,
+core. `RealFPMathlib/lean-toolchain` is `leanprover/lean4:v4.37.1` (same as
+the root) and the lakefile pins Mathlib tag `v4.37.1`. When you upgrade Lean,
 bump the root `lean-toolchain`, `RealFPMathlib/lean-toolchain` and the Mathlib
 tag together, then `lake update` in `RealFPMathlib/`.
 

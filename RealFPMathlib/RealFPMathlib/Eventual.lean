@@ -348,12 +348,12 @@ theorem tail_log_lt {f g : ℝ → ℝ} {X : ℝ} (hf : ∀ x, X ≤ x → 0 < f
   (Real.log_lt_log_iff (hf x hx) (hg x hx)).1 (h x hx)
 
 theorem pow_eq_exp_log {a : ℝ} (ha : 0 < a) (n : ℕ) : a ^ n = Real.exp (n * Real.log a) := by
-  rw [← Real.exp_log ha, ← Real.exp_nat_mul, Real.log_exp]
+  rw [← Real.exp_log ha, ← Real.exp_natCast_mul, Real.log_exp]
 
 theorem sqrt_exp' (u : ℝ) : Real.sqrt (Real.exp u) = Real.exp (u / 2) := by
   rw [Real.sqrt_eq_iff_mul_self_eq (Real.exp_pos _).le (Real.exp_pos _).le, ← Real.exp_add]
   ring_nf
-theorem exp_pow' (u : ℝ) (n : ℕ) : Real.exp u ^ n = Real.exp (n * u) := (Real.exp_nat_mul u n).symm
+theorem exp_pow' (u : ℝ) (n : ℕ) : Real.exp u ^ n = Real.exp (n * u) := (Real.exp_natCast_mul n u).symm
 theorem inv_exp' (u : ℝ) : (Real.exp u)⁻¹ = Real.exp (-u) := (Real.exp_neg u).symm
 theorem one_div_exp' (u : ℝ) : 1 / Real.exp u = Real.exp (-u) := by rw [one_div, inv_exp']
 

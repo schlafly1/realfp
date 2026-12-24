@@ -89,7 +89,7 @@ Starting from scratch (no Lean, no C compiler, no Mathlib project)? Follow
 [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md). The short version for Lean
 users:
 
-realfp targets Lean `leanprover/lean4:v4.36.0` and Mathlib `v4.36.0`. Your
+realfp targets Lean `leanprover/lean4:v4.37.1` and Mathlib `v4.37.1`. Your
 project must use the same toolchain; copy `RealFPMathlib/lean-toolchain` into
 the project.
 
@@ -102,7 +102,7 @@ open Lake DSL
 
 package «my_project»
 
--- Brings the core and Mathlib (v4.36.0) with it.
+-- Brings the core and Mathlib (v4.37.1) with it.
 require realfp_mathlib from git
   "https://github.com/schlafly1/realfp" @ "v0.3.0" / "RealFPMathlib"
 

@@ -33,7 +33,7 @@ python -c "import realfp; realfp.init('myproject')"
 cd myproject && lake update && lake exe cache get
 ```
 
-`realfp.init` writes a Lean 4.36 project that depends on realfp v0.3.0. `lake update` fetches
+`realfp.init` writes a Lean 4.37 project that depends on realfp v0.3.0. `lake update` fetches
 Mathlib; `lake exe cache get` downloads the prebuilt oleans (several minutes the first time).
 
 The default scaffold has everything this package wraps: `sum_bound`, `eventually_bound`, the
@@ -142,8 +142,8 @@ realfp.init("myproject", realfp_path="~/realfp")           # a local checkout in
 ```
 
 `realfp init DIR` on the command line does the same. It writes `lean-toolchain`
-(`leanprover/lean4:v4.36.0`), `lakefile.toml` (`realfp_mathlib` at the tag, which brings Mathlib
-`v4.36.0`) and `RealfpGen/`; it never overwrites existing files. Then, once:
+(`leanprover/lean4:v4.37.1`), `lakefile.toml` (`realfp_mathlib` at the tag, which brings Mathlib
+`v4.37.1`) and `RealfpGen/`; it never overwrites existing files. Then, once:
 
 ```bash
 cd myproject && lake update && lake exe cache get      # `init(..., fetch=True)` runs these

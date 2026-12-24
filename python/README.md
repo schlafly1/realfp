@@ -85,7 +85,7 @@ python -m realfp root "cos(x) == x" --in=0:1 --digits 19      # 128-bit path cho
 python -m realfp bound "sqrt(2)" --lo 1.4142135623730950488 --var x=0:1 --precision 128
 ```
 
-You need `lake` ([elan](https://github.com/leanprover/elan)) and Lean 4.36 / Mathlib (a project from `realfp.init`).
+You need `lake` ([elan](https://github.com/leanprover/elan)) and Lean 4.37 / Mathlib (a project from `realfp.init`).
 Full documentation: [docs/PYTHON.md](../docs/PYTHON.md) (Quickstart, what `proved` means, finite sums, eventual bounds, roots and the 128-bit path).
 Examples: [examples/python](../examples/python). A future PyPI release: [docs/PYPI.md](../docs/PYPI.md).
 Tests: `python -m pip install -e ".[test,mpmath,scipy]" && python -m pytest` (the Lean tests are skipped without a runnable `lake`). CI: `.github/workflows/python.yml` (Linux offline + Lean tests, Windows offline + doctor).

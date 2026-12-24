@@ -32,7 +32,7 @@ the end. This guide only covers what you need to get realfp running.
 |---|---|---|
 | **Git** and **curl** | download tools | small |
 | **elan** | Lean's installer; it fetches the right Lean version automatically | small |
-| **Lean 4.36.0** | the theorem prover (elan installs it the first time it is needed) | ≈ 3 GB |
+| **Lean 4.37.1** | the theorem prover (elan installs it the first time it is needed) | ≈ 3 GB |
 | **A C compiler** (`gcc` or `clang`) | realfp compiles a small, fast C library for its interval arithmetic | ≈ 0.2–1 GB |
 | **Mathlib** (prebuilt) | Lean's mathematics library, downloaded ready-made by `lake exe cache get` | ≈ 5 GB |
 | **VS Code** + **Lean 4 extension** | the editor where you see proofs and goals | ≈ 0.5 GB |
@@ -136,7 +136,7 @@ source ~/.profile
 ```
 
 `--default-toolchain none` means "don't install any Lean yet": the right version
-(4.36.0) is installed automatically the first time you use it inside realfp.
+(4.37.1) is installed automatically the first time you use it inside realfp.
 Check with `elan --version`. If `elan` is "not found", close the terminal and
 open a new one.
 
@@ -205,7 +205,7 @@ cd ~/realfp/RealFPMathlib
 lake exe cache get
 ```
 
-The first time, this installs Lean 4.36.0 (about 1 minute) and then downloads and
+The first time, this installs Lean 4.37.1 (about 1 minute) and then downloads and
 unpacks about 9,000 prebuilt Mathlib files. It should end with a
 line like `Decompressed 9117 file(s)` (or "Already decompressed …"). It must **not** start
 compiling Mathlib itself; if you see thousands of lines like
@@ -291,7 +291,7 @@ mkdir -p ~/myfirst && cd ~/myfirst
 cp ~/realfp/RealFPMathlib/lean-toolchain .
 ```
 
-(`lean-toolchain` contains one line, `leanprover/lean4:v4.36.0`. Your project
+(`lean-toolchain` contains one line, `leanprover/lean4:v4.37.1`. Your project
 **must** use the same Lean version as realfp and Mathlib.)
 
 **8.2 Create the project description `lakefile.toml`** with this content (use VS
@@ -309,7 +309,7 @@ path = "../realfp/RealFPMathlib"
 name = "MyFirst"
 ```
 
-This uses your local copy of realfp from §6. Mathlib (`v4.36.0`) comes with it;
+This uses your local copy of realfp from §6. Mathlib (`v4.37.1`) comes with it;
 do not add Mathlib separately (a different Mathlib version would not match).
 Alternatively, without a local copy, let Lake download realfp from GitHub:
 
@@ -415,7 +415,7 @@ build-essential`; Fedora: `sudo dnf install -y gcc`; macOS: `xcode-select
 **The cache does not download, or Lake starts building Mathlib from source**
 (thousands of `Built Mathlib.…` lines, taking hours). Press Ctrl-C, then:
 - Make sure you are in the right folder (`~/realfp/RealFPMathlib`, or your own
-  project) and that its `lean-toolchain` says `leanprover/lean4:v4.36.0`.
+  project) and that its `lean-toolchain` says `leanprover/lean4:v4.37.1`.
 - Run `lake exe cache get` again; it resumes. `lake exe cache get!` (with `!`)
   forces a fresh download of everything.
 - On a network with a proxy or firewall, the download servers may be blocked;
@@ -486,7 +486,7 @@ anywhere, set `IV64_BACKEND=pure` or build with `lake build -Kbackend=pure`. To 
 library it builds).
 
 What we tested, on one Windows 11 machine with Smart App Control enforced and Lean **v4.35.0**
-(the repository pins v4.36.0): the core library builds without any C compiler; the differential
+(the repository pins v4.37.1): the core library builds without any C compiler; the differential
 test executable (`lake build interval64_puretest`) links and runs with no mismatches; and
 `native_decide` on linear-algebra checks (8 × 8 Hilbert, random 50 × 50) runs in `lake env lean` in
 about 13 s with no library loaded. What did **not** work: on that machine the v4.36.0 `lake.exe` and

@@ -168,7 +168,7 @@ theorem hasEigenvalue_conj_field {K : Type*} [Field K] {n : Type*} [Fintype n] [
   obtain ⟨v, hv, hv0⟩ := h.exists_hasEigenvector
   have hAv : A *ᵥ v = μ • v := by
     have := Module.End.mem_eigenspace_iff.1 hv
-    rwa [Matrix.toLin'_apply] at this
+    exact this
   have hunit : IsUnit X.det := isUnit_iff_ne_zero.2 hX
   set w := X⁻¹ *ᵥ v
   have hXv : X *ᵥ w = v := by
@@ -188,7 +188,7 @@ theorem hasEigenvalue_conj_field {K : Type*} [Field K] {n : Type*} [Fintype n] [
       _ = X⁻¹ *ᵥ (μ • v) := by rw [hAv]
       _ = μ • w := by rw [mulVec_smul]
   refine Module.End.hasEigenvalue_of_hasEigenvector ⟨?_, hw0⟩
-  rw [Module.End.mem_eigenspace_iff, Matrix.toLin'_apply]
+  rw [Module.End.mem_eigenspace_iff]
   exact hMw
 
 end RealFP.Lin

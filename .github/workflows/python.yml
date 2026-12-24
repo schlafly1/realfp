@@ -146,7 +146,7 @@ jobs:
       - name: Install the Lean toolchain
         shell: pwsh
         run: |
-          # First lake invocation downloads the project's toolchain (v4.36.0).
+          # First lake invocation downloads the project's toolchain (v4.37.1).
           # Do it here so doctor is not racing a multi-minute install inside a probe.
           Set-Location RealFPMathlib
           lake --version

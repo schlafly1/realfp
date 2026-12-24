@@ -5,7 +5,7 @@ Nested Lake project that generates the realfp API reference with
 core and `RealFPMathlib` packages so ordinary users do not have to download
 doc-gen4.
 
-doc-gen4 is pinned to `v4.36.0` in `lakefile.toml`, matching
+doc-gen4 is pinned to `v4.37.1` in `lakefile.toml`, matching
 `lean-toolchain` and Mathlib. The `packagesDir` is
 `../RealFPMathlib/.lake/packages`, so Mathlib is shared with the Mathlib
 layer rather than cloned a second time.

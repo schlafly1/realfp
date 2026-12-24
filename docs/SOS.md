@@ -314,7 +314,7 @@ quadratic problems, and often in practice).
   reduction, facial reduction and Positivstellensatz power refutations for non-SOS goals
   (`maxRefutationPower`), `by sos?` (prints the witness, so the proof can be frozen with
   `sos_witness`), and lifting of goals over ℕ, ℤ and ℚ. It is a larger system, and it tracks
-  Lean 4.37.1 where realfp is on 4.36.0. Where realfp differs: realfp now includes both a pure-Lean precompiled HKM interior-point
+  Lean 4.37.1 (as does realfp). Where realfp differs: realfp now includes both a pure-Lean precompiled HKM interior-point
   solver (`RealFPSOSSolve`, with sign-flip, `S₂`, and `S₃` symmetry reduction, `realfp_sos?`,
   and `ℕ`/`ℤ`/`ℚ` lifting) and the external Python fallback (`sos/realfp_sos.py`, Clarabel)
   for larger SDPs; its checker is self-contained (one small file of definitions plus the

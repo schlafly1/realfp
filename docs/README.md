@@ -44,7 +44,7 @@ The short project overview and install instructions are in the
 
 The Lean API docs are generated with [doc-gen4](https://github.com/leanprover/doc-gen4)
 from a nested `docbuild/` Lake project, so a normal `lake build` of realfp does not
-depend on the documentation generator. `doc-gen4` is pinned to `v4.36.0`, the same
+depend on the documentation generator. `doc-gen4` is pinned to `v4.37.1`, the same
 Lean/Mathlib revision as this repository.
 
 ```bash

@@ -8,8 +8,8 @@ packagesDir = "../RealFPMathlib/.lake/packages"
 [[require]]
 scope = "leanprover"
 name = "doc-gen4"
-# Pin to the same Lean version as lean-toolchain / Mathlib (v4.36.0).
-rev = "v4.36.0"
+# Pin to the same Lean version as lean-toolchain / Mathlib (v4.37.1).
+rev = "v4.37.1"
 
 # The Mathlib layer; it requires the core `realfp_core` package from `../`.
 [[require]]

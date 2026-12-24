@@ -8,7 +8,7 @@ core and Mathlib and restates the core theorems over `ℝ`.
 
 Mathlib must be built for exactly the same Lean version as the core
 (`lean-toolchain` here and in `..` must agree); the Mathlib tag below matches
-`leanprover/lean4:v4.36.0`. Upgrade both together. -/
+`leanprover/lean4:v4.37.1`. Upgrade both together. -/
 
 package «realfp_mathlib» where
   version := v!"0.3.0"
@@ -27,7 +27,7 @@ package «realfp_mathlib» where
 require realfp_core from ".."
 
 require mathlib from git
-  "https://github.com/leanprover-community/mathlib4" @ "v4.36.0"
+  "https://github.com/leanprover-community/mathlib4" @ "v4.37.1"
 
 /-- `import RealFPMathlib` gives `Basic`, `Mem`, `Tight`. `RealFPMathlib.Demo`
     (uses `native_decide`) is built and checked but not imported by the root. -/

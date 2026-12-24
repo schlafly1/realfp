@@ -39,7 +39,7 @@ realfp is two Lake packages in one repository:
 If you only want fast, rigorous interval computation (no proofs about `ℝ`), use the core.
 If you want theorems about Mathlib's reals, use `realfp_mathlib`.
 
-**Versions.** Lean `leanprover/lean4:v4.36.0` and Mathlib tag `v4.36.0`. Your project must use
+**Versions.** Lean `leanprover/lean4:v4.37.1` and Mathlib tag `v4.37.1`. Your project must use
 the same two, so copy `RealFPMathlib/lean-toolchain` into your project.
 
 **Lakefile** of a Mathlib project that uses realfp:
@@ -50,7 +50,7 @@ open Lake DSL
 
 package «my_project»
 
--- Brings the core and Mathlib (v4.36.0) with it.
+-- Brings the core and Mathlib (v4.37.1) with it.
 require realfp_mathlib from git
   "https://github.com/schlafly1/realfp" @ "v0.3.0" / "RealFPMathlib"
 
@@ -785,7 +785,7 @@ minutes instead of days) and for what it trusts.
 | "option `k` does not apply" | that backend does not use the option; see the options in §3 and §5 |
 | build error about `immintrin.h` | `cc` is clang without x86 intrinsics headers; install gcc |
 | illegal instruction on x86 | CPU lacks AVX-512F: build with `-Kbackend=rnerr` (§1) |
-| Mathlib version mismatch | your `lean-toolchain` and Mathlib tag must be `v4.36.0` |
+| Mathlib version mismatch | your `lean-toolchain` and Mathlib tag must be `v4.37.1` |
 | "the bound is false" | it is: the message shows the point; fix the constant |
 | "no certificate within depth …" on a true bound | raise `depth`/`maxBoxes`, loosen the constant, shrink the box, or split it |
 | `root_unique` "contraction factor ≥ 1" | use the printed approximate root to choose a smaller box, or prove `∃` |

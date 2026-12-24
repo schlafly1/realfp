@@ -3,7 +3,7 @@
 __version__ = "0.3.0"
 
 #: Lean toolchain realfp is pinned to (contents of the repository's ``lean-toolchain``).
-LEAN_TOOLCHAIN = "leanprover/lean4:v4.36.0"
+LEAN_TOOLCHAIN = "leanprover/lean4:v4.37.1"
 
 #: realfp git tag used by :func:`realfp.init` when no local checkout is given.
 REALFP_REV = "v0.3.0"

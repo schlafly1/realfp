@@ -224,7 +224,7 @@ theorem arg_upper {x y : ℝ} (hy : 0 < y) :
     have := Real.arctan_inv_of_neg (div_neg_of_neg_of_pos hx hy)
     rw [inv_div] at this; rw [this]; ring
   · have : ((0 : ℝ) : ℂ) + y * Complex.I = (y : ℂ) * Complex.I := by simp
-    rw [this, Complex.arg_real_mul _ hy, Complex.arg_I]; simp
+    rw [this, Complex.arg_ofReal_mul hy, Complex.arg_I]; simp
   · rw [arg_eq_arctan_of_re_pos (by rw [re_xy]; exact hx), re_xy, im_xy]
     have := Real.arctan_inv_of_pos (div_pos hx hy)
     rw [inv_div] at this; exact this
@@ -237,7 +237,7 @@ theorem arg_lower {x y : ℝ} (hy : y < 0) :
     have := Real.arctan_inv_of_pos (div_pos_of_neg_of_neg hx hy)
     rw [inv_div] at this; rw [this]; ring
   · have : ((0 : ℝ) : ℂ) + y * Complex.I = ((-y : ℝ) : ℂ) * (-Complex.I) := by push_cast; ring
-    rw [this, Complex.arg_real_mul _ (by linarith), Complex.arg_neg_I]; simp
+    rw [this, Complex.arg_ofReal_mul (by linarith), Complex.arg_neg_I]; simp
   · rw [arg_eq_arctan_of_re_pos (by rw [re_xy]; exact hx), re_xy, im_xy]
     have := Real.arctan_inv_of_neg (div_neg_of_pos_of_neg hx hy)
     rw [inv_div] at this; exact this

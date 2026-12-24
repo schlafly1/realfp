@@ -269,7 +269,7 @@ theorem lt_eigenvalue_of_posDef_sub {n : ℕ} {A : Matrix (Fin n) (Fin n) ℝ} {
   obtain ⟨v, hv⟩ := hμ.exists_hasEigenvector
   have hAv : A *ᵥ v = μ • v := by
     have := Module.End.mem_eigenspace_iff.1 hv.1
-    rwa [Matrix.toLin'_apply] at this
+    exact this
   have hlt := (posDef_iff_dotProduct_mulVec.1 h).2 hv.2
   simp only [star_trivial, Matrix.sub_mulVec, Matrix.smul_mulVec, Matrix.one_mulVec,
     dotProduct_sub, dotProduct_smul, smul_eq_mul, hAv] at hlt

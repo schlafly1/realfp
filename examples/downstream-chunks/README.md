@@ -8,7 +8,7 @@ modules in parallel, rebuilds only the chunks whose data changed, and needs no h
 
 ```
 lakefile.lean        require realfp_mathlib …; lean_lib Chunks (globs Chunks + Chunks.*)
-lean-toolchain       the toolchain realfp uses (leanprover/lean4:v4.36.0)
+lean-toolchain       the toolchain realfp uses (leanprover/lean4:v4.37.1)
 split_chunks.py      writes data/ and Chunks/ and Chunks.lean from all.lps + all.certs
 data/C000.lps …      the chunk data (each block starts with `realfp-lp-data 1`)
 data/C000.certs …    their certificates (`realfp-lpf-cert 1` blocks, same order)

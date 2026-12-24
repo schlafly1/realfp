@@ -2173,7 +2173,7 @@ def sparseTests : IO Nat := do
   return fails
 
 def main : IO UInt32 := do
-  IO.println "Interval64 tests (Lean 4.36, compiled exe)"
+  IO.println "Interval64 tests (Lean 4.37, compiled exe)"
   IO.println s!"C backend: {← backendName}"
   IO.println s!"AVX-512F available: {← avx512fAvailable}"
   if !(← backendOk ()) then

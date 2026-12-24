@@ -24,7 +24,7 @@ theorem arg_polar {x y r θ : ℝ} (hr : 0 < r) (hx : x = r * Real.cos θ) (hy :
   have hz : ((x : ℂ) + (y : ℂ) * I) = (r : ℂ) * exp ((θ : ℂ) * I) := by
     rw [exp_mul_I, hx, hy]; push_cast
     rw [← ofReal_cos, ← ofReal_sin]; ring
-  rw [hz, arg_real_mul _ hr, arg_exp_mul_I, toIocMod]
+  rw [hz, arg_ofReal_mul hr, arg_exp_mul_I, toIocMod]
   exact ⟨toIocDiv Real.two_pi_pos (-Real.pi) θ, by simp [zsmul_eq_mul]⟩
 
 theorem sqrt_one_add_pos (t : ℝ) : 0 < √(1 + t ^ 2) := Real.sqrt_pos.2 (by positivity)

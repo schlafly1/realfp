@@ -2578,7 +2578,7 @@ repository.
   small; there are no special functions beyond $\operatorname{erf}$ and the
   registered examples, and no complex interval arithmetic.
 \item \emph{Toolchain.} The library is pinned to Lean and Mathlib
-  \lean{v4.36.0}. On x86-64 the default backend needs AVX-512F and a C
+  \lean{v4.37.1}. On x86-64 the default backend needs AVX-512F and a C
   compiler; other machines use the portable backend, and machines without a
   compiler (including native Windows) the pure-Lean backend, which is about
   $90\times$ slower on linear-algebra kernels, has no GPU or grid support,
@@ -2633,7 +2633,7 @@ require realfp_mathlib from git
   "https://github.com/schlafly1/realfp" @ "v0.3.0" / "RealFPMathlib"
 \end{lstlisting}
 to its lakefile and using the same Lean and Mathlib versions
-(\lean{v4.36.0}). The pin is the latest release (\lean{v0.3.0}), which includes all the work
+(\lean{v4.37.1}). The pin is the latest release (\lean{v0.3.0}), which includes all the work
 described in this paper.
 The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in

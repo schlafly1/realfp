@@ -312,7 +312,7 @@ theorem lt_eigenvalue_of_lamMinCheck {M : IMat} {X : FloatArray} {s : Float}
   obtain ⟨v, hv⟩ := hμ.exists_hasEigenvector
   have hAv : A *ᵥ v = μ • v := by
     have := Module.End.mem_eigenspace_iff.1 hv.1
-    rwa [Matrix.toLin'_apply] at this
+    exact this
   have hlt := lt_quad_of_lamMinCheck h hA hM hv.2
   rw [hAv, dotProduct_smul, smul_eq_mul] at hlt
   have hd : 0 ≤ v ⬝ᵥ v := Finset.sum_nonneg fun i _ => mul_self_nonneg (v i)

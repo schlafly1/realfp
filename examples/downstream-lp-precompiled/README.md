@@ -6,7 +6,7 @@ native code end to end.
 
 ```
 lakefile.lean    require realfp_mathlib (local path here; the git form with a commit is in a comment)
-lean-toolchain   leanprover/lean4:v4.36.0 (the toolchain realfp uses)
+lean-toolchain   leanprover/lean4:v4.37.1 (the toolchain realfp uses)
 LPPre.lean       Mathlib-free, precompileModules := true; imports RealFPIntLP, RealFPLPITree, RealFPLPBatch
                  builds a tiny IntLP with IntLP.ofRows, reads a sparse `ys idx:hex ...` certificate with
                  certsOf, and proves mkLP.checkInf y = true by native_decide

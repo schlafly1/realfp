@@ -30,7 +30,7 @@ theorem hasEigenvalue_conj {A X : Matrix n n ℝ} (hX : X.det ≠ 0) {μ : ℝ}
   obtain ⟨v, hv, hv0⟩ := h.exists_hasEigenvector
   have hAv : A *ᵥ v = μ • v := by
     have := Module.End.mem_eigenspace_iff.1 hv
-    rwa [Matrix.toLin'_apply] at this
+    exact this
   have hunit : IsUnit X.det := isUnit_iff_ne_zero.2 hX
   set w := X⁻¹ *ᵥ v
   have hXv : X *ᵥ w = v := by
@@ -49,7 +49,7 @@ theorem hasEigenvalue_conj {A X : Matrix n n ℝ} (hX : X.det ≠ 0) {μ : ℝ}
       _ = μ • (X⁻¹ *ᵥ v) := by rw [mulVec_smul]
       _ = μ • w := rfl
   refine Module.End.hasEigenvalue_of_hasEigenvector ⟨?_, hw0⟩
-  rw [Module.End.mem_eigenspace_iff, Matrix.toLin'_apply]
+  rw [Module.End.mem_eigenspace_iff]
   exact hw
 
 /-- Every `IsHermitian.eigenvalues i` is a `HasEigenvalue` of `toLin' A`. -/
@@ -67,7 +67,7 @@ theorem hasEigenvalue_eigenvalues {A : Matrix n n ℝ} (hA : A.IsHermitian) (i :
     ext j
     exact congrFun hf j
   refine Module.End.hasEigenvalue_of_hasEigenvector ⟨?_, hv0⟩
-  rw [Module.End.mem_eigenspace_iff, Matrix.toLin'_apply]
+  rw [Module.End.mem_eigenspace_iff]
   exact hA.mulVec_eigenvectorBasis i
 
 end RealFP.Lin
