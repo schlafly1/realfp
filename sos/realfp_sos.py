@@ -370,12 +370,35 @@ def find_zeros(p, gs, n, box, tries=60, given=()):
 
 # ---------------------------------------------------------------- the SDP
 
+def pos_var(g):
+    """If g is c * x_v with c > 0: v, else None."""
+    if len(g) != 1:
+        return None
+    (m, c), = g.items()
+    if c <= 0 or sum(m) != 1:
+        return None
+    return list(m).index(1)
+
+
 def solve(n, goal, p, gs, args):
     t0 = time.time()
     # multiplier q = (1 + sum x_i^2)^k, written as qc + sum d (x^b)^2
     k = args.mult
     qc, qsq = F(1), []
     q = {(0,) * n: F(1)}
+    qlin = []
+    if getattr(args, "qlin", False):
+        # constraint-sum multiplier q = sum of the constraints that are positive multiples of
+        # a variable (Lean checks the q = 0 case with "qc 0" + "qlin" lines)
+        k = 0
+        qc = F(0)
+        q = {}
+        for i, g in enumerate(gs):
+            if pos_var(g) is not None:
+                qlin.append((F(1), i))
+                q = padd(q, g)
+        if not qlin:
+            return None
     if k > 0:
         s = {(0,) * n: F(1)}
         for i in range(n):
@@ -466,7 +489,7 @@ def solve(n, goal, p, gs, args):
     grams = []
     if isinstance(sqs, tuple) and sqs[0] == "gram":
         grams, sqs = sqs[1], []
-    cert = {"qc": qc, "qsq": qsq, "eps": eps, "blocks": sqs, "grams": grams}
+    cert = {"qc": qc, "qsq": qsq, "eps": eps, "blocks": sqs, "grams": grams, "qlin": qlin}
     # exact self-check
     rhs = {(0,) * n: eps} if eps != 0 else {}
     for K, w, Q in grams:
@@ -488,6 +511,8 @@ def solve(n, goal, p, gs, args):
             s = padd(s, pscale(pmul(l, l), d))
         rhs = padd(rhs, pmul(gk, s))
     qq = padd({(0,) * n: qc}, {})
+    for c, i in qlin:
+        qq = padd(qq, pscale(gs[i], c))
     for d, l in qsq:
         qq = padd(qq, pscale(pmul(l, l), d))
     assert padd(pmul(qq, p), rhs, -1) == {}, "internal error: certificate does not check"
@@ -726,6 +751,8 @@ def write_cert(cert, out):
     if cert.get("lower") is not None:
         lines.append(f"# lower {fmt_rat(cert['lower'])}")
     lines.append(f"qc {fmt_rat(cert['qc'])}")
+    for c, i in cert.get("qlin") or []:
+        lines.append(f"qlin {fmt_rat(c)} {i}")
     for d, l in cert["qsq"]:
         lines.append(f"qsq {fmt_rat(d)} {fmt_poly(l)}")
     lines.append(f"eps {fmt_rat(cert['eps'])}")
@@ -789,6 +816,7 @@ def main():
     ap.add_argument("--degree", type=int, default=0, help="relaxation degree (default: try the problem's, then +2)")
     ap.add_argument("--mult", type=int, default=None, help="multiply p by (1 + sum x_i^2)^k (default: try 0, 1, 2)")
     ap.add_argument("--products", type=int, default=None, help="products of up to this many constraints (default 2 for 2..6 constraints, else 1)")
+    ap.add_argument("--qlin", action="store_true", help="use the constraint-sum multiplier q = sum of the constraints that are positive multiples of a variable (also tried automatically)")
     ap.add_argument("--squares", action="store_true", help="allow repeated constraints in products")
     ap.add_argument("--zeros", default="", help="known zeros, e.g. '1,1;-1,1'")
     ap.add_argument("--no-zeros", action="store_true", help="no facial reduction")
@@ -808,9 +836,12 @@ def main():
         args.mult = args.mult or 0
         cert = solve(n, goal, p, gs, args)
     else:
-        # default: escalate (plain, higher degree, then the multiplier (1 + |x|^2)^k)
+        # default: escalate (plain, higher degree), then, for constrained problems, triple
+        # constraint products and the constraint-sum multiplier q = sum of the variable
+        # constraints, and finally the multiplier (1 + |x|^2)^k.
         cert = None
-        for mult, extra in ((0, 0), (0, 2), (1, 0), (2, 0)):
+        base_products = args.products
+        for mult, extra in ((0, 0), (0, 2)):
             if extra and not gs:
                 continue  # unconstrained: a higher degree does not help a plain SOS
             args.mult = mult
@@ -820,6 +851,42 @@ def main():
             cert = solve(n, goal, p, gs, args)
             if cert is not None:
                 break
+        if cert is None and gs and base_products < 3 and 3 <= len(gs) <= 6:
+            args.products = 3
+            for mult, extra in ((0, 0), (0, 2)):
+                args.mult = mult
+                dpq = max(deg(p), max(deg(g) for g in gs), 3)
+                args.degree = dpq + (dpq % 2) + extra
+                log(f"realfp-sos: trying mult={mult} degree={args.degree} products=3")
+                cert = solve(n, goal, p, gs, args)
+                if cert is not None:
+                    break
+            args.products = base_products
+        if cert is None and gs and any(pos_var(g) is not None for g in gs) \
+                and p.get((0,) * n, 0) == 0:
+            args.qlin = True
+            for prods, extra in ((base_products, 0), (base_products, 2), (3, 0)):
+                if prods == 3 and not (base_products < 3 and 3 <= len(gs) <= 6):
+                    continue
+                args.products = prods
+                args.mult = 0
+                dpq = max(deg(p) + 1, max(deg(g) for g in gs))
+                args.degree = dpq + (dpq % 2) + extra
+                log(f"realfp-sos: trying qlin multiplier degree={args.degree} products={prods}")
+                cert = solve(n, goal, p, gs, args)
+                if cert is not None:
+                    break
+            args.qlin = False
+        if cert is None:
+            for mult in (1, 2):
+                args.mult = mult
+                args.products = base_products
+                dpq = max(deg(p) + 2 * mult, max([deg(g) for g in gs], default=0))
+                args.degree = dpq + (dpq % 2)
+                log(f"realfp-sos: trying mult={mult} degree={args.degree} products={args.products}")
+                cert = solve(n, goal, p, gs, args)
+                if cert is not None:
+                    break
     if cert is None:
         return 1
     write_cert(cert, args.out)

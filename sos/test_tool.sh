@@ -10,7 +10,6 @@ fail=0
 for mode in "" "--gram"; do
   for p in tests/*.problem; do
     args=""
-    [ "$(basename "$p")" = box3.problem ] && args="--products 3"
     if "$PY" realfp_sos.py "$p" $args $mode -o /dev/null 2>/dev/null; then
       echo "ok   $p $mode"
     else

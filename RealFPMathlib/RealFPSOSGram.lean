@@ -66,11 +66,11 @@ def rhs (c : GCert) (gs : List Poly) : Poly :=
   c.grams.foldr (fun b acc => Poly.add (Poly.mul (gprod gs b.K) b.poly) acc) (c.base.rhs gs)
 
 def residual (c : GCert) (p : Poly) (gs : List Poly) : Poly :=
-  Poly.sub (Poly.mul c.base.qpoly p) (c.rhs gs)
+  Poly.sub (Poly.mul (c.base.qpoly gs) p) (c.rhs gs)
 
 /-- Signs, `Q ≻ 0` for every Gram block, and the exact identity. -/
 def checkPoly (c : GCert) (p : Poly) (gs : List Poly) : Bool :=
-  c.base.signsOk && c.grams.all GramBlock.psdF && (c.residual p gs).all (fun t => t.2 == 0)
+  c.base.signsOk && c.base.zeroOk p gs && c.grams.all GramBlock.psdF && (c.residual p gs).all (fun t => t.2 == 0)
 
 def check (c : GCert) (p : PExpr) (gs : List PExpr) : Bool :=
   c.checkPoly p.toPoly (gs.map PExpr.toPoly)
@@ -132,6 +132,9 @@ def parseGCert? (txt : String) : Option GCert := Id.run do
     | ["eps", q] => match gParseRat? q with
       | some q => c := { c with eps := q }
       | none => return none
+    | ["qlin", d, k] => match gParseRat? d, k.toNat? with
+      | some d, some k => c := { c with qlin := c.qlin ++ [(d, k)] }
+      | _, _ => return none
     | "qsq" :: d :: ts => match gParseRat? d, gParsePoly? ts with
       | some d, some l => c := { c with qsq := c.qsq ++ [(d, l)] }
       | _, _ => return none

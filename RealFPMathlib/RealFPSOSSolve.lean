@@ -33,6 +33,14 @@ structure SolveConfig where
   autoMult : Bool := true
   wantGram : Bool := false
   maxIter : Nat := 120
+  /-- Extra relaxation degree: the degree `D` is raised by this much. -/
+  extraDeg : Nat := 0
+  /-- Facial reduction at rational zeros of `p` in the feasible set before the SDP, and
+      (numerical kernel) facial reduction again if rational rounding fails. -/
+  facial : Bool := true
+  /-- Allow escalation (degree raising, triple products, constraint-sum multiplier) in
+      `solveSOS` when the default attempt fails. -/
+  escalate : Bool := true
   deriving Repr, Inhabited
 
 structure SymReport where
@@ -986,15 +994,103 @@ def exactProjectRat (blocks : Array SOSBlock) (gProds : Array Poly) (targetPoly 
   else
     return none
 
+/-! ### Facial reduction at rational zeros -/
+
+/-- Evaluate a monomial at a rational point. -/
+def monEvalQ (z : Array Rat) (m : Mon) : Rat := Id.run do
+  let mut acc : Rat := 1
+  for i in [0:m.length] do
+    let e := m[i]!
+    if e != 0 then acc := acc * (z.getD i 0) ^ e
+  return acc
+
+/-- Evaluate a polynomial at a rational point. -/
+def polyEvalQ (z : Array Rat) (p : Poly) : Rat :=
+  p.foldl (fun acc (m, c) => acc + c * monEvalQ z m) 0
+
+/-- Rational nullspace basis (as a list of vectors) of `{v | r · v = 0 for r in rows}`. -/
+def nullspaceRat (rows : Array (Array Rat)) (n : Nat) : Array (Array Rat) := Id.run do
+  let mut M := rows
+  let mut pivots : Array Nat := #[]
+  let mut r := 0
+  for c in [0:n] do
+    let mut k := r
+    let mut found := false
+    for i in [r:M.size] do
+      if !found && M[i]!.getD c 0 != 0 then
+        k := i; found := true
+    if found then
+      let tmp := M[r]!
+      M := M.set! r M[k]!
+      M := M.set! k tmp
+      let pv := M[r]!.getD c 0
+      M := M.set! r (M[r]!.map (· / pv))
+      for i in [0:M.size] do
+        if i != r then
+          let f := M[i]!.getD c 0
+          if f != 0 then
+            let pr := M[r]!
+            M := M.set! i ((M[i]!).mapIdx fun j v => v - f * pr.getD j 0)
+      pivots := pivots.push c
+      r := r + 1
+  let mut basis : Array (Array Rat) := #[]
+  for fc in [0:n] do
+    if !pivots.contains fc then
+      let mut v := Array.replicate n (0 : Rat)
+      v := v.set! fc 1
+      for i in [0:pivots.size] do
+        v := v.set! pivots[i]! (-(M[i]!.getD fc 0))
+      basis := basis.push v
+  return basis
+
+/-- Candidate rational coordinates for the zero search. -/
+def zeroGridVals : Array Rat := #[0, 1, -1, 1/2, -1/2, 2, -2]
+
+/-- Rational zeros of `p` in the feasible set, searched on a small grid (only for
+    `nVars ≤ 4`, and for constrained problems only; bounded work). -/
+def findRationalZeros (p : Poly) (gs : List Poly) (nVars : Nat) : Array (Array Rat) := Id.run do
+  if nVars == 0 || nVars > 4 then return #[]
+  let vals := if nVars <= 3 then zeroGridVals else #[0, 1, -1, 1/2, -1/2]
+  let mut pts : Array (Array Rat) := #[#[]]
+  for _ in [0:nVars] do
+    let mut next : Array (Array Rat) := #[]
+    for pt in pts do
+      for v in vals do
+        next := next.push (pt.push v)
+    pts := next
+  let mut zs : Array (Array Rat) := #[]
+  for z in pts do
+    if polyEvalQ z p == 0 && gs.all (fun g => 0 <= polyEvalQ z g) then
+      zs := zs.push z
+  return zs
+
+/-- Restrict a block basis to the rational nullspace of evaluation at the zeros `z` where
+    `g_K(z) ≠ 0`. Returns the new basis (possibly empty). -/
+def reduceBasisByZeros (basis : Array Poly) (gK : Poly) (zs : Array (Array Rat)) : Array Poly := Id.run do
+  let mut rows : Array (Array Rat) := #[]
+  for z in zs do
+    if polyEvalQ z gK != 0 then
+      rows := rows.push (basis.map (polyEvalQ z))
+  if rows.isEmpty then return basis
+  let N := nullspaceRat rows basis.size
+  let mut out : Array Poly := #[]
+  for v in N do
+    let mut pw : Poly := []
+    for i in [0:basis.size] do
+      if v[i]! != 0 then pw := Poly.addC pw (Poly.scaleC v[i]! basis[i]!)
+    out := out.push pw
+  return out
+
 /-- Single attempt at solving `q · p = eps + Σ g_K σ_K`. -/
 def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Bool)
-    (qc : Rat) (qsq : List (Rat × Poly)) (cfg : SolveConfig) : SolveOutput := Id.run do
+    (qc : Rat) (qsq : List (Rat × Poly)) (cfg : SolveConfig)
+    (qlin : List (Rat × Nat) := []) : SolveOutput := Id.run do
   let gs := gsOrig.map Poly.canon
-  let qpoly : Poly := Poly.canon (Poly.add (Poly.const qc) (wsos qsq))
+  let qpoly : Poly := Poly.canon (Poly.add (Poly.add (Poly.const qc) (wsos qsq)) (qlinPoly gs qlin))
   let p := Poly.mulC qpoly (Poly.canon pOrig)
   if p.all (fun t => t.2 == 0) then
     if strict then return .failed "polynomial is identically zero (cannot prove strict inequality)"
-    else return .exact { qc, qsq, eps := 0, blocks := [] } {} 0
+    else return .exact { qc, qsq, eps := 0, blocks := [], qlin } {} 0
 
   let pDeg := Poly.deg p
   if gs.isEmpty && pDeg % 2 == 1 then
@@ -1004,7 +1100,8 @@ def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Boo
   let mut maxGDeg := 0
   for g in gs do maxGDeg := max maxGDeg (Poly.deg g)
   let rawD := max pDeg maxGDeg
-  let D := if gs.isEmpty then pDeg else rawD
+  let D0 := if gs.isEmpty then pDeg else rawD
+  let D := D0 + cfg.extraDeg
 
   let mut Klist : Array (List Nat) := #[[]]
   if !gs.isEmpty then
@@ -1017,6 +1114,13 @@ def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Boo
         for j in [i + 1 : mG] do
           if Poly.deg (gs.getD i []) + Poly.deg (gs.getD j []) <= D then
             Klist := Klist.push [i, j]
+    if cfg.maxProd >= 3 && mG <= 6 then
+      for i in [0:mG] do
+        for j in [i + 1 : mG] do
+          for k in [j + 1 : mG] do
+            let dg := Poly.deg (gs.getD i []) + Poly.deg (gs.getD j []) + Poly.deg (gs.getD k [])
+            if dg <= D then
+              Klist := Klist.push [i, j, k]
 
   -- Build blocks (with optional symmetry reduction)
   let mut blocks : Array SOSBlock := #[]
@@ -1050,6 +1154,17 @@ def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Boo
       reducedSizes := reducedSizes.push monBasis.size
       blocks := blocks.push ⟨K, monBasis.map fun m => monPoly m⟩
 
+  -- Facial reduction at rational zeros of `p` in the feasible set
+  let zeros := if cfg.facial && !gs.isEmpty then findRationalZeros (Poly.canon pOrig) gs nVars else #[]
+  if !zeros.isEmpty then
+    let mut nb : Array SOSBlock := #[]
+    reducedSizes := #[]
+    for blk in blocks do
+      let b2 := reduceBasisByZeros blk.basis (Poly.canon (gprod gs blk.K)) zeros
+      if !b2.isEmpty then
+        nb := nb.push { blk with basis := b2 }
+        reducedSizes := reducedSizes.push b2.size
+    blocks := nb
   let symRep : SymReport := { origSizes, reducedSizes, desc := symDesc }
   if blocks.isEmpty then return .failed "empty monomial basis"
 
@@ -1227,7 +1342,7 @@ def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Boo
             allPD := false; break
           gBlocks := gBlocks ++ [blk]
         if allPD then
-          let gcert : GCert := { base := { qc, qsq, eps := epsQ, blocks := [] }, grams := gBlocks }
+          let gcert : GCert := { base := { qc, qsq, eps := epsQ, blocks := [], qlin }, grams := gBlocks }
           if gcert.checkPoly (Poly.canon pOrig) gs then
             return .gram gcert symRep iters
       else
@@ -1256,7 +1371,7 @@ def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Boo
           let mut merged : List (List Nat × List (Rat × Poly)) := []
           for (K, sqs) in certBlocks do
             merged := merged ++ [(K, sqs)]
-          let cert : Cert := { qc, qsq, eps := epsQ, blocks := merged }
+          let cert : Cert := { qc, qsq, eps := epsQ, blocks := merged, qlin }
           if cert.checkPoly (Poly.canon pOrig) gs then
             return .exact cert symRep iters
 
@@ -1310,7 +1425,7 @@ def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Boo
               if !blk.psdF then allPD := false; break
               gBlocks := gBlocks ++ [blk]
             if allPD then
-              let gcert : GCert := { base := { qc, qsq, eps := 0, blocks := [] }, grams := gBlocks }
+              let gcert : GCert := { base := { qc, qsq, eps := 0, blocks := [], qlin }, grams := gBlocks }
               if gcert.checkPoly (Poly.canon pOrig) gs then
                 return .gram gcert symRep (iters + itersTr)
           else
@@ -1334,7 +1449,7 @@ def solveAttempt (pOrig : Poly) (gsOrig : List Poly) (nVars : Nat) (strict : Boo
                 if !sqs.isEmpty then
                   certBlocks := certBlocks.push (blocks[b]!.K, sqs)
             if allPSD then
-              let cert : Cert := { qc, qsq, eps := 0, blocks := certBlocks.toList }
+              let cert : Cert := { qc, qsq, eps := 0, blocks := certBlocks.toList, qlin }
               if cert.checkPoly (Poly.canon pOrig) gs then
                 return .exact cert symRep (iters + itersTr)
   return .failed "SDP found a numerical point, but rational rounding/LDLᵀ could not certify PSD"
@@ -1360,6 +1475,8 @@ def certToText (c : Cert) : String := Id.run do
   if c.qc != 1 then lines := lines.push s!"qc {ratFmt c.qc}"
   for (d, l) in c.qsq do
     lines := lines.push s!"qsq {ratFmt d} {polyFmt l}"
+  for (d, k) in c.qlin do
+    lines := lines.push s!"qlin {ratFmt d} {k}"
   if c.eps != 0 then lines := lines.push s!"eps {ratFmt c.eps}"
   for (K, sqs) in c.blocks do
     lines := lines.push s!"block {kFmt K}"
@@ -1374,6 +1491,8 @@ def gcertToText (c : GCert) : String := Id.run do
   if c.base.qc != 1 then lines := lines.push s!"qc {ratFmt c.base.qc}"
   for (d, l) in c.base.qsq do
     lines := lines.push s!"qsq {ratFmt d} {polyFmt l}"
+  for (d, k) in c.base.qlin do
+    lines := lines.push s!"qlin {ratFmt d} {k}"
   if c.base.eps != 0 then lines := lines.push s!"eps {ratFmt c.base.eps}"
   for (K, sqs) in c.base.blocks do
     lines := lines.push s!"block {kFmt K}"
@@ -1392,7 +1511,21 @@ def gcertToText (c : GCert) : String := Id.run do
   return "
 ".intercalate lines.toList
 
-/-- Main entry point: solve an SOS problem in pure Lean. -/
+/-- Is the constant term of `p` zero? -/
+def Poly.constTermZero (p : Poly) : Bool :=
+  p.all fun (m, c) => c == 0 || Mon.deg m > 0
+
+/-- The constraints that are positive multiples of a variable, as `qlin` entries. -/
+def varConstraintQlin (gs : List Poly) : List (Rat × Nat) :=
+  (List.range gs.length).filterMap fun k =>
+    match Poly.posVar? (Poly.canon (gs.getD k [])) with
+    | some _ => some ((1 : Rat), k)
+    | none => none
+
+/-- Main entry point: solve an SOS problem in pure Lean. Tries the default relaxation first;
+    on failure of a constrained problem, escalates (bounded): degree raising `D + 2`, triple
+    constraint products, and the constraint-sum multiplier `q = Σ gᵢ` over the constraints
+    that are positive multiples of variables. -/
 def solveSOS (p : Poly) (gs : List Poly) (nVars : Nat) (strict : Bool)
     (cfg : SolveConfig := {}) : SolveOutput := Id.run do
   let qsqFor := fun (deg : Nat) =>
@@ -1404,13 +1537,53 @@ def solveSOS (p : Poly) (gs : List Poly) (nVars : Nat) (strict : Bool)
   match res0 with
   | .exact .. | .gram .. => return res0
   | .failed msg =>
+    if !cfg.escalate then return .failed msg
     -- Auto-fallback to Artin multiplier q = 1 + Σ xᵢ² on small unconstrained problems
-    if cfg.autoMult && gs.isEmpty && nVars >= 1 && nVars <= 4 && Poly.deg p <= 6 then
-      let res1 := solveAttempt p gs nVars strict 1 (qsqFor 1) cfg
-      match res1 with
-      | .exact .. | .gram .. => return res1
-      | .failed _ => return .failed msg
-    else
-      return .failed msg
+    if gs.isEmpty then
+      if cfg.autoMult && nVars >= 1 && nVars <= 4 && Poly.deg p <= 6 then
+        let res1 := solveAttempt p gs nVars strict 1 (qsqFor 1) cfg
+        match res1 with
+        | .exact .. | .gram .. => return res1
+        | .failed _ => return .failed msg
+      else
+        return .failed msg
+    if nVars > 4 || gs.length > 8 then return .failed msg
+    let pC := Poly.canon p
+    let mut maxGDeg := 0
+    for g in gs do maxGDeg := max maxGDeg (Poly.deg g)
+    let rawD := max (Poly.deg pC) maxGDeg
+    -- 1. degree raising D + 2 (pairs of constraints)
+    if rawD + 2 <= 8 then
+      let r := solveAttempt p gs nVars strict 1 [] { cfg with extraDeg := cfg.extraDeg + 2 }
+      match r with
+      | .exact .. | .gram .. => return r
+      | .failed _ => pure ()
+    -- 2. triple constraint products, with D at least 4
+    if cfg.maxProd < 3 && 3 <= gs.length && gs.length <= 6 then
+      let extra := max cfg.extraDeg (4 - min 4 rawD)
+      let r := solveAttempt p gs nVars strict 1 [] { cfg with maxProd := 3, extraDeg := extra }
+      match r with
+      | .exact .. | .gram .. => return r
+      | .failed _ => pure ()
+      -- and with D + 2 more
+      if extra + 2 <= 6 then
+        let r := solveAttempt p gs nVars strict 1 [] { cfg with maxProd := 3, extraDeg := extra + 2 }
+        match r with
+        | .exact .. | .gram .. => return r
+        | .failed _ => pure ()
+    -- 3. constraint-sum multiplier q = Σ (variable constraints)
+    let ql := varConstraintQlin gs
+    if !ql.isEmpty && Poly.constTermZero pC then
+      let r := solveAttempt p gs nVars strict 0 [] cfg ql
+      match r with
+      | .exact .. | .gram .. => return r
+      | .failed _ => pure ()
+      if 3 <= gs.length && gs.length <= 6 then
+        let extra := max cfg.extraDeg (4 - min 4 rawD)
+        let r := solveAttempt p gs nVars strict 0 [] { cfg with maxProd := 3, extraDeg := extra } ql
+        match r with
+        | .exact .. | .gram .. => return r
+        | .failed _ => pure ()
+    return .failed msg
 
 end RealFP.SOS.Solve

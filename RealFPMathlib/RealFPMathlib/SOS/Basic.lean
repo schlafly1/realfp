@@ -239,20 +239,328 @@ theorem Cert.rhs_ge (c : Cert) (env : ℕ → ℝ) (gs : List Poly)
     (c.eps : ℝ) ≤ (c.rhs gs).eval env :=
   rhs_ge_aux c.eps env gs hg c.blocks hb
 
-/-- Soundness: a checked certificate gives `p ≥ 0`, and `p > 0` when `eps > 0`. -/
-theorem Cert.sound_poly (c : Cert) (p : Poly) (gs : List Poly) (h : c.checkPoly p gs = true)
-    (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) :
-    (c.eps : ℝ) ≤ c.qpoly.eval env * p.eval env ∧ 0 < c.qpoly.eval env ∧ (0 : ℝ) ≤ c.eps := by
-  simp only [Cert.checkPoly, Cert.signsOk, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨hqc, heps⟩, hq⟩, hb⟩, hr⟩ := h
+/-! ### The constraint part `Σ cⱼ g_{kⱼ}` of the multiplier -/
+
+theorem eval_qlinPoly (env : ℕ → ℝ) (gs : List Poly) : ∀ L : List (ℚ × ℕ),
+    (qlinPoly gs L).eval env = (L.map fun t => (t.1 : ℝ) * (gs.getD t.2 (Poly.const 1)).eval env).sum
+  | [] => by simp [qlinPoly, Poly.eval]
+  | t :: L => by
+    show (Poly.add (Poly.scale [] t.1 (gs.getD t.2 (Poly.const 1))) (qlinPoly gs L)).eval env = _
+    rw [Poly.eval_add, Poly.eval_scale, eval_qlinPoly env gs L]
+    simp [Mon.eval, Mon.evalFrom]
+
+theorem qlin_getD_nonneg (env : ℕ → ℝ) (gs : List Poly) (hg : ∀ g ∈ gs, 0 ≤ g.eval env)
+    (k : ℕ) : 0 ≤ (gs.getD k (Poly.const 1)).eval env := by
+  rw [List.getD_eq_getElem?_getD]
+  cases hk : gs[k]? with
+  | none => simp [Poly.eval_const]
+  | some g => exact hg g (List.mem_of_getElem? hk)
+
+theorem qlinPoly_nonneg (env : ℕ → ℝ) (gs : List Poly) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) :
+    ∀ L : List (ℚ × ℕ), L.all (fun t => decide (0 ≤ t.1)) = true →
+    0 ≤ (qlinPoly gs L).eval env
+  | [], _ => by simp [qlinPoly, Poly.eval]
+  | t :: L, h => by
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    show 0 ≤ (Poly.add (Poly.scale [] t.1 (gs.getD t.2 (Poly.const 1))) (qlinPoly gs L)).eval env
+    rw [Poly.eval_add, Poly.eval_scale]
+    have hc : (0 : ℝ) ≤ t.1 := by exact_mod_cast h.1
+    have hgk := qlin_getD_nonneg env gs hg t.2
+    have := qlinPoly_nonneg env gs hg L h.2
+    simp only [Mon.eval, Mon.evalFrom, mul_one]
+    nlinarith [mul_nonneg hc hgk]
+
+theorem qlinPos_exists : ∀ L : List (ℚ × ℕ), qlinPos L = true → ∃ t ∈ L, 0 < t.1
+  | [], h => by simp [qlinPos] at h
+  | t :: L, h => by
+    simp only [qlinPos, List.any_cons, Bool.or_eq_true, decide_eq_true_eq] at h
+    rcases h with h | h
+    · exact ⟨t, List.mem_cons_self, h⟩
+    · obtain ⟨u, hu, hpos⟩ := qlinPos_exists L h
+      exact ⟨u, List.mem_cons_of_mem _ hu, hpos⟩
+
+/-- If the constraint part vanishes, every listed constraint with positive coefficient
+vanishes. -/
+theorem qlinPoly_term_zero (env : ℕ → ℝ) (gs : List Poly) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) :
+    ∀ L : List (ℚ × ℕ), L.all (fun t => decide (0 ≤ t.1)) = true →
+    (qlinPoly gs L).eval env = 0 → ∀ t ∈ L, 0 < t.1 →
+    (gs.getD t.2 (Poly.const 1)).eval env = 0
+  | [], _, _, t, ht, _ => by simp at ht
+  | u :: L, h, hz, t, ht, hpos => by
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    replace hz : (Poly.add (Poly.scale [] u.1 (gs.getD u.2 (Poly.const 1)))
+      (qlinPoly gs L)).eval env = 0 := hz
+    rw [Poly.eval_add, Poly.eval_scale] at hz
+    simp only [Mon.eval, Mon.evalFrom, mul_one] at hz
+    have hc : (0 : ℝ) ≤ u.1 := by exact_mod_cast h.1
+    have hgk := qlin_getD_nonneg env gs hg u.2
+    have hrest := qlinPoly_nonneg env gs hg L h.2
+    have hp := mul_nonneg hc hgk
+    have hprod : (u.1 : ℝ) * (gs.getD u.2 (Poly.const 1)).eval env = 0 := by linarith
+    have hrest0 : (qlinPoly gs L).eval env = 0 := by linarith
+    rcases List.mem_cons.1 ht with rfl | ht
+    · have hcpos : (0 : ℝ) < t.1 := by exact_mod_cast hpos
+      exact (mul_eq_zero.1 hprod).resolve_left hcpos.ne'
+    · exact qlinPoly_term_zero env gs hg L h.2 hrest0 t ht hpos
+
+theorem Mon.evalFrom_eq_zero_of (env : ℕ → ℝ) : ∀ (m : Mon) (k v : ℕ),
+    env v = 0 → k ≤ v → 0 < m.getD (v - k) 0 → Mon.evalFrom env k m = 0
+  | [], k, v, _, _, h => by simp at h
+  | e :: m, k, v, hv, hkv, h => by
+    simp only [Mon.evalFrom]
+    rcases Nat.eq_or_lt_of_le hkv with rfl | hlt
+    · have : 0 < e := by simpa using h
+      rw [hv, zero_pow this.ne', zero_mul]
+    · have h1 : v - k = (v - (k + 1)) + 1 := by omega
+      rw [h1, List.getD_cons_succ] at h
+      rw [Mon.evalFrom_eq_zero_of env m (k + 1) v hv (by omega) h, mul_zero]
+
+theorem Poly.eval_eq_zero_of_vanish (env : ℕ → ℝ) (vs : List ℕ)
+    (hv : ∀ v ∈ vs, env v = 0) : ∀ p : Poly, Poly.vanishesOnZeroVars p vs = true →
+    p.eval env = 0
+  | [], _ => rfl
+  | t :: p, h => by
+    simp only [Poly.vanishesOnZeroVars, List.all_cons, Bool.and_eq_true, Bool.or_eq_true,
+      beq_iff_eq, List.any_eq_true, decide_eq_true_eq] at h
+    have ih := Poly.eval_eq_zero_of_vanish env vs hv p h.2
+    simp only [Poly.eval, ih, add_zero]
+    rcases h.1 with h0 | ⟨v, hvmem, hve⟩
+    · rw [h0]; simp
+    · rw [Mon.eval, Mon.evalFrom_eq_zero_of env t.1 0 v (hv v hvmem) (Nat.zero_le _) hve,
+        mul_zero]
+
+theorem Poly.eval_filter_nonzero (env : ℕ → ℝ) : ∀ p : Poly,
+    Poly.eval env (p.filter (fun t => t.2 != 0)) = p.eval env
+  | [] => rfl
+  | t :: p => by
+    have ih := Poly.eval_filter_nonzero env p
+    by_cases h : t.2 = 0
+    · have hf : ((t :: p).filter (fun t => t.2 != 0)) = p.filter (fun t => t.2 != 0) := by
+        rw [List.filter_cons_of_neg (by simpa using h)]
+      rw [hf, ih]; simp [Poly.eval, h]
+    · have hf : ((t :: p).filter (fun t => t.2 != 0)) = t :: p.filter (fun t => t.2 != 0) := by
+        rw [List.filter_cons_of_pos (by simpa using h)]
+      rw [hf]; simp [Poly.eval, ih]
+
+theorem mem_takeWhile_zero : ∀ (l : List ℕ), ∀ x ∈ l.takeWhile (· == 0), x = 0
+  | [], x, hx => by simp at hx
+  | a :: l, x, hx => by
+    by_cases ha : a = 0
+    · rw [List.takeWhile_cons_of_pos (by simpa using ha)] at hx
+      rcases List.mem_cons.1 hx with rfl | hx
+      · exact ha
+      · exact mem_takeWhile_zero l x hx
+    · rw [List.takeWhile_cons_of_neg (by simpa using ha)] at hx
+      simp at hx
+
+theorem Mon.evalFrom_append_zeros (env : ℕ → ℝ) (z : Mon) (hz : ∀ x ∈ z, x = 0) :
+    ∀ (m : Mon) (k : ℕ), Mon.evalFrom env k (m ++ z) = Mon.evalFrom env k m
+  | [], k => by
+    induction z generalizing k with
+    | nil => rfl
+    | cons a z ih =>
+      have ha : a = 0 := hz a List.mem_cons_self
+      subst ha
+      simp only [List.nil_append, Mon.evalFrom, pow_zero, one_mul]
+      exact ih (fun x hx => hz x (List.mem_cons_of_mem _ hx)) (k + 1)
+  | e :: m, k => by
+    simp only [List.cons_append, Mon.evalFrom, Mon.evalFrom_append_zeros env z hz m (k + 1)]
+
+/-- If `posVar? g = some v` and `g.eval env = 0`, then `env v = 0`. -/
+theorem posVar_zero (env : ℕ → ℝ) (g : Poly) (v : ℕ) (h : Poly.posVar? g = some v)
+    (hz : g.eval env = 0) : env v = 0 := by
+  unfold Poly.posVar? at h
+  split at h
+  · rename_i m c heq
+    split at h
+    · rename_i hc
+      split at h
+      · rename_i rest hrev
+        split at h
+        · rename_i hrest
+          simp only [Option.some.injEq] at h
+          subst h
+          have hval : g.eval env = (c : ℝ) * m.eval env := by
+            rw [← Poly.eval_filter_nonzero env g, heq]
+            simp [Poly.eval]
+          rw [hval] at hz
+          have hcpos : (0 : ℝ) < c := by exact_mod_cast hc
+          have hm : m.eval env = 0 := (mul_eq_zero.1 hz).resolve_left hcpos.ne'
+          have hsplit : m.reverse = m.reverse.takeWhile (· == 0) ++ (1 :: rest) := by
+            rw [← hrev]; exact (List.takeWhile_append_dropWhile).symm
+          have hm_eq : m = rest.reverse ++ [1] ++ (m.reverse.takeWhile (· == 0)).reverse := by
+            have := congrArg List.reverse hsplit
+            simpa [List.reverse_append, List.append_assoc] using this
+          have htz : ∀ x ∈ (m.reverse.takeWhile (· == 0)).reverse, x = 0 := by
+            intro x hx
+            have := mem_takeWhile_zero _ x (List.mem_reverse.1 hx)
+            simpa using this
+          rw [Mon.eval, hm_eq, List.append_assoc] at hm
+          rw [show rest.reverse ++ ([1] ++ (m.reverse.takeWhile (· == 0)).reverse) =
+      (rest.reverse ++ [1]) ++ (m.reverse.takeWhile (· == 0)).reverse by simp,
+    Mon.evalFrom_append_zeros env _ htz] at hm
+          have hrep : rest.reverse = List.replicate rest.reverse.length 0 :=
+            List.eq_replicate_iff.2 ⟨rfl, fun x hx => by
+              simpa using List.all_eq_true.1 hrest x (List.mem_reverse.1 hx)⟩
+          rw [hrep] at hm
+          simp only [List.length_reverse] at hm
+          rw [show List.replicate rest.length 0 ++ [1] = Mon.var rest.length from rfl] at hm
+          have := Mon.eval_var env rest.length
+          rw [Mon.eval] at this
+          rw [this] at hm
+          simpa using hm
+        · simp at h
+      · simp at h
+    · simp at h
+  · simp at h
+
+/-- The variables listed by `qlinVars?` all vanish when the constraint part of `q` vanishes. -/
+theorem qlinVars_zero (env : ℕ → ℝ) (gs : List Poly) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) :
+    ∀ (L : List (ℚ × ℕ)) (vs : List ℕ), qlinVars? gs L = some vs →
+    L.all (fun t => decide (0 ≤ t.1)) = true → (qlinPoly gs L).eval env = 0 →
+    ∀ v ∈ vs, env v = 0
+  | [], vs, hvs, _, _, v, hv => by
+    simp only [qlinVars?, Option.some.injEq] at hvs
+    subst hvs; simp at hv
+  | (c, k) :: L, vs, hvs, hall, hz, v, hv => by
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hall
+    have hz' : (Poly.add (Poly.scale [] c (gs.getD k (Poly.const 1))) (qlinPoly gs L)).eval env = 0 := hz
+    rw [Poly.eval_add, Poly.eval_scale] at hz'
+    simp only [Mon.eval, Mon.evalFrom, mul_one] at hz'
+    have hc : (0 : ℝ) ≤ c := by exact_mod_cast hall.1
+    have hgk := qlin_getD_nonneg env gs hg k
+    have hrest := qlinPoly_nonneg env gs hg L hall.2
+    have hp := mul_nonneg hc hgk
+    have hgk0 : (c : ℝ) * (gs.getD k (Poly.const 1)).eval env = 0 := by linarith
+    have hrest0 : (qlinPoly gs L).eval env = 0 := by linarith
+    unfold qlinVars? at hvs
+    by_cases hc0 : c ≤ 0
+    · rw [ite_eq_left hc0] at hvs
+      exact qlinVars_zero env gs hg L vs hvs hall.2 hrest0 v hv
+    · rw [ite_eq_right hc0] at hvs
+      have hcpos : 0 < c := lt_of_not_ge hc0
+      by_cases hk : k < gs.length
+      · rw [ite_eq_left hk] at hvs
+        cases hpv : Poly.posVar? (gs.getD k []) with
+        | none => rw [hpv] at hvs; simp at hvs
+        | some w =>
+          rw [hpv] at hvs
+          cases hL : qlinVars? gs L with
+          | none => rw [hL] at hvs; simp at hvs
+          | some vs' =>
+            rw [hL] at hvs
+            simp only [Option.map_some, Option.some.injEq] at hvs
+            subst hvs
+            rcases List.mem_cons.1 hv with rfl | hv
+            · have hcpos' : (0 : ℝ) < c := by exact_mod_cast hcpos
+              have hg0 : (gs.getD k (Poly.const 1)).eval env = 0 :=
+                (mul_eq_zero.1 hgk0).resolve_left hcpos'.ne'
+              have hgd : gs.getD k (Poly.const 1) = gs.getD k [] := by
+                rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
+                  List.getElem?_eq_getElem hk]
+                rfl
+              rw [hgd] at hg0
+              exact posVar_zero env _ _ hpv hg0
+            · exact qlinVars_zero env gs hg L vs' hL hall.2 hrest0 v hv
+      · rw [ite_eq_right hk] at hvs; simp at hvs
+
+/-- Squares vanish when the multiplier vanishes and `qc = 0`. -/
+theorem wsosEval_term_zero (env : ℕ → ℝ) : ∀ L : List (ℚ × Poly),
+    L.all (fun t => decide (0 ≤ t.1)) = true → wsosEval env L = 0 →
+    ∀ t ∈ L, 0 < t.1 → t.2.eval env = 0
+  | [], _, _, t, ht, _ => by simp at ht
+  | u :: L, h, hz, t, ht, hpos => by
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [wsosEval, List.map_cons, List.sum_cons] at hz
+    have hu : (0 : ℝ) ≤ u.1 := by exact_mod_cast h.1
+    have hrest := wsosEval_nonneg env L h.2
+    have h1 : (u.1 : ℝ) * u.2.eval env ^ 2 = 0 := by
+      have := mul_nonneg hu (sq_nonneg (u.2.eval env)); simp only [wsosEval] at hrest; linarith
+    have h2 : wsosEval env L = 0 := by
+      have := mul_nonneg hu (sq_nonneg (u.2.eval env)); simp only [wsosEval] at hrest ⊢; linarith
+    rcases List.mem_cons.1 ht with rfl | ht
+    · have hcpos : (0 : ℝ) < t.1 := by exact_mod_cast hpos
+      have := (mul_eq_zero.1 h1).resolve_left hcpos.ne'
+      exact pow_eq_zero_iff two_ne_zero |>.1 this
+    · exact wsosEval_term_zero env L h.2 h2 t ht hpos
+
+/-- Soundness, non-strict goals: a checked certificate gives `p ≥ 0`. -/
+theorem Cert.nonneg_poly (c : Cert) (p : Poly) (gs : List Poly) (h : c.checkPoly p gs = true)
+    (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 ≤ p.eval env := by
+  simp only [Cert.checkPoly, Bool.and_eq_true] at h
+  obtain ⟨⟨hs, hzero⟩, hr⟩ := h
+  simp only [Cert.signsOk, Bool.and_eq_true, decide_eq_true_eq] at hs
+  obtain ⟨⟨⟨⟨⟨hqc, hpos⟩, heps⟩, hq⟩, hb⟩, hql⟩ := hs
   have hz := Poly.eval_eq_zero env _ hr
   rw [Cert.residual, Poly.eval_sub, Poly.eval_mul] at hz
   have hge := c.rhs_ge env gs hg hb
-  have hqpos : 0 < c.qpoly.eval env := by
-    rw [Cert.qpoly, Poly.eval_add, Poly.eval_const, eval_wsos]
-    have : (0 : ℝ) < c.qc := by exact_mod_cast hqc
-    linarith [wsosEval_nonneg env c.qsq hq]
-  refine ⟨by linarith, hqpos, by exact_mod_cast heps⟩
+  have hq0 : 0 ≤ (c.qpoly gs).eval env := by
+    rw [Cert.qpoly, Poly.eval_add, Poly.eval_add, Poly.eval_const, eval_wsos]
+    have h1 : (0 : ℝ) ≤ c.qc := by exact_mod_cast hqc
+    have h2 := wsosEval_nonneg env c.qsq hq
+    have h3 := qlinPoly_nonneg env gs hg c.qlin hql
+    linarith
+  by_cases hqpos : 0 < (c.qpoly gs).eval env
+  · by_contra hp
+    push Not at hp
+    have hepsr : (0 : ℝ) ≤ c.eps := by exact_mod_cast heps
+    nlinarith
+  · -- q = 0
+    have hqz : (c.qpoly gs).eval env = 0 := le_antisymm (not_lt.1 hqpos) hq0
+    have hepsr : (0 : ℝ) ≤ c.eps := by exact_mod_cast heps
+    have heps0 : (c.eps : ℝ) = 0 := by rw [hqz, zero_mul] at hz; linarith
+    have hepsq : c.eps = 0 := by exact_mod_cast heps0
+    -- qc = 0
+    have hqc0 : c.qc = 0 := by
+      by_contra hne
+      have : 0 < c.qc := lt_of_le_of_ne hqc (Ne.symm hne)
+      have h1 : (0 : ℝ) < c.qc := by exact_mod_cast this
+      have h2 := wsosEval_nonneg env c.qsq hq
+      have h3 := qlinPoly_nonneg env gs hg c.qlin hql
+      rw [Cert.qpoly, Poly.eval_add, Poly.eval_add, Poly.eval_const, eval_wsos] at hqz
+      linarith
+    have hqcz : ((c.qc : ℚ) : ℝ) = 0 := by rw [hqc0]; simp
+    have hqlz : (qlinPoly gs c.qlin).eval env = 0 := by
+      have h2 := wsosEval_nonneg env c.qsq hq
+      have h3 := qlinPoly_nonneg env gs hg c.qlin hql
+      rw [Cert.qpoly, Poly.eval_add, Poly.eval_add, Poly.eval_const, eval_wsos] at hqz
+      linarith
+    -- use zeroOk
+    have hnq : ¬ 0 < c.qc := by rw [hqc0]; exact lt_irrefl _
+    have hne : ¬ 0 < c.eps := by rw [hepsq]; exact lt_irrefl _
+    simp only [Cert.zeroOk, hnq, hne] at hzero
+    cases hv : qlinVars? gs c.qlin with
+    | none => rw [hv] at hzero; simp at hzero
+    | some vs =>
+      rw [hv] at hzero
+      have hvs := qlinVars_zero env gs hg c.qlin vs hv hql hqlz
+      have := Poly.eval_eq_zero_of_vanish env vs hvs p hzero
+      linarith
+
+/-- Soundness, strict goals: if `eps > 0`, a checked certificate gives `p > 0`. -/
+theorem Cert.pos_poly (c : Cert) (p : Poly) (gs : List Poly) (h : c.checkPoly p gs = true)
+    (heps : 0 < c.eps) (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 < p.eval env := by
+  simp only [Cert.checkPoly, Bool.and_eq_true] at h
+  obtain ⟨⟨hs, hzero⟩, hr⟩ := h
+  simp only [Cert.signsOk, Bool.and_eq_true, decide_eq_true_eq] at hs
+  obtain ⟨⟨⟨⟨⟨hqc, hpos⟩, heps0⟩, hq⟩, hb⟩, hql⟩ := hs
+  have hz := Poly.eval_eq_zero env _ hr
+  rw [Cert.residual, Poly.eval_sub, Poly.eval_mul] at hz
+  have hge := c.rhs_ge env gs hg hb
+  have hq0 : 0 ≤ (c.qpoly gs).eval env := by
+    rw [Cert.qpoly, Poly.eval_add, Poly.eval_add, Poly.eval_const, eval_wsos]
+    have h1 : (0 : ℝ) ≤ c.qc := by exact_mod_cast hqc
+    have h2 := wsosEval_nonneg env c.qsq hq
+    have h3 := qlinPoly_nonneg env gs hg c.qlin hql
+    linarith
+  have hepsr : (0 : ℝ) < c.eps := by exact_mod_cast heps
+  have hqpos : 0 < (c.qpoly gs).eval env := by
+    rcases hq0.lt_or_eq with hlt | heq
+    · exact hlt
+    · exfalso; rw [← heq, zero_mul] at hz; linarith
+  by_contra hp
+  push Not at hp
+  nlinarith
 
 theorem Cert.nonneg (c : Cert) (p : PExpr) (gs : List PExpr) (h : c.check p gs = true)
     (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 ≤ p.eval env := by
@@ -260,11 +568,8 @@ theorem Cert.nonneg (c : Cert) (p : PExpr) (gs : List PExpr) (h : c.check p gs =
     intro g hmem
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 hmem
     rw [PExpr.eval_toPoly]; exact hg e he
-  obtain ⟨h1, h2, h3⟩ := c.sound_poly _ _ h env hg'
-  rw [PExpr.eval_toPoly] at h1
-  rcases le_or_gt 0 (p.eval env) with hp | hp
-  · exact hp
-  · nlinarith
+  have := c.nonneg_poly _ _ h env hg'
+  rwa [PExpr.eval_toPoly] at this
 
 theorem Cert.pos (c : Cert) (p : PExpr) (gs : List PExpr) (h : c.check p gs = true)
     (heps : 0 < c.eps) (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 < p.eval env := by
@@ -272,11 +577,7 @@ theorem Cert.pos (c : Cert) (p : PExpr) (gs : List PExpr) (h : c.check p gs = tr
     intro g hmem
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 hmem
     rw [PExpr.eval_toPoly]; exact hg e he
-  obtain ⟨h1, h2, -⟩ := c.sound_poly _ _ h env hg'
-  rw [PExpr.eval_toPoly] at h1
-  have : (0 : ℝ) < c.eps := by exact_mod_cast heps
-  rcases lt_or_ge 0 (p.eval env) with hp | hp
-  · exact hp
-  · nlinarith
+  have := c.pos_poly _ _ h heps env hg'
+  rwa [PExpr.eval_toPoly] at this
 
 end RealFP.SOS

@@ -108,17 +108,29 @@ def gprod (gs : List Poly) (K : List Nat) : Poly :=
 
 /-- An SOS / Positivstellensatz certificate (see the module docstring). -/
 structure Cert where
-  /-- Constant part of the multiplier `q` (must be `> 0`). -/
+  /-- Constant part of the multiplier `q` (must be `> 0`, unless `qlin` is used). -/
   qc : Rat := 1
-  /-- Squares of the multiplier: `q = qc + Σ dᵢ lᵢ²`. -/
+  /-- Squares of the multiplier: `q = qc + Σ dᵢ lᵢ² + Σ cⱼ g_{kⱼ}`. -/
   qsq : List (Rat × Poly) := []
   /-- Constant slack: `q · p = eps + …` (`eps > 0` proves `p > 0`). -/
   eps : Rat := 0
   /-- Blocks `(K, σ_K)`: `q · p = eps + Σ g_K σ_K`. -/
   blocks : List (List Nat × List (Rat × Poly))
+  /-- Constraint part of the multiplier: pairs `(cⱼ, kⱼ)` standing for `Σ cⱼ g_{kⱼ}`
+      (`cⱼ > 0`, `kⱼ < gs.length`). Empty by default (backward compatible). When `qc = 0`
+      and this is nonempty, `q` may vanish on the feasible set; for `eps = 0` the check then
+      also requires that every listed `g_{kⱼ}` is a positive multiple of a variable and that
+      `p` vanishes when those variables are `0` (`Cert.zeroOk`). -/
+  qlin : List (Rat × Nat) := []
   deriving Repr, Inhabited
 
-def Cert.qpoly (c : Cert) : Poly := Poly.add (Poly.const c.qc) (wsos c.qsq)
+/-- `Σ cⱼ g_{kⱼ}` (an index past the end counts as `1`). -/
+def qlinPoly (gs : List Poly) (L : List (Rat × Nat)) : Poly :=
+  L.foldr (fun t acc => Poly.add (Poly.scale [] t.1 (gs.getD t.2 (Poly.const 1))) acc) []
+
+/-- The multiplier `q = qc + Σ dᵢ lᵢ² + Σ cⱼ g_{kⱼ}`. -/
+def Cert.qpoly (c : Cert) (gs : List Poly) : Poly :=
+  Poly.add (Poly.add (Poly.const c.qc) (wsos c.qsq)) (qlinPoly gs c.qlin)
 
 def Cert.rhs (c : Cert) (gs : List Poly) : Poly :=
   c.blocks.foldr (fun b acc => Poly.add (Poly.mul (gprod gs b.1) (wsos b.2)) acc)
@@ -126,16 +138,58 @@ def Cert.rhs (c : Cert) (gs : List Poly) : Poly :=
 
 /-- The residual `q · p - (eps + Σ g_K σ_K)` (it must be the zero polynomial). -/
 def Cert.residual (c : Cert) (p : Poly) (gs : List Poly) : Poly :=
-  Poly.sub (Poly.mul c.qpoly p) (c.rhs gs)
+  Poly.sub (Poly.mul (c.qpoly gs) p) (c.rhs gs)
 
-/-- Signs (`qc > 0`, `eps ≥ 0`, all weights `≥ 0`). -/
+/-- Some constraint term of the multiplier has a positive coefficient. -/
+def qlinPos (L : List (Rat × Nat)) : Bool := L.any fun t => decide (0 < t.1)
+
+/-- Signs (`qc ≥ 0`, and `qc > 0` or some `qlin` coefficient `> 0`; `eps ≥ 0`; all weights
+    `≥ 0`; all `qlin` coefficients `≥ 0`). -/
 def Cert.signsOk (c : Cert) : Bool :=
-  decide (0 < c.qc) && decide (0 ≤ c.eps) && c.qsq.all (fun t => decide (0 ≤ t.1)) &&
-    c.blocks.all (fun b => b.2.all (fun t => decide (0 ≤ t.1)))
+  decide (0 ≤ c.qc) && (decide (0 < c.qc) || qlinPos c.qlin) && decide (0 ≤ c.eps) &&
+    c.qsq.all (fun t => decide (0 ≤ t.1)) &&
+    c.blocks.all (fun b => b.2.all (fun t => decide (0 ≤ t.1))) &&
+    c.qlin.all (fun t => decide (0 ≤ t.1))
+
+/-- If `g` is `c · x_v` with `c > 0`: the variable `v`. -/
+def Poly.posVar? (g : Poly) : Option Nat :=
+  match g.filter (fun t => t.2 != 0) with
+  | [(m, c)] =>
+    if 0 < c then
+      match (m.reverse.dropWhile (· == 0)) with
+      | 1 :: rest => if rest.all (· == 0) then some rest.length else none
+      | _ => none
+    else none
+  | _ => none
+
+/-- The variables of the constraints listed (with positive coefficient) in `qlin`, if every
+    such constraint is a positive multiple of a variable (and the index is in range). -/
+def qlinVars? (gs : List Poly) : List (Rat × Nat) → Option (List Nat)
+  | [] => some []
+  | (c, k) :: L =>
+    if c ≤ 0 then qlinVars? gs L
+    else if k < gs.length then
+      match Poly.posVar? (gs.getD k []) with
+      | some v => (qlinVars? gs L).map (v :: ·)
+      | none => none
+    else none
+
+/-- `p` is `0` whenever all variables in `vs` are `0` (every nonzero term uses one of them). -/
+def Poly.vanishesOnZeroVars (p : Poly) (vs : List Nat) : Bool :=
+  p.all fun t => t.2 == 0 || vs.any fun v => t.1.getD v 0 > 0
+
+/-- The extra condition needed when the multiplier may vanish: nothing to check if `qc > 0`
+    or `eps > 0`; otherwise the `qlin` constraints must be positive multiples of variables and
+    `p` must vanish when those variables are `0`. -/
+def Cert.zeroOk (c : Cert) (p : Poly) (gs : List Poly) : Bool :=
+  if 0 < c.qc || 0 < c.eps then true
+  else match qlinVars? gs c.qlin with
+    | some vs => Poly.vanishesOnZeroVars p vs
+    | none => false
 
 /-- The exact check on sparse polynomials. -/
 def Cert.checkPoly (c : Cert) (p : Poly) (gs : List Poly) : Bool :=
-  c.signsOk && (c.residual p gs).all (fun t => t.2 == 0)
+  c.signsOk && c.zeroOk p gs && (c.residual p gs).all (fun t => t.2 == 0)
 
 /-- The exact check, for a goal `0 ≤ p` under hypotheses `0 ≤ g` for `g ∈ gs`. -/
 def Cert.check (c : Cert) (p : PExpr) (gs : List PExpr) : Bool :=

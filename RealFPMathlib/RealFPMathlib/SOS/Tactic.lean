@@ -233,7 +233,8 @@ partial def _root_.RealFP.SOS.PExpr.toE : PExpr → Expr
   | .pow a n => mkApp2 (mkConst ``PExpr.pow) a.toE (toExpr n)
 
 def certE (c : Cert) : Expr :=
-  mkApp4 (mkConst ``Cert.mk) (toExpr c.qc) (toExpr c.qsq) (toExpr c.eps) (toExpr c.blocks)
+  mkApp5 (mkConst ``Cert.mk) (toExpr c.qc) (toExpr c.qsq) (toExpr c.eps) (toExpr c.blocks)
+    (toExpr c.qlin)
 
 /-! ### Problem and certificate text -/
 
@@ -268,6 +269,10 @@ def parseCert (txt : String) : Except String Cert := do
     | "realfp-sos-cert" :: _ => pure ()
     | ["qc", q] => c := { c with qc := ← parseRat q }
     | ["eps", q] => c := { c with eps := ← parseRat q }
+    | ["qlin", d, k] =>
+      match k.toNat? with
+      | some k => c := { c with qlin := c.qlin ++ [(← parseRat d, k)] }
+      | none => throw s!"bad constraint index {k}"
     | "qsq" :: d :: ts => c := { c with qsq := c.qsq ++ [(← parseRat d, ← parsePoly ts)] }
     | ["block", k] =>
       let K ← if k == "-" then pure [] else (k.splitOn ",").mapM fun s =>

@@ -92,29 +92,100 @@ theorem grams_ge (env : ℕ → ℝ) (gs : List Poly) (hg : ∀ g ∈ gs, 0 ≤ 
     have := mul_nonneg (gprod_nonneg env gs hg b.K) (b.eval_nonneg hG.1 env)
     linarith [grams_ge env gs hg base G hG.2]
 
-theorem GCert.sound_poly (c : GCert) (p : Poly) (gs : List Poly) (h : c.checkPoly p gs = true)
+/-- Common facts from a checked Gram certificate: `q · p = rhs ≥ eps`, `q ≥ 0`, and the
+sign conditions. -/
+theorem GCert.facts (c : GCert) (p : Poly) (gs : List Poly) (h : c.checkPoly p gs = true)
     (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) :
-    (c.base.eps : ℝ) ≤ c.base.qpoly.eval env * p.eval env ∧ 0 < c.base.qpoly.eval env := by
-  simp only [GCert.checkPoly, Cert.signsOk, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨hqc, -⟩, hq⟩, hb⟩, hG⟩, hr⟩ := h
+    (c.base.qpoly gs).eval env * p.eval env = (c.rhs gs).eval env ∧
+    (c.base.eps : ℝ) ≤ (c.rhs gs).eval env ∧ 0 ≤ (c.base.qpoly gs).eval env ∧
+    c.base.signsOk = true ∧ c.base.zeroOk p gs = true := by
+  have h' := h
+  simp only [GCert.checkPoly, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨hs, hzero⟩, hG⟩, hr⟩ := h
+  have hs' := hs
+  simp only [Cert.signsOk, Bool.and_eq_true, decide_eq_true_eq] at hs
+  obtain ⟨⟨⟨⟨⟨hqc, hpos⟩, heps⟩, hq⟩, hb⟩, hql⟩ := hs
   have hz := Poly.eval_eq_zero env _ hr
   rw [GCert.residual, Poly.eval_sub, Poly.eval_mul] at hz
   have h1 := c.base.rhs_ge env gs hg hb
   have h2 := grams_ge env gs hg (c.base.rhs gs) c.grams hG
-  have hqpos : 0 < c.base.qpoly.eval env := by
-    rw [Cert.qpoly, Poly.eval_add, Poly.eval_const, eval_wsos]
-    have : (0 : ℝ) < c.base.qc := by exact_mod_cast hqc
-    linarith [wsosEval_nonneg env c.base.qsq hq]
-  exact ⟨by unfold GCert.rhs at hz; linarith, hqpos⟩
+  refine ⟨by linarith, ?_, ?_, hs', hzero⟩
+  · show (c.base.eps : ℝ) ≤ Poly.eval env (List.foldr (fun (b : GramBlock) acc =>
+      Poly.add (Poly.mul (gprod gs b.K) b.poly) acc) (c.base.rhs gs) c.grams)
+    linarith
+  rw [Cert.qpoly, Poly.eval_add, Poly.eval_add, Poly.eval_const, eval_wsos]
+  have h1 : (0 : ℝ) ≤ c.base.qc := by exact_mod_cast hqc
+  have h2 := wsosEval_nonneg env c.base.qsq hq
+  have h3 := qlinPoly_nonneg env gs hg c.base.qlin hql
+  linarith
 
-theorem GCert.sound (c : GCert) (p : PExpr) (gs : List PExpr) (h : c.check p gs = true)
-    (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) :
-    (c.base.eps : ℝ) ≤ c.base.qpoly.eval env * p.eval env ∧ 0 < c.base.qpoly.eval env := by
+theorem GCert.nonneg_poly (c : GCert) (p : Poly) (gs : List Poly) (h : c.checkPoly p gs = true)
+    (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 ≤ p.eval env := by
+  obtain ⟨hz, hge, hq0, hs, hzero⟩ := c.facts p gs h env hg
+  simp only [Cert.signsOk, Bool.and_eq_true, decide_eq_true_eq] at hs
+  obtain ⟨⟨⟨⟨⟨hqc, hpos⟩, heps⟩, hq⟩, hb⟩, hql⟩ := hs
+  by_cases hqpos : 0 < (c.base.qpoly gs).eval env
+  · by_contra hp
+    push Not at hp
+    have hepsr : (0 : ℝ) ≤ c.base.eps := by exact_mod_cast heps
+    nlinarith
+  · have hqz : (c.base.qpoly gs).eval env = 0 := le_antisymm (not_lt.1 hqpos) hq0
+    have hepsr : (0 : ℝ) ≤ c.base.eps := by exact_mod_cast heps
+    have heps0 : (c.base.eps : ℝ) = 0 := by rw [hqz, zero_mul] at hz; linarith
+    have hepsq : c.base.eps = 0 := by exact_mod_cast heps0
+    have hqc0 : c.base.qc = 0 := by
+      by_contra hne
+      have : 0 < c.base.qc := lt_of_le_of_ne hqc (Ne.symm hne)
+      have h1 : (0 : ℝ) < c.base.qc := by exact_mod_cast this
+      have h2 := wsosEval_nonneg env c.base.qsq hq
+      have h3 := qlinPoly_nonneg env gs hg c.base.qlin hql
+      rw [Cert.qpoly, Poly.eval_add, Poly.eval_add, Poly.eval_const, eval_wsos] at hqz
+      linarith
+    have hqlz : (qlinPoly gs c.base.qlin).eval env = 0 := by
+      have h2 := wsosEval_nonneg env c.base.qsq hq
+      have h3 := qlinPoly_nonneg env gs hg c.base.qlin hql
+      rw [Cert.qpoly, Poly.eval_add, Poly.eval_add, Poly.eval_const, eval_wsos] at hqz
+      have hqcz : ((c.base.qc : ℚ) : ℝ) = 0 := by rw [hqc0]; simp
+      linarith
+    have hnq : ¬ 0 < c.base.qc := by rw [hqc0]; exact lt_irrefl _
+    have hne : ¬ 0 < c.base.eps := by rw [hepsq]; exact lt_irrefl _
+    simp only [Cert.zeroOk, hnq, hne] at hzero
+    cases hv : qlinVars? gs c.base.qlin with
+    | none => rw [hv] at hzero; simp at hzero
+    | some vs =>
+      rw [hv] at hzero
+      have hvs := qlinVars_zero env gs hg c.base.qlin vs hv hql hqlz
+      have := Poly.eval_eq_zero_of_vanish env vs hvs p hzero
+      linarith
+
+theorem GCert.pos_poly (c : GCert) (p : Poly) (gs : List Poly) (h : c.checkPoly p gs = true)
+    (heps : 0 < c.base.eps) (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 < p.eval env := by
+  obtain ⟨hz, hge, hq0, hs, hzero⟩ := c.facts p gs h env hg
+  have hepsr : (0 : ℝ) < c.base.eps := by exact_mod_cast heps
+  have hqpos : 0 < (c.base.qpoly gs).eval env := by
+    rcases hq0.lt_or_eq with hlt | heq
+    · exact hlt
+    · exfalso; rw [← heq, zero_mul] at hz; linarith
+  by_contra hp
+  push Not at hp
+  nlinarith
+
+theorem GCert.nonneg (c : GCert) (p : PExpr) (gs : List PExpr) (h : c.check p gs = true)
+    (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 ≤ p.eval env := by
   have hg' : ∀ g ∈ gs.map PExpr.toPoly, 0 ≤ g.eval env := by
     intro g hmem
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 hmem
     rw [PExpr.eval_toPoly]; exact hg e he
-  have := c.sound_poly _ _ h env hg'
+  have := c.nonneg_poly _ _ h env hg'
+  rwa [PExpr.eval_toPoly] at this
+
+theorem GCert.pos (c : GCert) (p : PExpr) (gs : List PExpr) (h : c.check p gs = true)
+    (heps : 0 < c.base.eps) (env : ℕ → ℝ) (hg : ∀ g ∈ gs, 0 ≤ g.eval env) : 0 < p.eval env := by
+  have hg' : ∀ g ∈ gs.map PExpr.toPoly, 0 ≤ g.eval env := by
+    intro g hmem
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hmem
+    rw [PExpr.eval_toPoly]; exact hg e he
+  have := c.pos_poly _ _ h heps env hg'
   rwa [PExpr.eval_toPoly] at this
 
 /-- A checked Gram certificate (text) gives `p ≥ 0` where all `g ≥ 0`. -/
@@ -123,16 +194,7 @@ theorem GCert.nonneg_text (s : String) (p : PExpr) (gs : List PExpr)
     0 ≤ p.eval env := by
   unfold GCert.checkText at h
   split at h
-  · rename_i c _
-    obtain ⟨h1, h2⟩ := c.sound p gs h env hg
-    have h0 : (0 : ℝ) ≤ c.base.eps := by
-      have := h
-      simp only [GCert.check, GCert.checkPoly, Cert.signsOk, Bool.and_eq_true,
-        decide_eq_true_eq] at this
-      exact_mod_cast this.1.1.1.1.2
-    rcases le_or_gt 0 (p.eval env) with hp | hp
-    · exact hp
-    · nlinarith
+  · exact GCert.nonneg _ p gs h env hg
   · simp at h
 
 /-- … and `p > 0` with `checkPosText` (`eps > 0`). -/
@@ -143,11 +205,7 @@ theorem GCert.pos_text (s : String) (p : PExpr) (gs : List PExpr)
   split at h
   · rename_i c _
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨h1, h2⟩ := c.sound p gs h.2 env hg
-    have : (0 : ℝ) < c.base.eps := by exact_mod_cast h.1
-    rcases lt_or_ge 0 (p.eval env) with hp | hp
-    · exact hp
-    · nlinarith
+    exact GCert.pos c p gs h.2 h.1 env hg
   · simp at h
 
 end RealFP.SOS

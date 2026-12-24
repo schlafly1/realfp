@@ -136,4 +136,48 @@ open RealFP.SOS.Solve in
         let (sbs, desc) := reduceBasisSymmetry p [] 3 b
         (b.size, sbs.map (·.size), desc)) == (10, #[4, 3, 3], "S3")
 
+/-! ### 5. Escalation: triple constraint products (`box3`) and the constraint-sum multiplier
+    `q = x + y + z` (degree-1 Schur), with no extra options -/
+
+-- box3: 1 - x - y - z + xy + yz + zx = xyz + (1-x)(1-y)(1-z) on [0,1]³ (triple products)
+theorem pure_box3 (x y z : ℝ) (h1 : 0 ≤ x) (h2 : x ≤ 1) (h3 : 0 ≤ y) (h4 : y ≤ 1) (h5 : 0 ≤ z)
+    (h6 : z ≤ 1) : 0 ≤ 1 - x - y - z + x*y + y*z + z*x := by
+  realfp_sos (tool := false) (timing := true)
+
+-- degree-1 Schur inequality on the non-negative orthant (multiplier q = x + y + z)
+theorem pure_schur1 (x y z : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z) :
+    0 ≤ x*(x-y)*(x-z) + y*(y-z)*(y-x) + z*(z-x)*(z-y) := by
+  realfp_sos (tool := false) (timing := true)
+
+-- the same with a stored qlin certificate, checked by the kernel
+theorem cert_schur1 (x y z : ℝ) (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z) :
+    0 ≤ x*(x-y)*(x-z) + y*(y-z)*(y-x) + z*(z-x)*(z-y) := by
+  realfp_sos (cert := "realfp-sos-cert 1
+qc 0
+qlin 1 0
+qlin 1 1
+qlin 1 2
+block -
+sq 1 1@0,0,2 -1/2@0,1,1 -1/2@0,2 -1/2@1,0,1 1@1,1 -1/2@2
+sq 3/4 1@0,1,1 -1@0,2 -1@1,0,1 1@2
+block 0,1
+sq 1 -1@0,1 1@1
+block 0,2
+sq 1 -1@0,0,1 1@1
+block 1,2
+sq 1 -1@0,0,1 1@0,1")
+
+-- soundness guard: with qc = 0 the checker rejects a `p` that does not vanish where the
+-- listed constraints vanish (here p = 1, and q = x)
+example : ¬ (Cert.check { qc := 0, qlin := [(1, 0)], blocks := [] } (.const 1) [.var 0]) := by
+  decide +kernel
+-- ... and rejects a listed constraint that is not a positive multiple of a variable
+example : ¬ (Cert.check { qc := 0, qlin := [(1, 0)], blocks := [([], [(1, [([1], 1)])])] }
+    (.var 0) [.add (.var 0) (.const 1)]) := by
+  decide +kernel
+
+#print axioms pure_box3
+#print axioms pure_schur1
+#print axioms cert_schur1
+
 end RealFP.SOSSolveTests
