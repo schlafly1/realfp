@@ -62,6 +62,7 @@ import RealFPMathlib.LinGpu2
 import RealFPMathlib.Poly
 import RealFPMathlib.Quad
 import RealFPMathlib.KMatrix
+import RealFPMathlib.KLinAlg
 import RealFPMathlib.TaylorBound
 import RealFPMathlib.KQuad
 import RealFPMathlib.KQuadShare

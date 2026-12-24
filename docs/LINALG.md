@@ -1234,6 +1234,75 @@ general matrix use `spLinCheck`). No sparse LU / Cholesky, no sparse eigenvalue 
 `toIMat` gives a dense copy for the other dense checks. CSR input must have strictly
 increasing columns in each row (`wf`); the checks reject other layouts.
 
+## Kernel-checked linear algebra (small matrices)
+
+For small matrices (roughly `n ≤ 6–8`), linear solve, determinant bounds, and real symmetric
+eigenvalue bounds can be verified purely inside the Lean kernel with `decide +kernel` —
+no `native_decide`, no `Lean.ofReduceBool`, and standard axioms only
+(`propext`, `Classical.choice`, `Quot.sound`).
+
+- **Checkers & macros:** `Interval64/Kernel/LinAlg.lean` and `Interval64/Kernel/LinAlgCert.lean`
+  (namespace `Interval64.KF.KLin`).
+- **Soundness proofs:** `RealFPMathlib/RealFPMathlib/KLinAlg.lean` (namespace `RealFP.KLin`),
+  proved by reflecting pure-`Nat` bit-pattern interval arithmetic (`KI` / `KF`) into
+  `RealFP.Lin` with zero duplicated real-number proofs.
+- **Examples:** `RealFPMathlib/RealFPMathlib/Examples/KLinAlg.lean`.
+
+Just like `KMatrix` (`pd_certs%`), elaboration macros compute the untrusted floating-point
+witnesses and intermediate `KI` arrays natively at elaboration time and splice them as
+literals so `decide +kernel` checks every entry once without redundant recomputation:
+
+| Task | Macro | Kernel checker (`Interval64.KF.KLin`) | Soundness (`RealFP.KLin`) |
+|---|---|---|---|
+| Linear solve | `lin_cert% n m A B` | `linCheckL`, `solveWithinL` | `det_ne_zero_of_linCheckL`, `bounds_of_solveWithinL`, `vec_bounds_of_solveWithinL`, `inv_bounds_of_solveWithinL` |
+| Determinant | `det_cert% n A` | `detCheckL`, `detWithinL` | `det_mem_of_detCheckL`, `det_bounds_of_detWithinL` |
+| Symmetric eigenvalues | `eig_cert% n A` | `eigCheckL`, `eigWithinL`, `lamMinGeL`, `lamMaxLeL`, `eigIsPDL` | `ev_mem_of_eigCheckL`, `ev_bounds_of_eigWithinL`, `lamMin_ge_of_lamMinGeL`, `lamMax_le_of_lamMaxLeL`, `posDef_of_eigIsPDL` |
+
+Matrix entries are spliced with `ki_lit%` (`ofRatFn`, `ofRatRectFn`, `ofBoxMatFn`,
+`ofBoxRectFn`, `eyeK`) and checked against rational or box specifications via
+`ratMatOK`, `ratRectOK`, `boxMatOK`, `boxRectOK` (`toIMat_mem_of_ratMatOK`, etc.).
+
+```lean
+import RealFPMathlib.KLinAlg
+open Interval64 Interval64.KF Interval64.KF.KM Interval64.KF.KLin Interval64.Lin RealFP.KLin Matrix
+
+def hq (i j : ℕ) : ℚ := 1 / ((i : ℚ) + j + 1)
+def H4 : Array KI := ki_lit% (ofRatFn 4 hq)
+def ones4 : Array KI := ki_lit% (ofRatRectFn 4 1 fun _ _ => 1)
+
+-- 1. Solve: H₄ x = 1 (kernel-checked)
+theorem h4_solve_check :
+    linCheckL 4 1 H4 ones4 (lin_cert% 4 1 H4 ones4) = true := by decide +kernel
+
+-- 2. Determinant: det H₄ ∈ [1/6048001, 1/6047999] (kernel-checked)
+theorem h4_det_check :
+    detWithinL 4 H4 (det_cert% 4 H4) (1 / 6048001) (1 / 6047999) = true := by decide +kernel
+
+-- 3. Symmetric eigenvalues: H₄ is positive definite (kernel-checked)
+theorem h4_pd_check :
+    eigIsPDL 4 H4 (eig_cert% 4 H4) = true := by decide +kernel
+```
+
+**Measured `decide +kernel` timings** (Lean v4.37.1, 2 threads, `Examples/KLinAlg.lean`):
+
+| Check | Matrix | `decide +kernel` time | Axioms |
+|---|---|---|---|
+| `solveWithinL` | 3×3 interval box (`box3`, `m = 1`) | 0.23 s | `[propext, Classical.choice, Quot.sound]` |
+| `solveWithinL` | 5×5 Hilbert (`H₅ x = 1`, `m = 1`) | 1.07 s | `[propext, Classical.choice, Quot.sound]` |
+| `solveWithinL` | 4×4 Hilbert inverse (`H₄⁻¹`, `m = 4`) | 1.52 s | `[propext, Classical.choice, Quot.sound]` |
+| `linCheckL` | 8×8 Hilbert (`H₈ x = 1`, `m = 1`) | 4.96 s | `[propext, Classical.choice, Quot.sound]` |
+| `detWithinL` | 3×3 interval box (`box3`) | 0.19 s | `[propext, Classical.choice, Quot.sound]` |
+| `detWithinL` | 4×4 Hilbert (`H₄`) | 0.42 s | `[propext, Classical.choice, Quot.sound]` |
+| `detWithinL` | 5×5 Hilbert (`H₅`) | 0.95 s | `[propext, Classical.choice, Quot.sound]` |
+| `eigWithinL` / `eigIsPDL` | 2×2 symmetric (`!![2, 1; 1, 2]`) | 0.14–0.16 s | `[propext, Classical.choice, Quot.sound]` |
+| `lamMinGeL` / `lamMaxLeL` | 3×3 symmetric interval box | 0.64–0.69 s | `[propext, Classical.choice, Quot.sound]` |
+| `eigIsPDL` | 4×4 Hilbert (`H₄`) | 1.75 s | `[propext, Classical.choice, Quot.sound]` |
+
+Because the kernel checks are `O(n³)` in `KI` operations, `decide +kernel` is practical up
+to roughly `n = 6–8` (and up to `n = 10` for `KMatrix` PD); for larger matrices, or for
+double-double / counting / nonsymmetric / least-squares / sparse / GPU paths, use the
+`native_decide` path above.
+
 ## Limitations
 
 - **Pure-Lean backend (no C compiler, native Windows).** Results are bit-identical to the C
@@ -1241,8 +1310,11 @@ increasing columns in each row (`wf`); the checks reject other layouts.
   compiled, versus 23 ms with C; under `native_decide` in the interpreter a random 100 × 100
   `solveCheck` takes about 40 s). Small systems (Hilbert up to `n = 12` in double-double) take
   seconds. See [PURE_LEAN.md](PURE_LEAN.md).
-- **`native_decide` only.** There is no kernel (`decide`) path. Proofs trust the Lean
-  compiler and the C kernels; examples add the `native_decide` axiom (`#print axioms`).
+- **Kernel vs `native_decide`.** Binary64 solve, determinant, and symmetric eigenvalue
+  checks have a `decide +kernel` fast path for small matrices (`n ≤ 6–8`, standard axioms
+  only; see [Kernel-checked linear algebra](#kernel-checked-linear-algebra-small-matrices)).
+  Larger matrices, and the double-double / counting / nonsymmetric / least-squares / matrix
+  exponential / sparse / GPU paths, remain `native_decide`-only (adding `Lean.ofReduceBool`).
 - **Ill-conditioning (linear systems and determinants).** The binary64 check needs
   `ρ < 1`, roughly `cond(A)·2⁻⁵³·n < 1`, with `R` computed in binary64. Hilbert works
   up to `n = 11`, and `n = 12` fails. The double-double path (`linCheck128`,
