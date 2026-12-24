@@ -176,6 +176,191 @@ theorem ctanhS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
     (by rw [(csinh_toCBox ha).1]; exact CBox.csinh_mem hz)
     (by rw [(ccosh_toCBox ha).1]; exact CBox.ccosh_mem hz)
 
+/-- Total complex arctangent (`Complex.arctan`). -/
+def carctanS (a : KCBox) : KCBox :=
+  ((-KCBox.I).divS (KCBox.ofRat 2)) *
+    (((KCBox.one + a * KCBox.I).divS (KCBox.one - a * KCBox.I)).clogS)
+
+/-- Total principal-branch complex arcsine (`RealFP.carcsin`). -/
+def carcsinS (a : KCBox) : KCBox :=
+  (-KCBox.I) * (KCBox.I * a + (KCBox.one - a.sq).csqrtS).clogS
+
+/-- Total principal-branch complex arccosine (`RealFP.carccos`). -/
+def carccosS (a : KCBox) : KCBox :=
+  (KCBox.pi.divS (KCBox.ofRat 2)) - a.carcsinS
+
+/-- Total principal-branch complex inverse hyperbolic sine (`RealFP.carsinh`). -/
+def carsinhS (a : KCBox) : KCBox :=
+  (a + (a.sq + KCBox.one).csqrtS).clogS
+
+/-- Total principal-branch complex inverse hyperbolic cosine (`RealFP.carcosh`). -/
+def carcoshS (a : KCBox) : KCBox :=
+  (a + (a + KCBox.one).csqrtS * (a - KCBox.one).csqrtS).clogS
+
+/-- Total principal-branch complex inverse hyperbolic tangent (`RealFP.cartanh`). -/
+def cartanhS (a : KCBox) : KCBox :=
+  (KCBox.one.divS (KCBox.ofRat 2)) * (((KCBox.one + a).divS (KCBox.one - a)).clogS)
+
+private theorem two_mem_ofRat : (2 : ℂ) ∈ (KCBox.ofRat 2).toCBox := by
+  rw [(ofRat_toCBox 2).1]; simpa using CBox.mem_ofRat 2
+
+private theorem one_mem_kc : (1 : ℂ) ∈ KCBox.one.toCBox := by
+  rw [one_toCBox.1]; exact CBox.one_mem
+
+private theorem I_mem_kc : Complex.I ∈ KCBox.I.toCBox := by
+  rw [I_toCBox.1]; exact CBox.I_mem
+
+private theorem neg_I_mem_kc : -Complex.I ∈ (-KCBox.I).toCBox := by
+  rw [(neg_toCBox I_toCBox.2).1, I_toCBox.1]; exact CBox.neg_mem CBox.I_mem
+
+theorem carctanS_wf {a : KCBox} (ha : a.WF) : a.carctanS.WF := by
+  have hc := divS_wf (neg_toCBox I_toCBox.2).2 (ofRat_toCBox 2).2
+  have haz := (mul_toCBox ha I_toCBox.2).2
+  have hnum := (add_toCBox one_toCBox.2 haz).2
+  have hden := (sub_toCBox one_toCBox.2 haz).2
+  exact (mul_toCBox hc (clogS_wf (divS_wf hnum hden))).2
+
+theorem carctanS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
+    Complex.arctan z ∈ a.carctanS.toCBox := by
+  rw [Complex.arctan, carctanS]
+  have hwf_c := divS_wf (neg_toCBox I_toCBox.2).2 (ofRat_toCBox 2).2
+  have hmul := mul_toCBox ha I_toCBox.2
+  have hadd := add_toCBox one_toCBox.2 hmul.2
+  have hsub := sub_toCBox one_toCBox.2 hmul.2
+  have hdiv_wf := divS_wf hadd.2 hsub.2
+  have hlog_wf := clogS_wf hdiv_wf
+  have hc : -Complex.I / (2 : ℂ) ∈ ((-KCBox.I).divS (KCBox.ofRat 2)).toCBox :=
+    divS_mem (neg_toCBox I_toCBox.2).2 (ofRat_toCBox 2).2 neg_I_mem_kc two_mem_ofRat
+  have hzI : z * Complex.I ∈ (a * KCBox.I).toCBox := by
+    rw [hmul.1]; exact CBox.mul_mem hz I_mem_kc
+  have hnum : 1 + z * Complex.I ∈ (KCBox.one + a * KCBox.I).toCBox := by
+    rw [hadd.1]; exact CBox.add_mem one_mem_kc hzI
+  have hden : 1 - z * Complex.I ∈ (KCBox.one - a * KCBox.I).toCBox := by
+    rw [hsub.1]; exact CBox.sub_mem one_mem_kc hzI
+  have hq : (1 + z * Complex.I) / (1 - z * Complex.I) ∈
+      ((KCBox.one + a * KCBox.I).divS (KCBox.one - a * KCBox.I)).toCBox :=
+    divS_mem hadd.2 hsub.2 hnum hden
+  have hl : Complex.log ((1 + z * Complex.I) / (1 - z * Complex.I)) ∈
+      (((KCBox.one + a * KCBox.I).divS (KCBox.one - a * KCBox.I)).clogS).toCBox :=
+    clogS_mem hdiv_wf hq
+  rw [(mul_toCBox hwf_c hlog_wf).1]
+  exact CBox.mul_mem hc hl
+
+theorem carcsinS_wf {a : KCBox} (ha : a.WF) : a.carcsinS.WF := by
+  have hIa := (mul_toCBox I_toCBox.2 ha).2
+  have hsub := (sub_toCBox one_toCBox.2 (sq_toCBox ha).2).2
+  have hadd := (add_toCBox hIa (csqrtS_wf hsub)).2
+  exact (mul_toCBox (neg_toCBox I_toCBox.2).2 (clogS_wf hadd)).2
+
+theorem carcsinS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
+    RealFP.carcsin z ∈ a.carcsinS.toCBox := by
+  rw [RealFP.carcsin, carcsinS]
+  have hIa := mul_toCBox I_toCBox.2 ha
+  have hsq := sq_toCBox ha
+  have hsub := sub_toCBox one_toCBox.2 hsq.2
+  have hrt_wf := csqrtS_wf hsub.2
+  have hadd := add_toCBox hIa.2 hrt_wf
+  have hlog_wf := clogS_wf hadd.2
+  have hIz : Complex.I * z ∈ (KCBox.I * a).toCBox := by
+    rw [hIa.1]; exact CBox.mul_mem I_mem_kc hz
+  have h1z2 : 1 - z ^ 2 ∈ (KCBox.one - a.sq).toCBox := by
+    rw [hsub.1, hsq.1]; exact CBox.sub_mem one_mem_kc (CBox.sq_mem hz)
+  have hrt : (1 - z ^ 2) ^ (1 / 2 : ℂ) ∈ ((KCBox.one - a.sq).csqrtS).toCBox :=
+    csqrtS_mem hsub.2 h1z2
+  have hsum : Complex.I * z + (1 - z ^ 2) ^ (1 / 2 : ℂ) ∈
+      (KCBox.I * a + (KCBox.one - a.sq).csqrtS).toCBox := by
+    rw [hadd.1]; exact CBox.add_mem hIz hrt
+  have hl : Complex.log (Complex.I * z + (1 - z ^ 2) ^ (1 / 2 : ℂ)) ∈
+      ((KCBox.I * a + (KCBox.one - a.sq).csqrtS).clogS).toCBox :=
+    clogS_mem hadd.2 hsum
+  rw [(mul_toCBox (neg_toCBox I_toCBox.2).2 hlog_wf).1]
+  exact CBox.mul_mem neg_I_mem_kc hl
+
+theorem carccosS_wf {a : KCBox} (ha : a.WF) : a.carccosS.WF :=
+  (sub_toCBox (divS_wf pi_toCBox.2 (ofRat_toCBox 2).2) (carcsinS_wf ha)).2
+
+theorem carccosS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
+    RealFP.carccos z ∈ a.carccosS.toCBox := by
+  rw [RealFP.carccos, carccosS]
+  have hpi2_wf := divS_wf pi_toCBox.2 (ofRat_toCBox 2).2
+  have hpi : (Real.pi : ℂ) ∈ KCBox.pi.toCBox := by
+    rw [pi_toCBox.1]; exact CBox.mem_ofReal Iv.pi_mem
+  have hpi2 : (Real.pi : ℂ) / 2 ∈ (KCBox.pi.divS (KCBox.ofRat 2)).toCBox :=
+    divS_mem pi_toCBox.2 (ofRat_toCBox 2).2 hpi two_mem_ofRat
+  rw [(sub_toCBox hpi2_wf (carcsinS_wf ha)).1]
+  exact CBox.sub_mem hpi2 (carcsinS_mem ha hz)
+
+theorem carsinhS_wf {a : KCBox} (ha : a.WF) : a.carsinhS.WF := by
+  have hadd1 := (add_toCBox (sq_toCBox ha).2 one_toCBox.2).2
+  exact clogS_wf (add_toCBox ha (csqrtS_wf hadd1)).2
+
+theorem carsinhS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
+    RealFP.carsinh z ∈ a.carsinhS.toCBox := by
+  rw [RealFP.carsinh, carsinhS]
+  have hsq := sq_toCBox ha
+  have hadd1 := add_toCBox hsq.2 one_toCBox.2
+  have hrt_wf := csqrtS_wf hadd1.2
+  have hadd2 := add_toCBox ha hrt_wf
+  have hz21 : z ^ 2 + 1 ∈ (a.sq + KCBox.one).toCBox := by
+    rw [hadd1.1, hsq.1]; exact CBox.add_mem (CBox.sq_mem hz) one_mem_kc
+  have hrt : (z ^ 2 + 1) ^ (1 / 2 : ℂ) ∈ ((a.sq + KCBox.one).csqrtS).toCBox :=
+    csqrtS_mem hadd1.2 hz21
+  have hsum : z + (z ^ 2 + 1) ^ (1 / 2 : ℂ) ∈ (a + (a.sq + KCBox.one).csqrtS).toCBox := by
+    rw [hadd2.1]; exact CBox.add_mem hz hrt
+  exact clogS_mem hadd2.2 hsum
+
+theorem carcoshS_wf {a : KCBox} (ha : a.WF) : a.carcoshS.WF := by
+  have hp := csqrtS_wf (add_toCBox ha one_toCBox.2).2
+  have hm := csqrtS_wf (sub_toCBox ha one_toCBox.2).2
+  exact clogS_wf (add_toCBox ha (mul_toCBox hp hm).2).2
+
+theorem carcoshS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
+    RealFP.carcosh z ∈ a.carcoshS.toCBox := by
+  rw [RealFP.carcosh, carcoshS]
+  have had := add_toCBox ha one_toCBox.2
+  have hsb := sub_toCBox ha one_toCBox.2
+  have hp_wf := csqrtS_wf had.2
+  have hm_wf := csqrtS_wf hsb.2
+  have hpr := mul_toCBox hp_wf hm_wf
+  have hsum_eq := add_toCBox ha hpr.2
+  have hp : (z + 1) ^ (1 / 2 : ℂ) ∈ ((a + KCBox.one).csqrtS).toCBox :=
+    csqrtS_mem had.2 (by rw [had.1]; exact CBox.add_mem hz one_mem_kc)
+  have hm : (z - 1) ^ (1 / 2 : ℂ) ∈ ((a - KCBox.one).csqrtS).toCBox :=
+    csqrtS_mem hsb.2 (by rw [hsb.1]; exact CBox.sub_mem hz one_mem_kc)
+  have hprod : (z + 1) ^ (1 / 2 : ℂ) * (z - 1) ^ (1 / 2 : ℂ) ∈
+      ((a + KCBox.one).csqrtS * (a - KCBox.one).csqrtS).toCBox := by
+    rw [hpr.1]; exact CBox.mul_mem hp hm
+  have hsum : z + (z + 1) ^ (1 / 2 : ℂ) * (z - 1) ^ (1 / 2 : ℂ) ∈
+      (a + (a + KCBox.one).csqrtS * (a - KCBox.one).csqrtS).toCBox := by
+    rw [hsum_eq.1]; exact CBox.add_mem hz hprod
+  exact clogS_mem hsum_eq.2 hsum
+
+theorem cartanhS_wf {a : KCBox} (ha : a.WF) : a.cartanhS.WF := by
+  have hc := divS_wf one_toCBox.2 (ofRat_toCBox 2).2
+  have hnum := (add_toCBox one_toCBox.2 ha).2
+  have hden := (sub_toCBox one_toCBox.2 ha).2
+  exact (mul_toCBox hc (clogS_wf (divS_wf hnum hden))).2
+
+theorem cartanhS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
+    RealFP.cartanh z ∈ a.cartanhS.toCBox := by
+  rw [RealFP.cartanh, cartanhS]
+  have hc_wf := divS_wf one_toCBox.2 (ofRat_toCBox 2).2
+  have had := add_toCBox one_toCBox.2 ha
+  have hsb := sub_toCBox one_toCBox.2 ha
+  have hdiv_wf := divS_wf had.2 hsb.2
+  have hlog_wf := clogS_wf hdiv_wf
+  have hc : (1 / 2 : ℂ) ∈ (KCBox.one.divS (KCBox.ofRat 2)).toCBox :=
+    divS_mem one_toCBox.2 (ofRat_toCBox 2).2 one_mem_kc two_mem_ofRat
+  have hq : (1 + z) / (1 - z) ∈ ((KCBox.one + a).divS (KCBox.one - a)).toCBox :=
+    divS_mem had.2 hsb.2
+      (by rw [had.1]; exact CBox.add_mem one_mem_kc hz)
+      (by rw [hsb.1]; exact CBox.sub_mem one_mem_kc hz)
+  have hl : Complex.log ((1 + z) / (1 - z)) ∈
+      (((KCBox.one + a).divS (KCBox.one - a)).clogS).toCBox :=
+    clogS_mem hdiv_wf hq
+  rw [(mul_toCBox hc_wf hlog_wf).1]
+  exact CBox.mul_mem hc hl
+
 end KCBox
 
 namespace CK
@@ -207,6 +392,12 @@ inductive CExpr where
   | log (a : CExpr)
   | sqrt (a : CExpr)
   | cpow (a b : CExpr)
+  | arctan (a : CExpr)
+  | arcsin (a : CExpr)
+  | arccos (a : CExpr)
+  | arsinh (a : CExpr)
+  | arcosh (a : CExpr)
+  | artanh (a : CExpr)
   deriving Repr, Inhabited, BEq
 
 /-- Real-valued expressions built from complex expressions. -/
@@ -249,6 +440,12 @@ def CExpr.denote (xs : List ℂ) : CExpr → ℂ
   | .log a => Complex.log (a.denote xs)
   | .sqrt a => a.denote xs ^ (1 / 2 : ℂ)
   | .cpow a b => a.denote xs ^ b.denote xs
+  | .arctan a => Complex.arctan (a.denote xs)
+  | .arcsin a => RealFP.carcsin (a.denote xs)
+  | .arccos a => RealFP.carccos (a.denote xs)
+  | .arsinh a => RealFP.carsinh (a.denote xs)
+  | .arcosh a => RealFP.carcosh (a.denote xs)
+  | .artanh a => RealFP.cartanh (a.denote xs)
 
 /-- Value of a real observation. `ofC a` is `(a).re`, used when a real coercion appears. -/
 def RExpr.denote (xs : List ℂ) : RExpr → ℝ
@@ -289,6 +486,12 @@ def CExpr.evalK (env : List KCBox) : CExpr → KCBox
   | .log a => (a.evalK env).clogS
   | .sqrt a => (a.evalK env).csqrtS
   | .cpow a b => (a.evalK env).cpowS (b.evalK env)
+  | .arctan a => (a.evalK env).carctanS
+  | .arcsin a => (a.evalK env).carcsinS
+  | .arccos a => (a.evalK env).carccosS
+  | .arsinh a => (a.evalK env).carsinhS
+  | .arcosh a => (a.evalK env).carcoshS
+  | .artanh a => (a.evalK env).cartanhS
 
 /-- Kernel evaluation of a real observation. -/
 def RExpr.evalK (env : List KCBox) : RExpr → KI
@@ -455,6 +658,30 @@ theorem evalK_sound (e : CExpr) : ∀ (env : List KCBox) (xs : List ℂ), EnvWF 
     obtain ⟨ha, hwa⟩ := iha env xs hwf hmem
     obtain ⟨hb, hwb⟩ := ihb env xs hwf hmem
     exact ⟨cpowS_mem hwa hwb ha hb, cpowS_wf hwa hwb⟩
+  | arctan a ih =>
+    intro env xs hwf hmem
+    obtain ⟨ha, hwa⟩ := ih env xs hwf hmem
+    exact ⟨carctanS_mem hwa ha, carctanS_wf hwa⟩
+  | arcsin a ih =>
+    intro env xs hwf hmem
+    obtain ⟨ha, hwa⟩ := ih env xs hwf hmem
+    exact ⟨carcsinS_mem hwa ha, carcsinS_wf hwa⟩
+  | arccos a ih =>
+    intro env xs hwf hmem
+    obtain ⟨ha, hwa⟩ := ih env xs hwf hmem
+    exact ⟨carccosS_mem hwa ha, carccosS_wf hwa⟩
+  | arsinh a ih =>
+    intro env xs hwf hmem
+    obtain ⟨ha, hwa⟩ := ih env xs hwf hmem
+    exact ⟨carsinhS_mem hwa ha, carsinhS_wf hwa⟩
+  | arcosh a ih =>
+    intro env xs hwf hmem
+    obtain ⟨ha, hwa⟩ := ih env xs hwf hmem
+    exact ⟨carcoshS_mem hwa ha, carcoshS_wf hwa⟩
+  | artanh a ih =>
+    intro env xs hwf hmem
+    obtain ⟨ha, hwa⟩ := ih env xs hwf hmem
+    exact ⟨cartanhS_mem hwa ha, cartanhS_wf hwa⟩
 
 theorem revalK_sound (e : RExpr) : ∀ (env : List KCBox) (xs : List ℂ), EnvWF env → EnvMem env xs →
     e.denote xs ∈ toI (e.evalK env) ∧ Interval64.KF.WF (e.evalK env) := by
@@ -573,10 +800,78 @@ theorem checkLeaf_sound (g : CGoal) : ∀ (env : List KCBox) (xs : List ℂ), En
     simp only [CGoal.checkLeaf, Bool.and_eq_true] at hc
     exact ⟨ihg env xs hwf hmem hc.1, ihh env xs hwf hmem hc.2⟩
 
-/-- Bisection certificate: `splitRe i m` / `splitIm i m` split variable `i` along its real /
-imaginary part at the float with bit pattern `m`. -/
+/-- Disk constraint `Complex.normSq (z_i - (cx + cy * I)) ≤ rSq` on variable `varIdx`. -/
+structure CDisk where
+  varIdx : Nat
+  cx : ℚ
+  cy : ℚ
+  rSq : ℚ
+  deriving Repr, Inhabited, BEq
+
+/-- Meaning of a disk constraint on variable assignment `xs`. -/
+def CDisk.holds (xs : List ℂ) (d : CDisk) : Prop :=
+  Complex.normSq (xs.getD d.varIdx 0 - ⟨(d.cx : ℝ), (d.cy : ℝ)⟩) ≤ (d.rSq : ℝ)
+
+/-- Every disk constraint in `ds` holds for `xs`. -/
+def DisksHold (ds : List CDisk) (xs : List ℂ) : Prop :=
+  ∀ d ∈ ds, d.holds xs
+
+theorem disksHold_nil (xs : List ℂ) : DisksHold [] xs := fun _ h => nomatch h
+
+theorem disksHold_cons {d : CDisk} {ds : List CDisk} {xs : List ℂ}
+    (hd : d.holds xs) (hds : DisksHold ds xs) : DisksHold (d :: ds) xs := by
+  intro e he
+  rcases List.mem_cons.1 he with rfl | he
+  · exact hd
+  · exact hds e he
+
+/-- Kernel check that every point in `env`'s box for `d.varIdx` lies strictly outside disk `d`. -/
+def CDisk.disjoint (env : List KCBox) (d : CDisk) : Bool :=
+  let b := env.getD d.varIdx KCBox.whole
+  let dx := KI.sub b.re (KI.ofRat d.cx)
+  let dy := KI.sub b.im (KI.ofRat d.cy)
+  let nsq := KI.add (KI.square dx) (KI.square dy)
+  gGt (KI.ofRat d.rSq).hi nsq
+
+theorem CDisk.not_holds_of_disjoint {env : List KCBox} {xs : List ℂ} {d : CDisk}
+    (hwf : EnvWF env) (hmem : EnvMem env xs) (h : d.disjoint env = true) :
+    ¬ d.holds xs := by
+  intro hholds
+  set b := env.getD d.varIdx KCBox.whole
+  have hb : b.WF := envWF_getD hwf d.varIdx
+  have hz : xs.getD d.varIdx 0 ∈ b.toCBox := envMem_getD hmem d.varIdx
+  have hcx := ofRat_toI d.cx
+  have hcy := ofRat_toI d.cy
+  have hdx_wf : Interval64.KF.WF (KI.sub b.re (KI.ofRat d.cx)) := sub_wf hb.1 hcx.2
+  have hdy_wf : Interval64.KF.WF (KI.sub b.im (KI.ofRat d.cy)) := sub_wf hb.2 hcy.2
+  have hdx_mem : (xs.getD d.varIdx 0).re - (d.cx : ℝ) ∈ toI (KI.sub b.re (KI.ofRat d.cx)) := by
+    rw [sub_toI hb.1 hcx.2, hcx.1]
+    exact Iv.sub_mem hz.1 ((CBox.mem_ofRat d.cx).1)
+  have hdy_mem : (xs.getD d.varIdx 0).im - (d.cy : ℝ) ∈ toI (KI.sub b.im (KI.ofRat d.cy)) := by
+    rw [sub_toI hb.2 hcy.2, hcy.1]
+    exact Iv.sub_mem hz.2 ((CBox.mem_ofRat d.cy).1)
+  have hsqx_wf := square_wf hdx_wf
+  have hsqy_wf := square_wf hdy_wf
+  have hnsq_wf := add_wf hsqx_wf hsqy_wf
+  have hnsq_mem : Complex.normSq (xs.getD d.varIdx 0 - ⟨(d.cx : ℝ), (d.cy : ℝ)⟩) ∈
+      toI (KI.add (KI.square (KI.sub b.re (KI.ofRat d.cx)))
+                  (KI.square (KI.sub b.im (KI.ofRat d.cy)))) := by
+    have hnsq_eq : Complex.normSq (xs.getD d.varIdx 0 - ⟨(d.cx : ℝ), (d.cy : ℝ)⟩) =
+        ((xs.getD d.varIdx 0).re - (d.cx : ℝ)) ^ 2 +
+        ((xs.getD d.varIdx 0).im - (d.cy : ℝ)) ^ 2 := by
+      simp [Complex.normSq_apply]; ring
+    rw [hnsq_eq, add_toI hsqx_wf hsqy_wf, square_toI hdx_wf, square_toI hdy_wf]
+    exact Iv.add_mem (mem_square hdx_mem) (mem_square hdy_mem)
+  have hgt : (d.rSq : ℝ) < Complex.normSq (xs.getD d.varIdx 0 - ⟨(d.cx : ℝ), (d.cy : ℝ)⟩) :=
+    gGt_sound d.rSq _ hnsq_wf h _ hnsq_mem
+  exact not_le_of_gt hgt hholds
+
+/-- Bisection certificate: `leaf` checks the goal directly, `prune k` discards a subbox
+strictly outside disk constraint `k`, and `splitRe i m` / `splitIm i m` split variable `i`
+along its real / imaginary part at the float with bit pattern `m`. -/
 inductive CCert where
   | leaf
+  | prune (k : Nat)
   | splitRe (i : Nat) (m : Nat) (l r : CCert)
   | splitIm (i : Nat) (m : Nat) (l r : CCert)
   deriving Repr, Inhabited, BEq
@@ -597,13 +892,42 @@ def splitImL (env : List KCBox) (i m : Nat) : List KCBox :=
 def splitImR (env : List KCBox) (i m : Nat) : List KCBox :=
   env.set i ⟨(env.getD i KCBox.whole).re, ⟨m, (env.getD i KCBox.whole).im.hi⟩⟩
 
-/-- The bisection checker. -/
-def checkC (g : CGoal) : CCert → List KCBox → Bool
+/-- Precomputed IEEE-754 bit patterns of a `CDisk`, avoiding repeated `KI.ofRat` during kernel reduction. -/
+structure KDisk where
+  varIdx : Nat
+  cx : KI
+  cy : KI
+  rSqHi : Nat
+
+def CDisk.toKDisk (d : CDisk) : KDisk :=
+  ⟨d.varIdx, KI.ofRat d.cx, KI.ofRat d.cy, (KI.ofRat d.rSq).hi⟩
+
+def KDisk.disjoint (env : List KCBox) (d : KDisk) : Bool :=
+  let b := env.getD d.varIdx KCBox.whole
+  let dx := KI.sub b.re d.cx
+  let dy := KI.sub b.im d.cy
+  let nsq := KI.add (KI.square dx) (KI.square dy)
+  gGt d.rSqHi nsq
+
+/-- Inner bisection checker using precomputed `KDisk`s. -/
+def checkCDGo (kds : List KDisk) (g : CGoal) : CCert → List KCBox → Bool
   | .leaf, env => g.checkLeaf env
+  | .prune k, env =>
+    match kds[k]? with
+    | some kd => kd.disjoint env
+    | none => false
   | .splitRe i m l r, env =>
-    !isNaN m && Nat.blt m (2 ^ 64) && checkC g l (splitReL env i m) && checkC g r (splitReR env i m)
+    !isNaN m && Nat.blt m (2 ^ 64) && checkCDGo kds g l (splitReL env i m) && checkCDGo kds g r (splitReR env i m)
   | .splitIm i m l r, env =>
-    !isNaN m && Nat.blt m (2 ^ 64) && checkC g l (splitImL env i m) && checkC g r (splitImR env i m)
+    !isNaN m && Nat.blt m (2 ^ 64) && checkCDGo kds g l (splitImL env i m) && checkCDGo kds g r (splitImR env i m)
+
+/-- The bisection checker with disk-constraint pruning. -/
+def checkCD (ds : List CDisk) (g : CGoal) (cert : CCert) (env : List KCBox) : Bool :=
+  checkCDGo (ds.map CDisk.toKDisk) g cert env
+
+/-- The bisection checker (no disk constraints). -/
+def checkC (g : CGoal) (cert : CCert) (env : List KCBox) : Bool :=
+  checkCD [] g cert env
 
 theorem isNaN_toF_false {m : Nat} (hm : m < 2 ^ 64) (h : isNaN m = false) :
     (toF m).isNaN = false := by
@@ -683,31 +1007,50 @@ theorem splitIm_cover {env : List KCBox} {xs : List ℂ} (hmem : EnvMem env xs) 
 
 /-- **Soundness.** If `checkC g cert env = true`, then `g` holds for every assignment whose
 variables lie in `env`. -/
-theorem checkC_sound (g : CGoal) : ∀ (cert : CCert) (env : List KCBox) (xs : List ℂ),
-    EnvWF env → EnvMem env xs → checkC g cert env = true → g.holds xs := by
+theorem checkCDGo_sound (ds : List CDisk) (g : CGoal) : ∀ (cert : CCert) (env : List KCBox)
+    (xs : List ℂ), EnvWF env → EnvMem env xs → DisksHold ds xs →
+    checkCDGo (ds.map CDisk.toKDisk) g cert env = true → g.holds xs := by
   intro cert
   induction cert with
   | leaf =>
-    intro env xs hwf hmem h
+    intro env xs hwf hmem _ h
     exact checkLeaf_sound g env xs hwf hmem h
+  | prune k =>
+    intro env xs hwf hmem hds h
+    simp only [checkCDGo, List.getElem?_map] at h
+    cases hk : ds[k]? with
+    | none => rw [hk] at h; cases h
+    | some d =>
+      rw [hk] at h
+      have hmem_d : d ∈ ds := List.mem_of_getElem? hk
+      exact absurd (hds d hmem_d) (CDisk.not_holds_of_disjoint hwf hmem h)
   | splitRe i m l r ihl ihr =>
-    intro env xs hwf hmem h
-    simp only [checkC, Bool.and_eq_true, Bool.not_eq_true'] at h
+    intro env xs hwf hmem hds h
+    simp only [checkCDGo, Bool.and_eq_true, Bool.not_eq_true'] at h
     obtain ⟨⟨⟨hn, hm⟩, hl⟩, hr⟩ := h
     have hm' : m < 2 ^ 64 := of_decide_eq_true hm
     have hb := envWF_getD hwf i
     rcases splitRe_cover hmem i hm' hn with hc | hc
-    · exact ihl _ xs (envWF_set hwf i (wf_splitL hb hm')) hc hl
-    · exact ihr _ xs (envWF_set hwf i (wf_splitR hb hm')) hc hr
+    · exact ihl _ xs (envWF_set hwf i (wf_splitL hb hm')) hc hds hl
+    · exact ihr _ xs (envWF_set hwf i (wf_splitR hb hm')) hc hds hr
   | splitIm i m l r ihl ihr =>
-    intro env xs hwf hmem h
-    simp only [checkC, Bool.and_eq_true, Bool.not_eq_true'] at h
+    intro env xs hwf hmem hds h
+    simp only [checkCDGo, Bool.and_eq_true, Bool.not_eq_true'] at h
     obtain ⟨⟨⟨hn, hm⟩, hl⟩, hr⟩ := h
     have hm' : m < 2 ^ 64 := of_decide_eq_true hm
     have hb := envWF_getD hwf i
     rcases splitIm_cover hmem i hm' hn with hc | hc
-    · exact ihl _ xs (envWF_set hwf i (wf_splitImL hb hm')) hc hl
-    · exact ihr _ xs (envWF_set hwf i (wf_splitImR hb hm')) hc hr
+    · exact ihl _ xs (envWF_set hwf i (wf_splitImL hb hm')) hc hds hl
+    · exact ihr _ xs (envWF_set hwf i (wf_splitImR hb hm')) hc hds hr
+
+theorem checkCD_sound (ds : List CDisk) (g : CGoal) (cert : CCert) (env : List KCBox)
+    (xs : List ℂ) (hwf : EnvWF env) (hmem : EnvMem env xs) (hds : DisksHold ds xs)
+    (h : checkCD ds g cert env = true) : g.holds xs :=
+  checkCDGo_sound ds g cert env xs hwf hmem hds h
+
+theorem checkC_sound (g : CGoal) : ∀ (cert : CCert) (env : List KCBox) (xs : List ℂ),
+    EnvWF env → EnvMem env xs → checkC g cert env = true → g.holds xs :=
+  fun cert env xs hwf hmem h => checkCD_sound [] g cert env xs hwf hmem (disksHold_nil xs) h
 
 /-- Initial boxes from rational rectangles `(rlo, rhi, ilo, ihi)`. -/
 def boxesC : List (ℚ × ℚ × ℚ × ℚ) → List KCBox
@@ -839,6 +1182,12 @@ theorem holds_of_checkC_env {g : CGoal} {cert : CCert} {env : List KCBox} {xs : 
     (hwf : EnvWF env) (hmem : EnvMem env xs) (h : checkC g cert env = true) : g.holds xs :=
   checkC_sound g cert env xs hwf hmem h
 
+/-- `holds_of_checkCD_env` with disk-constraint pruning. -/
+theorem holds_of_checkCD_env {ds : List CDisk} {g : CGoal} {cert : CCert} {env : List KCBox}
+    {xs : List ℂ} (hwf : EnvWF env) (hmem : EnvMem env xs) (hds : DisksHold ds xs)
+    (h : checkCD ds g cert env = true) : g.holds xs :=
+  checkCD_sound ds g cert env xs hwf hmem hds h
+
 /-- A point `z` of a box `b` is in the kernel box `k` whenever `k.toCBox = b`. -/
 theorem mem_toCBox_of_eq {k : KCBox} {b : CBox} (h : k.toCBox = b) {z : ℂ} (hz : z ∈ b) :
     z ∈ k.toCBox := h ▸ hz
@@ -955,6 +1304,12 @@ partial def reifyC (e0 : Expr) : RM CExpr := do
   | (``Complex.cosh, #[a]) => return .cosh (← reifyC a)
   | (``Complex.tanh, #[a]) => return .tanh (← reifyC a)
   | (``Complex.log, #[a]) => return .log (← reifyC a)
+  | (``Complex.arctan, #[a]) => return .arctan (← reifyC a)
+  | (``RealFP.carcsin, #[a]) => return .arcsin (← reifyC a)
+  | (``RealFP.carccos, #[a]) => return .arccos (← reifyC a)
+  | (``RealFP.carsinh, #[a]) => return .arsinh (← reifyC a)
+  | (``RealFP.carcosh, #[a]) => return .arcosh (← reifyC a)
+  | (``RealFP.cartanh, #[a]) => return .artanh (← reifyC a)
   | (``HPow.hPow, #[_, β, _, _, a, n]) =>
     let β ← whnf β
     if β.isConstOf ``Nat then
@@ -1010,6 +1365,7 @@ partial def reifyReal (x0 : Expr) : RM CExpr := do
   | (``Real.tanh, #[a]) => return .tanh (← reifyReal a)
   | (``Real.log, #[a]) => return .log (← reifyReal a)
   | (``Real.sqrt, #[a]) => return .sqrt (← reifyReal a)
+  | (``Real.arctan, #[a]) => return .arctan (← reifyReal a)
   | _ => throwError "realfp_complex: cannot reify the real expression{indentExpr x} (coerced to ℂ)"
 
 end
@@ -1034,6 +1390,112 @@ theorem mem_ofRatRect_of_bounds {z : ℂ} {a b c d : ℚ}
     z ∈ CBox.ofRatRect a b c d := by
   obtain ⟨⟨h1, h2⟩, ⟨h3, h4⟩⟩ := h
   exact CBox.mem_ofRatRect h1 h2 h3 h4
+
+/-! #### Disk hypothesis bridge lemmas -/
+
+theorem normSq_le_of_norm_le {z : ℂ} {r rSq : ℚ} (heq : r * r = rSq) (h : ‖z‖ ≤ (r : ℝ)) :
+    Complex.normSq z ≤ (rSq : ℝ) := by
+  rw [← heq]
+  rw [Complex.norm_def] at h
+  have hsq := (Real.sqrt_le_iff.mp h).2
+  push_cast; linarith
+
+theorem normSq_sub_zero_of_normSq {z : ℂ} {rSq : ℚ} (h : Complex.normSq z ≤ (rSq : ℝ)) :
+    Complex.normSq (z - ⟨((0 : ℚ) : ℝ), ((0 : ℚ) : ℝ)⟩) ≤ (rSq : ℝ) := by
+  have hz : (⟨((0 : ℚ) : ℝ), ((0 : ℚ) : ℝ)⟩ : ℂ) = 0 := by
+    apply Complex.ext <;> simp
+  rw [hz, sub_zero]; exact h
+
+theorem normSq_sub_of_eq {z z₀ : ℂ} {cx cy rSq : ℚ}
+    (heq : z₀ = ⟨(cx : ℝ), (cy : ℝ)⟩)
+    (h : Complex.normSq (z - z₀) ≤ (rSq : ℝ)) :
+    Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ) :=
+  heq ▸ h
+
+theorem normSq_sub_of_sub_rev {z z₀ : ℂ} {cx cy rSq : ℚ}
+    (heq : z₀ = ⟨(cx : ℝ), (cy : ℝ)⟩)
+    (h : Complex.normSq (z₀ - z) ≤ (rSq : ℝ)) :
+    Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ) := by
+  rw [← heq]
+  have : Complex.normSq (z - z₀) = Complex.normSq (z₀ - z) := by
+    simp [Complex.normSq_apply]; ring
+  rwa [this]
+
+theorem normSq_sub_of_add {z z₀ : ℂ} {cx cy rSq : ℚ}
+    (heq : -z₀ = ⟨(cx : ℝ), (cy : ℝ)⟩)
+    (h : Complex.normSq (z + z₀) ≤ (rSq : ℝ)) :
+    Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ) := by
+  rw [← heq, sub_neg_eq_add]; exact h
+
+theorem normSq_sub_of_add_comm {z z₀ : ℂ} {cx cy rSq : ℚ}
+    (heq : -z₀ = ⟨(cx : ℝ), (cy : ℝ)⟩)
+    (h : Complex.normSq (z₀ + z) ≤ (rSq : ℝ)) :
+    Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ) := by
+  rw [← heq, sub_neg_eq_add, add_comm]; exact h
+
+theorem re_lo_of_normSq_sub_le {z : ℂ} {cx cy rSq r : ℚ}
+    (hr : (0 : ℚ) ≤ r) (hsq : rSq ≤ r * r)
+    (h : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ)) :
+    ((cx - r : ℚ) : ℝ) ≤ z.re := by
+  have h1 : (z.re - (cx : ℝ)) ^ 2 ≤ ((r : ℝ)) ^ 2 := by
+    have hnsq : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) =
+        (z.re - (cx : ℝ)) ^ 2 + (z.im - (cy : ℝ)) ^ 2 := by
+      simp [Complex.normSq_apply]; ring
+    have hsqR : (rSq : ℝ) ≤ (r : ℝ) * (r : ℝ) := by exact_mod_cast hsq
+    nlinarith [sq_nonneg (z.im - (cy : ℝ))]
+  have hrR : (0 : ℝ) ≤ (r : ℝ) := by exact_mod_cast hr
+  have habs : |z.re - (cx : ℝ)| ≤ (r : ℝ) := by
+    rw [← abs_of_nonneg hrR]
+    exact sq_le_sq.mp h1
+  push_cast; linarith [(abs_le.mp habs).1]
+
+theorem re_hi_of_normSq_sub_le {z : ℂ} {cx cy rSq r : ℚ}
+    (hr : (0 : ℚ) ≤ r) (hsq : rSq ≤ r * r)
+    (h : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ)) :
+    z.re ≤ ((cx + r : ℚ) : ℝ) := by
+  have h1 : (z.re - (cx : ℝ)) ^ 2 ≤ ((r : ℝ)) ^ 2 := by
+    have hnsq : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) =
+        (z.re - (cx : ℝ)) ^ 2 + (z.im - (cy : ℝ)) ^ 2 := by
+      simp [Complex.normSq_apply]; ring
+    have hsqR : (rSq : ℝ) ≤ (r : ℝ) * (r : ℝ) := by exact_mod_cast hsq
+    nlinarith [sq_nonneg (z.im - (cy : ℝ))]
+  have hrR : (0 : ℝ) ≤ (r : ℝ) := by exact_mod_cast hr
+  have habs : |z.re - (cx : ℝ)| ≤ (r : ℝ) := by
+    rw [← abs_of_nonneg hrR]
+    exact sq_le_sq.mp h1
+  push_cast; linarith [(abs_le.mp habs).2]
+
+theorem im_lo_of_normSq_sub_le {z : ℂ} {cx cy rSq r : ℚ}
+    (hr : (0 : ℚ) ≤ r) (hsq : rSq ≤ r * r)
+    (h : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ)) :
+    ((cy - r : ℚ) : ℝ) ≤ z.im := by
+  have h1 : (z.im - (cy : ℝ)) ^ 2 ≤ ((r : ℝ)) ^ 2 := by
+    have hnsq : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) =
+        (z.re - (cx : ℝ)) ^ 2 + (z.im - (cy : ℝ)) ^ 2 := by
+      simp [Complex.normSq_apply]; ring
+    have hsqR : (rSq : ℝ) ≤ (r : ℝ) * (r : ℝ) := by exact_mod_cast hsq
+    nlinarith [sq_nonneg (z.re - (cx : ℝ))]
+  have hrR : (0 : ℝ) ≤ (r : ℝ) := by exact_mod_cast hr
+  have habs : |z.im - (cy : ℝ)| ≤ (r : ℝ) := by
+    rw [← abs_of_nonneg hrR]
+    exact sq_le_sq.mp h1
+  push_cast; linarith [(abs_le.mp habs).1]
+
+theorem im_hi_of_normSq_sub_le {z : ℂ} {cx cy rSq r : ℚ}
+    (hr : (0 : ℚ) ≤ r) (hsq : rSq ≤ r * r)
+    (h : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) ≤ (rSq : ℝ)) :
+    z.im ≤ ((cy + r : ℚ) : ℝ) := by
+  have h1 : (z.im - (cy : ℝ)) ^ 2 ≤ ((r : ℝ)) ^ 2 := by
+    have hnsq : Complex.normSq (z - ⟨(cx : ℝ), (cy : ℝ)⟩) =
+        (z.re - (cx : ℝ)) ^ 2 + (z.im - (cy : ℝ)) ^ 2 := by
+      simp [Complex.normSq_apply]; ring
+    have hsqR : (rSq : ℝ) ≤ (r : ℝ) * (r : ℝ) := by exact_mod_cast hsq
+    nlinarith [sq_nonneg (z.re - (cx : ℝ))]
+  have hrR : (0 : ℝ) ≤ (r : ℝ) := by exact_mod_cast hr
+  have habs : |z.im - (cy : ℝ)| ≤ (r : ℝ) := by
+    rw [← abs_of_nonneg hrR]
+    exact sq_le_sq.mp h1
+  push_cast; linarith [(abs_le.mp habs).2]
 
 /-! #### Goal reification -/
 
@@ -1180,6 +1642,89 @@ structure BoxHyp where
   b : Expr
   pf : Expr
 
+/-- A disk hypothesis `Complex.normSq (z - ⟨cx, cy⟩) ≤ rSq`. -/
+structure DiskHyp where
+  v : Expr
+  cx : ℚ
+  cy : ℚ
+  rSq : ℚ
+  normSqPf : Expr
+
+/-- Rational pair `(re, im)` of a closed complex expression built from rational literals,
+`Complex.I`, `Complex.ofReal`, `Complex.mk`, and ring operations. -/
+partial def ratPairOfC? (e0 : Expr) : MetaM (Option (ℚ × ℚ)) := do
+  let e ← instantiateMVars e0
+  if e.hasFVar || e.hasMVar then return none
+  if e.isConstOf ``Complex.I then return some (0, 1)
+  if e.isAppOfArity ``Complex.ofReal 1 then
+    if let some q ← RealFP.IntervalTactic.ratOf? e.appArg! then return some (q, 0)
+  match e.getAppFnArgs with
+  | (``Complex.mk, #[a, b]) =>
+    if let (some qa, some qb) := (← RealFP.IntervalTactic.ratOf? a, ← RealFP.IntervalTactic.ratOf? b) then
+      return some (qa, qb)
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) =>
+    if let (some (a1, a2), some (b1, b2)) := (← ratPairOfC? a, ← ratPairOfC? b) then
+      return some (a1 + b1, a2 + b2)
+  | (``HSub.hSub, #[_, _, _, _, a, b]) =>
+    if let (some (a1, a2), some (b1, b2)) := (← ratPairOfC? a, ← ratPairOfC? b) then
+      return some (a1 - b1, a2 - b2)
+  | (``HMul.hMul, #[_, _, _, _, a, b]) =>
+    if let (some (a1, a2), some (b1, b2)) := (← ratPairOfC? a, ← ratPairOfC? b) then
+      return some (a1 * b1 - a2 * b2, a1 * b2 + a2 * b1)
+  | (``HDiv.hDiv, #[_, _, _, _, a, b]) =>
+    if let (some (a1, a2), some (b1, b2)) := (← ratPairOfC? a, ← ratPairOfC? b) then
+      let d := b1 * b1 + b2 * b2
+      if d != 0 then return some ((a1 * b1 + a2 * b2) / d, (a2 * b1 - a1 * b2) / d)
+  | (``Neg.neg, #[_, _, a]) =>
+    if let some (a1, a2) := ← ratPairOfC? a then return some (-a1, -a2)
+  | _ => pure ()
+  if let some q ← ratOfC? e then return some (q, 0)
+  return none
+
+/-- Tight rational upper bound `r ≥ 0` with `q ≤ r * r`, for `q ≥ 0`. -/
+def ratSqrtUpper (q : ℚ) : ℚ := Id.run do
+  if q ≤ 0 then return 0
+  let sn := q.num.toNat.sqrt
+  let sd := q.den.sqrt
+  if sn * sn == q.num.toNat && sd * sd == q.den then
+    return (sn : ℚ) / (sd : ℚ)
+  let f := Float.sqrt (Float.ofInt q.num / Float.ofNat q.den)
+  let k : Nat := (Float.ceil (f * 1024.0)).toUInt64.toNat + 1
+  let mut r : ℚ := (k : ℚ) / 1024
+  while r * r < q do
+    r := r + 1 / 1024
+  return r
+
+/-- A rational as a `ℚ` expression (early helper for disk proofs). -/
+private def ratToExpr' (q : ℚ) : MetaM Expr := do
+  let n ← mkAppOptM ``Int.cast #[some (mkConst ``Rat), none, toExpr q.num]
+  if q.den == 1 then return n
+  mkAppM ``HDiv.hDiv #[n, ← mkAppOptM ``Nat.cast #[some (mkConst ``Rat), none, mkNatLit q.den]]
+
+/-- Prove `e = ⟨(cx : ℝ), (cy : ℝ)⟩` for a closed rational complex constant `e`. -/
+def proveComplexEqPair (e : Expr) (cx cy : ℚ) : TermElabM (Option Expr) := do
+  let cxR ← mkAppOptM ``Rat.cast #[some (mkConst ``Real), none, ← ratToExpr' cx]
+  let cyR ← mkAppOptM ``Rat.cast #[some (mkConst ``Real), none, ← ratToExpr' cy]
+  let rhs := mkApp2 (mkConst ``Complex.mk) cxR cyR
+  let eqTy ← mkEq e rhs
+  let mv ← mkFreshExprMVar eqTy
+  try
+    let gs ← Tactic.run mv.mvarId! do
+      evalTactic (← `(tactic| apply Complex.ext <;> (try simp; try push_cast; norm_num)))
+    if gs.isEmpty then return some (← instantiateMVars mv)
+    return none
+  catch _ => return none
+
+/-- Prove a closed `ℚ` inequality `p` by `decide`. -/
+def proveRatDecide (p : Expr) : TermElabM (Option Expr) := do
+  let mv ← mkFreshExprMVar p
+  try
+    let gs ← Tactic.run mv.mvarId! do
+      evalTactic (← `(tactic| norm_num))
+    if gs.isEmpty then return some (← instantiateMVars mv)
+    return none
+  catch _ => return none
+
 /-- Variable key of a complex expression: for `(x : ℂ)` with `x` real, `x`; otherwise `z`. -/
 def keyOf (z : Expr) : Expr :=
   if z.isAppOfArity ``Complex.ofReal 1 then z.appArg! else z
@@ -1194,11 +1739,115 @@ def partOf? (e0 : Expr) : MetaM (Option (Expr × Bool)) := do
     return some (← mkAppM ``Complex.ofReal #[e], false)
   return none
 
-/-- Bounds and box hypotheses extracted from one hypothesis `h`. -/
-def extractHyp (h : Expr) : MetaM (Array Bound × Array BoxHyp) := do
+/-- Extract a disk hypothesis `Complex.normSq (z - ⟨cx, cy⟩) ≤ rSq` (plus its circumscribing
+square bounds) from an inequality `pf : a ≤ (q : ℝ)`, where `a` is `‖u‖` or `Complex.normSq u`. -/
+def extractDisk? (a : Expr) (q : ℚ) (pf : Expr) :
+    TermElabM (Option (Array Bound × DiskHyp)) := do
+  let a ← instantiateMVars a
+  let inner? : Option (Expr × Bool) ← do
+    match a.getAppFnArgs with
+    | (``Norm.norm, #[ty, _, u]) =>
+      if (← whnf ty).isConstOf ``Complex then pure (some (u, false)) else pure none
+    | (``Complex.normSq, #[u]) => pure (some (u, true))
+    | (``DFunLike.coe, _) =>
+      if a.getUsedConstants.contains ``Complex.normSq &&
+          (← whnf (← inferType a.appArg!)).isConstOf ``Complex then
+        pure (some (a.appArg!, true))
+      else pure none
+    | _ => pure none
+  let some (u0, isNormSq) := inner? | return none
+  if q < 0 then return none
+  let u ← instantiateMVars u0
+  let (rSq, r, normSqPf0) : ℚ × ℚ × Expr ←
+    if isNormSq then
+      let rSqE ← ratToExpr' q
+      let pfTy ← mkAppM ``LE.le #[a, ← mkAppOptM ``Rat.cast #[some (mkConst ``Real), none, rSqE]]
+      let mv ← mkFreshExprMVar pfTy
+      let gs ← Tactic.run mv.mvarId! do
+        evalTactic (← `(tactic| have h := $(← Term.exprToSyntax pf); convert h using 1; push_cast; norm_num))
+      unless gs.isEmpty do return none
+      pure (q, ratSqrtUpper q, ← instantiateMVars mv)
+    else
+      let rE ← ratToExpr' q
+      let pfTy ← mkAppM ``LE.le #[a, ← mkAppOptM ``Rat.cast #[some (mkConst ``Real), none, rE]]
+      let mv ← mkFreshExprMVar pfTy
+      let gs ← Tactic.run mv.mvarId! do
+        evalTactic (← `(tactic| have h := $(← Term.exprToSyntax pf); convert h using 1; push_cast; norm_num))
+      unless gs.isEmpty do return none
+      let pfCast ← instantiateMVars mv
+      let rSqE ← ratToExpr' (q * q)
+      let eqTy ← mkEq (← mkAppM ``HMul.hMul #[rE, rE]) rSqE
+      let some heqPf ← proveRatDecide eqTy | return none
+      let nsqPf ← mkAppM ``normSq_le_of_norm_le #[heqPf, pfCast]
+      pure (q * q, q, nsqPf)
+  let isComplexVar (e : Expr) : MetaM Bool := do
+    return e.isFVar && (← whnf (← inferType e)).isConstOf ``Complex
+  let parsed? : Option (Expr × ℚ × ℚ × Expr) ← do
+    if ← isComplexVar u then
+      let dpf ← mkAppM ``normSq_sub_zero_of_normSq #[normSqPf0]
+      pure (some (u, 0, 0, dpf))
+    else
+      match u.getAppFnArgs with
+      | (``HSub.hSub, #[_, _, _, _, lhs, rhs]) =>
+        if ← isComplexVar lhs then
+          if let some (cx, cy) ← ratPairOfC? rhs then
+            if let some heq ← proveComplexEqPair rhs cx cy then
+              let dpf ← mkAppM ``normSq_sub_of_eq #[heq, normSqPf0]
+              pure (some (lhs, cx, cy, dpf))
+            else pure none
+          else pure none
+        else if ← isComplexVar rhs then
+          if let some (cx, cy) ← ratPairOfC? lhs then
+            if let some heq ← proveComplexEqPair lhs cx cy then
+              let dpf ← mkAppM ``normSq_sub_of_sub_rev #[heq, normSqPf0]
+              pure (some (rhs, cx, cy, dpf))
+            else pure none
+          else pure none
+        else pure none
+      | (``HAdd.hAdd, #[_, _, _, _, lhs, rhs]) =>
+        if ← isComplexVar lhs then
+          if let some (ax, ay) ← ratPairOfC? rhs then
+            let negRhs ← mkAppM ``Neg.neg #[rhs]
+            if let some heq ← proveComplexEqPair negRhs (-ax) (-ay) then
+              let dpf ← mkAppM ``normSq_sub_of_add #[heq, normSqPf0]
+              pure (some (lhs, -ax, -ay, dpf))
+            else pure none
+          else pure none
+        else if ← isComplexVar rhs then
+          if let some (ax, ay) ← ratPairOfC? lhs then
+            let negLhs ← mkAppM ``Neg.neg #[lhs]
+            if let some heq ← proveComplexEqPair negLhs (-ax) (-ay) then
+              let dpf ← mkAppM ``normSq_sub_of_add_comm #[heq, normSqPf0]
+              pure (some (rhs, -ax, -ay, dpf))
+            else pure none
+          else pure none
+        else pure none
+      | _ => pure none
+  let some (z, cx, cy, diskPf) := parsed? | return none
+  let rE ← ratToExpr' r
+  let rSqE ← ratToExpr' rSq
+  let zeroQ ← ratToExpr' 0
+  let some hrPf ← proveRatDecide (← mkAppM ``LE.le #[zeroQ, rE]) | return none
+  let some hsqPf ← proveRatDecide (← mkAppM ``LE.le #[rSqE, ← mkAppM ``HMul.hMul #[rE, rE]]) | return none
+  let bReLo ← mkAppM ``re_lo_of_normSq_sub_le #[hrPf, hsqPf, diskPf]
+  let bReHi ← mkAppM ``re_hi_of_normSq_sub_le #[hrPf, hsqPf, diskPf]
+  let bImLo ← mkAppM ``im_lo_of_normSq_sub_le #[hrPf, hsqPf, diskPf]
+  let bImHi ← mkAppM ``im_hi_of_normSq_sub_le #[hrPf, hsqPf, diskPf]
+  let k := keyOf z
+  let sqBounds : Array Bound := #[
+    { v := k, im := false, lower := true, q := cx - r, pf := bReLo },
+    { v := k, im := false, lower := false, q := cx + r, pf := bReHi },
+    { v := k, im := true, lower := true, q := cy - r, pf := bImLo },
+    { v := k, im := true, lower := false, q := cy + r, pf := bImHi }
+  ]
+  return some (sqBounds, { v := k, cx, cy, rSq, normSqPf := diskPf })
+
+/-- Bounds, box hypotheses, and disk hypotheses extracted from one hypothesis `h`. -/
+def extractHyp (h : Expr) : TermElabM (Array Bound × Array BoxHyp × Array DiskHyp) := do
   let t ← instantiateMVars (← inferType h)
   let mut out : Array Bound := #[]
   let mut boxes : Array BoxHyp := #[]
+  let mut disks : Array DiskHyp := #[]
   -- comparisons, normalized to `a ≤ b` or `a < b`
   let cmp? : Option (Bool × Expr × Expr) :=
     if t.isAppOfArity ``LE.le 4 then some (false, t.appFn!.appArg!, t.appArg!)
@@ -1215,14 +1864,17 @@ def extractHyp (h : Expr) : MetaM (Array Bound × Array BoxHyp) := do
       if let some q ← RealFP.IntervalTactic.ratOf? b then
         if let some (z, im) ← partOf? a then
           out := out.push { v := keyOf z, im, lower := false, q, pf }
-    return (out, boxes)
+        if let some (sqBounds, dh) ← extractDisk? a q pf then
+          out := out ++ sqBounds
+          disks := disks.push dh
+    return (out, boxes, disks)
   if t.isAppOfArity ``Membership.mem 5 then
     let s := t.appFn!.appArg!
     let x := t.appArg!
     if (← whnf (← inferType s)).isConstOf ``CBox then
       if (← whnf (← inferType x)).isConstOf ``Complex then
         boxes := boxes.push { v := keyOf x, b := s, pf := h }
-      return (out, boxes)
+      return (out, boxes, disks)
     -- (set, mp lemma, lower endpoint closed, upper endpoint closed)
     let kinds := [(``Set.Icc, ``Set.mem_Icc, true, true), (``Set.Ioo, ``Set.mem_Ioo, false, false),
       (``Set.Ico, ``Set.mem_Ico, true, false), (``Set.Ioc, ``Set.mem_Ioc, false, true)]
@@ -1249,7 +1901,7 @@ def extractHyp (h : Expr) : MetaM (Array Bound × Array BoxHyp) := do
               let p2 ← if uc then pure h2 else mkAppM ``le_of_lt #[h2]
               out := out.push { v := keyOf z, im, lower := true, q := qa, pf := p1 }
               out := out.push { v := keyOf z, im, lower := false, q := qb, pf := p2 }
-  return (out, boxes)
+  return (out, boxes, disks)
 
 /-! #### Initial boxes -/
 
@@ -1298,19 +1950,26 @@ def pickSplitC (env : List KCBox) : Option (Nat × Bool × Nat) := Id.run do
           best := some (i, im, m)
   return best
 
-/-- Search a bisection certificate of depth at most `depth`. -/
-partial def searchC (g : CGoal) : Nat → List KCBox → Option CCert
+/-- Search a bisection certificate of depth at most `depth`, pruning subboxes disjoint from any disk in `ds`. -/
+partial def searchCD (ds : List CDisk) (g : CGoal) : Nat → List KCBox → Option CCert
   | depth, env =>
-    if g.checkLeaf env then some .leaf
-    else if depth == 0 then none
-    else
-      match pickSplitC env with
-      | none => none
-      | some (i, im, m) =>
-        let (l, r) := if im then (splitImL env i m, splitImR env i m) else (splitReL env i m, splitReR env i m)
-        match searchC g (depth - 1) l, searchC g (depth - 1) r with
-        | some cl, some cr => some (if im then .splitIm i m cl cr else .splitRe i m cl cr)
-        | _, _ => none
+    match ds.findIdx? (fun d => d.disjoint env) with
+    | some k => some (.prune k)
+    | none =>
+      if g.checkLeaf env then some .leaf
+      else if depth == 0 then none
+      else
+        match pickSplitC env with
+        | none => none
+        | some (i, im, m) =>
+          let (l, r) := if im then (splitImL env i m, splitImR env i m) else (splitReL env i m, splitReR env i m)
+          match searchCD ds g (depth - 1) l, searchCD ds g (depth - 1) r with
+          | some cl, some cr => some (if im then .splitIm i m cl cr else .splitRe i m cl cr)
+          | _, _ => none
+
+/-- Search a bisection certificate of depth at most `depth` (no disk constraints). -/
+def searchC (g : CGoal) (depth : Nat) (env : List KCBox) : Option CCert :=
+  searchCD [] g depth env
 
 /-- Evaluate a closed expression of a given type with the compiled code. -/
 unsafe def evalGoalImpl (e : Expr) : MetaM CGoal := evalExpr CGoal (mkConst ``CGoal) e
@@ -1362,6 +2021,12 @@ partial def cexprToExpr : CExpr → MetaM Expr
   | .tanh a => return mkApp (mkConst ``CExpr.tanh) (← cexprToExpr a)
   | .log a => return mkApp (mkConst ``CExpr.log) (← cexprToExpr a)
   | .sqrt a => return mkApp (mkConst ``CExpr.sqrt) (← cexprToExpr a)
+  | .arctan a => return mkApp (mkConst ``CExpr.arctan) (← cexprToExpr a)
+  | .arcsin a => return mkApp (mkConst ``CExpr.arcsin) (← cexprToExpr a)
+  | .arccos a => return mkApp (mkConst ``CExpr.arccos) (← cexprToExpr a)
+  | .arsinh a => return mkApp (mkConst ``CExpr.arsinh) (← cexprToExpr a)
+  | .arcosh a => return mkApp (mkConst ``CExpr.arcosh) (← cexprToExpr a)
+  | .artanh a => return mkApp (mkConst ``CExpr.artanh) (← cexprToExpr a)
   | .npow a n => return mkApp2 (mkConst ``CExpr.npow) (← cexprToExpr a) (toExpr n)
   | .zpow a k => return mkApp2 (mkConst ``CExpr.zpow) (← cexprToExpr a) (toExpr k)
 
@@ -1386,8 +2051,12 @@ partial def cgoalToExpr : CGoal → MetaM Expr
   | .neZero a => return mkApp (mkConst ``CGoal.neZero) (← cexprToExpr a)
   | .and g h => return mkApp2 (mkConst ``CGoal.and) (← cgoalToExpr g) (← cgoalToExpr h)
 
+def cdiskToExpr (d : CDisk) : MetaM Expr := do
+  return mkApp4 (mkConst ``CDisk.mk) (toExpr d.varIdx) (← ratToExpr d.cx) (← ratToExpr d.cy) (← ratToExpr d.rSq)
+
 partial def ccertToExpr : CCert → Expr
   | .leaf => mkConst ``CCert.leaf
+  | .prune k => mkApp (mkConst ``CCert.prune) (toExpr k)
   | .splitRe i m l r => mkApp4 (mkConst ``CCert.splitRe) (toExpr i) (toExpr m) (ccertToExpr l) (ccertToExpr r)
   | .splitIm i m l r => mkApp4 (mkConst ``CCert.splitIm) (toExpr i) (toExpr m) (ccertToExpr l) (ccertToExpr r)
 
@@ -1425,14 +2094,14 @@ def proveOptMem (z : Expr) (os : Array (Option ℚ)) (bds : Array (Option Bound)
         evalTactic (← `(tactic| cases hq))
         for g2 in ← getGoals do
           if ← g2.isAssigned then continue
-          if ← isDefEq (← g2.getType) (← inferType bd.pf) then
+          if ← withTransparency .reducible (isDefEq (← g2.getType) (← inferType bd.pf)) then
             g2.assign bd.pf
           else
             setGoals [g2]
             try
-              evalTactic (← `(tactic| have hb := $(← Term.exprToSyntax bd.pf); exact_mod_cast hb))
+              evalTactic (← `(tactic| have hb := $(← Term.exprToSyntax bd.pf); push_cast at hb ⊢; linarith))
             catch _ =>
-              try evalTactic (← `(tactic| have hb := $(← Term.exprToSyntax bd.pf); linarith))
+              try evalTactic (← `(tactic| have hb := $(← Term.exprToSyntax bd.pf); exact_mod_cast hb))
               catch _ => pure ()
     setGoals []
   let open_ ← (gs : List MVarId).toArray.filterM fun g => return !(← g.isAssigned)
@@ -1488,6 +2157,7 @@ def bestBound (bs : Array Bound) : Option Bound := Id.run do
 /-- The main procedure of `realfp_complex`. -/
 def realfpComplexCore (cfg : CCfg) : TacticM Unit := do
   evalTactic (← `(tactic| intros))
+  evalTactic (← `(tactic| try casesm* _ ∧ _))
   withMainContext do
   -- introduce binders and hypotheses
   let g ← getMainGoal
@@ -1495,11 +2165,13 @@ def realfpComplexCore (cfg : CCfg) : TacticM Unit := do
   -- hypotheses
   let mut bounds : Array Bound := #[]
   let mut boxHyps : Array BoxHyp := #[]
+  let mut diskHyps : Array DiskHyp := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    let (bs, bh) ← extractHyp d.toExpr
+    let (bs, bh, dh) ← extractHyp d.toExpr
     bounds := bounds ++ bs
     boxHyps := boxHyps ++ bh
+    diskHyps := diskHyps ++ dh
   -- reify the goal
   let ((gr, st)) ← (reifyGoal target).run {}
   let xs := st.xs
@@ -1536,23 +2208,55 @@ def realfpComplexCore (cfg : CCfg) : TacticM Unit := do
       boxExprs := boxExprs.push (← mkAppM ``optCBox args)
       memPfs := memPfs.push (← proveOptMem x os bds)
   -- EnvMem
-  let mut hmem ← mkAppM ``envMem_nil #[listToExpr (mkConst ``Complex) xs.toList]
+  let xsE := listToExpr (mkConst ``Complex) xs.toList
+  let mut hmem ← mkAppM ``envMem_nil #[listToExpr (mkConst ``Complex) []]
   for i in (List.range xs.size).reverse do
     hmem ← mkAppM ``envMem_cons #[memPfs[i]!, hmem]
+  -- Disk constraints matching reified variables
+  let mut disks : Array CDisk := #[]
+  let mut diskExprs : Array Expr := #[]
+  let mut diskPfs : Array Expr := #[]
+  for dh in diskHyps do
+    let mut idx? : Option Nat := none
+    for i in [0:keys.size] do
+      if ← isDefEq keys[i]! dh.v then
+        idx? := some i
+        break
+    if let some idx := idx? then
+      let cd : CDisk := { varIdx := idx, cx := dh.cx, cy := dh.cy, rSq := dh.rSq }
+      let cdE ← cdiskToExpr cd
+      let holdTy ← mkAppM ``CDisk.holds #[xsE, cdE]
+      let pf ← do
+          let mv ← mkFreshExprMVar holdTy
+          let _ ← Tactic.run mv.mvarId! do
+            evalTactic (← `(tactic| (
+              have hd := $(← Term.exprToSyntax dh.normSqPf)
+              simp only [CDisk.holds, List.getD_cons_zero, List.getD_cons_succ]
+              first
+              | exact hd
+              | (convert hd using 2; apply Complex.ext <;> (simp; push_cast; norm_num)))))
+          instantiateMVars mv
+      disks := disks.push cd
+      diskExprs := diskExprs.push cdE
+      diskPfs := diskPfs.push pf
+  let mut hds ← mkAppM ``disksHold_nil #[xsE]
+  for i in (List.range diskPfs.size).reverse do
+    hds ← mkAppM ``disksHold_cons #[diskPfs[i]!, hds]
+  let dsE := listToExpr (mkConst ``CDisk) diskExprs.toList
   let envE := listToExpr (mkConst ``KCBox) boxExprs.toList
   let gE ← cgoalToExpr gr.g
   -- search
   let env ← evalEnv envE
-  let cert ← match searchC gr.g cfg.depth env with
+  let cert ← match searchCD disks.toList gr.g cfg.depth env with
     | some c => pure c
     | none => throwError "realfp_complex: could not verify the goal by interval evaluation with bisection depth {cfg.depth}; try a larger (depth := _) or check the hypotheses"
   let certE := ccertToExpr cert
-  let chk ← mkEq (← mkAppM ``checkC #[gE, certE, envE]) (mkConst ``Bool.true)
+  let chk ← mkEq (← mkAppM ``checkCD #[dsE, gE, certE, envE]) (mkConst ``Bool.true)
   let chkMv ← mkFreshExprMVar chk
   let _ ← Tactic.run chkMv.mvarId! do RealFP.closeCheck
   let chkPf ← instantiateMVars chkMv
   let wf ← proveEnvWF boxExprs
-  let holds ← mkAppM ``holds_of_checkC_env #[wf, hmem, chkPf]
+  let holds ← mkAppM ``holds_of_checkCD_env #[wf, hmem, hds, chkPf]
   let pf ← gr.bridge holds
   let pf ← instantiateMVars pf
   let tgt ← g.getType
@@ -1582,6 +2286,47 @@ syntax (name := realfpComplexTac) "realfp_complex" (ppSpace intervalOpt)* : tact
     else if k == `native then
       cfg := { cfg with trust := if v.getId == `true then `native else `kernel }
     else throwErrorAt o "realfp_complex: unknown option {k} (expected depth, splits, trust, native)"
+  RealFP.withTrust cfg.trust (realfpComplexCore cfg)
+
+/-- Does an expression mention `ℂ`, `CBox`, or a complex special function? -/
+def exprMentionsComplex (e : Expr) : Bool :=
+  (e.find? fun s => match s with
+    | .const n _ =>
+      n == ``Complex || n == ``RealFP.CBox ||
+      n.getRoot == `Complex ||
+      n == ``RealFP.carcsin || n == ``RealFP.carccos ||
+      n == ``RealFP.carsinh || n == ``RealFP.carcosh || n == ``RealFP.cartanh ||
+      n.toString.startsWith "RealFP.CBox."
+    | _ => false).isSome
+
+/-- True when the current goal (target or types of local variables occurring in it) involves `ℂ`. -/
+def isComplexGoal : TacticM Bool := withMainContext do
+  let tgt ← instantiateMVars (← getMainTarget)
+  if exprMentionsComplex tgt then return true
+  let lctx ← getLCtx
+  let st := Lean.collectFVars {} tgt
+  for fvarId in st.fvarSet do
+    if let some d := lctx.find? fvarId then
+      if exprMentionsComplex (← instantiateMVars d.type) then return true
+  return false
+
+/-- Auto-dispatch `interval` to `realfp_complex` when the goal involves `ℂ`;
+otherwise fall through to the real `interval` tactic via `throwUnsupportedSyntax`. -/
+@[tactic RealFP.IntervalTactic.intervalTac]
+def evalIntervalComplex : Tactic := fun stx => do
+  unless ← isComplexGoal do
+    throwUnsupportedSyntax
+  let mut cfg : CCfg := {}
+  for o in stx[1].getArgs do
+    if o.getKind == ``RealFP.IntervalTactic.touchOpt then
+      throwErrorAt o "interval (complex): (touch := _) is not supported for ℂ goals"
+    let k := o[1].getId
+    let v := o[3]
+    if k == `depth || k == `splits then cfg := { cfg with depth := v.isNatLit?.getD cfg.depth }
+    else if k == `trust then cfg := { cfg with trust := v.getId }
+    else if k == `native then
+      cfg := { cfg with trust := if v.getId == `true then `native else `kernel }
+    else throwErrorAt o "interval (complex): option {k} is not supported for ℂ goals (expected depth, splits, trust, native)"
   RealFP.withTrust cfg.trust (realfpComplexCore cfg)
 
 end RealFP.CK.Tactic

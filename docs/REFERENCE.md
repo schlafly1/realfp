@@ -970,17 +970,29 @@ roots, integrals, optimisation).
 and their kernel-reducible counterpart `KCBox` (over `KI`) with proved-sound operations over `ℂ`:
 `+`, `-`, `*`, `/`, negation, `⁻¹`, `^n`, `^k`, `^w`, `conj` (`star` / `starRingEnd ℂ`),
 `Complex.exp`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `log`, `sqrt` (`^(1/2)`),
+`Complex.arctan`, principal-branch `RealFP.carcsin`, `RealFP.carccos`, `RealFP.carsinh`,
+`RealFP.carcosh`, `RealFP.cartanh` (Mathlib `v4.37.1` defines only `Complex.arctan` on `ℂ`),
 `re`, `im`, `‖·‖`, `Complex.normSq`, and `Complex.arg`.
 
 `RealFPMathlib/ComplexTactic.lean` (re-exported by `RealFPMathlib`) provides the `realfp_complex`
-tactic for kernel-checked bounds over `ℂ`:
+tactic for kernel-checked bounds over `ℂ`, and registers it so that `interval` and `realfp`
+forward complex goals to it:
+- **Auto-dispatch:** calling `interval` (or `realfp`) on a goal whose statement or hypotheses
+  involve `ℂ` forwards it to `realfp_complex`; real goals are handled as before. Options such as
+  `(depth := n)` are passed through.
 - **Goals:** `<`, `≤`, `>`, `≥` on real observations (`.re`, `.im`, `‖·‖`, `normSq`, `arg`
   and their `+`, `-`, `*`, unary `-`), conjunctions, `e ≠ 0`, `e₁ ≠ e₂` / `¬ e₁ = e₂`, and
   `e ∈ CBox.ofRatRect a b c d`.
 - **Hypotheses:** bounds on `z.re`, `z.im`, and coerced `ℝ` variables, `z ∈ CBox.ofRatRect …`,
-  and `Set.Icc` / `Ioo` / `Ico` / `Ioc`.
+  `Set.Icc` / `Ioo` / `Ico` / `Ioc`, and **disk hypotheses** `‖z‖ ≤ r`, `‖z - z₀‖ ≤ r`,
+  `‖z + z₀‖ ≤ r`, `Complex.normSq (z - z₀) ≤ r` (and strict `<` / `>` variants) for rational
+  complex centers `z₀` and rational radii `r`. A disk hypothesis gives the circumscribing
+  square as the starting box; during bisection, subboxes proved strictly outside the disk are
+  discarded by a kernel-checked check (`CDisk`, `CCert.prune`, `checkCD`). This proves bounds
+  that hold on the disk but fail at corners of the circumscribing square.
 - **Options:** `(depth := n)` / `(splits := n)` (default `12`, adaptive box bisection),
   `(native := true)`, `(trust := kernel | native)` (default `kernel`, standard axioms only).
+- **Examples:** `RealFPMathlib/Examples/Complex.lean`.
 
 Note on runtime status queries: `Interval64.Directed.backendId`, `backendOk`, `hasAvx512f`,
 `avx512fAvailable`, `backendName`, `Interval128.backendId`, `Interval64.Lin.gpuStatus`, and

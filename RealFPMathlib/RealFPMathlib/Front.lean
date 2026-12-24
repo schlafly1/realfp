@@ -1,4 +1,5 @@
 import RealFPMathlib.IntervalTactic
+import RealFPMathlib.ComplexTactic
 import RealFPMathlib.IntegralTactic
 import RealFPMathlib.RootTactic
 import RealFPMathlib.PosDefTactic

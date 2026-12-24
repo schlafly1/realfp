@@ -15,6 +15,7 @@ over Mathlib's `ℂ`.
 Copyright Roger Schlafly.  Apache-2.0.
 -/
 import Mathlib.Analysis.SpecialFunctions.Complex.LogBounds
+import Mathlib.Analysis.SpecialFunctions.Complex.Arctan
 import Mathlib.Analysis.SpecialFunctions.Pow.Complex
 import RealFPMathlib.Pow
 import RealFPMathlib.Ops
@@ -459,6 +460,124 @@ theorem cpow_mem {a b : CBox} {z w : ℂ} (hz : z ∈ a) (hw : w ∈ b) (hz0 : z
     z ^ w ∈ a.cpow b := by
   rw [Complex.cpow_def_of_ne_zero hz0, mul_comm]
   exact cexp_mem (mul_mem hw (clog_mem hz hz0))
+
+end CBox
+
+/-! ### Principal-branch complex inverse trig and hyperbolic functions
+
+Mathlib `v4.37.1` defines `Complex.arctan z = -I / 2 * log ((1 + z * I) / (1 - z * I))`,
+while `arcsin`, `arccos`, `arsinh`, `arcosh`, and `artanh` are defined only on `ℝ`.
+We provide their standard NIST DLMF / Kahan principal-branch extensions to `ℂ` via
+`Complex.log` and `^(1 / 2 : ℂ)`, together with sound `CBox` enclosures for all six. -/
+
+/-- Principal-branch complex arcsine: `-I * log (I * z + (1 - z ^ 2) ^ (1 / 2))`,
+branch cuts `(-∞, -1]` and `[1, ∞)`. -/
+noncomputable def carcsin (z : ℂ) : ℂ :=
+  -Complex.I * Complex.log (Complex.I * z + (1 - z ^ 2) ^ (1 / 2 : ℂ))
+
+/-- Principal-branch complex arccosine: `π / 2 - carcsin z`,
+branch cuts `(-∞, -1]` and `[1, ∞)`. -/
+noncomputable def carccos (z : ℂ) : ℂ :=
+  (Real.pi : ℂ) / 2 - carcsin z
+
+/-- Principal-branch complex inverse hyperbolic sine: `log (z + (z ^ 2 + 1) ^ (1 / 2))`,
+branch cuts `±I * [1, ∞)`. -/
+noncomputable def carsinh (z : ℂ) : ℂ :=
+  Complex.log (z + (z ^ 2 + 1) ^ (1 / 2 : ℂ))
+
+/-- Principal-branch complex inverse hyperbolic cosine:
+`log (z + (z + 1) ^ (1 / 2) * (z - 1) ^ (1 / 2))` (Kahan / DLMF principal branch,
+single branch cut `(-∞, 1]`). -/
+noncomputable def carcosh (z : ℂ) : ℂ :=
+  Complex.log (z + (z + 1) ^ (1 / 2 : ℂ) * (z - 1) ^ (1 / 2 : ℂ))
+
+/-- Principal-branch complex inverse hyperbolic tangent: `(1 / 2) * log ((1 + z) / (1 - z))`,
+branch cuts `(-∞, -1]` and `[1, ∞)`. -/
+noncomputable def cartanh (z : ℂ) : ℂ :=
+  (1 / 2 : ℂ) * Complex.log ((1 + z) / (1 - z))
+
+namespace CBox
+
+/-- Enclosure of `Complex.arctan z`. -/
+def carctan (a : CBox) : CBox :=
+  (-CBox.I / CBox.ofRat 2) * (((CBox.one + a * CBox.I) / (CBox.one - a * CBox.I)).clog)
+
+/-- Enclosure of `RealFP.carcsin z`. -/
+def carcsin (a : CBox) : CBox :=
+  (-CBox.I) * (CBox.I * a + (CBox.one - a.sq).csqrt).clog
+
+/-- Enclosure of `RealFP.carccos z`. -/
+def carccos (a : CBox) : CBox :=
+  (CBox.ofReal Interval64.pi / CBox.ofRat 2) - a.carcsin
+
+/-- Enclosure of `RealFP.carsinh z`. -/
+def carsinh (a : CBox) : CBox :=
+  (a + (a.sq + CBox.one).csqrt).clog
+
+/-- Enclosure of `RealFP.carcosh z`. -/
+def carcosh (a : CBox) : CBox :=
+  (a + (a + CBox.one).csqrt * (a - CBox.one).csqrt).clog
+
+/-- Enclosure of `RealFP.cartanh z`. -/
+def cartanh (a : CBox) : CBox :=
+  (CBox.one / CBox.ofRat 2) * (((CBox.one + a) / (CBox.one - a)).clog)
+
+theorem carctan_mem {a : CBox} {z : ℂ} (hz : z ∈ a)
+    (h1 : 1 - z * Complex.I ≠ 0) (h2 : (1 + z * Complex.I) / (1 - z * Complex.I) ≠ 0) :
+    Complex.arctan z ∈ a.carctan := by
+  rw [Complex.arctan, carctan]
+  have htwo : (2 : ℂ) ∈ CBox.ofRat 2 := by simpa using mem_ofRat 2
+  have hc : -Complex.I / (2 : ℂ) ∈ -CBox.I / CBox.ofRat 2 :=
+    div_mem (neg_mem I_mem) htwo (by norm_num)
+  have hnum : 1 + z * Complex.I ∈ CBox.one + a * CBox.I :=
+    add_mem one_mem (mul_mem hz I_mem)
+  have hden : 1 - z * Complex.I ∈ CBox.one - a * CBox.I :=
+    sub_mem one_mem (mul_mem hz I_mem)
+  exact mul_mem hc (clog_mem (div_mem hnum hden h1) h2)
+
+theorem carcsin_mem {a : CBox} {z : ℂ} (hz : z ∈ a)
+    (h1 : 1 - z ^ 2 ≠ 0) (h2 : Complex.I * z + (1 - z ^ 2) ^ (1 / 2 : ℂ) ≠ 0) :
+    RealFP.carcsin z ∈ a.carcsin := by
+  rw [RealFP.carcsin, carcsin]
+  have hs : (1 - z ^ 2) ^ (1 / 2 : ℂ) ∈ (CBox.one - a.sq).csqrt :=
+    csqrt_mem (sub_mem one_mem (sq_mem hz)) h1
+  exact mul_mem (neg_mem I_mem) (clog_mem (add_mem (mul_mem I_mem hz) hs) h2)
+
+theorem carccos_mem {a : CBox} {z : ℂ} (hz : z ∈ a)
+    (h1 : 1 - z ^ 2 ≠ 0) (h2 : Complex.I * z + (1 - z ^ 2) ^ (1 / 2 : ℂ) ≠ 0) :
+    RealFP.carccos z ∈ a.carccos := by
+  rw [RealFP.carccos, carccos]
+  have hpi : (Real.pi : ℂ) ∈ CBox.ofReal Interval64.pi := mem_ofReal Iv.pi_mem
+  have htwo : (2 : ℂ) ∈ CBox.ofRat 2 := by simpa using mem_ofRat 2
+  exact sub_mem (div_mem hpi htwo (by norm_num)) (carcsin_mem hz h1 h2)
+
+theorem carsinh_mem {a : CBox} {z : ℂ} (hz : z ∈ a)
+    (h1 : z ^ 2 + 1 ≠ 0) (h2 : z + (z ^ 2 + 1) ^ (1 / 2 : ℂ) ≠ 0) :
+    RealFP.carsinh z ∈ a.carsinh := by
+  rw [RealFP.carsinh, carsinh]
+  have hs : (z ^ 2 + 1) ^ (1 / 2 : ℂ) ∈ (a.sq + CBox.one).csqrt :=
+    csqrt_mem (add_mem (sq_mem hz) one_mem) h1
+  exact clog_mem (add_mem hz hs) h2
+
+theorem carcosh_mem {a : CBox} {z : ℂ} (hz : z ∈ a)
+    (h1 : z + 1 ≠ 0) (h2 : z - 1 ≠ 0)
+    (h3 : z + (z + 1) ^ (1 / 2 : ℂ) * (z - 1) ^ (1 / 2 : ℂ) ≠ 0) :
+    RealFP.carcosh z ∈ a.carcosh := by
+  rw [RealFP.carcosh, carcosh]
+  have hs1 : (z + 1) ^ (1 / 2 : ℂ) ∈ (a + CBox.one).csqrt :=
+    csqrt_mem (add_mem hz one_mem) h1
+  have hs2 : (z - 1) ^ (1 / 2 : ℂ) ∈ (a - CBox.one).csqrt :=
+    csqrt_mem (sub_mem hz one_mem) h2
+  exact clog_mem (add_mem hz (mul_mem hs1 hs2)) h3
+
+theorem cartanh_mem {a : CBox} {z : ℂ} (hz : z ∈ a)
+    (h1 : 1 - z ≠ 0) (h2 : (1 + z) / (1 - z) ≠ 0) :
+    RealFP.cartanh z ∈ a.cartanh := by
+  rw [RealFP.cartanh, cartanh]
+  have htwo : (2 : ℂ) ∈ CBox.ofRat 2 := by simpa using mem_ofRat 2
+  have hc : (1 / 2 : ℂ) ∈ CBox.one / CBox.ofRat 2 :=
+    div_mem one_mem htwo (by norm_num)
+  exact mul_mem hc (clog_mem (div_mem (add_mem one_mem hz) (sub_mem one_mem hz) h1) h2)
 
 end CBox
 

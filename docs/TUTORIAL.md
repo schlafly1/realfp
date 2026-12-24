@@ -376,6 +376,25 @@ sign proved recursively (up to `order` derivatives); otherwise it splits. Deriva
 symbolic (`IExpr.diff`) and proved correct against Mathlib's `HasDerivAt`. Trace with
 `set_option trace.interval true`.
 
+### Complex goals (`ℂ`): auto-dispatch, disks, and inverse trig/hyperbolic functions
+
+When a goal involves `ℂ` or `CBox`, both `interval` and `realfp` automatically dispatch to
+`realfp_complex` (standard axioms only, kernel-checked via `decide +kernel`):
+
+```lean
+example : ‖Complex.exp Complex.I‖ ≤ 11 / 10 := by interval
+example : ∀ z : ℂ, ‖z‖ ≤ 1 → ‖z ^ 2 + 1‖ < 21 / 10 := by interval
+example : ∀ z : ℂ, ‖z - (1 + Complex.I)‖ ≤ 1 / 2 → ‖z‖ < 2 := by interval
+example : ∀ z : ℂ, ‖z‖ ≤ 1 / 4 → ‖Complex.arctan z‖ < 4 / 10 := by interval
+```
+
+Disk hypotheses (`‖z‖ ≤ r`, `‖z - z₀‖ ≤ r`, `‖z + z₀‖ ≤ r`, `Complex.normSq (z - z₀) ≤ r`, and
+strict variants) automatically construct the circumscribing square and prune subboxes strictly
+outside the disk during bisection, so sharp disk bounds that fail on the corners of the bounding
+square are proved cleanly. Alongside Mathlib's `Complex.arctan`, `RealFPMathlib/Complex.lean`
+provides principal-branch `RealFP.carcsin`, `RealFP.carccos`, `RealFP.carsinh`,
+`RealFP.carcosh`, and `RealFP.cartanh`. See `RealFPMathlib/Examples/Complex.lean`.
+
 ### Precision 128: bounds below binary64 resolution
 
 Interval64 endpoints are binary64 numbers, so no bound can be tighter than about `1e-16`
