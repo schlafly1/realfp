@@ -64,7 +64,8 @@ static inline double iv64r_from(uint64_t u) { double x; memcpy(&x, &u, 8); retur
 
 #define IV64R_MAXF 0x1.fffffffffffffp+1023
 
-/* nextUp / nextDown for non-NaN x (same semantics as iv64_next_up/down). */
+/* nextUp / nextDown for non-NaN x. Same as iv64_next_up/down except at the zero of the opposite
+ * sign (-0 for up, +0 for down), which callers never pass. */
 static inline double iv64r_next_up(double x) {
   uint64_t u = iv64r_bits(x);
   if (u == 0x7ff0000000000000ull) return x;               /* +inf */

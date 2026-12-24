@@ -325,4 +325,17 @@ theorem glued : ∀ x ∈ Set.Icc (0 : ℝ) 2, Real.exp x - 2 * x ≥ 0.6 := by
   · exact piece₁ x ⟨h0, h⟩
   · exact piece₂ x ⟨h, h2⟩
 
+-- Complex goals: auto-dispatch, disks, inverse trig (variants in `Examples/Complex.lean`)
+example : ‖Complex.exp Complex.I‖ ≤ 11 / 10 := by interval
+example : ∀ z : ℂ, ‖z‖ ≤ 1 → ‖z ^ 2 + 1‖ < 21 / 10 := by interval
+example : ∀ z : ℂ, ‖z - (1 + Complex.I)‖ ≤ 1 / 2 → ‖z‖ < 2 := by interval
+example : ∀ z : ℂ, ‖z‖ ≤ 1 / 4 → ‖Complex.arctan z‖ < 4 / 10 := by interval
+
+-- Hybrid interval grid + local SOS (variants in `Examples/HybridSOS.lean`)
+example : ∀ x ∈ Set.Icc (-1 / 2 : ℝ) 2, 0 ≤ x ^ 4 + x ^ 5 := by realfp_hybrid
+example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+    0 ≤ (x ^ 2 - 2 * x * y + y ^ 2) * (2 + x + y) := by interval (touch := sos)
+example : ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
+    0 ≤ x ^ 2 - 2 * x * y + y ^ 2 + x ^ 4 := by realfp (touch := auto)
+
 end RealFP.Examples.Tutorial

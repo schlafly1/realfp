@@ -32,6 +32,9 @@ theorem logb_integral_arg2 :
 theorem logb_integral_base :
     (∫ b in (2 : ℝ)..4, logb b 8) ∈ Set.Icc (3.99 : ℝ) 4.01 := by integral_bound
 
+-- One-line form shown in `docs/TUTORIAL.md`
+example : (∫ b in (2 : ℝ)..4, logb b 8) ∈ Set.Icc (3.99 : ℝ) 4.01 := by integral_bound
+
 -- Root of a 2-argument composition: `logb (x + 2) (x + 5) = 3 / 2` at `x ≈ 1.383`
 theorem logb_root : ∃ x ∈ Set.Icc (1 : ℝ) 2, logb (x + 2) (x + 5) = 3 / 2 := by root_exists
 

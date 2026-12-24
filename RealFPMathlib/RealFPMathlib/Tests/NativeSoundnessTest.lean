@@ -59,6 +59,18 @@ run_cmd do
   if ok then
     throwError "regression: Interval64.Directed.backendId () = 2 unexpectedly elaborated!"
 
+/-! ### 2b. `nextUp (-0)` / `nextDown (+0)`: the C code agrees with the Lean definition
+(it used to return `+0` / `-0`, which made `native_decide` contradict the kernel) -/
+
+example : (Interval64.Directed.nextUp (Float.ofBits 0x8000000000000000)).toBits = 1 := by
+  decide +kernel
+example : (Interval64.Directed.nextUp (Float.ofBits 0x8000000000000000)).toBits = 1 := by
+  native_decide
+example : (Interval64.Directed.nextDown (Float.ofBits 0)).toBits = 0x8000000000000001 := by
+  decide +kernel
+example : (Interval64.Directed.nextDown (Float.ofBits 0)).toBits = 0x8000000000000001 := by
+  native_decide
+
 /-! ### 3. Runtime IO ABI smoke check -/
 
 #eval show IO Unit from do

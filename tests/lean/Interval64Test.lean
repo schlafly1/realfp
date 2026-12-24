@@ -2299,6 +2299,14 @@ def main : IO UInt32 := do
     let a := Float.ofBits ha
     specFails := check2 "spec sqrt.down" a 0 (sqrtDown a) (sqrtDownSpec a) specFails
     specFails := check2 "spec sqrt.up"   a 0 (sqrtUp a)   (sqrtUpSpec a)   specFails
+    specFails := check2 "spec nextUp"    a 0 (nextUp a)   (Interval64.Pure.nextUp a)   specFails
+    specFails := check2 "spec nextDown"  a 0 (nextDown a) (Interval64.Pure.nextDown a) specFails
+  -- IEEE nextUp / nextDown at both signed zeros, against fixed bit patterns
+  for hz in [(0x0000000000000000 : UInt64), 0x8000000000000000] do
+    let z := Float.ofBits hz
+    specFails := check2 "nextUp(±0) = min subnormal" z 0 (nextUp z) (Float.ofBits 1) specFails
+    specFails := check2 "nextDown(±0) = -min subnormal" z 0 (nextDown z)
+      (Float.ofBits 0x8000000000000001) specFails
 
   -- Random bit patterns (including NaN / Inf / subnormals).
   -- 100000 independent pairs per binary op (and 100000 sqrt inputs), not a Cartesian product.
@@ -2323,6 +2331,8 @@ def main : IO UInt32 := do
     nDiv := nDiv + 2
     specFails := check2 "specR sqrt.down" a 0 (sqrtDown a) (sqrtDownSpec a) specFails
     specFails := check2 "specR sqrt.up"   a 0 (sqrtUp a)   (sqrtUpSpec a)   specFails
+    specFails := check2 "specR nextUp"    a 0 (nextUp a)   (Interval64.Pure.nextUp a)   specFails
+    specFails := check2 "specR nextDown"  a 0 (nextDown a) (Interval64.Pure.nextDown a) specFails
     nSqrt := nSqrt + 2
   IO.println s!"  random cases: add={nAdd} sub={nSub} mul={nMul} div={nDiv} sqrt={nSqrt}"
 

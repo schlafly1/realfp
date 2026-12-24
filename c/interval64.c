@@ -73,7 +73,7 @@ double iv64_next_up(double x) {
   if (isnan(x)) return u2d(0x7ff8000000000000ull); /* canonical qNaN */
   if (x == INFINITY) return x;
   uint64_t u = d2u(x);
-  if (u == 0x8000000000000000ull) return 0.0; /* -0 -> +0 */
+  if (x == 0.0) return u2d(1); /* +0 and -0 -> smallest positive subnormal (IEEE nextUp) */
   if (u & 0x8000000000000000ull) return u2d(u - 1);
   return u2d(u + 1);
 }
@@ -81,7 +81,7 @@ double iv64_next_down(double x) {
   if (isnan(x)) return u2d(0x7ff8000000000000ull);
   if (x == -INFINITY) return x;
   uint64_t u = d2u(x);
-  if (u == 0x0000000000000000ull) return u2d(0x8000000000000000ull); /* +0 -> -0 */
+  if (x == 0.0) return u2d(0x8000000000000001ull); /* +0 and -0 -> smallest negative subnormal */
   if (u & 0x8000000000000000ull) return u2d(u + 1);
   return u2d(u - 1);
 }

@@ -6,6 +6,12 @@ between minor versions.
 
 ## Unreleased
 
+- **Soundness fix: `nextUp` / `nextDown` at signed zero.** The C kernels `iv64_next_up` / `iv64_next_down`
+  returned `+0` for `nextUp (-0)` and `-0` for `nextDown (+0)`, while the Lean definitions (and IEEE 754) give
+  the smallest subnormal of the matching sign, so `native_decide` could contradict the kernel and prove `False`.
+  The C code now agrees. No other Lean definition in the library uses these two functions, so existing theorems are
+  not affected. The differential tests now compare both functions with their Lean definitions.
+
 - **N=6 generators and four-squares pilot moved to sphere-packing.** `grid/n6/` (the N=6 certificate generators
   `gen_tabcert.py`, `gen_finecert.py`, `gen_ndfull.py`, their helpers, and the Lean helper scripts) is now
   `n6/realfp/` in [schlafly1/sphere-packing](https://github.com/schlafly1/sphere-packing), and

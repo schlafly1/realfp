@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check that every line of every ```lean block in TUTORIAL.md (except the lakefile example)
 occurs in RealFPMathlib/RealFPMathlib/Examples/Tutorial.lean (or, for the "Adding a function"
-section, RealFPMathlib/Extensions/*.lean and the matching Examples), which the default build compiles.
+section, RealFPMathlib/Extensions/*.lean, the Examples of the same name where there is one, and
+Examples/MultiArgExt.lean), which the default build compiles.
 Trailing `-- comments` and comment-only lines are ignored. Run from the repository root.
 Looks for docs/TUTORIAL.md, then TUTORIAL.md at the repo root.
 """
@@ -12,9 +13,11 @@ if md_path is None:
     sys.exit(1)
 md = open(md_path).read()
 ext = sorted(glob.glob('RealFPMathlib/RealFPMathlib/Extensions/*.lean'))  # "Adding a function"
+examples = 'RealFPMathlib/RealFPMathlib/Examples/'
+# Not every extension has an example file of its own (Logb is covered by MultiArgExt).
+ext_examples = [p for p in (examples + os.path.basename(e) for e in ext) if os.path.exists(p)]
 lean = '\n'.join(open(p).read() for p in
-    ['RealFPMathlib/RealFPMathlib/Examples/Tutorial.lean'] + ext +
-    ['RealFPMathlib/RealFPMathlib/Examples/' + os.path.basename(p) for p in ext])
+    [examples + 'Tutorial.lean'] + ext + ext_examples + [examples + 'MultiArgExt.lean'])
 strip = lambda l: re.sub(r'\s+--.*$', '', l).strip()
 have = {strip(l) for l in lean.splitlines()}
 missing = [t for b in re.findall(r'```lean\n(.*?)```', md, re.S) if 'import Lake' not in b

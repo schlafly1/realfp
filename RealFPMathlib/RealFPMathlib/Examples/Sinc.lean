@@ -46,6 +46,9 @@ theorem sinc_integral_zero_one :
 theorem sinc_integral_across_zero :
     (∫ x in (-1 : ℝ)..1, sinc x) ∈ Set.Icc (1.891 : ℝ) 1.893 := by integral_bound
 
+-- One-line form shown in `docs/TUTORIAL.md`
+example : (∫ x in (-1 : ℝ)..1, sinc x) ∈ Set.Icc (1.891 : ℝ) 1.893 := by integral_bound
+
 /-! Optimisation across `0` and on `[0, 10]` -/
 
 -- Maximum of `sinc x - x / 10` on `[-1, 1]` (attained near `x ≈ -0.303`, value `≈ 1.01507`)
