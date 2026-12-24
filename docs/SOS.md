@@ -44,7 +44,10 @@ non-polynomial functions and for polynomials of high degree in few variables on 
 For a goal `a ≤ b` (or `a < b`) put `p = b - a`, and let `g₁, …, gₘ` be the hypotheses
 `gᵢ ≥ 0` (from `x ∈ Set.Icc l u`, `l ≤ x`, `0 ≤ x ∧ x ≤ 1`, `u = v`, …). A certificate is
 
-* a multiplier `q = qc + Σ dᵢ lᵢ²` with `qc > 0` and all `dᵢ ≥ 0` (usually `q = 1`),
+* a multiplier `q = qc + Σ cⱼ g_{kⱼ} + Σ dᵢ lᵢ²` with all `cⱼ > 0`, `dᵢ ≥ 0`, and either
+  `qc > 0` (usually `q = 1`) or — for a non-strict goal — `qc = 0` with a non-empty `qlin`
+  list where each `g_{kⱼ}` is a positive multiple of a variable and `p` vanishes whenever
+  those variables are zero (for example `q = x + y + z` on degree-1 Schur),
 * for some products `g_K = Π_{k ∈ K} g_k` (`K = ∅` gives `1`) a weighted sum of squares
   `σ_K = Σ dᵢ lᵢ²` with `dᵢ ≥ 0`,
 * a constant `eps ≥ 0` (`eps > 0` for a strict goal),
@@ -53,15 +56,17 @@ such that the polynomial identity
 
     q · p = eps + Σ_K g_K · σ_K
 
-holds exactly. Then, at every point where all `gᵢ ≥ 0`, the right side is `≥ eps`, `q > 0`,
-so `p ≥ 0` (and `p > 0` if `eps > 0`). With one multiplier per constraint this is Putinar's
-form; with products of constraints, Schmüdgen's; with `q ≠ 1`, Artin's (a nonnegative
-polynomial is a quotient of sums of squares), which is how the Motzkin polynomial is done.
+holds exactly. Then, at every point where all `gᵢ ≥ 0`, the right side is `≥ eps`; where
+`q > 0` this gives `p ≥ 0` (and `p > 0` if `eps > 0`), and in the `qc = 0` `qlin` case
+`q = 0` forces every listed variable to `0`, where the checker verifies `p = 0`. With one
+multiplier per constraint this is Putinar's form; with products of constraints, Schmüdgen's;
+with `q ≠ 1`, Artin's (a nonnegative polynomial is a quotient of sums of squares), which is
+how the Motzkin polynomial is done.
 
 Certificates are plain text:
 
     realfp-sos-cert 1
-    qc 1                    # q = 1 + x² + y²
+    qc 1                    # q = 1 + x² + y² (optional `qlin c k` adds c · g_k to q)
     qsq 1 1@1
     qsq 1 1@0,1
     eps 0
@@ -112,7 +117,7 @@ with `$REALFP_SOS_PYTHON` or `python3`), `realfp-sos` on `PATH`, and `sos/realfp
 realfp checkout. Command line:
 
     sos/realfp_sos.py problem.txt [-o cert.txt] [--mult k] [--degree D] [--products k]
-                      [--squares] [--zeros "1,1;-1,1"] [--no-zeros] [--no-newton] [--box B]
+                      [--qlin] [--squares] [--zeros "1,1;-1,1"] [--no-zeros] [--no-newton] [--box B]
 
 Problem files are written by `realfp_sos (problem := "file")`:
 
@@ -155,10 +160,13 @@ automatically contribute `0 ≤ (x : ℝ)` constraints. `a`, `b` are built from 
 exponents), rational numerals and division by numerals; any other subterm (`x⁻¹`, `Real.sqrt x`,
 `f x`) is treated as a variable.
 
-By default the tool tries, in order: a plain SOS (Putinar, with products of two constraints
-when there are 2–6 constraints), the same at degree + 2 (constrained problems only), and the
-multipliers `q = 1 + Σ xᵢ²` and `q = (1 + Σ xᵢ²)²`. Giving `--mult` or `--degree` runs a
-single attempt.
+By default the built-in Lean solver (`RealFPSOSSolve`, with facial reduction at rational
+zeros) and the Python tool (`sos/realfp_sos.py`) escalate automatically: plain SOS (with
+products of up to two constraints for 2–6 constraints), degree + 2 on constrained problems,
+Artin multipliers `q = (1 + Σ xᵢ²)^k`, products of up to three constraints (for 3–6
+constraints, handling `box3`), and the constraint-sum multiplier `qlin` (`q = Σ gᵢ` over
+variable-nonnegativity constraints, handling degree-1 Schur on `x, y, z ≥ 0`). Giving
+`--mult` or `--degree` to the Python tool runs a single attempt.
 
 ## Examples and timings
 
@@ -178,7 +186,7 @@ of that theorem (kernel unless noted).
 | `saddle` | `xy - x² ≤ 1/4` on `[-1, 1]²` (attained) | 2 | 4 | 1.5 s | 2 | < 0.1 s |
 | `cheb4` | `T₄(x) ≤ 1` on `[-1, 1]` (attained at 0, ±1) | 1 | 2 | 1.0 s | 1 | < 0.1 s |
 | `strict` | `0 < x⁴ - x + 1` (`eps = 1/4`) | 1 | 0 | 0.7 s | 3 | < 0.1 s |
-| `box3` | `x + y + z - xy - yz - zx ≤ 1` on `[0, 1]³` (`--products 3`) | 3 | 6 | 3.3 s | 2 | 0.2 s |
+| `box3` | `x + y + z - xy - yz - zx ≤ 1` on `[0, 1]³` (triple products) | 3 | 6 | 3.3 s | 2 | 0.2 s |
 | `cauchy_schwarz4` | Cauchy–Schwarz in `ℝ⁴` | 8 | 0 | 1.9 s | 6 | 0.2 s |
 | `hurwitz6` | `6abcdef ≤ a⁶ + ⋯ + f⁶` | 6 | 0 | 2.1 s | 40 | 2.3 s kernel; < 0.1 s native |
 
@@ -281,9 +289,11 @@ quadratic problems, and often in practice).
 
 * **Polynomials only.** For `exp`, `sin`, … use `interval` or `interval_grid`.
 * **Not every nonnegative polynomial has a certificate of this shape at a given degree.**
-  The tool's default search is small (degree + 2, multipliers up to `(1 + |x|²)²`); use
-  `--degree`, `--products`, `--mult`. Homogeneous non-SOS forms (Robinson, Choi–Lam) need a
-  homogeneous multiplier `(Σ xᵢ²)^k`, which vanishes at 0 and so is not allowed (`qc > 0`);
+  The default search covers degree + 2, products of up to 3 constraints, `qlin` constraint
+  sums (so homogeneous non-negative-orthant forms such as degree-1 Schur work automatically),
+  and Artin multipliers up to `(1 + |x|²)²`; use `--degree`, `--products`, `--mult`, or
+  `--qlin` for larger searches. Unconstrained homogeneous non-SOS forms (Robinson, Choi–Lam)
+  still need a homogeneous multiplier `(Σ xᵢ²)^k`, which vanishes at 0 and is not allowed;
   dehomogenise first (set one variable to 1).
 * **Rational certificates only.** If the only certificates need irrational coefficients the
   rounding fails.
