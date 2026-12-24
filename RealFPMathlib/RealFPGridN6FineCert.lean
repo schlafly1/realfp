@@ -5,7 +5,7 @@ import RealFPGridN6FineGen.Assemble
 
 The refinement is math's `data/fine/tab_fine_v2.refine` (body sha256
 `42be4b53b893f8972d5a7f0525b7605d9541e3ed7f674f8b435fca7c4a11a491`, base = `tab_d2`, sub 4, fine axes 4800).
-Its literal is in the generated module `RealFPGridN6FineGen.Data`, written by `grid/n6/gen_finecert.py`
+Its literal is in the generated module `RealFPGridN6FineGen.Data`, written by `sphere-packing/n6/realfp/gen_finecert.py`
 (which checks the sha256 first); the generated modules are gitignored. `tab_d2f` is the `XTab` to pass as the
 table list `[tab_d2f]` to `XData.build`, `proveX`, `proveCampaignX` and the shard / stage theorems;
 `tab_d2f_hT` and `tab_d2f_hR` discharge their table hypotheses.

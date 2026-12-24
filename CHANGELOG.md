@@ -6,6 +6,15 @@ between minor versions.
 
 ## Unreleased
 
+- **N=6 generators and four-squares pilot moved to sphere-packing.** `grid/n6/` (the N=6 certificate generators
+  `gen_tabcert.py`, `gen_finecert.py`, `gen_ndfull.py`, their helpers, and the Lean helper scripts) is now
+  `n6/realfp/` in [schlafly1/sphere-packing](https://github.com/schlafly1/sphere-packing), and
+  `grid/pilot/foursq/` (the four-squares pilot campaign) is now `lean-realfp/foursq/` there. The two test-vector
+  files that `RealFPGridN6Tests/ArgMod2Vec.lean` and `Split.lean` read with `include_str` moved to
+  `RealFPMathlib/RealFPGridN6Tests/`. `grid/tests/test_gen_pure.py` uses the sphere-packing copy
+  (`SPHERE_PACKING_DIR`, default a sibling `../sphere-packing`) and is skipped when it is not found. References in
+  docs and comments now point to the new locations. No library code or certificate-format change.
+
 ## [0.3.0] — 2026-12-21
 
 - **GPU slot cap and out-of-memory retry for parallel GPU checks:** both Lean GPU tiers (`rfg_gpu_check_v` for `(check := gpu)` and `rfg_iv_tape_batch_gpu` for `iv-gpu`) go through `c/grid_gpu.c`. A process takes one of `RFG_GPU_SLOTS` `flock` lock-file slots before it creates its CUDA context (default 4; `0` or negative disables the cap) and releases the context and the slot at the end of each GPU check or leaf batch, so at most that many processes hold a live CUDA context at once (`RFG_GPU_KEEP_CTX=1` keeps the context until exit). This avoids `CUDA context creation failed` when a parallel `lake build` runs many GPU checks, including on machines with unified CPU/GPU memory. A CUDA context creation or device allocation that fails with out of memory is retried `RFG_GPU_OOM_RETRIES` times (default 6) with backoff. See `docs/GPU.md`.
@@ -71,7 +80,7 @@ between minor versions.
   batch). `c/iv_tape_batch.c` and `c/grid_gpu_kernel.cu` support `sin` / `cos`; GPU leaves from the
   first rejected leaf on are re-checked by the CPU flat-tape evaluator. `iv-gpu` reuses the single axiom
   `RealFP.Grid.VPure.gpu_tape_batch_trusted`; `iv-tape`
-  adds none beyond `native_decide`. `grid/n6/gen_ndfull.py --iv-tape` / `--iv-gpu` generates the
+  adds none beyond `native_decide`. `sphere-packing/n6/realfp/gen_ndfull.py --iv-tape` / `--iv-gpu` generates the
   campaign modules. See `docs/TRUST_MODELS.md`.
 
 - **Batched leaf evaluation tiers `iv-tape` and `iv-gpu` (opt-in):** `interval_grid (check := iv-tape)`
@@ -190,7 +199,7 @@ between minor versions.
 - Opt-in pure-Lean format-5 checker `checkGridXPureF` / `leafOKXP` (RealFPGridX/XPure.lean) with `proveXPure` and pure
   campaign, stage, shard and ND drivers (`RealFP.Grid.XP`, `RealFP.Grid.XP.ND`; RealFPGridXSound/XPure.lean,
   RealFPGridND/CheckPure.lean, RealFPGridNDSound/NDPure.lean); smoke tests RealFPGridN6Tests/XPure.lean, XPureND.lean
-  (both interval backends), XPureVsC.lean. Generators: `--pure` / `--backend-guard` in grid/n6/gen_tabcert.py,
+  (both interval backends), XPureVsC.lean. Generators: `--pure` / `--backend-guard` in sphere-packing/n6/realfp/gen_tabcert.py,
   gen_finecert.py, gen_ndfull.py (grid/gen_nd.py, n6_nd_config.py); default output unchanged.
 
 - **Breaking: core package renamed** from `interval64` to `realfp_core` (branch `wip-realfp-core`;
@@ -423,7 +432,7 @@ between minor versions.
     interval pre-check. Python: `LP(bounds=(0, None))`, `LPPointCertificate`. Tests
     `Tests/LP2Test.lean`, `lp/tests/test_points.py`, `python/tests/test_lp2.py`.
 
-- **Pilot: four squares as a campaign** (`grid/pilot/foursq/`): a generator for 59 witness-free
+- **Pilot: four squares as a campaign** (`sphere-packing/lean-realfp/foursq/`): a generator for 59 witness-free
   format-4 atoms, numeric sanity and coverage checks, and the gx10 runs' numbers against four
   squares' 78.7M nodes.
   With the widest split rule (format 4c) the campaign closes in one pass (4,096 chunks, 46.8M

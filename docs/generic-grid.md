@@ -28,7 +28,7 @@ Namespaces: the Lean declarations of the Mathlib part moved from `RealFP.N6` to 
 names `RealFP.N6.<name>` still resolve (98 aliases, `export` in the `RealFPGridN6Sound.*` shims). The native part was already in
 `RealFP.Grid`, `RealFP.Grid.ND`, `RealFP.Grid.ShardIO`. N=6-specific declarations stay in `RealFP.N6.*` (`P6`, `TabCertD2`, `FineCertD2`, `NDFull`, `NDPilot`).
 Still N=6 (not moved): `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealFPGridN6Sound.Problem6Stages`, `RealFPGridN6{TabCert, FineCert, NDPilot, NDFull}`,
-`grid/n6/*` (the table / refinement certificate generators `gen_tabcert.py`, `gen_finecert.py` too).
+`sphere-packing/n6/realfp/*` (the table / refinement certificate generators `gen_tabcert.py`, `gen_finecert.py` too).
 
 ## What the generic pieces do
 
@@ -47,14 +47,14 @@ Still N=6 (not moved): `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealF
 ## Using it for another problem
 
 1. **State the problem** as an `XProb` (and `XTab`s) in a Mathlib-free module of your own, and `def D : XData P Ts := XData.build P Ts`
-   (see `RealFPGridN6/Problem6.lean`, `RealFPGridN6NDGen/Common.lean` for N=6). If a table is used, certify it (`TabCert`: `grid/n6/gen_tabcert.py`
+   (see `RealFPGridN6/Problem6.lean`, `RealFPGridN6NDGen/Common.lean` for N=6). If a table is used, certify it (`TabCert`: `sphere-packing/n6/realfp/gen_tabcert.py`
    is the N=6 instance of the pattern; `RefCert` likewise with `gen_finecert.py`).
 2. **Run the campaign** with the producer (the `realfp-grid` tool, [grid-shards.md](grid-shards.md): root list, chunk files, shard manifests).
 3. **Generate the modules** with `grid/gen_nd.py`, driven by a layout dict (a Python file defining `CONFIG`):
 
        python3 grid/gen_nd.py --config my_config.py --bulk CAMPAIGN_DIR --out RealFPMathlib [--only G1,G2]
 
-   The N=6 layout is `grid/n6/n6_nd_config.py`; `grid/n6/gen_ndfull.py` is a 10-line wrapper around it. The config gives:
+   The N=6 layout is `sphere-packing/n6/realfp/n6_nd_config.py`; `sphere-packing/n6/realfp/gen_ndfull.py` is a 10-line wrapper around it. The config gives:
    `prefix` (module prefix and namespace of the generated modules), `tool` (name written in the headers), `imports` (the check and soundness modules),
    `opens`, `common(prefix)` (the text of your Mathlib-free `Common` modules defining `P`, `Ts`, `D` per group kind), `roots` (root-list files with sha256 and
    problem FNV), `kinds` (per group kind: the Lean names `D`, `P`, `T`, the open-box check, the soundness theorem), `stages` (the data sources:
@@ -74,7 +74,7 @@ variant for N=6 (it differs from the default output only in those import lines a
 
 * `gen_nd.py` knows three group kinds with the stage shapes of the N=6 campaign: a top stage (`z0`, one pass-0 chunk, open boxes = the root list), a bulk
   stage (open boxes ⊆ a stage-2 root list) and a closing stage (`fine`, no open boxes); `ndCampaign`/`ndLinkOK` compose exactly these three. A
-  one-stage campaign is the pilot pattern (`grid/n6/gen_ndcert.py`, `nd_sound_closed`); other compositions need a new `link`/`final` pair
+  one-stage campaign is the pilot pattern (`sphere-packing/n6/realfp/gen_ndcert.py`, `nd_sound_closed`); other compositions need a new `link`/`final` pair
   (and, for new shapes, a lemma next to `ndCampaign`). The loaders read the directory layout of the `realfp-grid` driver (`MANIFESTS.txt`, shard
   `manifest.json`/`manifest.txt`, override manifests, `nearroots/` chains).
 * Everything in a check module is chunk format v5 (`# realfp-grid chunk v5`) and root lists `realfp-grid-roots 1` `draft 2`.

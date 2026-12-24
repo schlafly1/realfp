@@ -2,10 +2,10 @@ import RealFPGridX.Split
 
 /-! # Test: split rule `sr = 2` against the Python reference (DRAFT)
 
-`grid/n6/split_vectors.txt` (from `grid/n6/gen_split_vectors.py`, using `grid/n6/n6ref.py`): per line
+`sphere-packing/n6/realfp/split_vectors.txt` (from `sphere-packing/n6/realfp/gen_split_vectors.py`, using `sphere-packing/n6/realfp/n6ref.py`): per line
 `l expected`, 15 box intervals (bits), 15 weights (`c <bits>` or `s <g> <bits>`). Includes ties,
 degenerate variables and NaN weights. The C version is tested on the same file
-(`grid/n6/test_split.sh`). -/
+(`sphere-packing/n6/realfp/test_split.sh`). -/
 
 open Interval64 RealFP.Grid
 
@@ -30,7 +30,7 @@ def parse (line : String) : Option (Array Interval64 × Array SrW × Nat × Nat)
   | _ => none
 
 def vecs : List (Array Interval64 × Array SrW × Nat × Nat) :=
-  ((include_str "../../grid/n6/split_vectors.txt").splitOn "\n").filterMap parse
+  ((include_str "split_vectors.txt").splitOn "\n").filterMap parse
 
 theorem count : vecs.length = 200 := by native_decide
 

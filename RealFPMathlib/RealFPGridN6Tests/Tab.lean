@@ -6,10 +6,10 @@ import RealFPGridN6Tests.Tab120.Rows60
 /-! # Tests: pair tables (DRAFT, N=6 minimal build)
 
 * `boxes_eq_python`, `idx_eq_python`: `cellI` and `idxRange` agree bit for bit with the Python
-  reference (`grid/n6/gen_tab_tests.py`: exact directed products, `index_k`).
+  reference (`sphere-packing/n6/realfp/gen_tab_tests.py`: exact directed products, `index_k`).
 * `hdr1200_ok` / `hdr1200_tight`: the canonical N=6 header passes, and one ulp tighter fails.
 * `Tab120.ok0`, `ok2`, `ok60` (in the row modules): `checkTabRows` on rows 0–3 and 60–61 of a
-  120 × 120 test table (block minima of `rig_h01.npz`), jobs from `grid/n6/tab.py jobs`.
+  120 × 120 test table (block minima of `rig_h01.npz`), jobs from `sphere-packing/n6/realfp/tab.py jobs`.
 * `scan_*`: the tab-leaf scan on single cells, ranges, wrapped ranges and whole axes. -/
 
 namespace RealFP.N6.TabTest

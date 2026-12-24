@@ -182,7 +182,7 @@ evaluator in `c/iv_tape_batch.c`: the multithreaded CPU evaluator `rfg_iv_tape_b
   beyond `native_decide`.
 * **Generators.** `grid/gen_nd.py` accepts a config key `batch_ndq` and then writes check modules
   that run `XP.ND.Tape.*` or `XP.ND.Gpu.*` under `native_decide` and turn the result into the
-  `XP.ND.*` statement with the `*_sound` lemmas. `grid/n6/gen_ndfull.py --iv-tape` /
+  `XP.ND.*` statement with the `*_sound` lemmas. `sphere-packing/n6/realfp/gen_ndfull.py --iv-tape` /
   `--iv-gpu` (or `--mode iv-tape|iv-gpu`) uses this to write the campaign modules
   `RealFPGridN6NDGenTape` / `RealFPGridN6NDGenGpu` (gitignored), checked by the libraries
   `RealFPGridN6NDFullTape` / `RealFPGridN6NDFullGpu`.

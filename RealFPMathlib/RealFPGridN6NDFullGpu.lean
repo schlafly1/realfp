@@ -10,7 +10,7 @@ import RealFPGridN6Sound.Problem6Stages
 
 The `iv-gpu` counterpart of `RealFPGridN6NDFullPure.lean`: the same campaign (stage 0, the 187 bulk
 shards, the 5 near-root chains, the links), from the generated gitignored modules
-`RealFPGridN6NDGenGpu.*` (`grid/n6/gen_ndfull.py --iv-gpu`), checked by `XP.ND.Gpu.ndRange` /
+`RealFPGridN6NDGenGpu.*` (`sphere-packing/n6/realfp/gen_ndfull.py --iv-gpu`), checked by `XP.ND.Gpu.ndRange` /
 `XP.ND.Gpu.ndLeafRange` (`RealFPGridND/CheckBatch.lean`) over the `--pure` table modules.
 Uses standard axioms + `native_decide` + the single GPU axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted`
 (0 `sorry`). Not a default target. -/

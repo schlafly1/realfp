@@ -449,7 +449,7 @@ certificates and generated modules.
 All library theorems (37 in `RealFP.Grid.XP.*`) use only `[propext, Classical.choice, Quot.sound]`; no `sorry`.
 
 Tests (no test imports a module that runs a C grid checker): `RealFPGridN6Tests/XPure.lean` (data:
-`RealFPGridN6Tests/XPureData/`, definition-only copies written by `grid/n6/gen_xpure_data.py`): tab (tiny and
+`RealFPGridN6Tests/XPureData/`, definition-only copies written by `sphere-packing/n6/realfp/gen_xpure_data.py`): tab (tiny and
 120 × 120), fam, plain, split rule 2 and cyclic, cuts (table, mono subtree, chunk top), auto (and an invalid auto
 problem rejected), mono, campaigns through `leafOKXP`, one-bit mutations agreeing with the specification, end-to-end
 corollaries with the tiny table certified by the pure table check. `RealFPGridN6Tests/XPureND.lean`: a three-root
@@ -471,7 +471,7 @@ the whole campaign: see "Measured cost on N=6 data" below.
 
 ### Generators (`--pure`, Phase 3b)
 
-`grid/n6/gen_tabcert.py --pure`, `grid/n6/gen_finecert.py --pure`, `grid/n6/gen_ndfull.py --pure` write
+`sphere-packing/n6/realfp/gen_tabcert.py --pure`, `sphere-packing/n6/realfp/gen_finecert.py --pure`, `sphere-packing/n6/realfp/gen_ndfull.py --pure` write
 `RealFPGridN6TabGenPure`, `RealFPGridN6FineGenPure`, `RealFPGridN6NDGenPure` (gitignored; lean_libs in the lakefile).
 Tables: `Witness.lean` (tapes `A` and the one validator native_decide `A_valid`), `checkTabRowsP` / `checkRefRecsP`
 rows, `Assemble` via `rowsOK_of_checkP` / `refRecsOK_of_checkP` (theorem `cert`, same statement as the C modules).
@@ -508,7 +508,7 @@ checks `checkGridXPureTape` / `checkGridXPureGpu` and the cross-tree leaf-list c
 `leavesOKGpu`; `RealFPGridND/CheckBatch.lean` has the campaign range drivers `XP.ND.Tape.ndRange` /
 `ndLeafRange` and `XP.ND.Gpu.ndRange` / `ndLeafRange`. Mathlib soundness: `proveWPureTape_valid` /
 `proveWPureGpu_valid` (`RealFPGridXSound/WPureBatch.lean`) and `proveXPureTape` / `proveXPureGpu` /
-`proveCampaignXTape` / `proveCampaignXGpu` (`RealFPGridXSound/XPureBatch.lean`). `grid/n6/gen_ndfull.py
+`proveCampaignXTape` / `proveCampaignXGpu` (`RealFPGridXSound/XPureBatch.lean`). `sphere-packing/n6/realfp/gen_ndfull.py
 --iv-tape` / `--iv-gpu` generates campaign modules for these drivers. Leaves are batched across trees and
 roots, at most 65 536 per batch; `sin` / `cos` are supported, with a CPU re-check of GPU-rejected leaves;
 the GPU kernel handles up to 32 variables, the limit of the checkers
@@ -591,14 +591,14 @@ module imports them.
 
 ### Generators: `--pure` and `--backend-guard`
 
-`grid/n6/gen_tabcert.py`, `grid/n6/gen_finecert.py` and `grid/n6/gen_ndfull.py` take `--pure`. It writes separate
+`sphere-packing/n6/realfp/gen_tabcert.py`, `sphere-packing/n6/realfp/gen_finecert.py` and `sphere-packing/n6/realfp/gen_ndfull.py` take `--pure`. It writes separate
 folders `RealFPGridN6TabGenPure/`, `RealFPGridN6FineGenPure/` and `RealFPGridN6NDGenPure/` (gitignored) that check
 the **same certificate files** with the pure checkers; without `--pure` the output is unchanged (byte-identical).
 The inputs and their sha256 checks are those of [n6-rebuild.md](n6-rebuild.md):
 
-    python3 grid/n6/gen_tabcert.py  tab_d2.table TABLE_JOBS_DIR OUT --pure [--backend-guard]
-    python3 grid/n6/gen_finecert.py tab_fine_v2.refine FINE_JOBS_DIR OUT --pure [--backend-guard]
-    python3 grid/n6/gen_ndfull.py --bulk CAMPAIGN_DIR --out OUT --pure [--backend-guard]
+    python3 sphere-packing/n6/realfp/gen_tabcert.py  tab_d2.table TABLE_JOBS_DIR OUT --pure [--backend-guard]
+    python3 sphere-packing/n6/realfp/gen_finecert.py tab_fine_v2.refine FINE_JOBS_DIR OUT --pure [--backend-guard]
+    python3 sphere-packing/n6/realfp/gen_ndfull.py --bulk CAMPAIGN_DIR --out OUT --pure [--backend-guard]
 
 Generate the table and refinement modules before the ND modules (the ND modules use the pure table literals).
 `--backend-guard` is only allowed with `--pure`. It adds a `Guard.lean` that fails the build unless

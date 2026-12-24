@@ -8,7 +8,7 @@ import RealFPGridN6FineGenPure.Assemble
 /-! # The N=6 pair table with its refinement, certified by the pure-Lean check (opt-in; choices (2) and (3))
 
 The pure counterpart of `RealFPGridN6FineCert.lean`. The refinement literal and certificate are in the generated,
-gitignored modules `RealFPGridN6FineGenPure.*` (`grid/n6/gen_finecert.py --pure`, which checks the sha256 first),
+gitignored modules `RealFPGridN6FineGenPure.*` (`sphere-packing/n6/realfp/gen_finecert.py --pure`, which checks the sha256 first),
 checked by `checkRefRecsP` with validated tapes and assembled by `refRecsOK_of_checkP`. No module here imports a C
 grid checker. Not a default target.
 

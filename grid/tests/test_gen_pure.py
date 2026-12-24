@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Roger Schlafly. All rights reserved.
 # Released under Apache 2.0 license as described in the file LICENSE.
 """Unit tests of the --pure generator options (Phase 3b, docs/PURE_LEAN.md): grid/gen_nd.py with
-grid/n6/n6_nd_config.py (default and pure), grid/n6/pure_lean.py, grid/n6/tab.py lean --pure, and (when the N=6 table
+sphere-packing/n6/realfp/n6_nd_config.py (default and pure), sphere-packing/n6/realfp/pure_lean.py, sphere-packing/n6/realfp/tab.py lean --pure, and (when the N=6 table
 data is present, REALFP_N6_TABLES, default /var/tmp/repl/camp2/tables) gen_tabcert.py / gen_finecert.py --pure.
 
 usage: python3 -m pytest grid/tests/test_gen_pure.py"""
@@ -10,8 +10,17 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GRID = os.path.join(HERE, '..')
-sys.path.insert(0, GRID); sys.path.insert(0, os.path.join(GRID, 'n6'))
-import gen_nd, n6_nd_config, pure_lean  # noqa: E402
+sys.path.insert(0, GRID)
+import gen_nd  # noqa: E402
+
+# The N=6 generators and layout (formerly in grid/n6 of this repository) moved to schlafly1/sphere-packing, n6/realfp/.
+# SPHERE_PACKING_DIR = a sphere-packing checkout (default: a sibling ../sphere-packing of this repository).
+SP = os.environ.get('SPHERE_PACKING_DIR', os.path.join(GRID, '..', '..', 'sphere-packing'))
+N6 = os.path.join(SP, 'n6', 'realfp')
+if not os.path.isfile(os.path.join(N6, 'n6_nd_config.py')):
+    pytest.skip('sphere-packing checkout with n6/realfp/ not found (set SPHERE_PACKING_DIR)', allow_module_level=True)
+sys.path.insert(0, N6)
+import n6_nd_config, pure_lean  # noqa: E402
 
 # modules whose native_decide runs a C grid checker (or that import one): never imported by --pure output
 C_MODULES = {'RealFPGridN6Tests.Tapes', 'RealFPGridND.Check', 'RealFPGridNDSound.ND', 'RealFPGridN6ND.Check',
@@ -133,7 +142,7 @@ TABLES = os.environ.get('REALFP_N6_TABLES', '/var/tmp/repl/camp2/tables')
 
 @pytest.mark.skipif(not os.path.exists(os.path.join(TABLES, 'tab_d2.table')), reason='N=6 table data not present')
 def test_gen_tabcert_finecert_pure(tmp_path):
-    n6 = os.path.join(GRID, 'n6')
+    n6 = N6
     for script, src, jobs, P, ok in [('gen_tabcert.py', 'tab_d2.table', 'tabjobs', 'RealFPGridN6TabGenPure', 'Rows0.lean'),
                                      ('gen_finecert.py', 'tab_fine_v2.refine', 'finejobs', 'RealFPGridN6FineGenPure', 'Recs0.lean')]:
         subprocess.run([sys.executable, os.path.join(n6, script), os.path.join(TABLES, src), os.path.join(TABLES, jobs),

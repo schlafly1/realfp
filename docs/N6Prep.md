@@ -68,7 +68,7 @@ format beyond `ord`):
   closed by one atom holding on the whole box. A separate witness (a point where an atom holds
   with margin, plus a Lipschitz bound) is what four squares' `pairref`/`overlap` leaves use; in
   realfp that is the same as a centred leaf with the centre `m` (the value `f(m)` plus the gradient
-  term). The numpy sampling (`gen_sphtri.py check`, `grid/pilot/foursq/coverage.py`) is a search
+  term). The numpy sampling (`gen_sphtri.py check`, `sphere-packing/lean-realfp/foursq/coverage.py`) is a search
   aid and gives no proof.
 
 **What is missing.** (a) Leaf kinds beyond nat / centred / Gershgorin: slope forms (Hansen
@@ -117,7 +117,7 @@ for 2: 3 days. Neither is started.
 
 **They can already be written.** The problem format has `+ − × ÷`, powers, `|·|`, `sin`, `cos`,
 `sqrt`, constants, and disjunction (`AnyHolds`, up to 256 atoms). A conjunction inside one atom
-is a minimum, `min(a, b) = (a + b − |a − b|)/2`, which is what `grid/pilot/foursq` already does
+is a minimum, `min(a, b) = (a + b − |a − b|)/2`, which is what `sphere-packing/lean-realfp/foursq` already does
 (`mid`: `a + b − |a − b| ≥ 2δ`). Strict signs come from the margin `δ ≤ e` (four squares uses
 `2⁻⁴⁰`).
 

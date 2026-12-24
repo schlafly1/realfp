@@ -5,7 +5,7 @@ import RealFPGridX.ShardIO
 Mathlib-free and precompiled (lean_lib `RealFPGridND`), so that a `native_decide` over embedded chunk
 data runs the decoder and the C checker as native code. Generic (any format-5 problem `P`, tables `Ts`).
 
-The data of a stage (or part of one) is two string literals, written by `grid/n6/gen_ndcert.py` into
+The data of a stage (or part of one) is two string literals, written by `sphere-packing/n6/realfp/gen_ndcert.py` into
 generated, gitignored modules:
 * `rootsTxt`: the stage's roots, one `draft 2` root line (`<depth> <2d hex words>`) per line;
 * `blob`: the chunk files of those roots, verbatim, concatenated: per root its pass-1 chunk, then its

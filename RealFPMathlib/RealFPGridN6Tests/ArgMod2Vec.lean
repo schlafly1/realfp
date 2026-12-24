@@ -3,8 +3,8 @@ import RealFPGridNative.Disj
 
 /-! # Tests: the argMod2 reference vectors and tiny strict constants (DRAFT 2)
 
-* `vectors_eq_lean`: `grid/n6/argmod2_vectors.txt` (3000 boxes, written by
-  `grid/n6/GenArgMod2.lean`) is exactly Lean's `argMod2`; `grid/n6/test_argmod2.sh` checks the C
+* `vectors_eq_lean`: `RealFPGridN6Tests/argmod2_vectors.txt` (3000 boxes, written by
+  `GenArgMod2.lean`, now in sphere-packing `n6/realfp/`) is exactly Lean's `argMod2`; `test_argmod2.sh` (sphere-packing `n6/realfp/`) checks the C
   reference `rfx_argmod2` (`c/rfx_iv.h`) against the same file (issue E4).
 * `strict_bits` (issue E6): goals `f ≤ −2^-1100` and `f ≥ 2^-1100` get the bound bits
   `8000000000000001` (−2^-1074) and `0000000000000001` (2^-1074). -/
@@ -12,7 +12,7 @@ import RealFPGridNative.Disj
 namespace RealFP.N6.ArgMod2Vec
 open Interval64 RealFP.Grid
 
-def vecs : String := include_str "../../grid/n6/argmod2_vectors.txt"
+def vecs : String := include_str "argmod2_vectors.txt"
 
 def hx (s : String) : UInt64 :=
   (s.foldl (fun n c => n * 16 + (if c.toNat ≤ 57 then c.toNat - 48 else c.toNat - 87)) 0).toUInt64

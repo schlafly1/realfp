@@ -10,7 +10,7 @@ import RealFPGridN6Sound.Problem6Stages
 
 The `iv-tape` counterpart of `RealFPGridN6NDFullPure.lean`: the same campaign (stage 0, the 187 bulk
 shards, the 5 near-root chains, the links), from the generated gitignored modules
-`RealFPGridN6NDGenTape.*` (`grid/n6/gen_ndfull.py --iv-tape`), checked by `XP.ND.Tape.ndRange` /
+`RealFPGridN6NDGenTape.*` (`sphere-packing/n6/realfp/gen_ndfull.py --iv-tape`), checked by `XP.ND.Tape.ndRange` /
 `XP.ND.Tape.ndLeafRange` (`RealFPGridND/CheckBatch.lean`) over the `--pure` table modules.
 Uses only standard axioms + `native_decide` (0 `sorry`, no GPU axiom). Not a default target. -/
 
