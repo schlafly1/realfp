@@ -3,7 +3,7 @@
 Python (mpmath) *searches* for a root and picks a tiny decimal box; Lean's `root_unique` /
 `root_exists` tactics prove that the box contains exactly one root (or at least one).  Boxes
 narrower than about 1e-15 need `precision=128` (128-bit dyadic endpoints, about 38 digits), which
-`digits > 12` selects automatically.  Needs realfp v0.1.1 or later (the default `realfp.init` scaffold is v0.3.0).
+`digits > 12` selects automatically.  Needs realfp v0.1.1 or later (the default `realfp.init` scaffold is v0.3.1).
 """
 import time
 

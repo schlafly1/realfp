@@ -33,7 +33,7 @@ body:
     id: version
     attributes:
       label: realfp version or commit
-      placeholder: "v0.3.0, or a commit hash on main"
+      placeholder: "v0.3.1, or a commit hash on main"
     validations:
       required: true
   - type: input

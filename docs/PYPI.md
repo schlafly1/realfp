@@ -2,8 +2,8 @@
 
 The Python package is on PyPI: <https://pypi.org/project/realfp/>. Version 0.2.0 was the first
 upload (3 December 2026). `pip install realfp==0.2.0` installs it. That release is **pure Python**.
-The current release is 0.3.0 (tag `v0.3.0`, 21 December 2026). Pushing the tag does not publish
-anything: 0.3.0 reaches PyPI only when its GitHub Release is published (step 5 below).
+The current release is 0.3.1 (tag `v0.3.1`, 24 December 2026). Pushing the tag does not publish
+anything: 0.3.1 reaches PyPI only when its GitHub Release is published (step 5 below).
 Since 0.2.0 the package gained an optional C extension, `realfp._iv64` (the `realfp.Interval64`
 kernels): it is compiled at install time when a C compiler is available, and otherwise realfp falls
 back to ctypes or exact pure Python (`realfp.backend()` says which). Either way the package does
@@ -26,10 +26,10 @@ Keep entries for the next release under `## Unreleased` in `CHANGELOG.md` as you
    * `lakefile.lean` (`version := v!"..."`),
    * `wasm/package.json` (`"version"`),
    * `CITATION.cff` (`version`; the frozen `paper/realfp-v0.2.0.*` file names stay as they are),
-   * `README.md` (the release overview headings, the PyPI install lines, and the `@ "v0.3.0"` dependency pin),
+   * `README.md` (the release overview headings, the PyPI install lines, and the `@ "v0.3.1"` dependency pin),
    * `RealFPMathlib/lakefile.lean` and `docbuild/lakefile.toml` (package versions),
    * `CHANGELOG.md` (promote `## Unreleased`, step 1),
-   * the other `@v0.3.0` pins in docs (`rg "0\.3\.0"` finds them).
+   * the other `@v0.3.1` pins in docs (`rg "0\.3\.0"` finds them).
 3. Run the tests (Lean core and Mathlib builds, `interval64_tests`, `python -m pytest`,
    `realfp doctor`), and rebuild the paper.
 4. Merge to `main`, then tag: `git tag -a v0.3.1 -m "realfp v0.3.1" && git push origin v0.3.1`.

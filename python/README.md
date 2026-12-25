@@ -3,12 +3,12 @@
 Do the search in Python, let **Lean check it**. A pure-Python (numpy; optional scipy, cvxpy, mpmath,
 sympy) front end for the [realfp](https://github.com/schlafly1/realfp) Lean 4 interval library.
 
-**Current release: 0.3.0** (tag `v0.3.0`). It reaches PyPI when the v0.3.0 GitHub Release is published;
-until then PyPI still has 0.2.0, and 0.3.0 installs from the tag:
+**Current release: 0.3.1** (tag `v0.3.1`). It reaches PyPI when the v0.3.1 GitHub Release is published;
+until then PyPI still has 0.3.0, and 0.3.1 installs from the tag:
 
 ```bash
 pip install realfp                       # PyPI
-pip install "git+https://github.com/schlafly1/realfp.git@v0.3.0#subdirectory=python"   # the v0.3.0 tag
+pip install "git+https://github.com/schlafly1/realfp.git@v0.3.1#subdirectory=python"   # the v0.3.1 tag
 ```
 
 For unreleased changes on `main`, install from a GitHub checkout:
@@ -29,7 +29,7 @@ pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
 
 
 # or pin the release tag:
-pip install "git+https://github.com/schlafly1/realfp.git@v0.3.0#subdirectory=python"
+pip install "git+https://github.com/schlafly1/realfp.git@v0.3.1#subdirectory=python"
 ```
 
 ### Interval arithmetic in Python (since v0.3.0)

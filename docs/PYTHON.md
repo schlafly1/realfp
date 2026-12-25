@@ -15,8 +15,8 @@
 
 A pure-Python package (numpy only; scipy, cvxpy, mpmath, sympy optional) that lets you do the
 *search* in Python and have **Lean check it**. It lives in [`python/`](../python/).
-**The current release is 0.3.0** (tag `v0.3.0`); it is on PyPI once the v0.3.0 GitHub Release has
-been published (`pip install realfp`; until then PyPI still has 0.2.0, and 0.3.0 installs from the
+**The current release is 0.3.1** (tag `v0.3.1`); it is on PyPI once the v0.3.1 GitHub Release has
+been published (`pip install realfp`; until then PyPI still has 0.3.0, and 0.3.1 installs from the
 tag or a checkout, see the Quickstart). The `main`
 branch of the repository may be ahead of the release; install from GitHub or a checkout
 (Quickstart below) for unreleased changes. See [PYPI.md](PYPI.md) for how releases are made.
@@ -33,7 +33,7 @@ python -c "import realfp; realfp.init('myproject')"
 cd myproject && lake update && lake exe cache get
 ```
 
-`realfp.init` writes a Lean 4.37 project that depends on realfp v0.3.0. `lake update` fetches
+`realfp.init` writes a Lean 4.37 project that depends on realfp v0.3.1. `lake update` fetches
 Mathlib; `lake exe cache get` downloads the prebuilt oleans (several minutes the first time).
 
 The default scaffold has everything this package wraps: `sum_bound`, `eventually_bound`, the
@@ -47,7 +47,7 @@ repository (you still need elan, and you still run `realfp.init` to make a Lean 
 pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
 
 # or pin the release:
-pip install "git+https://github.com/schlafly1/realfp.git@v0.3.0#subdirectory=python"
+pip install "git+https://github.com/schlafly1/realfp.git@v0.3.1#subdirectory=python"
 ```
 
 Then, from the directory that contains `myproject` (or with `REALFP_PROJECT` set to it):
@@ -125,9 +125,9 @@ pip install "./python[sos]"          # scipy cvxpy clarabel sympy: the SOS searc
 pip install "./python[lp]"           # scipy (HiGHS) for large LPs; "[sdp]": cvxpy clarabel for SDP certificates
 ```
 
-The current release is 0.3.0; from PyPI: `pip install realfp==0.3.0` (or `pip install "realfp[mpmath,scipy]==0.3.0"`)
-once the v0.3.0 GitHub Release has been published, and before that from the tag
-(`pip install "git+https://github.com/schlafly1/realfp.git@v0.3.0#subdirectory=python"`).
+The current release is 0.3.1; from PyPI: `pip install realfp==0.3.1` (or `pip install "realfp[mpmath,scipy]==0.3.1"`)
+once the v0.3.1 GitHub Release has been published, and before that from the tag
+(`pip install "git+https://github.com/schlafly1/realfp.git@v0.3.1#subdirectory=python"`).
 For unreleased changes, install from a checkout (`pip install ./python`) or from
 GitHub (`pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"`).
 See [PYPI.md](PYPI.md) for how releases are made. You also need
@@ -137,7 +137,7 @@ and a Lean project that depends on realfp (the [Quickstart](#quickstart) scaffol
 **Scaffold a project** (same toolchain and snippet as the README / GETTING_STARTED):
 
 ```python
-realfp.init("myproject")                                   # realfp v0.3.0 from GitHub
+realfp.init("myproject")                                   # realfp v0.3.1 from GitHub
 realfp.init("myproject", realfp_path="~/realfp")           # a local checkout instead
 ```
 
@@ -246,7 +246,7 @@ harmless below 17 digits and wrong for 128-bit claims.) Strings are the safe way
 long decimals; a Python `float` argument is its exact binary value, as before.
 
 `realfp.root` and the 128-bit options need realfp v0.1.1 or later; they work with the default
-`realfp.init` scaffold (v0.3.0).
+`realfp.init` scaffold (v0.3.1).
 
 ### Finite sums ([FINITE_SUMS](FINITE_SUMS.md))
 
@@ -571,7 +571,7 @@ stability, and SOS (needs scipy, cvxpy, clarabel).
   one variable or a square system (no under- or over-determined systems), box-wise claims, and
   no Python wrapper for the argmin/argmax localisation (`∃ x ∈ [a', b'], ∀ y, f x ≤ f y`),
   interval-valued `Interval128` linear-algebra checks, or `#realfp_min` on its own (use `minimize`).
-* **PyPI has only published releases** (currently 0.2.0; 0.3.0 after its GitHub Release is published). Changes on `main` are not on PyPI until the next release; install from GitHub or a checkout for them (see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
+* **PyPI has only published releases** (currently 0.3.0; 0.3.1 after its GitHub Release is published). Changes on `main` are not on PyPI until the next release; install from GitHub or a checkout for them (see the [Quickstart](#quickstart) and [PYPI.md](PYPI.md)).
   Native Windows is tested for the offline suite and `realfp doctor` (see [Windows](#windows-and-the-pure-lean-backend)); not tested on macOS.
 
 ## Examples

@@ -68,7 +68,7 @@ ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}
 %  - FloatLib has no hardware directed-rounding path (checked at d24844f only);
 %  - the em8/four-body numbers are recorded from earlier runs, not re-run;
 %  - the roughly 740 CPU-hour estimate for kernel replay of the four-body certificates.
-\date{\textbf{Working draft}\\ Text for the current \texttt{main} (release~0.3.0 plus post-0.3.0 upgrades: in-Lean SOS, hybrid SOS and interval grid, complex intervals, registered functions, kernel-checked linear algebra); December 2026}
+\date{\textbf{Working draft}\\ Text for the current \texttt{main} (release~0.3.1); December 2026}
 
 \emergencystretch=2em
 \begin{document}
@@ -228,8 +228,8 @@ Both theorems are checked by the Lean kernel and depend only on
   to the Kepler conjecture (\cref{sec:apps}).
 \end{itemize}
 This working draft describes the current \texttt{main} branch of the repository.
-At the time of writing \texttt{main} contains release~0.3.0 together with
-post-0.3.0 upgrades, and is revised as \texttt{main} advances. These are
+At the time of writing \texttt{main} contains release~0.3.1, and is revised as
+\texttt{main} advances. Release~0.3.1 adds, since 0.3.0,
 sum-of-squares upgrades (a pure-Lean SDP solver with symmetry reduction,
 \lean{realfp\_sos?} witness printing, lifting of $\mathbb N$, $\mathbb Z$
 and $\mathbb Q$ goals, and further certificate forms and escalation steps;
@@ -241,8 +241,8 @@ hypotheses and inverse trigonometric and hyperbolic functions
 and multi-argument registered functions (\cref{par:registry}), and
 kernel-checked linear solves, determinants and symmetric eigenvalue bounds
 for small matrices (\cref{par:klin}). The texts of
-the releases are frozen: \texttt{paper/realfp-v0.2.0.pdf} and
-\texttt{paper/realfp-v0.3.0.pdf} in the repository. Version~0.2.0 adds to the earlier
+the releases are frozen: \texttt{paper/realfp-v0.2.0.pdf},
+\texttt{paper/realfp-v0.3.0.pdf} and \texttt{paper/realfp-v0.3.1.pdf} in the repository. Version~0.2.0 adds to the earlier
 releases (0.1.0, and 0.1.1 with the touching-point features and build
 portability) elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
@@ -2828,7 +2828,7 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
   dense $n\times n$ variable (16\,s at $n=100$); nonlinear enclosures are for boxes only and are slow in the
   kernel beyond about three variables; Lyapunov certificates cover strict stability only.
 \item \emph{Python.} The scaffold pins the
-  release \lean{v0.3.0}, and its Lean-backed functions have not been run on
+  release \lean{v0.3.1}, and its Lean-backed functions have not been run on
   native Windows (\cref{sec:python}).
 \item \emph{Python intervals.} \lean{realfp.Interval64} has
   no trusted role: a Python interval computation is not a Lean theorem unless
@@ -2853,10 +2853,10 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
 the Apache-2.0 license. A project uses it by adding
 \begin{lstlisting}
 require realfp_mathlib from git
-  "https://github.com/schlafly1/realfp" @ "v0.3.0" / "RealFPMathlib"
+  "https://github.com/schlafly1/realfp" @ "v0.3.1" / "RealFPMathlib"
 \end{lstlisting}
 to its lakefile and using the same Lean and Mathlib versions
-(\lean{v4.37.1}). The pin is the latest release (\lean{v0.3.0}), which includes all the work
+(\lean{v4.37.1}). The pin is the latest release (\lean{v0.3.1}), which includes all the work
 described in this paper.
 The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in

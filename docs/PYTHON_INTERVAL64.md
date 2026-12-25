@@ -16,7 +16,7 @@ realfp.backend()             # "avx512" | "rn+err" | "ctypes:..." | "python"
 ```
 
 Status: since v0.3.0 (the PyPI package 0.2.0 does
-not have `Interval64`; 0.3.0 reaches PyPI when its GitHub Release is published).  Besides the scalar type, batch buffers, invalid
+not have `Interval64`; it is on PyPI since 0.3.0).  Besides the scalar type, batch buffers, invalid
 policy, fallbacks and wheel configuration, `main` adds outward-rounded trig/arc
 primitives and `hypot`, exact export helpers, centered (mean-value) form, 2D/3D
 geometry distance and intersection kernels, and 2x2 / 3x3 interval linear solves

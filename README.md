@@ -50,6 +50,20 @@ it is now `realfp_core`, so a project that requires the core directly writes
 - Verified linear algebra (solve, eigenvalues, singular values, least squares, nonsymmetric),
   sum-of-squares certificates and the opt-in GPU / many-box tools, which were added since v0.1.1.
 
+**New in v0.3.1** ([CHANGELOG](CHANGELOG.md#031--2026-12-24)):
+
+- **Soundness fixes**: the C kernels `iv64_next_up` / `iv64_next_down` now agree with Lean at signed zero,
+  and native status queries moved to `IO`, so `native_decide` can no longer contradict the kernel there.
+- **Sum-of-squares upgrades**: a pure-Lean SDP solver with symmetry reduction, `realfp_sos?` witness printing,
+  lifting of `ℕ`, `ℤ` and `ℚ` goals, and further certificate forms and escalation steps ([docs/SOS.md](docs/SOS.md)).
+- **Hybrid SOS + interval grid** for polynomial bounds on a box: `interval (touch := sos)`, `realfp_hybrid`,
+  and a fallback from `interval (touch := auto)` ([docs/SOS.md](docs/SOS.md)).
+- **Complex intervals**: `realfp_complex`, automatic dispatch from `interval` and `realfp`, disk hypotheses
+  with pruning, and complex inverse trigonometric and hyperbolic functions.
+- **Registered functions**: smooth `Real.sinc` across `0`, and multi-argument `@[realfp_fn]` with `Real.logb`.
+- **Kernel-checked linear algebra** for small matrices: solve, determinant and symmetric eigenvalues.
+- Lean and Mathlib **v4.37.1**.
+
 **New in v0.3.0** ([CHANGELOG](CHANGELOG.md#030--2026-12-21)):
 
 - **Verified ODE enclosures** for `x' = f(t, x)`: Lohner and Taylor-model steps, splitting, existence and
@@ -106,7 +120,7 @@ package «my_project»
 
 -- Brings the core and Mathlib (v4.37.1) with it.
 require realfp_mathlib from git
-  "https://github.com/schlafly1/realfp" @ "v0.3.0" / "RealFPMathlib"
+  "https://github.com/schlafly1/realfp" @ "v0.3.1" / "RealFPMathlib"
 
 @[default_target]
 lean_lib MyProject
@@ -154,10 +168,10 @@ core package already precompiles its modules.
 ### Python
 
 ```bash
-pip install realfp               # from PyPI (0.3.0 once the v0.3.0 GitHub Release is published)
+pip install realfp               # from PyPI (0.3.1 once the v0.3.1 GitHub Release is published)
 # or the development version of this repository:
 # pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
-python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.3.0
+python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.3.1
 ```
 
 You still need [elan](https://github.com/leanprover/elan); see [docs/PYTHON.md](docs/PYTHON.md) for the

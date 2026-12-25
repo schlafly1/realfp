@@ -52,7 +52,7 @@ def usePure : Bool :=
   | none => System.Platform.isWindows || !haveWorkingCC
 
 package «realfp_core» where
-  version := v!"0.3.0"
+  version := v!"0.3.1"
   description := "Binary64 interval arithmetic with hardware directed rounding (realfp core)"
   license := "Apache-2.0"
   homepage := "https://github.com/schlafly1/realfp"

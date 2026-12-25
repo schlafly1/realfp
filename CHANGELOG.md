@@ -6,11 +6,49 @@ between minor versions.
 
 ## Unreleased
 
+## [0.3.1] — 2026-12-24
+
 - **Soundness fix: `nextUp` / `nextDown` at signed zero.** The C kernels `iv64_next_up` / `iv64_next_down`
   returned `+0` for `nextUp (-0)` and `-0` for `nextDown (+0)`, while the Lean definitions (and IEEE 754) give
   the smallest subnormal of the matching sign, so `native_decide` could contradict the kernel and prove `False`.
   The C code now agrees. No other Lean definition in the library uses these two functions, so existing theorems are
   not affected. The differential tests now compare both functions with their Lean definitions.
+
+- **Soundness fix: native status queries.** Native (compiled) status queries that `native_decide` could use
+  were moved to `IO`, so they can no longer be evaluated inside a proof, and `iv-gpu` falls back to the CPU
+  when no GPU is available (`51a2e29`). Regression checks are in `Tests/NativeSoundnessTest.lean`.
+
+- **Sum-of-squares upgrades (pure Lean).** The SOS search no longer needs CSDP/FFI/BLAS: a pure-Lean SDP
+  solver with symmetry reduction finds the certificates, `realfp_sos?` prints witnesses, and goals over
+  `ℕ`, `ℤ` and `ℚ` are lifted to `ℝ` (`791784b`). Further certificate forms and escalation steps:
+  triple constraint products, degree raising, the constraint-sum multiplier `qlin`, and facial reduction at
+  rational zeros (`cb2412a`). See `docs/SOS.md`.
+
+- **Hybrid SOS + interval grid for polynomial bounds on a box.** `TCert` gained a kernel-checked `.sos`
+  leaf. Bisection closes subboxes away from the zeros with fast interval leaves and closes subboxes near a
+  zero with local Putinar SOS certificates. Use `interval (touch := sos)`, `realfp (touch := sos)` or
+  `realfp_hybrid`; `interval (touch := auto)` / `realfp (touch := auto)` fall back to it on polynomial goals,
+  which also closes irrational-zero cases such as `x^4 - 4x^2 + 4 ≥ 0` on `[0, 3]`. Examples:
+  `RealFPMathlib/Examples/HybridSOS.lean` (`9f4f428`).
+
+- **Complex intervals.** Proved-sound `CBox` and kernel-reducible `KCBox` over `ℂ` (`602126a`), and the
+  `realfp_complex` tactic, which checks bisection certificates with `decide +kernel` (`cae3c0b`).
+  `interval` and `realfp` forward goals involving `ℂ` to `realfp_complex`; disk hypotheses
+  (`‖z‖ ≤ r`, `‖z - z₀‖ ≤ r`, `Complex.normSq … ≤ r`) give the circumscribing square with kernel-checked
+  subbox pruning; `Complex.arctan` and the principal-branch `RealFP.carcsin`, `carccos`, `carsinh`,
+  `carcosh`, `cartanh` have sound enclosures (`92b037d`). Examples: `RealFPMathlib/Examples/Complex.lean`.
+
+- **Registered functions.** Smooth `Real.sinc` on all of `ℝ`, with alternating Taylor enclosures near `0`,
+  centred forms, touching bounds at `0`, and optimisation and `integral_bound` across `0`. Multi-argument
+  `@[realfp_fn]` (`IExpr.extN`, `ExtFnN`, `ExtSoundN`), with the built-in two-argument `Real.logb`
+  (`6c6acb1`). `RealFPGrid` handles the new `extN` case (`25fe3ee`).
+
+- **Kernel-checked linear algebra for small matrices:** solve, determinant and symmetric eigenvalue bounds
+  checked by the kernel (`6fe9461`).
+
+- **Lean and Mathlib v4.37.1** (`4bd0fce`). Dyadic fixed-point arithmetic replaces hot `Rat`/`Nat.gcd` loops
+  in the transcendental, trigonometric and inverse-trigonometric kernels, and the proofs build on both
+  v4.37.1 and v4.38.0-rc2 (`f862da5`).
 
 - **N=6 generators and four-squares pilot moved to sphere-packing.** `grid/n6/` (the N=6 certificate generators
   `gen_tabcert.py`, `gen_finecert.py`, `gen_ndfull.py`, their helpers, and the Lean helper scripts) is now
@@ -20,6 +58,13 @@ between minor versions.
   `RealFPMathlib/RealFPGridN6Tests/`. `grid/tests/test_gen_pure.py` uses the sphere-packing copy
   (`SPHERE_PACKING_DIR`, default a sibling `../sphere-packing`) and is skipped when it is not found. References in
   docs and comments now point to the new locations. No library code or certificate-format change.
+
+- **Tutorial snippet check repaired.** `scripts/check_tutorial_snippets.py` no longer crashes on an extension
+  without an example file of the same name (`Logb`), and the tutorial examples it then reported as missing
+  were added to `Tutorial.lean`, `Sinc.lean` and `MultiArgExt.lean` (`43d748a`).
+
+- **Paper.** `paper/realfp.tex` is the working draft for `main`; `paper/realfp-v0.3.1.tex` / `.pdf` is the
+  frozen paper for this release. The working draft covers the post-0.3.0 features above.
 
 ## [0.3.0] — 2026-12-21
 

@@ -2,6 +2,7 @@
 #   make               the working draft, which applies to the current main (realfp.pdf)
 #   make v0.2.0        the paper that describes the v0.2.0 release (realfp-v0.2.0.pdf, frozen)
 #   make v0.3.0        the paper that describes the v0.3.0 release (realfp-v0.3.0.pdf, frozen)
+#   make v0.3.1        the paper that describes the v0.3.1 release (realfp-v0.3.1.pdf, frozen)
 #   latexmk -pdf realfp.tex   also works
 all: realfp.pdf
 
@@ -15,11 +16,19 @@ v0.2.0: realfp-v0.2.0.pdf
 
 v0.3.0: realfp-v0.3.0.pdf
 
+v0.3.1: realfp-v0.3.1.pdf
+
 realfp-v0.3.0.pdf: realfp-v0.3.0.tex refs.bib
 	pdflatex -interaction=nonstopmode realfp-v0.3.0.tex
 	bibtex realfp-v0.3.0
 	pdflatex -interaction=nonstopmode realfp-v0.3.0.tex
 	pdflatex -interaction=nonstopmode realfp-v0.3.0.tex
+
+realfp-v0.3.1.pdf: realfp-v0.3.1.tex refs.bib
+	pdflatex -interaction=nonstopmode realfp-v0.3.1.tex
+	bibtex realfp-v0.3.1
+	pdflatex -interaction=nonstopmode realfp-v0.3.1.tex
+	pdflatex -interaction=nonstopmode realfp-v0.3.1.tex
 
 realfp-v0.2.0.pdf: realfp-v0.2.0.tex refs.bib
 	pdflatex -interaction=nonstopmode realfp-v0.2.0.tex
@@ -34,4 +43,4 @@ snippets:
 clean:
 	rm -f *.aux *.bbl *.blg *.log *.out *.toc *.fls *.fdb_latexmk
 
-.PHONY: all v0.2.0 v0.3.0 snippets clean
+.PHONY: all v0.2.0 v0.3.0 v0.3.1 snippets clean
