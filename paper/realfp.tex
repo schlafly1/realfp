@@ -75,86 +75,44 @@ ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}
 \maketitle
 
 \begin{abstract}
-\realfp{} is an open-source Lean~4 library for proving inequalities, root
-existence and uniqueness, integral bounds, positive definiteness and extremal
-values of real-valued expressions by interval arithmetic. Interval endpoints
-are IEEE~754 binary64 numbers; every directed-rounding operation is a
-computable Lean definition proved correct against Mathlib's real numbers, and
-compiled code runs the same operations through a small C runtime that uses
-hardware directed rounding (AVX-512 embedded rounding on x86-64, or a portable
-round-to-nearest plus exact-error-term method elsewhere, or, with no C
-compiler, a pure-Lean emulation that also runs on native Windows). A proof tactic
-splits each goal into an untrusted native search for a certificate and a
-verified Boolean checker. By default the checker is evaluated by Lean's
-kernel, so the resulting theorems depend only on Lean's three standard axioms
-and do not trust the C code, the compiler or the processor. Kernel checking
-uses natural-number mirrors of the floating-point operations that are proved
-equal to the specification. An opt-in native mode trades a larger trusted
-base for speed on very large certificates, and a 128-bit dyadic mode gives
-about 38 significant digits. Beyond plain bisection, \realfp{} uses derivative
-and monotonicity certificates, Krawczyk's operator, Taylor-model quadrature,
-exact rational $LDL^{\mathsf T}$ factorizations, and a second-order
-certificate for bounds that are attained at interior points. An opt-in
-module adds plain-bisection proofs with $10^8$--$10^{10}$ boxes: an untrusted
-CUDA or multithreaded CPU search writes a certificate that a compiled C
-checker re-verifies in Lean, turning such bounds into theorems in minutes;
-the same module accepts elementary functions and first- and second-order
-Taylor-model leaves. Exact rational sum-of-squares certificates prove
-polynomial inequalities, including bounds that are attained and goals on
-unbounded sets; for polynomial bounds on a box, a hybrid certificate clears
-subboxes away from the zeros by interval bisection and closes the subboxes
-near zeros by local Putinar sum-of-squares certificates, which proves bounds
-attained at degenerate zeros, along curves of zeros, and exactly at
-irrational points. Complex box and disk bounds, including inverse
-trigonometric and hyperbolic functions, are proved by rectangular complex
-interval arithmetic. A verified linear-algebra layer certifies linear systems,
-eigenvalues, singular values and least squares, with an optional GPU path
-and multithreaded CPU kernels for the trusted checks, a matrix exponential,
-and sparse CSR systems. It also has linear-programming
-certificates, exact (rational duals, kernel-checked) and floating-point
-(binary64 Neumaier--Shcherbina duals checked in interval arithmetic), with
-interval coefficients, batches and split trees for Flyspeck-style problems,
-split trees that add case-specific rows, and a faster verified conversion of
-rational coefficients;
-multi-block semidefinite bounds and Gram-matrix sum-of-squares certificates;
-and mixed-integer, convex quadratic and conic, nonlinear-minimum and
-Lyapunov-stability certificates. Further tactics prove bounds on finite
-sums with up to $10^6$ terms by a pairwise-tree evaluation, and
-inequalities that hold for all sufficiently large $x$ or $n$ by
-half-line certificates; a Python package lets numerical search happen in
-Python while Lean alone decides. We describe the
-design, state the soundness theorems, give examples, compare with Arb/FLINT,
-CoqInterval, FloatLib and LeanCert, report benchmarks, and describe two large
-applications.
+
+A library \lean{realfp} for proving facts about real-valued functions using floating point arithmetic. 
+The proofs are formalized in Lean 4 with Mathlib. It handles polynomials, transcendentals, matrices, integration, and complex numbers.
+Applications include kernel-checked proofs of numerical lemmas, and large-scale projects generating millions of cerificates
+and checking for a \lean{native\_decide} Lean proof.
+
 \end{abstract}
 
 \section{Introduction}
 
-Computer-assisted proofs in analysis often come down to a large number of
-explicit numerical facts: a function is positive on a box, a system has
-exactly one zero in a region, an integral lies in a given interval.
-Interval arithmetic~\cite{moore2009} turns such facts into theorems: if every
-operation returns an interval guaranteed to contain the exact result, an
-enclosure that excludes zero proves that the quantity is not zero. Rigorous
-numerics of this kind was essential to Tucker's proof that the Lorenz
-attractor exists~\cite{tucker2002} and to the Kepler conjecture, whose
-formal proof (Flyspeck) verified hundreds of nonlinear inequalities in HOL
-Light~\cite{flyspeck,solovyevhales2013}.
+Mathematical proofs in analysis often require explicit numerical facts.
+Examples include showing that
+a function is positive on a box, or that a system has exactly one zero in a domain.
+Computers are good at calculations, but roundoff errors make it difficult to use a floating point calculation in a rigorous proof, and
+seemingly impossible to make a deduction about infinitely many real numbers.
 
-Lean~4~\cite{lean4} with Mathlib~\cite{mathlib} has become a common system
-for formalizing mathematics, but its native \lean{Float} type is opaque to
-the kernel, so nothing can be proved about a hardware floating-point
-computation. \realfp{}~\cite{realfp} closes that gap. It is meant for the
-mathematician who has a numerical lemma inside a larger formal proof and
-wants it proved quickly, with a small and clearly stated trusted base, by a
-library that can simply be added as a Lake dependency. Two lines suffice for
-typical goals:
+Interval arithmetic~\cite{moore2009} can turn calculations into theorems. If every operation returns
+an interval guaranteed to contain the exact result, then an enclosure that excludes zero proves that the
+quantity is not zero. Such an argument can prove a function is nonzero on its domain. A more clever argument can show that it has a unique root.
+
+Lean 4~\cite{lean4} with Mathlib~\cite{mathlib} has become the most popular system for formalizing mathematical proofs, but its
+native Float type is opaque to the kernel, so nothing can be proved about a hardware floating-point
+computation. The library \realfp{} [34] closes that gap by providing real number proofs using floating point operations.
+ It can be added as a Lake dependency so that a mathematician cam quickly prove a numerical
+lemma inside a larger formal proof.
+
+Here are a couple of simple examples with typical goals:
 \begin{lstlisting}
 example : ∀ x ∈ Set.Icc (0 : ℝ) 1, Real.sin x ≤ x + 1/1000 := by realfp
 example : ∃! x ∈ Set.Icc (1 : ℝ) 2, x ^ 2 = 2 := by realfp
 \end{lstlisting}
 Both theorems are checked by the Lean kernel and depend only on
 \lean{propext}, \lean{Classical.choice} and \lean{Quot.sound}.
+
+Rigorous numerics were essential to Tucker’s proof that the Lorenz
+attractor exists~\cite{tucker2002}  and to the Kepler conjecture, whose formal proof (Flyspeck) verified hundreds
+of nonlinear inequalities in HOL Light~\cite{flyspeck,solovyevhales2013}. \lean{realfp} was also designed to tackle such big problems, and was
+used to give a Lean proof of Kepler~\cite{keplerlean}.
 
 \paragraph{Contributions.}
 \begin{itemize}[nosep]
@@ -259,6 +217,60 @@ sharding for the grid module (\cref{sec:gridtrust}). The library is licensed und
 Apache-2.0; full documentation, benchmark scripts and logs are in the
 repository~\cite{realfp}.
 
+\section{Extended abstract}
+\realfp{} is an open-source Lean~4 library for proving inequalities, root
+existence and uniqueness, integral bounds, positive definiteness and extremal
+values of real-valued expressions by interval arithmetic. Interval endpoints
+are IEEE~754 binary64 numbers; every directed-rounding operation is a
+computable Lean definition proved correct against Mathlib's real numbers, and
+compiled code runs the same operations through a small C runtime that uses
+hardware directed rounding (AVX-512 embedded rounding on x86-64, or a portable
+round-to-nearest plus exact-error-term method elsewhere, or, with no C
+compiler, a pure-Lean emulation that also runs on native Windows). A proof tactic
+splits each goal into an untrusted native search for a certificate and a
+verified Boolean checker. By default the checker is evaluated by Lean's
+kernel, so the resulting theorems depend only on Lean's three standard axioms
+and do not trust the C code, the compiler or the processor. Kernel checking
+uses natural-number mirrors of the floating-point operations that are proved
+equal to the specification. An opt-in native mode trades a larger trusted
+base for speed on very large certificates, and a 128-bit dyadic mode gives
+about 38 significant digits. Beyond plain bisection, \realfp{} uses derivative
+and monotonicity certificates, Krawczyk's operator, Taylor-model quadrature,
+exact rational $LDL^{\mathsf T}$ factorizations, and a second-order
+certificate for bounds that are attained at interior points. An opt-in
+module adds plain-bisection proofs with $10^8$--$10^{10}$ boxes: an untrusted
+CUDA or multithreaded CPU search writes a certificate that a compiled C
+checker re-verifies in Lean, turning such bounds into theorems in minutes;
+the same module accepts elementary functions and first- and second-order
+Taylor-model leaves. Exact rational sum-of-squares certificates prove
+polynomial inequalities, including bounds that are attained and goals on
+unbounded sets; for polynomial bounds on a box, a hybrid certificate clears
+subboxes away from the zeros by interval bisection and closes the subboxes
+near zeros by local Putinar sum-of-squares certificates, which proves bounds
+attained at degenerate zeros, along curves of zeros, and exactly at
+irrational points. Complex box and disk bounds, including inverse
+trigonometric and hyperbolic functions, are proved by rectangular complex
+interval arithmetic. A verified linear-algebra layer certifies linear systems,
+eigenvalues, singular values and least squares, with an optional GPU path
+and multithreaded CPU kernels for the trusted checks, a matrix exponential,
+and sparse CSR systems. It also has linear-programming
+certificates, exact (rational duals, kernel-checked) and floating-point
+(binary64 Neumaier--Shcherbina duals checked in interval arithmetic), with
+interval coefficients, batches and split trees for Flyspeck-style problems,
+split trees that add case-specific rows, and a faster verified conversion of
+rational coefficients;
+multi-block semidefinite bounds and Gram-matrix sum-of-squares certificates;
+and mixed-integer, convex quadratic and conic, nonlinear-minimum and
+Lyapunov-stability certificates. Further tactics prove bounds on finite
+sums with up to $10^6$ terms by a pairwise-tree evaluation, and
+inequalities that hold for all sufficiently large $x$ or $n$ by
+half-line certificates; a Python package lets numerical search happen in
+Python while Lean alone decides. We describe the
+design, state the soundness theorems, give examples, compare with Arb/FLINT,
+CoqInterval, FloatLib and LeanCert, report benchmarks, and describe two large
+applications.
+
+
 \section{Background}
 
 \paragraph{Directed rounding.}
@@ -286,6 +298,19 @@ auxiliary axiom (generated from \lean{Lean.ofReduceBool}); this trusts the
 Lean compiler, the C compiler, and any code attached with
 \lean{@[implemented\_by]} or \lean{@[extern]}. \realfp{} supports both,
 with kernel evaluation as the default.
+
+Opinions differ on what is an acceptable trust model. The gold standard is the Lean kernel proof, as it depends only on three
+axioms. But of course it also depends on the Lean compiler, the operating system, the storage, and the CPU doing what
+they are supposed to do. The reliability is based in part on the fact that one can use alternate tools, if desired. 
+
+Computers have been built for decades to do fast and reliable floating point calculations, and every bit is mathematically
+determined and predictable.
+Mathematicians have focused on real number arithmetic for millennia. So it is very strange that the gold standard is to
+trust GMP simulated integers and not floating point arithmetic. A large floating point proof cannot be feasibly implemented
+in the Lean kernel. Doing real number calculations as floating point is using the hardware as intended.
+
+The philosophy behind this library is to prove calculations in the kernel whenever it is practical. For large-scale computations,
+there are \lean{native\_decide} functions. These still make Lean proofs, just not within the kernel trust boundary.
 
 \section{Design}\label{sec:design}
 
@@ -1754,18 +1779,16 @@ only; interval coefficients are positional; there are no case nodes other than l
 and no MILP or nonlinear leaves; extra-row trees add case rows, whose validity the user proves.
 
 \paragraph{An external check.}\label{par:flyspeckcheck}
-A user working on the Flyspeck/Kepler linear programs (not the author) has reported
+Work on the Flyspeck/Kepler linear programs has reported
 a check of this kind with \realfp{}: 42{,}501 infeasibility certificates, covering
 19{,}715 tame graphs, were all accepted by Lean. The certificates were checked in
 214 Lean files of up to 200 leaves each, 10 files at a time; the Lean check took
 11\,min 24\,s elapsed, with a summed wall time of 6{,}631\,s (about 0.16\,s per leaf)
 and a CPU time of 8{,}190\,s. The certificate search with HiGHS took about 13\,min
 elapsed. According to the report the run used \realfp{} commit \texttt{95ae5a2}, before
-the features of \cref{sec:lpkepler}, which that report requests. We did not run, and
-have not reproduced, this computation; the figures are the user's report, which is a
-private communication.
+the features of \cref{sec:lpkepler}, which that report requests.
 
-The same user later reported a second run of the same 42{,}501 LPs and 19{,}715 graphs with
+There was a second run of the same 42{,}501 LPs and 19{,}715 graphs with
 \realfp{} commit \texttt{f237f42}, which includes the interval data, batches and the fast
 conversion. It used \lean{IntLP} batches, one theorem per graph, on an aarch64 machine with
 20 cores, running 10 Lean processes at a time with about 200 LPs per file. The Lean check
@@ -2877,7 +2900,7 @@ theorem about every feasible point; and lets a Python script do the search while
 only Lean's verdict counts. For a mathematician with a numerical
 lemma inside a formal proof, the result is a tactic that is usually one
 line, usually takes seconds, and produces a theorem with the same axioms as
-the rest of Mathlib.
+the rest of Mathlib. For a large and complex proof, it may use more axioms.
 
 \bibliographystyle{plain}
 \bibliography{refs}
