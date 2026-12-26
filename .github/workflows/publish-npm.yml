@@ -1,0 +1,132 @@
+# Publish @realfp/interval (wasm/) to npm.
+# Setup (one time, on npmjs.com; see docs/WASM.md, "Publishing to npm"):
+#   1. Create the npm organization "realfp" (needed for the @realfp scope), or
+#      rename the package to the unscoped "realfp" in wasm/package.json.
+#   2. The package must exist on npm before a trusted publisher can be added.
+#      Either publish the first version with an npm token stored as the GitHub
+#      Actions secret NPM_TOKEN, or stage a placeholder version once
+#      ("npm stage publish --access public" with version 0.0.0) and reject it later.
+#   3. Add a trusted publisher: GitHub Actions, owner schlafly1, repo realfp,
+#      workflow publish-npm.yml, and allow direct "npm publish".
+#      A new trusted publisher expires if it does not publish within 2 days.
+# Authentication: npm Trusted Publishing (OIDC, id-token: write) when no
+# NPM_TOKEN secret is set; otherwise NODE_AUTH_TOKEN from secrets.NPM_TOKEN.
+# Needs npm >= 11.5.1 and Node >= 22.14.0 for OIDC (installed below).
+#
+# Triggers: a published GitHub Release whose tag vX.Y.Z equals
+# wasm/package.json's version, or a manual run. A manual run publishes only if
+# confirm = publish; otherwise it builds, tests and packs (dry run).
+# Pushing changes to this file needs a token with the `workflow` scope.
+
+name: Publish npm package
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type 'publish' to upload to npm (otherwise this is a dry run)"
+        required: true
+        default: ""
+      ref:
+        description: "Git tag or branch to build (for example v0.3.1)"
+        required: true
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
+
+      - name: Check the package version matches the release tag
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          v=$(node -p "require('./wasm/package.json').version")
+          echo "wasm/package.json version $v, tag $TAG"
+          test "v$v" = "$TAG"
+
+      - name: Install clang, lld, wasi-libc, libclang-rt-dev-wasm32, gcc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld wasi-libc libclang-rt-dev-wasm32 gcc
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Use an npm that supports trusted publishing (>= 11.5.1)
+        run: |
+          npm install -g npm@latest
+          npm --version
+          node --version
+
+      - name: Build realfp.wasm
+        run: sh wasm/build.sh
+
+      - name: Run WASM unit, predicate, Lean golden, and native parity tests
+        run: node wasm/test.mjs
+
+      - name: Check the npm tarball contents
+        working-directory: wasm
+        run: |
+          npm pack --dry-run 2>&1 | tee pack.log
+          for f in package.json index.mjs index.d.ts realfp.wasm README.md LICENSE; do
+            grep -qE "npm notice[[:space:]]+[0-9.]+[kMG]?B[[:space:]]+$f\$" pack.log \
+              || { echo "::error::$f missing from the npm tarball"; exit 1; }
+          done
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/realfp-interval-*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' || inputs.confirm == 'publish'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # npm Trusted Publishing (OIDC) and provenance
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Use an npm that supports trusted publishing (>= 11.5.1)
+        run: npm install -g npm@latest && npm --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+          path: dist
+      - name: Publish to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          ls -l dist
+          tgz=$(ls dist/*.tgz)
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "publishing with NODE_AUTH_TOKEN (secrets.NPM_TOKEN)"
+            export NODE_AUTH_TOKEN="$NPM_TOKEN"
+            npm publish "$tgz" --access public --provenance
+          else
+            echo "publishing with npm Trusted Publishing (OIDC)"
+            # An empty _authToken from setup-node would shadow OIDC; drop it.
+            npm config delete "//registry.npmjs.org/:_authToken" || true
+            unset NODE_AUTH_TOKEN
+            npm publish "$tgz" --access public
+          fi

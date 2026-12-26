@@ -2,6 +2,22 @@
   "name": "@realfp/interval",
   "version": "0.3.1",
   "description": "Binary64 interval arithmetic with outward directed rounding (realfp C kernels) compiled to WebAssembly",
+  "keywords": [
+    "interval-arithmetic",
+    "interval",
+    "webassembly",
+    "wasm",
+    "binary64",
+    "ieee754",
+    "directed-rounding",
+    "geometric-predicates",
+    "robust-predicates",
+    "typescript"
+  ],
+  "homepage": "https://github.com/schlafly1/realfp/blob/main/docs/WASM.md",
+  "bugs": {
+    "url": "https://github.com/schlafly1/realfp/issues"
+  },
   "type": "module",
   "main": "./index.mjs",
   "types": "./index.d.ts",
@@ -12,16 +28,28 @@
     },
     "./realfp.wasm": "./realfp.wasm"
   },
-  "files": ["index.mjs", "index.d.ts", "realfp.wasm", "realfp_wasm.c", "build.sh", "README.md"],
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "realfp.wasm",
+    "realfp_wasm.c",
+    "build.sh",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "sh build.sh",
-    "test": "sh build.sh && node test.mjs"
+    "test": "sh build.sh && node test.mjs",
+    "prepack": "node -e \"require('node:fs').accessSync('realfp.wasm')\""
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "license": "Apache-2.0",
   "author": "Roger Schlafly",
   "repository": {
     "type": "git",
-    "url": "https://github.com/schlafly1/realfp",
+    "url": "git+https://github.com/schlafly1/realfp.git",
     "directory": "wasm"
   }
 }

@@ -294,3 +294,37 @@ Measured on the box (x86_64, Node.js v24.22.3, clang 19.1.7 `wasm32-wasi`):
 
 Not yet tested: browsers (only Node.js was run), Emscripten builds, and
 WebAssembly SIMD.
+
+## Publishing to npm
+
+The npm package is `wasm/` (`@realfp/interval`; see `wasm/README.md`).
+`realfp.wasm` is not committed, so it is built before packing; the `prepack`
+script fails if `wasm/realfp.wasm` is missing. The tarball contains
+`package.json`, `index.mjs`, `index.d.ts`, `realfp.wasm`, `README.md`,
+`LICENSE` (a copy of the repository `LICENSE`), `realfp_wasm.c` and `build.sh`.
+
+The release workflow
+[`.github/workflows/publish-npm.yml`](../.github/workflows/publish-npm.yml)
+runs when a GitHub Release is published. It checks that the tag `vX.Y.Z`
+matches `wasm/package.json`'s version, builds `realfp.wasm` with the same
+toolchain as `wasm.yml`, runs `node wasm/test.mjs`, checks the tarball with
+`npm pack --dry-run`, and publishes the packed tarball. A manual run publishes
+only if `confirm` = `publish`; otherwise it is a dry run. It authenticates with
+npm Trusted Publishing (OIDC, `id-token: write`) unless the repository secret
+`NPM_TOKEN` is set, in which case it uses that token.
+
+One-time setup on npm:
+
+1. The name `@realfp/interval` needs an npm organization (or user) named
+   `realfp`. Alternatively, rename the package to the unscoped `realfp`.
+2. A trusted publisher can only be added to a package that already exists on
+   npm. For the first version, either publish once with an npm token stored as
+   the GitHub secret `NPM_TOKEN`, or create the package by staging a
+   placeholder (`npm stage publish --access public` from `wasm/` with version
+   `0.0.0`; do not approve it, and reject it after the first real release).
+3. Add a trusted publisher for the package: GitHub Actions, owner `schlafly1`,
+   repository `realfp`, workflow `publish-npm.yml`, and allow `npm publish`
+   (new configurations allow only staged publishing by default). A new trusted
+   publisher expires if it does not publish successfully within 2 days.
+
+Changing `.github/workflows/` needs a token with the `workflow` scope.
