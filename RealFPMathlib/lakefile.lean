@@ -10,12 +10,21 @@ Mathlib must be built for exactly the same Lean version as the core
 (`lean-toolchain` here and in `..` must agree); the Mathlib tag below matches
 `leanprover/lean4:v4.37.1`. Upgrade both together. -/
 
+/-- Lean 4.38 rejects `native_decide` unless the option `trustEvalAsAxioms` is set, and Lean
+    before 4.38 does not know that option (passing it is an error). So pass
+    `-DtrustEvalAsAxioms=true` only on Lean 4.38 and later. -/
+def trustEvalArgs : Array String :=
+  if Lean.version.major > 4 || (Lean.version.major == 4 && Lean.version.minor >= 38) then
+    #["-DtrustEvalAsAxioms=true"]
+  else
+    #[]
+
 package «realfp_mathlib» where
   version := v!"0.3.1"
   description := "realfp: kernel-checked real-number bounds in Lean 4 + Mathlib via interval arithmetic"
   license := "Apache-2.0"
   homepage := "https://github.com/schlafly1/realfp"
-  moreLeanArgs := #["-DautoImplicit=false"]
+  moreLeanArgs := #["-DautoImplicit=false"] ++ trustEvalArgs
   -- No `precompileModules` here: that would compile Mathlib to native code.
   -- The core package precompiles its own modules, so importing `Interval64`
   -- still loads the C kernels for `#eval` / `native_decide`.

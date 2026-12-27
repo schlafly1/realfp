@@ -51,13 +51,22 @@ def usePure : Bool :=
   | some _ => false
   | none => System.Platform.isWindows || !haveWorkingCC
 
+/-- Lean 4.38 rejects `native_decide` unless the option `trustEvalAsAxioms` is set, and Lean
+    before 4.38 does not know that option (passing it is an error). So pass
+    `-DtrustEvalAsAxioms=true` only on Lean 4.38 and later. -/
+def trustEvalArgs : Array String :=
+  if Lean.version.major > 4 || (Lean.version.major == 4 && Lean.version.minor >= 38) then
+    #["-DtrustEvalAsAxioms=true"]
+  else
+    #[]
+
 package «realfp_core» where
   version := v!"0.3.1"
   description := "Binary64 interval arithmetic with hardware directed rounding (realfp core)"
   license := "Apache-2.0"
   homepage := "https://github.com/schlafly1/realfp"
   -- Core library has no Mathlib dependency.
-  moreLeanArgs := #["-DautoImplicit=false"] ++ (if usePure then #["-Dweak.iv64.pure=true"] else #[])
+  moreLeanArgs := #["-DautoImplicit=false"] ++ trustEvalArgs ++ (if usePure then #["-Dweak.iv64.pure=true"] else #[])
   -- So `#eval` / the editor / `native_decide` load compiled modules
   -- (and therefore the `@[implemented_by]` C kernels). Off in the pure-Lean build: there is no
   -- C code to load, and building and loading a dynamic library is exactly what native Windows blocks.
