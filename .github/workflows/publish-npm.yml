@@ -118,7 +118,7 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           ls -l dist
-          tgz=$(ls dist/*.tgz)
+          tgz=$(ls "$PWD"/dist/*.tgz)
           if [ -n "$NPM_TOKEN" ]; then
             echo "publishing with NODE_AUTH_TOKEN (secrets.NPM_TOKEN)"
             export NODE_AUTH_TOKEN="$NPM_TOKEN"
