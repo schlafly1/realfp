@@ -69,6 +69,10 @@ def cCompiler? : IO (Option String) := do
     catch _ => pure ()
   return none
 
+/-! All grid C is compiled as GNU C11. GCC 15 and later default to GNU C23, where glibc ≥ 2.38
+    redirects `strtol` (and `atol` compiled to it) to `__isoc23_strtol`. Lean's bundled glibc,
+    used to link executables such as `grid_diff_test`, does not provide that symbol. -/
+
 /-- The C batch checker. No backend flags: it calls realfp's `iv64_dir_*` kernels (from the core
     library), so it uses whatever backend the core was built with. -/
 target grid_tape.o pkg : System.FilePath := do
@@ -78,7 +82,7 @@ target grid_tape.o pkg : System.FilePath := do
   let some cc ← cCompiler?
     | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
   buildO oFile srcJob weakArgs
-    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    #["-std=gnu11", "-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
     (extraDepTrace := computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h")))
 
 /-- The opt-in GPU check's host side (`c/grid_gpu.c`, used by `rfg_gpu_check_v`). No CUDA is
@@ -108,7 +112,7 @@ target iv_tape_batch.o pkg : System.FilePath := do
   let some cc ← cCompiler?
     | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
   buildO oFile srcJob weakArgs
-    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    #["-std=gnu11", "-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
     (extraDepTrace := computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h")))
 
 target grid_persist.o pkg : System.FilePath := do
@@ -117,7 +121,7 @@ target grid_persist.o pkg : System.FilePath := do
   let weakArgs := #["-I", (← getLeanIncludeDir).toString]
   let some cc ← cCompiler?
     | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
-  buildO oFile srcJob weakArgs #["-fPIC", "-O2"] cc
+  buildO oFile srcJob weakArgs #["-std=gnu11", "-fPIC", "-O2"] cc
 
 /-- Is there a C compiler (`$CC`, `cc`, `gcc`, `clang`)? Without one (native Windows, pure-Lean core build) the grid's C
     batch checker cannot be built; the archive is then empty and `RealFPGridNative` is unusable
@@ -191,7 +195,7 @@ target grid_x.o pkg : System.FilePath := do
   let some cc ← cCompiler?
     | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
   buildO oFile srcJob weakArgs
-    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    #["-std=gnu11", "-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
     (extraDepTrace := do
       let t1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_tape.c"))
       let t2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "rfx_iv.h"))
@@ -218,7 +222,7 @@ target grid_w.o pkg : System.FilePath := do
   let some cc ← cCompiler?
     | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
   buildO oFile srcJob weakArgs
-    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    #["-std=gnu11", "-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
     (extraDepTrace := do
       let t0 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_x.c"))
       let t1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_tape.c"))
