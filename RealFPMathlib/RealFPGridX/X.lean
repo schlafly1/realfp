@@ -432,13 +432,13 @@ not fit it). -/
 def checkGridXTImpl [ExtTbl] {P : XProb} {Ts : List XTab} (D : XData P Ts) (l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
   if D.ok && P.autoValid && env.length == P.d then
-    match D.tp with
+    (match D.tp with
     | some ((cs, ks, os, ds, mt), xc, xk, xm, xf, Ls) =>
-      if 0 < P.d && P.d ≤ gridMaxD && P.as.length ≤ gridMaxAtoms && l0 < 2 ^ 20 && P.sr ≤ 2 then
+      0 < P.d && P.d ≤ gridMaxD && P.as.length ≤ gridMaxAtoms && l0 < 2 ^ 20 && P.sr ≤ 2 &&
         checkTapeXExt cs ks os ds mt q2Consts xc xk xm xf Ls l0.toUInt32 hex (boxFA env)
           Tape.unaryFns Tape.atan2Fn
-      else checkGridX P Ts l0 hex env
-    | none => checkGridX P Ts l0 hex env
+    | none => false) ||
+    checkGridX P Ts l0 hex env
   else false
 
 /-- `checkGridX` with prebuilt data, run by the C checker. Equal to `checkGridX` by definition. -/

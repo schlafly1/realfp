@@ -224,14 +224,14 @@ opaque checkTapeVExt (codes : @& Array ByteArray) (kss : @& Array FloatArray)
 def checkGridVImpl [ExtTbl] (as : List GAtom) (d l0 : Nat) (hex : String) (act : Option Nat)
     (env : List Interval64) (sr : Nat := 0) : Bool :=
   let a := match act with | none => 0 | some j => j + 1
-  match tapesV as env.length with
+  (match tapesV as env.length with
   | some (cs, ks, os, ds, mt) =>
-      if d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length && as.length ≤ gridMaxAtoms &&
-          l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 then
+      d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length && as.length ≤ gridMaxAtoms &&
+        l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 &&
         checkTapeVExt cs ks os ds mt q2Consts (d + 256 * sr).toUInt32 l0.toUInt32 a.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn
-      else checkGridVSpec as d l0 hex act env sr
-  | none => checkGridVSpec as d l0 hex act env sr
+  | none => false) ||
+  checkGridVSpec as d l0 hex act env sr
 
 /-- Format-4 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`;
 `sr = 1`: format 4c (`splitVarW`). -/

@@ -34,17 +34,16 @@ def TapesFor.build (as : List GAtom) (n : Nat) : TapesFor as n := ⟨tapesV as n
 /-- The implementation: `checkGridVImpl` (`Disj.lean`) with the tapes taken from `T`. -/
 def checkGridVTImpl [ExtTbl] {as : List GAtom} {n : Nat} (T : TapesFor as n) (d l0 : Nat)
     (hex : String) (act : Option Nat) (env : List Interval64) (sr : Nat := 0) : Bool :=
-  if env.length == n then
-    let a := match act with | none => 0 | some j => j + 1
+  let a := match act with | none => 0 | some j => j + 1
+  (env.length == n &&
     match T.tp with
     | some (cs, ks, os, ds, mt) =>
-        if d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length &&
-            as.length ≤ gridMaxAtoms && l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 then
+        d ≤ env.length && 0 < d && env.length ≤ gridMaxD && 0 < as.length &&
+          as.length ≤ gridMaxAtoms && l0 < 2 ^ 20 && a < 2 ^ 32 && sr ≤ 1 &&
           checkTapeVExt cs ks os ds mt q2Consts (d + 256 * sr).toUInt32 l0.toUInt32 a.toUInt32 hex
             (boxFA env) Tape.unaryFns Tape.atan2Fn
-        else checkGridVSpec as d l0 hex act env sr
-    | none => checkGridVSpec as d l0 hex act env sr
-  else checkGridV as d l0 hex act env sr
+    | none => false) ||
+  checkGridVSpec as d l0 hex act env sr
 
 /-- `checkGridV` with prebuilt tapes. Equal to `checkGridV` by definition (`checkGridVT_eq`). -/
 @[implemented_by checkGridVTImpl]

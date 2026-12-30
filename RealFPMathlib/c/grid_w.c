@@ -433,7 +433,7 @@ LEAN_EXPORT uint8_t rfg_check_w(b_lean_obj_arg codes, b_lean_obj_arg kss, b_lean
   const uint32_t nv = d;
   const uint32_t *PM = (const uint32_t *)lean_sarray_cptr(meta);
   struct atom_s *A = (struct atom_s *)calloc(na, sizeof(struct atom_s));
-  if (!A) return 0;
+  if (!A) rfg_oom("rfg_check_w");
   int ok = 0;
   for (size_t a = 0; a < na; a++) {
     int q2 = PM[5 * a + 4] >= 2;

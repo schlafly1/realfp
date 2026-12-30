@@ -349,13 +349,20 @@ typedef struct {
   iv *reg;                                  /* register file (>= the longest tape), heap */
 } st_t;
 
+/* Allocation failure in a checker backing @[implemented_by] must not return 0 (false),
+   which could contradict the Lean specification under native_decide. */
+static void rfg_oom(const char *where) {
+  fprintf(stderr, "realfp: out of memory in %s\n", where);
+  abort();
+}
+
 /* this thread's register file for the serial part of a check (grown, never shrunk) */
 static iv *reg_buf(size_t n) {
   static __thread iv *buf = NULL;
   static __thread size_t cap = 0;
   if (n > cap) {
     iv *nb = (iv *)realloc(buf, sizeof(iv) * n);
-    if (!nb) return NULL;
+    if (!nb) rfg_oom("reg_buf");
     buf = nb; cap = n;
   }
   return buf;
@@ -635,7 +642,7 @@ static int top(st_t *S, uint32_t l, uint32_t cut, tasks_t *T) {
     if (T->n == T->cap) {
       size_t nc = T->cap ? 2 * T->cap : 1024;
       task_t *p = (task_t *)realloc(T->t, nc * sizeof(task_t));
-      if (!p) return 0;
+      if (!p) rfg_oom("top");
       T->t = p; T->cap = nc;
     }
     task_t *t = &T->t[T->n++];
@@ -674,11 +681,11 @@ typedef struct {
 static void *worker(void *arg) {
   worker_t *W = (worker_t *)arg;
   st_t *S = (st_t *)malloc(sizeof(st_t));
-  if (!S) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); return NULL; }
+  if (!S) rfg_oom("worker");
   memcpy(S, W->proto, offsetof(st_t, reg));                /* everything but the registers */
   S->gb = NULL;
   S->reg = (iv *)malloc(sizeof(iv) * (S->nreg ? S->nreg : 1));
-  if (!S->reg) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); free(S); return NULL; }
+  if (!S->reg) rfg_oom("worker");
   if (S->gc && !(S->gb = gb_new(S->gc))) { __atomic_store_n(W->fail, 1, __ATOMIC_RELEASE); free(S->reg); free(S); return NULL; }
   for (;;) {
     if (__atomic_load_n(W->fail, __ATOMIC_ACQUIRE)) break;
@@ -858,7 +865,7 @@ static inline void sel_atom(st_t *S, uint32_t j) {
    first ncond conditions. 0 if out of memory (then the caller fails the check). */
 static int cen_lists(struct atom_s *X, uint32_t d) {
   uint8_t *need = (uint8_t *)malloc(X->n);
-  if (!need) return 0;
+  if (!need) rfg_oom("cen_lists");
   for (uint32_t i = 0; i < d; i++) {
     memset(need, 0, X->n);
     need[X->outs[0]] = 1; need[X->outs[1 + i]] = 1;
@@ -872,7 +879,7 @@ static int cen_lists(struct atom_s *X, uint32_t d) {
       if ((op >= 2 && op <= 4) || op == 7 || op == 12) need[b] = 1;   /* operand b */
     }
     X->cenReg[i] = (uint32_t *)malloc(sizeof(uint32_t) * (cnt ? cnt : 1));
-    if (!X->cenReg[i]) { free(need); return 0; }
+    if (!X->cenReg[i]) rfg_oom("cen_lists");
     X->cenN[i] = 0;
     for (uint32_t k = 0; k < X->n; k++) if (need[k]) X->cenReg[i][X->cenN[i]++] = k;
   }
@@ -1189,7 +1196,7 @@ static int topV(st_t *S, uint32_t l, uint32_t cut, int act, tasks_t *T) {
     if (T->n == T->cap) {
       size_t nc = T->cap ? 2 * T->cap : 1024;
       task_t *p = (task_t *)realloc(T->t, nc * sizeof(task_t));
-      if (!p) return 0;
+      if (!p) rfg_oom("topV");
       T->t = p; T->cap = nc;
     }
     task_t *t = &T->t[T->n++];

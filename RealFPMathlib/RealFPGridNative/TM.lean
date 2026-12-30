@@ -192,13 +192,13 @@ opaque checkTapeTExt (code : @& ByteArray) (ks : @& FloatArray) (outs : @& ByteA
 
 def checkGridTImpl [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
-  match tapeTOf e d with
+  (match tapeTOf e d with
   | some (code, ks, outs, cs) =>
-      if env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 then
+      env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 &&
         checkTapeTExt (u32Bytes code) ⟨ks⟩ (u32Bytes outs) (u32Bytes cs) (if upper then 1 else 0)
           c.toUInt64 d.toUInt32 l0.toUInt32 hex (boxFA env) Tape.unaryFns Tape.atan2Fn
-      else checkGridTSpec e upper c d l0 hex env
-  | none => checkGridTSpec e upper c d l0 hex env
+  | none => false) ||
+  checkGridTSpec e upper c d l0 hex env
 
 /-- Format-2 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`. -/
 @[implemented_by checkGridTImpl]

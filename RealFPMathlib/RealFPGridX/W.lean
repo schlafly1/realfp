@@ -615,13 +615,13 @@ def WData.build (P : WProb) (Ts : List XTab) : WData P Ts := ⟨_, rfl, _, rfl�
 def checkGridWTImpl [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts) (l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
   if D.ok && P.valid && env.length == P.d then
-    match D.tp with
+    (match D.tp with
     | some (((cs, ks, os, ds, mt), xc, xk, xm, xf, Ls), wm) =>
-      if 0 < P.d && P.d ≤ gridMaxD && P.cAtoms.length ≤ wMaxAtoms && l0 < 2 ^ 20 && P.sr ≤ 2 then
+      0 < P.d && P.d ≤ gridMaxD && P.cAtoms.length ≤ wMaxAtoms && l0 < 2 ^ 20 && P.sr ≤ 2 &&
         checkTapeWExt cs ks os ds mt q2Consts xc xk xm xf Ls wm l0.toUInt32 hex (boxFA env)
           Tape.unaryFns Tape.atan2Fn
-      else checkGridW P Ts l0 hex env
-    | none => checkGridW P Ts l0 hex env
+    | none => false) ||
+    checkGridW P Ts l0 hex env
   else false
 
 /-- `checkGridW` with prebuilt data, run by the C checker. Equal to `checkGridW` by definition. -/

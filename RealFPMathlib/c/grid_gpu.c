@@ -16,7 +16,7 @@
    processes hold a live CUDA context at any instant and idle processes hold no GPU memory.
    CUDA_ERROR_OUT_OF_MEMORY on context creation or device allocation is retried with backoff
    (RFG_GPU_OOM_RETRIES, default 6). */
-#define _GNU_SOURCE
+#define _DEFAULT_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

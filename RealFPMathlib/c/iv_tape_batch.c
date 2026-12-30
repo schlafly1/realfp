@@ -639,12 +639,14 @@ LEAN_EXPORT uint8_t rfg_iv_tape_batch_cpu(
   return failed ? 0 : 1;
 }
 
-/* ---- GPU job cache (keyed by 64-bit FNV-1a hash of the validated tapes) ---- */
+/* ---- GPU job cache (64-bit FNV-1a pre-filter + full byte comparison of tapes) ---- */
 static pthread_mutex_t g_cache_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_cache_hash = 0;
 static rfg_gpu_job *g_cache_job = NULL;
 static uint32_t g_cache_d = 0;
 static size_t g_cache_na = 0;
+static uint8_t *g_cache_key = NULL;
+static size_t g_cache_key_len = 0;
 
 static uint64_t fnv_bytes(uint64_t h, const void *p, size_t n) {
   const uint8_t *b = (const uint8_t *)p;
@@ -656,15 +658,89 @@ static uint64_t hash_tapes(const ivtb_atom *A, size_t na, uint32_t d) {
   h = fnv_bytes(h, &d, sizeof d);
   h = fnv_bytes(h, &na, sizeof na);
   for (size_t j = 0; j < na; j++) {
+    h = fnv_bytes(h, &A[j].n, sizeof A[j].n);
+    h = fnv_bytes(h, &A[j].nk, sizeof A[j].nk);
+    h = fnv_bytes(h, &A[j].nouts, sizeof A[j].nouts);
+    h = fnv_bytes(h, &A[j].ncondAll, sizeof A[j].ncondAll);
+    h = fnv_bytes(h, &A[j].upper, sizeof A[j].upper);
+    h = fnv_bytes(h, &A[j].c, sizeof A[j].c);
+    h = fnv_bytes(h, &A[j].ncond, sizeof A[j].ncond);
+    h = fnv_bytes(h, &A[j].ord, sizeof A[j].ord);
     h = fnv_bytes(h, A[j].code, 12 * (size_t)A[j].n);
     h = fnv_bytes(h, A[j].k, 16 * A[j].nk);
     h = fnv_bytes(h, A[j].outs, 4 * (size_t)A[j].nouts);
     h = fnv_bytes(h, A[j].conds, 8 * (size_t)A[j].ncondAll);
-    h = fnv_bytes(h, &A[j].upper, sizeof A[j].upper);
-    h = fnv_bytes(h, &A[j].c, sizeof A[j].c);
-    h = fnv_bytes(h, &A[j].ncond, sizeof A[j].ncond);
   }
   return h;
+}
+
+typedef struct {
+  uint32_t n;
+  size_t nk;
+  uint32_t nouts;
+  uint32_t ncondAll;
+  uint32_t ncond;
+  uint32_t ord;
+  uint64_t c;
+  int upper;
+} ivtb_key_hdr;
+
+static size_t tapes_key_size(const ivtb_atom *A, size_t na) {
+  size_t sz = sizeof(uint32_t) + sizeof(size_t);
+  for (size_t j = 0; j < na; j++) {
+    sz += sizeof(ivtb_key_hdr);
+    sz += 12 * (size_t)A[j].n;
+    sz += 16 * A[j].nk;
+    sz += 4 * (size_t)A[j].nouts;
+    sz += 8 * (size_t)A[j].ncondAll;
+  }
+  return sz;
+}
+
+static uint8_t *serialize_tapes_key(const ivtb_atom *A, size_t na, uint32_t d, size_t *out_len) {
+  size_t sz = tapes_key_size(A, na);
+  uint8_t *buf = (uint8_t *)malloc(sz ? sz : 1);
+  if (!buf) { *out_len = 0; return NULL; }
+  uint8_t *p = buf;
+  memcpy(p, &d, sizeof d); p += sizeof d;
+  memcpy(p, &na, sizeof na); p += sizeof na;
+  for (size_t j = 0; j < na; j++) {
+    ivtb_key_hdr hdr;
+    memset(&hdr, 0, sizeof hdr);
+    hdr.n = A[j].n; hdr.nk = A[j].nk; hdr.nouts = A[j].nouts;
+    hdr.ncondAll = A[j].ncondAll; hdr.ncond = A[j].ncond;
+    hdr.ord = A[j].ord; hdr.c = A[j].c; hdr.upper = A[j].upper;
+    memcpy(p, &hdr, sizeof hdr); p += sizeof hdr;
+    size_t nb;
+    nb = 12 * (size_t)A[j].n; if (nb) { memcpy(p, A[j].code, nb); p += nb; }
+    nb = 16 * A[j].nk; if (nb) { memcpy(p, A[j].k, nb); p += nb; }
+    nb = 4 * (size_t)A[j].nouts; if (nb) { memcpy(p, A[j].outs, nb); p += nb; }
+    nb = 8 * (size_t)A[j].ncondAll; if (nb) { memcpy(p, A[j].conds, nb); p += nb; }
+  }
+  *out_len = sz;
+  return buf;
+}
+
+static int tapes_match_key(const uint8_t *key, size_t key_len,
+                           const ivtb_atom *A, size_t na, uint32_t d) {
+  if (!key || key_len != tapes_key_size(A, na)) return 0;
+  const uint8_t *p = key;
+  if (memcmp(p, &d, sizeof d) != 0) return 0; p += sizeof d;
+  if (memcmp(p, &na, sizeof na) != 0) return 0; p += sizeof na;
+  for (size_t j = 0; j < na; j++) {
+    ivtb_key_hdr hdr;
+    memset(&hdr, 0, sizeof hdr);
+    hdr.n = A[j].n; hdr.nk = A[j].nk; hdr.nouts = A[j].nouts;
+    hdr.ncondAll = A[j].ncondAll; hdr.ncond = A[j].ncond;
+    hdr.ord = A[j].ord; hdr.c = A[j].c; hdr.upper = A[j].upper;
+    if (memcmp(p, &hdr, sizeof hdr) != 0) return 0; p += sizeof hdr;
+    size_t nb;
+    nb = 12 * (size_t)A[j].n; if (nb && memcmp(p, A[j].code, nb) != 0) return 0; p += nb;
+    nb = 16 * A[j].nk; if (nb && memcmp(p, A[j].k, nb) != 0) return 0; p += nb;
+    nb = 4 * (size_t)A[j].nouts; if (nb && memcmp(p, A[j].outs, nb) != 0) return 0; p += nb;
+    nb = 8 * (size_t)A[j].ncondAll; if (nb && memcmp(p, A[j].conds, nb) != 0) return 0; p += nb;
+  }
+  return 1;
 }
 
 /* own: NULL = use the process-wide cache (RFG_GPU_KEEP_CTX); otherwise the new job is returned
@@ -673,7 +749,8 @@ static rfg_gpu_job *get_gpu_job(const ivtb_atom *A, size_t na, uint32_t d, uint3
                                 rfg_gpu_job **own) {
   uint64_t h = hash_tapes(A, na, d);
   pthread_mutex_lock(&g_cache_mu);
-  if (!own && g_cache_job && g_cache_hash == h && g_cache_d == d && g_cache_na == na) {
+  if (!own && g_cache_job && g_cache_hash == h && g_cache_d == d && g_cache_na == na &&
+      tapes_match_key(g_cache_key, g_cache_key_len, A, na, d)) {
     rfg_gpu_job *J = g_cache_job;
     pthread_mutex_unlock(&g_cache_mu);
     return J;
@@ -719,6 +796,8 @@ static rfg_gpu_job *get_gpu_job(const ivtb_atom *A, size_t na, uint32_t d, uint3
     *own = J;
   } else if (J) {
     if (g_cache_job) rfg_gpu_job_free(g_cache_job);
+    free(g_cache_key);
+    g_cache_key = serialize_tapes_key(A, na, d, &g_cache_key_len);
     g_cache_job = J; g_cache_hash = h; g_cache_d = d; g_cache_na = na;
   }
   pthread_mutex_unlock(&g_cache_mu);

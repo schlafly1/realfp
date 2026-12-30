@@ -163,13 +163,13 @@ def checkGridSpec [ExtTbl] (fe : FExpr) (upper : Bool) (c d l0 : Nat) (hex : Str
 
 def checkGridImpl [ExtTbl] (fe : FExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
-  match toTape fe with
+  (match toTape fe with
   | some (code, ks) =>
-      if env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 then
+      env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 &&
         checkTapeExt code ks (if upper then 1 else 0) c.toUInt64 d.toUInt32 l0.toUInt32 hex
           (boxFA env) Tape.unaryFns Tape.atan2Fn
-      else checkGridSpec fe upper c d l0 hex env
-  | none => checkGridSpec fe upper c d l0 hex env
+  | none => false) ||
+  checkGridSpec fe upper c d l0 hex env
 
 /-- Certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`:
 `upper`: `f ≤ c` (`gLe`), else `c ≤ f` (`gGe`); `c` = bits of the bound. -/

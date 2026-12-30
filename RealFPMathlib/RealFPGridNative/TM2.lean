@@ -201,14 +201,14 @@ opaque checkTapeQExt (code : @& ByteArray) (ks : @& FloatArray) (outs : @& ByteA
 
 def checkGridQImpl [ExtTbl] (e : IExpr) (upper : Bool) (c d l0 : Nat) (hex : String)
     (env : List Interval64) : Bool :=
-  match tapeQOf e d with
+  (match tapeQOf e d with
   | some (code, ks, outs, cs, ne) =>
-      if env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 && ne < 2 ^ 32 then
+      env.length == d && 0 < d && d ≤ gridMaxD && c < 2 ^ 64 && l0 < 2 ^ 20 && ne < 2 ^ 32 &&
         checkTapeQExt (u32Bytes code) ⟨ks⟩ (u32Bytes outs) (u32Bytes cs) ne.toUInt32 q2Consts
           (if upper then 1 else 0) c.toUInt64 d.toUInt32 l0.toUInt32 hex (boxFA env)
           Tape.unaryFns Tape.atan2Fn
-      else checkGridQSpec e upper c d l0 hex env
-  | none => checkGridQSpec e upper c d l0 hex env
+  | none => false) ||
+  checkGridQSpec e upper c d l0 hex env
 
 /-- Format-3 certificate check of the (sub)tree `hex` rooted at depth `l0` on the box `env`. -/
 @[implemented_by checkGridQImpl]
