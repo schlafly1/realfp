@@ -1,0 +1,1219 @@
+{
+  "_comment": "Manifest of every @[iv64_by] and @[implemented_by] hook in tracked .lean files (checked by scripts/check_native_hooks.py).",
+  "hooks": {
+    "Interval128/Fma.lean::fmaDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval128Tests.lean",
+          "test": "fmaCheck"
+        }
+      ]
+    },
+    "Interval128/Fma.lean::fmaUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval128Tests.lean",
+          "test": "fmaCheck"
+        }
+      ]
+    },
+    "Interval128/Interval.lean::add": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval128Tests.lean",
+          "test": "bin"
+        }
+      ]
+    },
+    "Interval128/Interval.lean::sub": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval128Tests.lean",
+          "test": "bin"
+        }
+      ]
+    },
+    "Interval128/Interval.lean::mul": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval128Tests.lean",
+          "test": "bin"
+        }
+      ]
+    },
+    "Interval128/Interval.lean::div": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval128Tests.lean",
+          "test": "bin"
+        }
+      ]
+    },
+    "Interval128/Interval.lean::sqrt": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval128Tests.lean",
+          "test": "unSqrt"
+        }
+      ]
+    },
+    "Interval128/Interval.lean::backendId": {
+      "kind": "iv64_by",
+      "category": "io_status",
+      "justification": "IO runtime backend query (returns IO UInt8); cannot be evaluated inside native_decide proofs.",
+      "ignored_args": {
+        "_u": {
+          "kind": "c_ignores",
+          "note": "Unit argument ignored by both Lean spec and C."
+        }
+      }
+    },
+    "Interval64/Asin.lean::asinDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Asin.lean::asinUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Asin.lean::acosDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Asin.lean::acosUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Bernstein.lean::bernOn": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Bernstein.lean::bernRange": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Bernstein.lean::checkGtB": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Bernstein.lean::checkGeB": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Bernstein.lean::bern2On": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Bernstein.lean::checkGt2B": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::hasAvx512f": {
+      "kind": "iv64_by",
+      "category": "io_status",
+      "justification": "IO status/diagnostic/benchmark query; cannot be evaluated inside native_decide proofs (regression-checked in NativeSoundnessTest).",
+      "ignored_args": {
+        "_u": {
+          "kind": "c_ignores",
+          "note": "Unit argument ignored by both Lean spec and C."
+        }
+      }
+    },
+    "Interval64/Directed.lean::backendId": {
+      "kind": "iv64_by",
+      "category": "io_status",
+      "justification": "IO status/diagnostic/benchmark query; cannot be evaluated inside native_decide proofs (regression-checked in NativeSoundnessTest).",
+      "ignored_args": {
+        "_u": {
+          "kind": "c_ignores",
+          "note": "Unit argument ignored by both Lean spec and C."
+        }
+      }
+    },
+    "Interval64/Directed.lean::backendOk": {
+      "kind": "iv64_by",
+      "category": "io_status",
+      "justification": "IO status/diagnostic/benchmark query; cannot be evaluated inside native_decide proofs (regression-checked in NativeSoundnessTest).",
+      "ignored_args": {
+        "_u": {
+          "kind": "c_ignores",
+          "note": "Unit argument ignored by both Lean spec and C."
+        }
+      }
+    },
+    "Interval64/Directed.lean::selftestReport": {
+      "kind": "iv64_by",
+      "category": "io_status",
+      "justification": "IO status/diagnostic/benchmark query; cannot be evaluated inside native_decide proofs (regression-checked in NativeSoundnessTest).",
+      "ignored_args": {
+        "_u": {
+          "kind": "c_ignores",
+          "note": "Unit argument ignored by both Lean spec and C."
+        }
+      }
+    },
+    "Interval64/Directed.lean::runCBenches": {
+      "kind": "iv64_by",
+      "category": "io_status",
+      "justification": "IO status/diagnostic/benchmark query; cannot be evaluated inside native_decide proofs (regression-checked in NativeSoundnessTest).",
+      "ignored_args": {
+        "_u": {
+          "kind": "c_ignores",
+          "note": "Unit argument ignored by both Lean spec and C."
+        }
+      }
+    },
+    "Interval64/Directed.lean::nextUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::nextDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::addDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::addUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::subDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::subUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::mulDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::mulUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::divDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::divUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::sqrtDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::sqrtUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feAddDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feAddUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feSubDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feSubUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feMulDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feMulUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feDivDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feDivUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feSqrtDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Directed.lean::feSqrtUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "main"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::sinhDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::sinhUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::coshDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::coshUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::tanhDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::tanhUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::log2Down": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::log2Up": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::log10Down": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Hyp.lean::log10Up": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/InvTrig.lean::atanDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "funcTests"
+        }
+      ]
+    },
+    "Interval64/InvTrig.lean::atanUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "funcTests"
+        }
+      ]
+    },
+    "Interval64/InvTrig.lean::atan2Down": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "funcTests"
+        }
+      ]
+    },
+    "Interval64/InvTrig.lean::atan2Up": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "funcTests"
+        }
+      ]
+    },
+    "Interval64/Kernel/ODELohner.lean::evalKO": {
+      "kind": "implemented_by",
+      "category": "pure_lean_opt",
+      "justification": "Pure-Lean runtime fast path (evalKFast) delegating to Interval64.evalI and falling back to evalK on ill-formed/NaN; proved equal to evalK by RealFP.evalKFast_eq."
+    },
+    "Interval64/Kernel/Quad.lean::quadF": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Kernel/Sum.lean::SAtom.encI": {
+      "kind": "implemented_by",
+      "category": "pure_lean_opt",
+      "justification": "Pure-Lean runtime optimization (SAtom.encIFast): uses exact Nat.toFloat for i < 2^53 instead of rational rounding, falling back to ofRat otherwise."
+    },
+    "Interval64/LinDet.lean::detRho": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "linTests"
+        }
+      ]
+    },
+    "Interval64/LinEig.lean::mulXPOut": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "eigTests"
+        }
+      ]
+    },
+    "Interval64/LinExpm.lean::mulIIOut": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "expmTests"
+        }
+      ]
+    },
+    "Interval64/LinGpu.lean::linOutGpu": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gpuTests"
+        }
+      ]
+    },
+    "Interval64/LinGpu.lean::mulXPOutGpu": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gpuTests"
+        }
+      ]
+    },
+    "Interval64/LinGpu128.lean::linOut128Gpu": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gpuTests"
+        }
+      ]
+    },
+    "Interval64/LinGpu128.lean::mulXPOut128Gpu": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gpuTests"
+        }
+      ]
+    },
+    "Interval64/LinGpu2.lean::countRowsOutGpu": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gpu2Tests"
+        }
+      ]
+    },
+    "Interval64/LinGpu2.lean::tightDataOutGpu": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gpu2Tests"
+        }
+      ]
+    },
+    "Interval64/LinGpu2.lean::gramOutGpu": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gpu2Tests"
+        }
+      ]
+    },
+    "Interval64/LinSolve.lean::linOut": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "linTests"
+        }
+      ]
+    },
+    "Interval64/Matrix.lean::pdMargins": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::eval": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::evalMV": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::rangeAux": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::checkGe": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::checkGt": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::checkLe": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::checkLt": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::eval2": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::checkGe2": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Poly.lean::checkGt2": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Quad.lean::integrateE0": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Quad.lean::integrateE1": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Quad2.lean::integrate2E0": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Quad2.lean::integrate2E1": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Quad2.lean::taylor2": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "cTests"
+        }
+      ]
+    },
+    "Interval64/Sparse.lean::spmvOut": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "sparseTests"
+        }
+      ]
+    },
+    "Interval64/Sparse.lean::lowerOut": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "sparseTests"
+        }
+      ]
+    },
+    "Interval64/Sparse.lean::upperOut": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "sparseTests"
+        }
+      ]
+    },
+    "Interval64/Sparse.lean::spLinOut": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "sparseTests"
+        }
+      ]
+    },
+    "Interval64/Tan.lean::tanDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Tan.lean::tanUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "fn1Tests"
+        }
+      ]
+    },
+    "Interval64/Transc.lean::expDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "Interval64/Transc.lean::expUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "Interval64/Transc.lean::logDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "Interval64/Transc.lean::logUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "Interval64/Trig.lean::sinDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "Interval64/Trig.lean::sinUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "Interval64/Trig.lean::cosDown": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "Interval64/Trig.lean::cosUp": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "transcTests"
+        }
+      ]
+    },
+    "RealFPMathlib/RealFPGridNative/Tape.lean::checkGrid": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/tests/GridDiffTest.lean",
+          "test": "diffFormat1"
+        }
+      ]
+    },
+    "RealFPMathlib/RealFPGridNative/TM.lean::checkGridT": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/tests/GridDiffTest.lean",
+          "test": "diffFormat2"
+        }
+      ]
+    },
+    "RealFPMathlib/RealFPGridNative/TM2.lean::checkGridQ": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/tests/GridDiffTest.lean",
+          "test": "diffFormat3"
+        }
+      ]
+    },
+    "RealFPMathlib/RealFPGridNative/Disj.lean::checkGridV": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/tests/GridDiffTest.lean",
+          "test": "diffFormat4"
+        }
+      ]
+    },
+    "RealFPMathlib/RealFPGridX/Tapes.lean::checkGridVT": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/tests/GridDiffTest.lean",
+          "test": "diffFormat4"
+        }
+      ],
+      "ignored_args": {
+        "_T": {
+          "kind": "proof_carrying",
+          "note": "TapesFor as n carries eq : tp = tapesV as n tying prebuilt tapes to as and n; C false is rechecked by checkGridVSpec."
+        }
+      }
+    },
+    "RealFPMathlib/RealFPGridX/VPureBatch.lean::evalLeafBatchCpu": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/tests/GridDiffTest.lean",
+          "test": "diffIvTape"
+        }
+      ],
+      "ignored_args": {
+        "_p": {
+          "kind": "proof_carrying",
+          "note": "PackedFor as A carries eq : pt = packATs as A tying packed tapes to as and A."
+        },
+        "_d": {
+          "kind": "justified",
+          "note": "C rejects any task with env.size != d (returning false), and evalLeafBatchCpuImpl rechecks every C false with evalLeafBatchSpec."
+        }
+      }
+    },
+    "RealFPMathlib/RealFPGridX/W.lean::checkGridWT": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/RealFPGridN6Tests/W.lean",
+          "test": "agreeOn"
+        }
+      ],
+      "ignored_args": {
+        "_D": {
+          "kind": "proof_carrying",
+          "note": "WData P Ts carries okEq and tpEq tying prebuilt tables/tapes to P and Ts; C false is rechecked by checkGridW."
+        }
+      }
+    },
+    "RealFPMathlib/RealFPGridX/X.lean::checkGridXT": {
+      "kind": "implemented_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "RealFPMathlib/RealFPGridN6Tests/XPureVsC.lean",
+          "test": "disagreeC"
+        }
+      ],
+      "ignored_args": {
+        "_D": {
+          "kind": "proof_carrying",
+          "note": "XData P Ts carries okEq and tpEq tying prebuilt tables/tapes to P and Ts; C false is rechecked by checkGridX."
+        }
+      }
+    },
+    "RealFPMathlib/RealFPMathlib/ComplexTactic.lean::evalGoal": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr to evaluate a closed CGoal during certificate search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/ComplexTactic.lean::evalEnv": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr to evaluate a closed List KCBox during certificate search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/LP/BatchTactic.lean::evalIntLP": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during LP certificate search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/LP/BatchTactic.lean::evalRatLPs": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during LP batch search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/LP/BatchTactic.lean::evalIntLPs": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during IntLP batch search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/LP/FloatTactic.lean::evalRatLP": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during float LP search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/LP/IntTreeTactic.lean::evalITree": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during IntTree LP search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/MILP/Tactic.lean::evalMILP": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during MILP search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/QP/Tactic.lean::evalQP": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during QP search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/Registry.lean::evalExtFn": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM helper evaluating a registered ExtFn via env.evalConst for tactic search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/Registry.lean::evalExtFnN": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM helper evaluating a registered ExtFnN via env.evalConst for tactic search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/SDP/Tactic.lean::evalRatSDP": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during SDP search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/SDP/Tactic.lean::evalRatBSDP": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr during block-SDP search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/Trust.lean::requireNative": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM diagnostic check verifying compiled C kernels are loaded before tactic search; never appears in proof terms."
+    },
+    "lakefile.lean::ccWorks": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "Lake build-script configuration probe (checks if a C compiler works); not part of any Lean library or proof."
+    },
+    "lakefile.lean::envVar": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "Lake build-script configuration probe (reads environment variable); not part of any Lean library or proof."
+    }
+  }
+}

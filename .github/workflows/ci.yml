@@ -94,6 +94,9 @@ jobs:
       - name: Check core axioms
         run: scripts/check_axioms.sh
 
+      - name: Check native hook manifest (@[iv64_by] / @[implemented_by])
+        run: python3 scripts/check_native_hooks.py
+
       - name: Standalone C tests (portable backend; transcendentals, self-test, threads, GPU fallback)
         run: BACKEND=portable scripts/run_native_tests.sh
 
@@ -107,10 +110,11 @@ jobs:
 
       - name: Build RealFP.Grid (opt-in GPU module) and run its checker tests
         working-directory: RealFPMathlib
-        run: >-
-          $LAKE build RealFPGridNative RealFPGrid RealFPGridExamples
-          RealFPGridXSound.WPureBatch RealFPGridXSound.XPureBatch
-          RealFPMathlib.Tests.NativeSoundnessTest
+        run: |
+          $LAKE build RealFPGridNative RealFPGrid RealFPGridExamples \
+            RealFPGridXSound.WPureBatch RealFPGridXSound.XPureBatch \
+            RealFPMathlib.Tests.NativeSoundnessTest grid_diff_test
+          $LAKE exe grid_diff_test
 
       - name: Build realfp-grid (CPU only) and smoke-test it
         run: |
