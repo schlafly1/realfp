@@ -23,7 +23,7 @@ set_option linter.concreteInstances false
 
 def A : Array AT := buildATs qs 3
 def Ws : Array WV.TWit := genWitsV qs 3 A
-def PT : PackedTapes := packATs qs A
+def PT : PackedFor qs A := PackedFor.build qs A
 
 theorem qs_valid : validV qs 3 A Ws = true := by native_decide
 

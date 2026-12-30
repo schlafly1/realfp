@@ -19,7 +19,7 @@ set_option linter.concreteInstances false
 
 /-- **`iv-tape` soundness for format-5W** (validated tapes, rational boxes). -/
 theorem proveWPureTape_valid {P : WProb} {Ts : List XTab} (D : WData P Ts) (ws : Array WV.TWit)
-    (hV : WV.builderValid D ws = true) (pt : PackedTapes)
+    (hV : WV.builderValid D ws = true) (pt : PackedW D)
     (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (bs : List (ℚ × ℚ)) (l0 : Nat) (hex : String)
     (h : checkGridWPureTape D pt l0 hex ((boxes bs).map toIC) = true)
@@ -29,7 +29,7 @@ theorem proveWPureTape_valid {P : WProb} {Ts : List XTab} (D : WData P Ts) (ws :
 /-- **`iv-gpu` soundness for format-5W** (validated tapes, rational boxes; uses
 `RealFP.Grid.VPure.gpu_tape_batch_trusted`). -/
 theorem proveWPureGpu_valid {P : WProb} {Ts : List XTab} (D : WData P Ts) (ws : Array WV.TWit)
-    (hV : WV.builderValid D ws = true) (pt : PackedTapes)
+    (hV : WV.builderValid D ws = true) (pt : PackedW D)
     (hT : ∀ T ∈ Ts, TabCert T.qs T.hdr T.L) (hR : ∀ T ∈ Ts, RefCertO T)
     (bs : List (ℚ × ℚ)) (l0 : Nat) (hex : String)
     (h : checkGridWPureGpu D pt l0 hex ((boxes bs).map toIC) = true)

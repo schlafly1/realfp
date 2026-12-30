@@ -626,22 +626,33 @@ theorem walkWFBatch_sound [ExtTbl] {P : WProb} {Ts : List XTab} {C : Ctx}
 
 /-! ### Checker wrappers (`checkGridWPureBatchF`, `iv-tape`, `iv-gpu`) -/
 
-/-- Pack the tapes of a `WData` once for `evalLeafBatchCpu` / `evalLeafBatchGpu`. -/
-def packWData {P : WProb} {Ts : List XTab} (D : WData P Ts) : PackedTapes :=
-  match ctxOf D with
-  | some C => packATs P.cAtoms C.ats
-  | none => { codes := #[], kss := #[], outss := #[], condss := #[], mt := ByteArray.empty, ok := false }
+/-- The packed tapes of a `WData`, with the proof that they are those of its context. -/
+structure PackedW {P : WProb} {Ts : List XTab} (D : WData P Ts) where
+  pt : PackedTapes
+  eq : ∀ C, ctxOf D = some C → pt = packATs P.cAtoms C.ats
 
-/-- Batched extended format-5 checker parameterized by the leaf-batch evaluator `evalBatch`. -/
-def checkGridWPureBatchF [ExtTbl] {P : WProb} {Ts : List XTab}
-    (evalBatch : Ctx → Array LeafTask → Bool) (cap : Nat)
-    (D : WData P Ts) (l0 : Nat) (hex : String) (env : List Interval64) : Bool :=
+/-- The packed tapes for the context `C` of `D`, as the leaf evaluators take them. -/
+@[inline] def PackedW.for {P : WProb} {Ts : List XTab} {D : WData P Ts} (p : PackedW D) (C : Ctx)
+    (h : ctxOf D = some C) : PackedFor P.cAtoms C.ats := ⟨p.pt, p.eq C h⟩
+
+/-- Pack the tapes of a `WData` once for `evalLeafBatchCpu` / `evalLeafBatchGpu`. -/
+def packWData {P : WProb} {Ts : List XTab} (D : WData P Ts) : PackedW D :=
+  match h : ctxOf D with
+  | some C => ⟨packATs P.cAtoms C.ats, fun C' h' => by rw [h] at h'; cases h'; rfl⟩
+  | none => ⟨{ codes := #[], kss := #[], outss := #[], condss := #[], mt := ByteArray.empty, ok := false },
+      fun C' h' => by rw [h] at h'; cases h'⟩
+
+/-- Batched extended format-5 checker parameterized by the leaf-batch evaluator `evalBatch` (which gets
+the context of `D` and the proof that it is). -/
+def checkGridWPureBatchF [ExtTbl] {P : WProb} {Ts : List XTab} (D : WData P Ts)
+    (evalBatch : (C : Ctx) → ctxOf D = some C → Array LeafTask → Bool) (cap : Nat)
+    (l0 : Nat) (hex : String) (env : List Interval64) : Bool :=
   if D.ok && P.valid && env.length == P.d then
-    match ctxOf D with
+    match hc : ctxOf D with
     | some C =>
-      let (ok, _, rem) := walkWFBatch (evalBatch C) cap P Ts C hex.toUTF8
+      let (ok, _, rem) := walkWFBatch (evalBatch C hc) cap P Ts C hex.toUTF8
         (4 * hex.utf8ByteSize + 2) l0 env.toArray 0 (Array.mkEmpty cap)
-      ok && (rem.isEmpty || evalBatch C rem)
+      ok && (rem.isEmpty || evalBatch C hc rem)
     | none => checkGridW P Ts l0 hex env
   else false
 
@@ -657,22 +668,22 @@ private theorem ctxOf_fields {P : WProb} {Ts : List XTab} {D : WData P Ts} {C : 
   · cases h
 
 theorem checkGridWPureBatchF_sound [ExtTbl] {P : WProb} {Ts : List XTab}
-    {evalBatch : Ctx → Array LeafTask → Bool} {D : WData P Ts}
-    (hBatch : ∀ C, ctxOf D = some C → ∀ b, evalBatch C b = true → evalLeafBatchSpec P.cAtoms C.ats b = true)
+    {D : WData P Ts} {evalBatch : (C : Ctx) → ctxOf D = some C → Array LeafTask → Bool}
+    (hBatch : ∀ C hc b, evalBatch C hc b = true → evalLeafBatchSpec P.cAtoms C.ats b = true)
     {cap : Nat} {l0 : Nat} {hex : String} {env : List Interval64}
-    (h : checkGridWPureBatchF evalBatch cap D l0 hex env = true) :
+    (h : checkGridWPureBatchF D evalBatch cap l0 hex env = true) :
     checkGridWPureF D l0 hex env = true := by
   unfold checkGridWPureBatchF at h
   unfold checkGridWPureF
   split at h
   · rename_i hg
     simp only [hg, ↓reduceIte]
-    rcases hc : ctxOf D with _ | C
-    · rw [hc] at h; exact h
-    · rw [hc] at h
+    split at h
+    · rename_i C hc
+      simp only [hc]
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
       have hrem : evalLeafBatchSpec P.cAtoms C.ats
-          (walkWFBatch (evalBatch C) cap P Ts C hex.toUTF8
+          (walkWFBatch (evalBatch C hc) cap P Ts C hex.toUTF8
             (4 * hex.utf8ByteSize + 2) l0 env.toArray 0 (Array.mkEmpty cap)).2.2 = true := by
         rcases h.2 with hemp | hev
         · rw [Array.isEmpty_iff.mp hemp]; simp [evalLeafBatchSpec]
@@ -681,30 +692,33 @@ theorem checkGridWPureBatchF_sound [ExtTbl] {P : WProb} {Ts : List XTab}
       have ⟨hw1, _, _⟩ := walkWFBatch_sound hsl hfi (hBatch C hc) cap hex.toUTF8
         (4 * hex.utf8ByteSize + 2) l0 env.toArray 0 (Array.mkEmpty cap) h.1 hrem
       exact hw1
+    · rename_i hc
+      simp only [hc]; exact h
   · simp at h
 
 /-- **`iv-tape` extended format-5 checker**: Lean's proved tree walker + multithreaded CPU flat-tape
 leaf evaluator (`evalLeafBatchCpu`). -/
 def checkGridWPureTape [ExtTbl] {P : WProb} {Ts : List XTab}
-    (D : WData P Ts) (pt : PackedTapes) (l0 : Nat) (hex : String) (env : List Interval64) : Bool :=
-  checkGridWPureBatchF (fun C => evalLeafBatchCpu P.cAtoms C.ats pt P.d) batchCap D l0 hex env
+    (D : WData P Ts) (pt : PackedW D) (l0 : Nat) (hex : String) (env : List Interval64) : Bool :=
+  checkGridWPureBatchF D (fun C hc => evalLeafBatchCpu P.cAtoms C.ats (pt.for C hc) P.d) batchCap l0 hex env
 
 /-- **`iv-gpu` extended format-5 checker**: Lean's proved tree walker + CUDA/NVRTC GPU flat-tape
 leaf evaluator (`evalLeafBatchGpu`). -/
 def checkGridWPureGpu [ExtTbl] {P : WProb} {Ts : List XTab}
-    (D : WData P Ts) (pt : PackedTapes) (l0 : Nat) (hex : String) (env : List Interval64) : Bool :=
-  checkGridWPureBatchF (fun C => evalLeafBatchGpu P.cAtoms C.ats pt P.d) batchCap D l0 hex env
+    (D : WData P Ts) (pt : PackedW D) (l0 : Nat) (hex : String) (env : List Interval64) : Bool :=
+  checkGridWPureBatchF D (fun C hc => evalLeafBatchGpu P.cAtoms C.ats (pt.for C hc) P.d) batchCap l0 hex env
 
 theorem checkGridWPureTape_sound [ExtTbl] {P : WProb} {Ts : List XTab}
-    (D : WData P Ts) (pt : PackedTapes) (l0 : Nat) (hex : String) (env : List Interval64)
+    (D : WData P Ts) (pt : PackedW D) (l0 : Nat) (hex : String) (env : List Interval64)
     (h : checkGridWPureTape D pt l0 hex env = true) :
     checkGridWPureF D l0 hex env = true :=
   checkGridWPureBatchF_sound (fun _ _ _ hb => hb) h
 
 theorem checkGridWPureGpu_sound [ExtTbl] {P : WProb} {Ts : List XTab}
-    (D : WData P Ts) (pt : PackedTapes) (l0 : Nat) (hex : String) (env : List Interval64)
+    (D : WData P Ts) (pt : PackedW D) (l0 : Nat) (hex : String) (env : List Interval64)
     (h : checkGridWPureGpu D pt l0 hex env = true) :
     checkGridWPureF D l0 hex env = true :=
-  checkGridWPureBatchF_sound (fun C _ b hb => gpu_tape_batch_trusted P.cAtoms C.ats pt P.d b hb) h
+  checkGridWPureBatchF_sound
+    (fun C hc b hb => gpu_tape_batch_trusted P.cAtoms C.ats (pt.for C hc) P.d b hb) h
 
 end RealFP.Grid.WPure

@@ -16,6 +16,8 @@ Verifies that:
 3. `evalLeafBatchGpu` (`iv-gpu`) falls back to the CPU flat-tape evaluator when no CUDA GPU is
    available (including under `REALFP_NO_GPU=1`), matching `evalLeafBatchCpu` and
    `evalLeafBatchSpec` instead of returning `false`.
+4. The batch evaluators only take the packed tapes of the atoms they are asked about (`PackedFor`),
+   and a `false` of the C code is rechecked with the specification.
 -/
 
 namespace RealFP.NativeSoundnessTest
@@ -98,7 +100,7 @@ private def testAtom : GAtom :=
 
 private def testAtoms : List GAtom := [testAtom]
 private def testATs : Array AT := buildATs testAtoms 1
-private def testPT : PackedTapes := packATs testAtoms testATs
+private def testPT : PackedFor testAtoms testATs := .build testAtoms testATs
 
 private def posTask : LeafTask := { env := #[⟨1.0, 2.0⟩], tag := 0 }
 private def negTask : LeafTask := { env := #[⟨-2.0, -1.0⟩], tag := 0 }
@@ -115,6 +117,36 @@ theorem ivgpu_pos_gpu : evalLeafBatchGpu testAtoms testATs testPT 1 #[posTask] =
   native_decide
 theorem ivgpu_neg_gpu : evalLeafBatchGpu testAtoms testATs testPT 1 #[negTask] = false := by
   native_decide
+
+/-! ### 5. Packed tapes of other atoms are rejected
+
+`evalLeafBatchCpu` used to take any `PackedTapes`. With the tapes of `x ≤ 5` it accepted `x ≤ 0` on
+`[1, 2]`, while its definition gives `false`, so `native_decide` proved `False` (and, with
+`gpu_tape_batch_trusted`, so did `evalLeafBatchGpu`). -/
+
+private def leAtoms (c : Rat) : List GAtom := [{ e := .var 0, upper := true, c := c, ord := 0 }]
+private def leTask : LeafTask := { env := #[⟨1.0, 2.0⟩], tag := 0 }
+
+-- the tapes of `x ≤ 5` do accept the box, and those of `x ≤ 0` do not
+example : evalLeafBatchCpu (leAtoms 5) (buildATs (leAtoms 5) 1) (.build _ _) 1 #[leTask] = true := by
+  native_decide
+example : evalLeafBatchCpu (leAtoms 0) (buildATs (leAtoms 0) 1) (.build _ _) 1 #[leTask] = false := by
+  native_decide
+
+-- asking about `x ≤ 0` with its own tapes elaborates; with the tapes of `x ≤ 5` it must not
+example : Bool :=
+  evalLeafBatchCpu (leAtoms 0) (buildATs (leAtoms 0) 1) (PackedFor.build (leAtoms 0) _) 1 #[leTask]
+example : True := by
+  fail_if_success
+    have : Bool := evalLeafBatchCpu (leAtoms 0) (buildATs (leAtoms 0) 1)
+      (PackedFor.build (leAtoms 5) (buildATs (leAtoms 5) 1)) 1 #[leTask]
+  fail_if_success
+    have : Bool := evalLeafBatchGpu (leAtoms 0) (buildATs (leAtoms 0) 1)
+      (PackedFor.build (leAtoms 5) (buildATs (leAtoms 5) 1)) 1 #[leTask]
+  trivial
+
+-- The C code rejects a dimension that is not the box's; the specification does not look at it.
+example : evalLeafBatchCpu testAtoms testATs testPT 2 #[posTask] = true := by native_decide
 
 end IvGpuFallback
 

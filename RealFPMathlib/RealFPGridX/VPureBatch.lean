@@ -106,6 +106,16 @@ def packATs (as : List GAtom) (A : Array AT) : PackedTapes :=
       j := j + 1
     return { codes, kss, outss, condss, mt, ok }
 
+/-- The packed tapes of the atoms `as` and tapes `A`, with the proof that they are `packATs as A`
+(as `TapesFor` in `Tapes.lean`). The evaluators below run C code on `pt` but are specified by `as`
+and `A` alone, so without `eq` other tapes could be passed and `native_decide` could prove `False`. -/
+structure PackedFor (as : List GAtom) (A : Array AT) where
+  pt : PackedTapes
+  eq : pt = packATs as A
+
+/-- Pack once: `PackedFor.build as A`. -/
+def PackedFor.build (as : List GAtom) (A : Array AT) : PackedFor as A := ⟨packATs as A, rfl⟩
+
 /-! ### `@[extern]` flat-tape batch evaluators (`c/iv_tape_batch.c`) -/
 
 @[extern "rfg_iv_tape_batch_cpu"]
@@ -122,40 +132,42 @@ opaque evalLeafBatchGpuExt (codes : @& Array ByteArray) (kss : @& Array FloatArr
   (fns : @& Array (Interval64 → Interval64))
   (atan2 : @& (Interval64 → Interval64 → Interval64)) : Bool
 
-/-- Native CPU batch evaluator implementation (falls back to `evalLeafBatchSpec` if out of range). -/
-def evalLeafBatchCpuImpl [ExtTbl] (as : List GAtom) (A : Array AT) (pt : PackedTapes) (d : Nat)
+/-- Native CPU batch evaluator implementation. The C code also returns `false` when it cannot decide
+(out of memory, tapes it does not accept, a box whose size is not `d`), so a `false` is always
+rechecked with `evalLeafBatchSpec`; likewise if the data are out of range. -/
+def evalLeafBatchCpuImpl [ExtTbl] (as : List GAtom) (A : Array AT) (p : PackedFor as A) (d : Nat)
     (tasks : Array LeafTask) : Bool :=
-  if pt.ok && 0 < d && d ≤ gridMaxD then
-    evalLeafBatchCpuExt pt.codes pt.kss pt.outss pt.condss pt.mt d.toUInt32 tasks
-      Tape.unaryFns Tape.atan2Fn
-  else
-    evalLeafBatchSpec as A tasks
+  (p.pt.ok && 0 < d && d ≤ gridMaxD &&
+    evalLeafBatchCpuExt p.pt.codes p.pt.kss p.pt.outss p.pt.condss p.pt.mt d.toUInt32 tasks
+      Tape.unaryFns Tape.atan2Fn) ||
+  evalLeafBatchSpec as A tasks
 
 /-- **`iv-tape` batch evaluator**: logically equal to `evalLeafBatchSpec`, executed natively by
-`rfg_iv_tape_batch_cpu` under `native_decide`. -/
+`rfg_iv_tape_batch_cpu` under `native_decide`. The definition ignores `_p` and `_d`: `_p` is tied to
+`as` and `A` by its proof field, and the C code never accepts a box whose size is not `d`. -/
 @[implemented_by evalLeafBatchCpuImpl]
-def evalLeafBatchCpu [ExtTbl] (as : List GAtom) (A : Array AT) (_pt : PackedTapes) (_d : Nat)
+def evalLeafBatchCpu [ExtTbl] (as : List GAtom) (A : Array AT) (_p : PackedFor as A) (_d : Nat)
     (tasks : Array LeafTask) : Bool :=
   evalLeafBatchSpec as A tasks
 
-theorem evalLeafBatchCpu_eq [ExtTbl] (as : List GAtom) (A : Array AT) (pt : PackedTapes) (d : Nat)
+theorem evalLeafBatchCpu_eq [ExtTbl] (as : List GAtom) (A : Array AT) (p : PackedFor as A) (d : Nat)
     (tasks : Array LeafTask) :
-    evalLeafBatchCpu as A pt d tasks = evalLeafBatchSpec as A tasks := rfl
+    evalLeafBatchCpu as A p d tasks = evalLeafBatchSpec as A tasks := rfl
 
 /-- **`iv-gpu` batch evaluator**: calls `rfg_iv_tape_batch_gpu` (CUDA/NVRTC flat-tape kernel). -/
-def evalLeafBatchGpu [ExtTbl] (_as : List GAtom) (_A : Array AT) (pt : PackedTapes) (d : Nat)
+def evalLeafBatchGpu [ExtTbl] (as : List GAtom) (A : Array AT) (p : PackedFor as A) (d : Nat)
     (tasks : Array LeafTask) : Bool :=
-  if pt.ok && 0 < d && d ≤ gridMaxD then
-    evalLeafBatchGpuExt pt.codes pt.kss pt.outss pt.condss pt.mt d.toUInt32 tasks
+  if p.pt.ok && 0 < d && d ≤ gridMaxD then
+    evalLeafBatchGpuExt p.pt.codes p.pt.kss p.pt.outss p.pt.condss p.pt.mt d.toUInt32 tasks
       Tape.unaryFns Tape.atan2Fn
   else false
 
 /-- **Trusted (GPU flat-tape batch evaluator).** If the CUDA/NVRTC flat-tape batch evaluator
-accepts a batch of leaf tasks on validated atom tapes, every leaf task in the batch holds under
-`evalLeafBatchSpec`. This is the only way GPU results enter `iv-gpu` proofs. -/
-axiom gpu_tape_batch_trusted [ExtTbl] (as : List GAtom) (A : Array AT) (pt : PackedTapes) (d : Nat)
+accepts a batch of leaf tasks on the packed tapes of `as` and `A` (`PackedFor`), every leaf task
+in the batch holds under `evalLeafBatchSpec`. This is the only way GPU results enter `iv-gpu` proofs. -/
+axiom gpu_tape_batch_trusted [ExtTbl] (as : List GAtom) (A : Array AT) (p : PackedFor as A) (d : Nat)
     (tasks : Array LeafTask) :
-    evalLeafBatchGpu as A pt d tasks = true → evalLeafBatchSpec as A tasks = true
+    evalLeafBatchGpu as A p d tasks = true → evalLeafBatchSpec as A tasks = true
 
 /-! ### Bounded-batch Lean walker and sorry-free soundness proof -/
 
@@ -386,7 +398,7 @@ def checkGridVPureTape [ExtTbl] (n : Nat) (as : List GAtom) (d sr : Nat) (hex : 
     (env : List Interval64) : Bool :=
   let A := buildATs as n
   let ws := genWitsV as n A
-  let pt := packATs as A
+  let pt := PackedFor.build as A
   validV as n A ws &&
     checkGridVPureBatchF (evalLeafBatchCpu as A pt n) batchCap n as A d 0 hex none env sr
 
@@ -396,7 +408,7 @@ def checkGridVPureGpu [ExtTbl] (n : Nat) (as : List GAtom) (d sr : Nat) (hex : S
     (env : List Interval64) : Bool :=
   let A := buildATs as n
   let ws := genWitsV as n A
-  let pt := packATs as A
+  let pt := PackedFor.build as A
   validV as n A ws &&
     checkGridVPureBatchF (evalLeafBatchGpu as A pt n) batchCap n as A d 0 hex none env sr
 

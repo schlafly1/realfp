@@ -7,7 +7,7 @@ import RealFPGridX.WPureBatch
 
 /-! # Batched format-5X checker (`iv-tape`, `iv-gpu`)
 
-Extends `XPData P Ts` with precomputed `PackedTapes` (`XPDataB P Ts`) and provides:
+Extends `XPData P Ts` with precomputed packed tapes (`PackedW`) (`XPDataB P Ts`) and provides:
 * `checkGridXPureTape` / `checkGridXPureGpu`: single-tree `iv-tape` and `iv-gpu` checks;
 * `leavesOKBatch` / `leavesOKTape` / `leavesOKGpu`: cross-tree batched checking of a list of
   `(box, CLeaf)` pairs, threading a single `Array LeafTask` (cap `batchCap = 65536`) across all
@@ -24,7 +24,7 @@ namespace RealFP.Grid.XP
 /-- `XPData P Ts` together with prepacked flat tapes for `iv-tape` / `iv-gpu`. -/
 structure XPDataB (P : XProb) (Ts : List XTab) where
   base : XPData P Ts
-  pt : PackedTapes
+  pt : PackedW base.D
 
 /-- Build `XPDataB` once per problem. -/
 def XPDataB.build [ExtTbl] (P : XProb) (Ts : List XTab) : XPDataB P Ts :=
@@ -77,13 +77,13 @@ def walkLeavesBatch [ExtTbl] {P : XProb} {Ts : List XTab}
 
 /-- Cross-tree batched check of a list of `(box, CLeaf)` pairs. -/
 def leavesOKBatch [ExtTbl] {P : XProb} {Ts : List XTab}
-    (evalBatch : Ctx → Array LeafTask → Bool) (cap : Nat)
-    (D : XPDataB P Ts) (ls : List (List KI × CLeaf)) : Bool :=
+    (D : XPDataB P Ts) (evalBatch : (C : Ctx) → ctxOf D.base.D = some C → Array LeafTask → Bool)
+    (cap : Nat) (ls : List (List KI × CLeaf)) : Bool :=
   if D.base.ok && D.base.D.ok && (WProb.ofX P).valid then
-    match ctxOf D.base.D with
+    match hc : ctxOf D.base.D with
     | some C =>
-      let (ok, rem) := walkLeavesBatch (evalBatch C) cap D.base.D C ls (Array.mkEmpty cap)
-      ok && (rem.isEmpty || evalBatch C rem)
+      let (ok, rem) := walkLeavesBatch (evalBatch C hc) cap D.base.D C ls (Array.mkEmpty cap)
+      ok && (rem.isEmpty || evalBatch C hc rem)
     | none => ls.all (leafOKXP D.base)
   else ls.isEmpty
 
@@ -140,27 +140,26 @@ private theorem walkLeavesBatch_sound [ExtTbl] {P : XProb} {Ts : List XTab}
       next => simp at h1
 
 theorem leavesOKBatch_sound [ExtTbl] {P : XProb} {Ts : List XTab}
-    {evalBatch : Ctx → Array LeafTask → Bool} {D : XPDataB P Ts}
-    (hBatch : ∀ C, ctxOf D.base.D = some C →
-      ∀ b, evalBatch C b = true → evalLeafBatchSpec (WProb.ofX P).cAtoms C.ats b = true)
+    {D : XPDataB P Ts} {evalBatch : (C : Ctx) → ctxOf D.base.D = some C → Array LeafTask → Bool}
+    (hBatch : ∀ C hc b, evalBatch C hc b = true → evalLeafBatchSpec (WProb.ofX P).cAtoms C.ats b = true)
     {cap : Nat} {ls : List (List KI × CLeaf)}
-    (h : leavesOKBatch evalBatch cap D ls = true) :
+    (h : leavesOKBatch D evalBatch cap ls = true) :
     ls.all (leafOKXP D.base) = true := by
   unfold leavesOKBatch at h
   split at h
   next hg =>
     simp only [Bool.and_eq_true] at hg
-    rcases hc : ctxOf D.base.D with _ | C
-    · rw [hc] at h; exact h
-    · rw [hc] at h
+    split at h
+    · rename_i C hc
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h
       have hrem : evalLeafBatchSpec (WProb.ofX P).cAtoms C.ats
-          (walkLeavesBatch (evalBatch C) cap D.base.D C ls (Array.mkEmpty cap)).2 = true := by
+          (walkLeavesBatch (evalBatch C hc) cap D.base.D C ls (Array.mkEmpty cap)).2 = true := by
         rcases h.2 with hemp | hev
         · rw [Array.isEmpty_iff.mp hemp]; simp [evalLeafBatchSpec]
         · exact hBatch C hc _ hev
       exact (walkLeavesBatch_sound hg.1.1 hg.1.2 hg.2 hc (hBatch C hc) ls
         (Array.mkEmpty cap) h.1 hrem).1
+    · exact h
   next =>
     cases ls with
     | nil => rfl
@@ -169,14 +168,16 @@ theorem leavesOKBatch_sound [ExtTbl] {P : XProb} {Ts : List XTab}
 /-- Cross-tree `iv-tape` leaf-list checker. -/
 def leavesOKTape [ExtTbl] {P : XProb} {Ts : List XTab} (D : XPDataB P Ts)
     (ls : List (List KI × CLeaf)) : Bool :=
-  leavesOKBatch (fun C => evalLeafBatchCpu (WProb.ofX P).cAtoms C.ats D.pt (WProb.ofX P).d)
-    batchCap D ls
+  leavesOKBatch D
+    (fun C hc => evalLeafBatchCpu (WProb.ofX P).cAtoms C.ats (D.pt.for C hc) (WProb.ofX P).d)
+    batchCap ls
 
 /-- Cross-tree `iv-gpu` leaf-list checker. -/
 def leavesOKGpu [ExtTbl] {P : XProb} {Ts : List XTab} (D : XPDataB P Ts)
     (ls : List (List KI × CLeaf)) : Bool :=
-  leavesOKBatch (fun C => evalLeafBatchGpu (WProb.ofX P).cAtoms C.ats D.pt (WProb.ofX P).d)
-    batchCap D ls
+  leavesOKBatch D
+    (fun C hc => evalLeafBatchGpu (WProb.ofX P).cAtoms C.ats (D.pt.for C hc) (WProb.ofX P).d)
+    batchCap ls
 
 theorem leavesOKTape_sound [ExtTbl] {P : XProb} {Ts : List XTab} (D : XPDataB P Ts)
     (ls : List (List KI × CLeaf)) (h : leavesOKTape D ls = true) :
@@ -187,6 +188,7 @@ theorem leavesOKGpu_sound [ExtTbl] {P : XProb} {Ts : List XTab} (D : XPDataB P T
     (ls : List (List KI × CLeaf)) (h : leavesOKGpu D ls = true) :
     ls.all (leafOKXP D.base) = true :=
   leavesOKBatch_sound
-    (fun C _ b hb => gpu_tape_batch_trusted (WProb.ofX P).cAtoms C.ats D.pt (WProb.ofX P).d b hb) h
+    (fun C hc b hb =>
+      gpu_tape_batch_trusted (WProb.ofX P).cAtoms C.ats (D.pt.for C hc) (WProb.ofX P).d b hb) h
 
 end RealFP.Grid.XP

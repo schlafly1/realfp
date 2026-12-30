@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- **Soundness fix: packed tapes of `iv-tape` / `iv-gpu`.** The batch evaluators `evalLeafBatchCpu` and
+  `evalLeafBatchGpu`, and the theorems on top of them (`proveVPureTape`, `proveWPureTape_valid`, … and their GPU
+  versions), took packed tapes that nothing tied to the atoms being proved, while the C code runs on those tapes. With
+  the tapes of `x ≤ 5` one could prove `x ≤ 0` on `[1, 2]`, and so `False`. The tapes now carry the proof that they
+  belong to the problem (`PackedFor`, `PackedW`, as `TapesFor` and `WData` already did). `interval_grid` and `xgrid`
+  always built matching tapes, so theorems proved with them are not affected. Also, a `false` of the CPU evaluator is
+  now rechecked with the Lean definition, since the C code also returns `false` when it runs out of memory or does
+  not accept the tapes. API change: build the tapes with `PackedFor.build as A` (was `packATs as A`);
+  `checkGridWPureBatchF` and `leavesOKBatch` take the data `D` first. Regression tests are in
+  `Tests/NativeSoundnessTest.lean`.
+
 ## [0.3.1] — 2026-12-24
 
 - **Soundness fix: `nextUp` / `nextDown` at signed zero.** The C kernels `iv64_next_up` / `iv64_next_down`

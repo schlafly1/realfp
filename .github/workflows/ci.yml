@@ -107,7 +107,10 @@ jobs:
 
       - name: Build RealFP.Grid (opt-in GPU module) and run its checker tests
         working-directory: RealFPMathlib
-        run: $LAKE build RealFPGridNative RealFPGrid RealFPGridExamples
+        run: >-
+          $LAKE build RealFPGridNative RealFPGrid RealFPGridExamples
+          RealFPGridXSound.WPureBatch RealFPGridXSound.XPureBatch
+          RealFPMathlib.Tests.NativeSoundnessTest
 
       - name: Build realfp-grid (CPU only) and smoke-test it
         run: |

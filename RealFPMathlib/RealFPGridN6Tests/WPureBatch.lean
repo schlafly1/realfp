@@ -29,7 +29,7 @@ def agreeTape (Q : WProb) (Ts : List XTab) (D : WData Q Ts) (bx : List Interval6
   cs.foldl (fun (a, nt, nf) h =>
     let p := checkGridWPureF D 0 h bx
     let t := checkGridWPureTape D pt 0 h bx
-    let t3 := checkGridWPureBatchF (fun C => evalLeafBatchCpu Q.cAtoms C.ats pt Q.d) 3 D 0 h bx
+    let t3 := checkGridWPureBatchF D (fun C hc => evalLeafBatchCpu Q.cAtoms C.ats (pt.for C hc) Q.d) 3 0 h bx
     (a + (if p == t && t == t3 then 1 else 0), nt + (if t then 1 else 0), nf + (if t then 0 else 1)))
     (0, 0, 0)
 

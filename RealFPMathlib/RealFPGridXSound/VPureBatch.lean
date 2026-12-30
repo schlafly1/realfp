@@ -31,7 +31,7 @@ theorem checkGridVPureBatchF_holds {as : List GAtom} {n : Nat} {A : Array AT} {w
   exact anyHolds_of_mem hj hh
 
 /-- **`iv-tape`** disjunction theorem on rational boxes (with prebuilt validated tapes). -/
-theorem proveVPureTape (as : List GAtom) (A : Array AT) (ws : Array WV.TWit) (pt : PackedTapes)
+theorem proveVPureTape (as : List GAtom) (A : Array AT) (ws : Array WV.TWit) (pt : PackedFor as A)
     (bs : List (ℚ × ℚ)) (hV : validV as bs.length A ws = true) (d sr : Nat) (hex : String)
     (h : checkGridVPureBatchF (evalLeafBatchCpu as A pt bs.length) batchCap bs.length as A d 0
       hex none ((boxes bs).map toIC) sr = true)
@@ -47,10 +47,10 @@ theorem proveVPureTapeAuto (as : List GAtom) (bs : List (ℚ × ℚ)) (d sr : Na
     (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs := by
   simp only [checkGridVPureTape, Bool.and_eq_true] at h
   exact proveVPureTape as (buildATs as bs.length) (genWitsV as bs.length (buildATs as bs.length))
-    (packATs as (buildATs as bs.length)) bs h.1 d sr hex h.2 xs hxs
+    (PackedFor.build as (buildATs as bs.length)) bs h.1 d sr hex h.2 xs hxs
 
 /-- **`iv-gpu`** disjunction theorem on rational boxes (uses `gpu_tape_batch_trusted`). -/
-theorem proveVPureGpu (as : List GAtom) (A : Array AT) (ws : Array WV.TWit) (pt : PackedTapes)
+theorem proveVPureGpu (as : List GAtom) (A : Array AT) (ws : Array WV.TWit) (pt : PackedFor as A)
     (bs : List (ℚ × ℚ)) (hV : validV as bs.length A ws = true) (d sr : Nat) (hex : String)
     (h : checkGridVPureBatchF (evalLeafBatchGpu as A pt bs.length) batchCap bs.length as A d 0
       hex none ((boxes bs).map toIC) sr = true)
@@ -66,6 +66,6 @@ theorem proveVPureGpuAuto (as : List GAtom) (bs : List (ℚ × ℚ)) (d sr : Nat
     (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : AnyHolds as xs := by
   simp only [checkGridVPureGpu, Bool.and_eq_true] at h
   exact proveVPureGpu as (buildATs as bs.length) (genWitsV as bs.length (buildATs as bs.length))
-    (packATs as (buildATs as bs.length)) bs h.1 d sr hex h.2 xs hxs
+    (PackedFor.build as (buildATs as bs.length)) bs h.1 d sr hex h.2 xs hxs
 
 end RealFP.Grid.VPure
