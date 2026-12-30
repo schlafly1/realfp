@@ -27,7 +27,7 @@ Two machines, both on 2026-11-23, Pacific (America/Los_Angeles):
 - *Kernel*: Lean kernel checking only (`decide +kernel`, `leancert (trust := kernel)`, or `realfp` with the default `(trust := kernel)`). Successful theorems depend on `propext`, `Classical.choice` and `Quot.sound` only.
 - *Native*: `native_decide`. LeanCert then trusts compiled Lean. realfp also trusts its compiled C interval kernels (AVX-512 or RN+error), CORE-MATH, and hardware rounding. Those kernels are tested against the Lean spec, not proved equal to it.
 
-realfp is Lean/Mathlib 4.36.0. LeanCert was [alerad/leancert](https://github.com/alerad/leancert) `44b323a`, Lean/Mathlib 4.35.0. The 8-point original was Lean 4.33.
+These timings were measured with realfp on Lean/Mathlib 4.36.0 (the current repository toolchain is Lean/Mathlib 4.37.1; timings have not been rerun on 4.37.1). LeanCert was [alerad/leancert](https://github.com/alerad/leancert) `44b323a`, Lean/Mathlib 4.35.0. The 8-point original was Lean 4.33.
 
 ## FloatLib
 
@@ -183,14 +183,16 @@ These were read, not run or timed. Facts are from each project's README, source 
 
 * [`leanprover/sos`](https://github.com/leanprover/sos) (Lean 4.37.1): a `by sos` tactic whose
   SDP search, rational rounding (`L D Lᵀ`) and `decide +kernel` check all run in Lean, with no
-  external solver; it dropped CSDP in December 2026. realfp's `realfp_sos` searches with an
-  external Python tool. Details in [SOS.md](SOS.md#related-work).
+  external solver; it dropped CSDP in December 2026. realfp's `realfp_sos` includes an in-Lean pure-Lean SDP solver (`RealFPSOSSolve`, with
+  symmetry reduction) and keeps the external Python tool (`sos/realfp_sos.py`, Clarabel) as an
+  optional fallback for larger SDPs. Details in [SOS.md](SOS.md#related-work).
 * [girving/interval](https://github.com/girving/interval) (Lean 4.35.0): conservative interval
   arithmetic on a software 64+64-bit `Floating` type, with `Interval`, a complex `Box` (real and
   imaginary intervals), an `Approx` typeclass, field arithmetic, `exp`, `log` and powers. realfp
   uses binary64 and 128-bit endpoints with hardware directed rounding, and has more functions
-  and goal tactics, but no general complex-interval type (complex numbers enter only through
-  `Complex.arg` in inequalities and complex eigenvalue enclosures).
+  and goal tactics, and proved-sound complex intervals (`CBox` / `KCBox`) with the kernel-checked `realfp_complex`
+  tactic (also dispatched automatically by `interval` and `realfp` on `ℂ` goals, with disk
+  hypotheses and principal-branch complex elementary functions).
 * [Timeroot/ComputableReal](https://github.com/Timeroot/ComputableReal) (Lean 4.17.0-rc1, last
   pushed July 2025): computable reals and complex numbers as converging sequences of rational
   bounds; an `IsComputable` instance lets `native_decide` prove true inequalities and

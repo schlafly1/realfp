@@ -331,8 +331,9 @@ quadratic problems, and often in practice).
 * **Non-polynomial hybrid with the interval grid**: polynomial goals are supported via
   `realfp_hybrid` / `interval (touch := sos)`; combining local SOS with Taylor remainders
   for transcendental functions is not yet implemented.
-* The tool does not use symmetry or sparsity (correlative/term sparsity), so large symmetric
-  problems are solved in full.
+* The in-Lean solver (`RealFPSOSSolve`) uses sign-flip, `S₂`, and `S₃` symmetry reduction,
+  whereas the external Python tool (`sos/realfp_sos.py`) does not use symmetry reduction.
+  Neither uses correlative/term sparsity.
 
 ## Related work
 

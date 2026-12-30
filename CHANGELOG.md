@@ -17,6 +17,30 @@ between minor versions.
   `checkGridWPureBatchF` and `leavesOKBatch` take the data `D` first. Regression tests are in
   `Tests/NativeSoundnessTest.lean`.
 
+- **Grid C OOM hardening & GPU cache verification.** Allocation failures in `RealFPMathlib/c/grid_tape.c`
+  and `grid_w.c` now abort (`rfg_oom`) instead of returning `false`, and all seven grid `@[implemented_by]`
+  wrappers (`checkGrid`, `checkGridT`, `checkGridQ`, `checkGridV`, `checkGridVT`, `checkGridWT`,
+  `checkGridXT`) recheck any C `false` with the Lean specification so C can never contradict Lean on
+  unsupported inputs. In `RealFPMathlib/c/iv_tape_batch.c`, the `RFG_GPU_KEEP_CTX` GPU job cache now
+  stores and `memcmp`-compares the full serialized tape bytes on an FNV-1a hash hit, rebuilding on
+  mismatch.
+
+- **Native-hook CI manifest and randomized grid differential tests.** Added `scripts/check_native_hooks.py`
+  and `scripts/native_hooks.json` (run in CI) to audit every `@[iv64_by]` and `@[implemented_by]` hook,
+  its differential test(s), and any underscore-prefixed arguments. Added reproducible randomized C-vs-Lean
+  differential tests for grid formats 1–4 and `iv-tape` (including malformed tapes) in
+  `RealFPMathlib/tests/GridDiffTest.lean` (`lake exe grid_diff_test`, run in CI).
+
+- **Expanded axiom audit coverage.** `RealFPMathlib/AxiomAudit.lean` and `AxiomAuditCore.lean` now import
+  `Examples.Complex`, `Examples.HybridSOS`, `Examples.KLinAlg`, `Examples.MultiArgExt`, and Tests
+  `NativeSoundnessTest`, `SOSSolveTest`, `ComplexTacticTest`, `ComplexTest`, `ODETest`, and
+  `PredicatesTest`.
+
+- **Documentation fixes.** Updated stale statements in `README.md`, `docs/LIMITATIONS.md`,
+  `docs/SOUNDNESS.md`, `docs/COMPARISONS.md`, `docs/SOS.md`, and `docs/REFERENCE.md` (kernel-checked
+  small-matrix linear algebra `RealFP.KLin`, `iv-gpu` CPU fallback, in-Lean SOS solver with symmetry
+  reduction, hybrid SOS + interval grid, complex intervals, and Lean 4.37.1 toolchain notes).
+
 ## [0.3.1] — 2026-12-24
 
 - **Soundness fix: `nextUp` / `nextDown` at signed zero.** The C kernels `iv64_next_up` / `iv64_next_down`

@@ -3,14 +3,16 @@
 Current as of December 2026. These are known gaps, not bugs in soundness:
 every proof that succeeds is checked by Lean, and the axiom audit runs in the default build.
 
-## Trust: no kernel mode for linear algebra
-- The tactics are kernel-checked by default, but the verified linear algebra of `Interval64.Lin`
-  (solve, inverse, determinant, eigenvalues, singular values, least squares, nonsymmetric
-  eigenvalues), the matrix exponential, sparse CSR systems, all `…Gpu` variants and
-  `interval_grid` can only be closed with `native_decide`. Their checks compute on `Float`, which
-  the kernel cannot reduce. Such proofs trust the Lean compiler and the C kernels (plus the
-  thread drivers, and the GPU stack when a GPU is used). `pos_def` and the `Interval64.Mat`
-  checks (`lamMinGt`, `pdCheck`) are the exceptions: they are kernel-checked. Table:
+## Trust: native-only large linear algebra and grid tiers
+- The tactics are kernel-checked by default, and small-matrix linear algebra (`RealFP.KLin` in
+  `RealFPMathlib/KLinAlg.lean`: solve, inverse, determinant, and symmetric eigenvalues), `pos_def`,
+  and `Interval64.Mat` (`lamMinGt`, `pdCheck`) are kernel-checked via `decide +kernel`. However,
+  the large-matrix `Interval64.Lin` checks (singular values, least squares, nonsymmetric
+  eigenvalues, double-double `…128` variants, and large solves/eigenvalues), the matrix
+  exponential, sparse CSR systems, all `…Gpu` variants, and non-kernel `interval_grid` tiers can
+  only be closed with `native_decide`. Their checks compute on `Float`, which the kernel cannot
+  reduce. Such proofs trust the Lean compiler and the C kernels (plus the thread drivers, and the
+  GPU stack when a GPU is used). Table:
   [SOUNDNESS.md](SOUNDNESS.md#which-features-the-kernel-checks).
 
 ## Grid trust tiers and kernel-mode grid limits
@@ -30,7 +32,7 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 - The `iv-tape` and `iv-gpu` tiers check both `grid` and `xgrid` certificates, with batches of at most
   65 536 leaves. The `iv-gpu` kernel handles up to 32 variables, the limit of the checkers
   (`gridMaxD`); only leaves of atoms with opcodes the kernel lacks run on the CPU flat-tape
-  evaluator. `iv-gpu` needs a usable CUDA GPU at run time and returns `false` without one. The `xgrid` checkers are called directly or
+  evaluator. When no usable CUDA GPU is available at run time, `iv-gpu` falls back to the CPU flat-tape evaluator (`rfg_iv_tape_batch_cpu`) with a one-time notice to stderr. The `xgrid` checkers are called directly or
   through generated campaign modules; `interval_grid (check := iv-tape)` / `(check := iv-gpu)` select
   the `grid` walker. See [TRUST_MODELS.md](TRUST_MODELS.md#xgrid-batched-walkers-for-iv-tape-and-iv-gpu).
 
@@ -153,11 +155,16 @@ Phase 3 (SDP bounds, `realfp_sdp`, [SDP.md](SDP.md#limitations)): real symmetric
 certificate); exact certificates for `n ≲ 10`, float (`native_decide`) beyond, dense in `n`.
 
 ## Sum-of-squares certificates (`realfp_sos`)
-- **Polynomials only**, and finding a certificate needs the Python tool `sos/` (checking does
-  not). The tool's default search is small (degree + 2, multipliers up to `(1 + |x|²)²`);
-  homogeneous non-SOS forms need dehomogenising; only rational certificates. Kernel checking
-  is fine up to ~20 basis monomials per block; beyond, use `(native := true)`. No hybrid with
-  `interval_grid` yet. Details: [SOS.md](SOS.md#limitations).
+- **Polynomials only.** Small and medium problems are solved in pure Lean (`RealFPSOSSolve`, with
+  sign-flip, `S₂`, and `S₃` symmetry reduction); the external Python tool `sos/` (Clarabel) is
+  only needed as a fallback for larger SDPs (checking never needs Python). The default search is
+  small (degree + 2, multipliers up to `(1 + |x|²)²`); homogeneous non-SOS forms need
+  dehomogenising; only rational certificates. Kernel checking is fine up to ~20 basis monomials
+  per block; beyond, use `(native := true)` or Gram certificates `(float := true)`. Hybrid SOS +
+  interval bisection works for polynomial goals on a box (`realfp_hybrid`,
+  `interval (touch := sos)`, `realfp (touch := sos)`, and `(touch := auto)` fallback;
+  `Examples/HybridSOS.lean`); combining local SOS with Taylor remainders for transcendental
+  functions is not yet implemented. Details: [SOS.md](SOS.md#limitations).
 
 ## Optimization tactics
 - First-order bounds only, over boxes only; argmin/argmax localisation works for intervals and
@@ -168,10 +175,7 @@ certificate); exact certificates for `n ≲ 10`, float (`native_decide`) beyond,
 
 ## Backends, platforms and Python
 - The pure-Lean backend (no C compiler, native Windows) is slower than C and its directed rounding is
-  tested rather than proved against hardware ([PURE_LEAN.md](PURE_LEAN.md)). The Lean v4.36.0
-  toolchain has not been run natively on Windows by the maintainers (Windows Smart App Control
-  blocked it on the test machine); the pure backend was tested under WSL2 and on GitHub's
-  `windows-latest`.
+  tested rather than proved against hardware ([PURE_LEAN.md](PURE_LEAN.md)). The current pinned toolchain is Lean `v4.37.1`; native Windows execution has not been tested locally by the maintainers (Windows Smart App Control blocked the earlier `v4.36.0` binaries on the test machine), though the pure backend is tested under WSL2 and on GitHub's `windows-latest`.
 - The multithreaded CPU linear-algebra kernels are POSIX C builds only; native Windows and the
   pure-Lean backend are single-threaded, as are the untrusted searches ([LINALG.md](LINALG.md#multithreaded-cpu-kernels)).
 - The Python package on PyPI contains only the Python side and has only released versions
@@ -180,7 +184,7 @@ certificate); exact certificates for `n ≲ 10`, float (`native_decide`) beyond,
 
 ## Verified linear algebra
 - Linear systems and determinants need `cond(A)·2⁻⁵³·n < 1` roughly; Hilbert works up to
-  `n = 11` and fails at `n = 12`. There is no kernel (`decide`) path. Least-squares and
+  `n = 11` and fails at `n = 12`. For small matrices, `RealFP.KLin` (`RealFPMathlib/KLinAlg.lean`, `Examples/KLinAlg.lean`) provides a `decide +kernel` path for solve, inverse, determinant, and symmetric eigenvalues; larger systems and the other `Interval64.Lin` checks use `native_decide`. Least-squares and
   minimum-norm solutions of rectangular systems exist (full rank required), as does an opt-in
   CUDA path for the trusted matrix products and the counting rows / Gram matrix (`linCheckGpu`,
   `eigCheckGpu`, `countsOKGpu`, `svBoundsGpu`, `nsCheckGpu`, `lsqSolveGpu`, `sigMinGtGpu`, …; the

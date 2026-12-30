@@ -2,11 +2,13 @@
 
 A theorem proved with realfp's tactics should be exactly as trustworthy as any
 other Lean + Mathlib theorem, unless you ask for more speed with
-`trust := native`. Some features have **no** kernel mode at all: the verified
-linear algebra of `Interval64.Lin` (solve, inverse, determinant, eigenvalues,
-singular values, least squares, nonsymmetric eigenvalues, the matrix
-exponential, sparse CSR systems, and their GPU variants) and `interval_grid` are
-closed with `native_decide` only. The [table below](#which-features-the-kernel-checks)
+`trust := native`. Small-matrix linear solve, inverse, determinant, and symmetric eigenvalues have
+a kernel-checked path (`RealFP.KLin` in `RealFPMathlib/KLinAlg.lean`), and
+small Core Grid trees have `interval_grid (kernel := true)`. Other features
+have **no** kernel mode: large-matrix `Interval64.Lin` (singular values, least
+squares, nonsymmetric eigenvalues, double-double `…128` variants, the matrix
+exponential, sparse CSR systems, and their GPU variants) and the native
+`interval_grid` / `xgrid` tiers are closed with `native_decide` only. The [table below](#which-features-the-kernel-checks)
 lists every feature. This page explains how that is arranged and what each mode
 trusts.
 
@@ -61,7 +63,8 @@ the code (`RealFPMathlib/Trust.lean`, each tactic's closing step) and from
 | `realfp_lp` float mode on hypothesis goals (`checkLF`, [LP.md](LP.md#phase-2b-float-mode-for-hypothesis-style-goals)) | **no** (as above) | **required** (`native_decide`); `le_of_checkLF`, `lt_of_checkLF`, `false_of_checkLFInf` use standard axioms only | compiler (`RealFPLPFloat`) + the interval C kernels |
 | `realfp_lp` point certificates on `RatLP` (lp2: `checkFeas`, `checkFeasGe`/`Gt`, `checkUnb`, `checkUnbBelow`; exact rationals, [LP.md](LP.md#lp2-infinite-bounds-feasibility-unboundedness-enclosures)) | **yes** when the data is a structure literal of moderate size (`decide +kernel`, e.g. `u3_unb`) | used for `parse`d or large data, and always for the enclosure `optVal_mem_of_checks` (it contains a float `check`) | compiler (`RealFPLPFloat`) for the exact rational code; plus the interval C kernels for the enclosure's dual part |
 | `realfp_lp` on closed `∃ x : ℝ, …` goals (lp2) | **yes, only mode** (the tactic supplies a rational point, `norm_num` proves the instance) | — | — |
-| `Interval64.Lin`: `linCheck`/`solveCheck`, inverse, `detRho`, `eigCheck`/`eigIsPD`, counting, eigenvectors, singular values, `cond2`, least squares / minimum norm / rank, nonsymmetric (`nsCheck`, Hurwitz, Schur), double-double (`…128`) variants | **no**: the checks compute on `Float`/`FloatArray`, which the kernel cannot reduce (tried: `decide +kernel` on `eigIsPD (ratMat 2 a2)` gets stuck at `Float.toModel`) | **required** (`by native_decide`) | compiler + matrix C kernels (`c/iv64_matrix.{h,c}`) + the pthread drivers (`c/iv64_matrix_mt.h`, `c/iv64_threads.h`) when `n` is large; pure build: the Lean code compiled by the Lean compiler |
+| `RealFP.KLin` (`RealFPMathlib/KLinAlg.lean`): small-matrix linear solve, inverse, determinant, symmetric eigenvalues | **yes, default** (`KI`/`KF` kernel mirrors, `decide +kernel`) | opt in | compiler + the compiled check (¹) |
+| `Interval64.Lin`: large-matrix `linCheck`/`solveCheck`, inverse, `detRho`, `eigCheck`/`eigIsPD`, counting, eigenvectors, singular values, `cond2`, least squares / minimum norm / rank, nonsymmetric (`nsCheck`, Hurwitz, Schur), double-double (`…128`) variants | **no**: the checks compute on `Float`/`FloatArray`, which the kernel cannot reduce (tried: `decide +kernel` on `eigIsPD (ratMat 2 a2)` gets stuck at `Float.toModel`) | **required** (`by native_decide`) | compiler + matrix C kernels (`c/iv64_matrix.{h,c}`) + the pthread drivers (`c/iv64_matrix_mt.h`, `c/iv64_threads.h`) when `n` is large; pure build: the Lean code compiled by the Lean compiler |
 | matrix exponential (`expmCheck`, `expmWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_mul_ii`, row-multithreaded) |
 | sparse CSR (`spLinCheck`, `spSolveCheck`, `spSolveWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_spmv`, `iv64_sp_lower/upper`, `iv64_sp_lin`) |
 | ODE enclosures (`odeCheckC` + `ode_cert%`, `odeCheck`; Lohner/Taylor-`p` `lohCheck` + `loh_cert%`, variable steps `lohCheckV` + `loh_certV%`; polynomial fields, high order `lohCheckP` + `loh_certP%`; existence/uniqueness `lohV_exists_unique`, `lohP_exists_unique` with `lipOK`; [ODE.md](ODE.md)) | **yes** for `odeCheckC`, `lohCheck` with a `loh_cert%` certificate, `lohCheckV` with a `loh_certV%` certificate, `lohCheckP` with a `loh_certP%` certificate and `lipOK` (`decide +kernel`; practical for polynomial right-hand sides, tens to a few hundred steps; `sin`/`exp` fields are too slow in the kernel) | `odeCheck` and `lohCheck` with `lohSearch` inside the term (`native_decide`) for long runs and transcendental fields | compiler + the compiled check (¹). `lohSearch`/`lohCheck`/`lohSearchV`/`lohCheckV`/`lohSearchP`/`lohCheckP`/`lipOK` evaluate through `evalKO`, `@[implemented_by evalKFast]`: the hardware `Interval64` operations (C kernels), so `native_decide` here additionally trusts the C kernels; `RealFP.evalKFast_eq` proves `evalKFast = evalK` (bit for bit), so the dispatch itself is not assumed. `odeCheck`/`odeCheckC` use `evalK` only (Nat-level mirror, no C kernels) Double-double steps `lohCheckPD` (+ `lohSearchPD`) and Taylor models `tmCheckP` (+ `tmSearch`) have **no** kernel mode (they compute on `Float`): under `native_decide`, `lohCheckPD` additionally trusts the `Interval128` C kernels `i128_add`, `i128_sub`, `i128_mul`, `i128_div`, `i128_sqrt` (`c/interval128.c`, standing for `Interval128.addSpec` … `sqrtSpec` through `@[iv64_by]`) and the compiled `Float` operations in the Lean parts of `Interval128` (`ofRat` via `Float.ofRatDown`/`ofRatUp`, `ofInterval64`, the conversion back to `Interval64`); `tmCheckP` additionally trusts the `Interval64` C kernels for `+` and `·` on the interval polynomial coefficients. Both also run `evalKO` (above) and the `KF`/`KI` Nat-level code. The soundness theorems (`lohPD_sound`, `tmP_sound` and the `…_exists_unique` forms) are about the Lean specifications and use standard axioms only. Pure build: the same Lean code compiled, no C. Split certificates (`splitCheck`: `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck`; search `splitSearch`, elaborator `loh_splitP%`) add only exact rational logic (box cuts, `t₀ ≤ tm ≤ t₁`) around the leaf checkers: `lohSplitCheckP` with a `loh_splitP%` certificate is kernel-checkable (`decide +kernel`, e.g. `sq_split_exu`), and under `native_decide` each split checker trusts exactly what its leaf checker trusts (above). Theorems `tmSplit_sound`, `lohSplitP_sound`, `lohSplitPD_sound` and the `…_exists_unique` forms use standard axioms only. Taylor-model domain splits (`tmTreeCheck`, `tmTreeSplitCheck`; search `tmCutSearch`) add exact rational polynomial substitution (`tmCutT`) to `tmCheckP` steps and trust what `tmCheckP` trusts; `tmTree_sound`, `tmTree_exists_unique`, `tmTreeSplit_sound`, `tmTreeSplit_exists_unique` use standard axioms only. Compiled split and cut checks run their two halves in parallel through `parAnd` (`Task.spawn`), which is `&&` by `rfl` (`parAnd_eq`); under `native_decide` this adds trust in the Lean task runtime only. Double-double Taylor models (`tmCheckPD`, `tmTreeCheckD`, `tmTreeSplitCheckD`, `tmSplitCheckD`) and double-double goals (`lohCheckPQ`, `lohSplitCheckPQ`; `Interval128/ODETM128.lean`) have no kernel mode; under `native_decide` they trust what `lohCheckPD` trusts (the `Interval128` C kernels and `Float` conversions, plus `evalKO` and the `Interval64` kernels for the binary64 parts), and the goal comparison is exact rational arithmetic on the double-double endpoints (`gGe`, `gLe`). `tmPD_sound`, `tmTreeD_sound`, `tmTreeSplitD_sound`, `tmSplitD_sound`, `lohPQ_sound`, `lohSplitPQ_sound` and their `…_exists_unique` forms use standard axioms only |
@@ -109,7 +112,7 @@ CPU's floating-point unit, or realfp's search code.
 same Boolean check with `native_decide` instead. The check then runs as compiled
 code, which can be much faster on large certificates. `#print axioms` shows the
 extra axiom that `native_decide` generates (`…._native.native_decide.ax_…` in
-Lean 4.36). The proof then additionally trusts:
+Lean 4.37.1). The proof then additionally trusts:
 
 - **The Lean compiler** and the **C compiler** (gcc, with
   `-frounding-math -ffp-contract=off -fno-math-errno`) that build the checker.
@@ -147,9 +150,10 @@ Lean 4.36). The proof then additionally trusts:
 - That the shared library Lake loads is the one built from these sources.
 
 For the tactics, native mode is an opt-in for very large certificates (for
-example the four-body showcase); every tactic default is kernel-checked. For
-`Interval64.Lin`, the matrix exponential, sparse systems, the GPU variants and
-`interval_grid`, native mode is the only mode (see the table above). The core
+example the four-body showcase); every tactic default is kernel-checked. For large-matrix `Interval64.Lin`, the matrix exponential, sparse systems, the
+GPU variants, and the native `interval_grid` / `xgrid` tiers, native mode is
+the only mode (small-matrix `RealFP.KLin` and `interval_grid (kernel := true)`
+are kernel-checked; see the table above). The core
 library's own theorems (the soundness proofs) are all kernel-checked.
 
 ## Grid checkers (`RealFP.Grid`, Extended Grid `xgrid`)
@@ -183,9 +187,10 @@ Every build checks axioms mechanically:
 - **Mathlib layer.** `RealFPMathlib/AxiomAudit.lean` is part of the default
   `lake build`. It walks **every** `RealFP.*` theorem and fails the build if one
   depends on anything other than `propext`, `Classical.choice` and
-  `Quot.sound`. `sorryAx` is never allowed. Only theorems under `RealFP.Demo.*`
-  and `RealFP.Examples.*` may also use `native_decide`, and the report counts
-  them. `RealFPMathlib/AxiomAuditCore.lean` is the same check without the slow
+  `Quot.sound`. `sorryAx` is never allowed. Only theorems under `RealFP.Demo.*`, `RealFP.Examples.*`,
+  `RealFP.NativeSoundnessTest.*`, and the two explicit native-mode tests
+  `RealFP.SOSSolveTests.pure_gram_pd` and `RealFP.ComplexTacticTests.native_exp`
+  may also use `native_decide`, and the report counts them. `RealFPMathlib/AxiomAuditCore.lean` is the same check without the slow
   example files; CI runs it on every push.
 - **Core library.** `scripts/check_axioms.sh` runs every `#print axioms` in
   `Interval64Axioms.lean`, checks the count, and fails on `sorryAx` or any

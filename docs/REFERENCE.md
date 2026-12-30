@@ -13,7 +13,7 @@ Each directed scalar operation (`+`, `-`, `*`, `/`, `sqrt`, down and up) has:
 
 - a **computable Lean specification** (`Interval64.Spec` / `addDownSpec`, …)
   that the kernel can unfold — a software IEEE 754 binary64 implementation
-  built on Lean 4.36’s `Float.Model.UnpackedFloat`, with round-toward-±∞
+  built on Lean’s `Float.Model.UnpackedFloat`, with round-toward-±∞
   (including IEEE 754-2019 §6.3 signed zeros and overflow to ±∞ vs ±MaxFinite);
 - a **C runtime** attached with `@[implemented_by]` (externs `iv64_dir_*`),
   selected at build time by architecture:
@@ -48,7 +48,7 @@ Comparisons with [FloatLib](https://github.com/lean-dojo/FloatLib),
 - **RN + 1-ulp widening**, for speed comparison.
 - A **batched `FE_UPWARD`** interval kernel using `-up(-x)` for lower bounds.
 
-The C file is compiled with **gcc** (`cc`). The Lean 4.36 bundled clang is
+The C file is compiled with **gcc** (`cc`). Lean’s bundled clang is
 missing `immintrin.h`. Lake packages the object as
 `extern_lib libleaninterval64` so downstream projects and
 `precompileModules` / `#eval` see the C symbols.
@@ -728,7 +728,7 @@ differentially against the Lean spec and against `fesetround`.
 
 `Interval64.NativeDecide.demoHi_le` (`demoHi ≤ 3.75` for
 `demoIv = [0.5, 1.5]`, `demoHi = (demoIv * demoIv + demoIv).hi`) is proved
-by `native_decide`. In Lean 4.36 this introduces a generated axiom
+by `native_decide`. In Lean 4.37.1 this introduces a generated axiom
 `demoHi_le._native.native_decide.ax_1_1` (plus `propext`,
 `Classical.choice`, `Quot.sound`), rather than the older name
 `Lean.ofReduceBool`. A debug counter around that `native_decide` went
