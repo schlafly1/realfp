@@ -43,6 +43,10 @@ import RealFPMathlib.Examples.QP
 import RealFPMathlib.Examples.NLOpt
 import RealFPMathlib.Examples.Lyapunov
 import RealFPMathlib.Examples.TouchingPoints
+import RealFPMathlib.Examples.Complex
+import RealFPMathlib.Examples.HybridSOS
+import RealFPMathlib.Examples.KLinAlg
+import RealFPMathlib.Examples.MultiArgExt
 import RealFPMathlib.Ext
 import RealFPMathlib.Extensions.Arsinh
 import RealFPMathlib.Extensions.Artanh
@@ -116,6 +120,12 @@ import RealFPMathlib.Tests.LPKeplerTest
 import RealFPMathlib.Tests.DecimalOutTest
 import RealFPMathlib.Tests.FloatFormatTest
 import RealFPMathlib.Tests.QPTest
+import RealFPMathlib.Tests.NativeSoundnessTest
+import RealFPMathlib.Tests.SOSSolveTest
+import RealFPMathlib.Tests.ComplexTacticTest
+import RealFPMathlib.Tests.ComplexTest
+import RealFPMathlib.Tests.ODETest
+import RealFPMathlib.Tests.PredicatesTest
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc
 import RealFPMathlib.Trig
@@ -170,14 +180,17 @@ elab "#realfp_audit_axioms_core" : command => do
     nThm := nThm + 1
     let (ax, m) := (axiomsOf env n).run memo
     memo := m
-    let nativeOK := (`RealFP.Demo).isPrefixOf n || (`RealFP.Examples).isPrefixOf n
+    let nativeOK := (`RealFP.Demo).isPrefixOf n || (`RealFP.Examples).isPrefixOf n ||
+      (`RealFP.NativeSoundnessTest).isPrefixOf n ||
+      n == `RealFP.SOSSolveTests.pure_gram_pd ||
+      n == `RealFP.ComplexTacticTests.native_exp
     let extra := ax.toList.filter fun a => !standard.contains a
     if extra.any isNative then nNative := nNative + 1
     let disallowed := extra.filter fun a => !(nativeOK && isNative a)
     unless disallowed.isEmpty do
       bad := bad.push m!"{n}: {disallowed}"
   if bad.isEmpty then
-    logInfo m!"axiom audit passed (core + showcases, no slow Examples): {nThm} RealFP theorems; {nNative} (Demo/Examples only) use \
+    logInfo m!"axiom audit passed (core + showcases, no slow Examples): {nThm} RealFP theorems; {nNative} (Demo/Examples/allowlisted native tests only) use \
       native_decide, all others only propext, Classical.choice, Quot.sound"
   else
     throwError m!"axiom audit FAILED for {bad.size} theorem(s):\n{MessageData.joinSep bad.toList "\n"}"
