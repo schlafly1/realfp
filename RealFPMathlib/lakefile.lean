@@ -92,7 +92,7 @@ target grid_gpu.o pkg : System.FilePath := do
   let some cc ← cCompiler?
     | error "realfp grid: no C compiler found (set CC, or install cc, gcc or clang)"
   buildO oFile srcJob weakArgs
-    #["-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
+    #["-std=gnu11", "-fPIC", "-O2", "-ffp-contract=off", "-frounding-math", "-fno-math-errno"] cc
     (extraDepTrace := do
       let t1 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu.h"))
       let t2 : BuildTrace ← computeTrace (TextFilePath.mk (pkg.dir / "c" / "grid_gpu_kernel.h"))
@@ -246,6 +246,11 @@ re-export shims under the old module names. -/
 lean_lib RealFPGridX where
   globs := #[.andSubmodules `RealFPGridX]
   precompileModules := true
+
+/-- Randomized C-vs-Lean differential tests for grid formats 1-4 and iv-tape. -/
+lean_exe grid_diff_test where
+  srcDir := "tests"
+  root := `GridDiffTest
 
 /-- Soundness of `RealFPGridX` (Mathlib): `checkX_sound`, `RefCert`, `campaign_soundXD`, stages, shards. -/
 lean_lib RealFPGridXSound where
