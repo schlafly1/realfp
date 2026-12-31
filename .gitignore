@@ -12,19 +12,3 @@ __pycache__/
 .*.recheck.lean.log
 RealFPMathlib/RealFPGridShowcase/Pilot4c*/
 grid/pilot/sphtri/SphTriPair.lean
-
-# DRAFT wip-n6-tabcert: generated table-certificate modules (table data; sphere-packing/n6/realfp/gen_tabcert.py)
-RealFPMathlib/RealFPGridN6TabGen
-
-# DRAFT wip-n6-fine: generated refinement-certificate modules (refinement data; sphere-packing/n6/realfp/gen_finecert.py)
-RealFPMathlib/RealFPGridN6FineGen
-
-# DRAFT wip-n6-ndpilot: generated campaign-data modules (chunk data; sphere-packing/n6/realfp/gen_ndcert.py)
-RealFPMathlib/RealFPGridN6NDGen
-
-# Phase 3b: --pure generated modules (pure-Lean checker; sphere-packing/n6/realfp/gen_tabcert.py, gen_finecert.py, gen_ndfull.py --pure)
-RealFPMathlib/RealFPGridN6TabGenPure
-RealFPMathlib/RealFPGridN6FineGenPure
-RealFPMathlib/RealFPGridN6NDGenPure
-RealFPMathlib/RealFPGridN6NDGenTape
-RealFPMathlib/RealFPGridN6NDGenGpu

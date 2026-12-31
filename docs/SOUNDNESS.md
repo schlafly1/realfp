@@ -1,16 +1,49 @@
 # How realfp stays sound
 
 A theorem proved with realfp's tactics should be exactly as trustworthy as any
-other Lean + Mathlib theorem, unless you ask for more speed with
-`trust := native`. Small-matrix linear solve, inverse, determinant, and symmetric eigenvalues have
-a kernel-checked path (`RealFP.KLin` in `RealFPMathlib/KLinAlg.lean`), and
-small Core Grid trees have `interval_grid (kernel := true)`. Other features
-have **no** kernel mode: large-matrix `Interval64.Lin` (singular values, least
-squares, nonsymmetric eigenvalues, double-double `…128` variants, the matrix
-exponential, sparse CSR systems, and their GPU variants) and the native
-`interval_grid` / `xgrid` tiers are closed with `native_decide` only. The [table below](#which-features-the-kernel-checks)
-lists every feature. This page explains how that is arranged and what each mode
-trusts.
+other Lean + Mathlib theorem, unless the proof uses the native tier. This page
+explains how that is arranged and what each tier trusts.
+
+## Two trust tiers
+
+| tier | how the certificate is checked | what you trust |
+|---|---|---|
+| **kernel** (default) | Lean's kernel (`decide +kernel` or an equivalent `eagerReduce` term) | Lean's kernel; the theorem depends only on `propext`, `Classical.choice` and `Quot.sound` |
+| **native** | `native_decide`, which runs compiled code | additionally the Lean compiler and the compiled code, including realfp's C/native code where the check uses it; GPU grid checks add an explicit GPU axiom |
+
+Use the kernel tier unless you need more speed. Native mode is faster and is
+needed for big grids, large-matrix linear algebra and GPU checking. Most tactics
+default to kernel checking, and you opt in with `(trust := native)`.
+`interval_grid` is an exception: it defaults to the native `c` model, and
+`interval_grid (kernel := true)` selects kernel checking for small trees.
+`realfp_sdp` can also fall back to native checking; see
+[Which features the kernel checks](#which-features-the-kernel-checks).
+`#print axioms myTheorem` shows which axioms a theorem depends on.
+
+### Grid trust models and certificate formats
+
+Grid proofs offer more detailed choices within the two tiers. The short names
+below are the ones used by the tactics and tools; details and legacy aliases are in
+[TRUST_MODELS.md](TRUST_MODELS.md).
+
+| name | tier | what checks the certificate | how to select |
+|---|---|---|---|
+| `kernel` | **kernel** | Lean kernel on `checkVK` (or plain `interval` certificates); trusts nothing beyond the kernel | `interval_grid (kernel := true)`; plain `interval` |
+| `lean` | **native** | pure-Lean grid checker and pure-Lean interval kernels; trusts the Lean compiler and compiled Lean code, no C or GPU | `interval_grid (check := lean)`, requires a pure-Lean build (`IV64_BACKEND=pure`) |
+| `iv` | **native** | pure-Lean grid checker with C `Interval64` kernels | `interval_grid (check := iv)` |
+| `iv-tape` | **native** | Lean batched walker; natural and centred leaves evaluated in batches by the C flat-tape evaluator | `interval_grid (check := iv-tape)`; `xgrid` checkers |
+| `c` | **native** | C grid checker with C `Interval64` kernels | default of `interval_grid`; `interval_grid (check := c)` |
+| `iv-gpu` | **native** | Lean batched walker; leaf batches evaluated by a CUDA kernel; adds the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted` | `interval_grid (check := iv-gpu)`; `xgrid` checkers |
+| `gpu` | **native** | CUDA GPU checker; adds the axiom `RealFP.Grid.gpu_check_trusted` | `interval_grid (check := gpu)`, or `(check := auto)` for large certificates when a GPU is usable |
+
+The certificate format is separate from the trust model:
+
+| format | describes | tier |
+|---|---|---|
+| `grid` | **Core Grid**: formats 4 and 4c (formats 1–3 are simpler single-inequality cases), with disjunctions, monotonicity nodes, parameters and campaigns | **kernel** for small trees with `interval_grid (kernel := true)`; otherwise **native** (`lean`, `iv`, `iv-tape`, `c`, `iv-gpu`, `gpu`) |
+| `xgrid` | **Extended Grid**: format 5, adding pair tables, refinements, weighted leaves and explicit cuts | **native** only (`c`, `iv-tape`, `iv-gpu`, and the pure-Lean checkers behind `iv` / `lean`) |
+
+See [CertificateFormats.md](CertificateFormats.md) for the exact layouts.
 
 ## The design: spec in Lean, speed in C, checking in the kernel
 
@@ -37,6 +70,15 @@ operations (`KF` for scalars, `KI` for intervals, `Interval128.Dy` for 128-bit
 dyadic intervals). These are **proved equal** to the specification
 (`Interval64Proofs/KernelEq.lean`, `KernelFloat.lean`, `KernelInterval.lean`,
 and `RealFPMathlib/I128*.lean`), so speed costs nothing in trust.
+
+Small-matrix linear solve, inverse, determinant, and symmetric eigenvalues have
+a kernel-checked path (`RealFP.KLin` in `RealFPMathlib/KLinAlg.lean`), and
+small Core Grid trees have `interval_grid (kernel := true)`. Other features
+have **no** kernel mode: large-matrix `Interval64.Lin` (singular values, least
+squares, nonsymmetric eigenvalues, double-double `…128` variants, the matrix
+exponential, sparse CSR systems, and their GPU variants) and the native
+`interval_grid` / `xgrid` tiers are closed with `native_decide` only. The
+[table below](#which-features-the-kernel-checks) lists every feature.
 
 ## Which features the kernel checks
 
@@ -69,10 +111,10 @@ the code (`RealFPMathlib/Trust.lean`, each tactic's closing step) and from
 | sparse CSR (`spLinCheck`, `spSolveCheck`, `spSolveWithin`) | **no** | **required** | as `Interval64.Lin` (`iv64_spmv`, `iv64_sp_lower/upper`, `iv64_sp_lin`) |
 | ODE enclosures (`odeCheckC` + `ode_cert%`, `odeCheck`; Lohner/Taylor-`p` `lohCheck` + `loh_cert%`, variable steps `lohCheckV` + `loh_certV%`; polynomial fields, high order `lohCheckP` + `loh_certP%`; existence/uniqueness `lohV_exists_unique`, `lohP_exists_unique` with `lipOK`; [ODE.md](ODE.md)) | **yes** for `odeCheckC`, `lohCheck` with a `loh_cert%` certificate, `lohCheckV` with a `loh_certV%` certificate, `lohCheckP` with a `loh_certP%` certificate and `lipOK` (`decide +kernel`; practical for polynomial right-hand sides, tens to a few hundred steps; `sin`/`exp` fields are too slow in the kernel) | `odeCheck` and `lohCheck` with `lohSearch` inside the term (`native_decide`) for long runs and transcendental fields | compiler + the compiled check (¹). `lohSearch`/`lohCheck`/`lohSearchV`/`lohCheckV`/`lohSearchP`/`lohCheckP`/`lipOK` evaluate through `evalKO`, `@[implemented_by evalKFast]`: the hardware `Interval64` operations (C kernels), so `native_decide` here additionally trusts the C kernels; `RealFP.evalKFast_eq` proves `evalKFast = evalK` (bit for bit), so the dispatch itself is not assumed. `odeCheck`/`odeCheckC` use `evalK` only (Nat-level mirror, no C kernels) Double-double steps `lohCheckPD` (+ `lohSearchPD`) and Taylor models `tmCheckP` (+ `tmSearch`) have **no** kernel mode (they compute on `Float`): under `native_decide`, `lohCheckPD` additionally trusts the `Interval128` C kernels `i128_add`, `i128_sub`, `i128_mul`, `i128_div`, `i128_sqrt` (`c/interval128.c`, standing for `Interval128.addSpec` … `sqrtSpec` through `@[iv64_by]`) and the compiled `Float` operations in the Lean parts of `Interval128` (`ofRat` via `Float.ofRatDown`/`ofRatUp`, `ofInterval64`, the conversion back to `Interval64`); `tmCheckP` additionally trusts the `Interval64` C kernels for `+` and `·` on the interval polynomial coefficients. Both also run `evalKO` (above) and the `KF`/`KI` Nat-level code. The soundness theorems (`lohPD_sound`, `tmP_sound` and the `…_exists_unique` forms) are about the Lean specifications and use standard axioms only. Pure build: the same Lean code compiled, no C. Split certificates (`splitCheck`: `lohSplitCheckP`, `lohSplitCheckPD`, `tmSplitCheck`; search `splitSearch`, elaborator `loh_splitP%`) add only exact rational logic (box cuts, `t₀ ≤ tm ≤ t₁`) around the leaf checkers: `lohSplitCheckP` with a `loh_splitP%` certificate is kernel-checkable (`decide +kernel`, e.g. `sq_split_exu`), and under `native_decide` each split checker trusts exactly what its leaf checker trusts (above). Theorems `tmSplit_sound`, `lohSplitP_sound`, `lohSplitPD_sound` and the `…_exists_unique` forms use standard axioms only. Taylor-model domain splits (`tmTreeCheck`, `tmTreeSplitCheck`; search `tmCutSearch`) add exact rational polynomial substitution (`tmCutT`) to `tmCheckP` steps and trust what `tmCheckP` trusts; `tmTree_sound`, `tmTree_exists_unique`, `tmTreeSplit_sound`, `tmTreeSplit_exists_unique` use standard axioms only. Compiled split and cut checks run their two halves in parallel through `parAnd` (`Task.spawn`), which is `&&` by `rfl` (`parAnd_eq`); under `native_decide` this adds trust in the Lean task runtime only. Double-double Taylor models (`tmCheckPD`, `tmTreeCheckD`, `tmTreeSplitCheckD`, `tmSplitCheckD`) and double-double goals (`lohCheckPQ`, `lohSplitCheckPQ`; `Interval128/ODETM128.lean`) have no kernel mode; under `native_decide` they trust what `lohCheckPD` trusts (the `Interval128` C kernels and `Float` conversions, plus `evalKO` and the `Interval64` kernels for the binary64 parts), and the goal comparison is exact rational arithmetic on the double-double endpoints (`gGe`, `gLe`). `tmPD_sound`, `tmTreeD_sound`, `tmTreeSplitD_sound`, `tmSplitD_sound`, `lohPQ_sound`, `lohSplitPQ_sound` and their `…_exists_unique` forms use standard axioms only |
 | GPU variants (`…Gpu`: `linCheckGpu`, `eigIsPDGpu`, `countsOKGpu`, `svMinGtGpu`, `nsCheckGpu`, `sigMinGtGpu`, …) | **no** | **required** | when a GPU is used: the CUDA kernels (same source as the C kernels, compiled by NVRTC at run time), NVRTC, the CUDA driver and the GPU; otherwise the multithreaded C kernels (pure build: Lean code). Each `…Gpu` check is proved equal to its CPU check (`…Gpu_eq`), so the statement is the same |
-| `interval_grid` (`RealFPGrid`, opt in) | **no** | **always** | compiler + the C checker `RealFPMathlib/c/grid_tape.c` + scalar C kernels. The GPU search tool `realfp-grid` is never trusted ([GPU.md](GPU.md#trust-what-a-proof-depends-on)) |
+| `interval_grid` (`RealFPGrid`, opt in) | only with `(kernel := true)`, for small Core Grid trees | **default**; the only mode for everything else | compiler + the C checker `RealFPMathlib/c/grid_tape.c` + scalar C kernels. The GPU search tool `realfp-grid` is never trusted ([GPU.md](GPU.md#trust-what-a-proof-depends-on)) |
 
-The trust tiers of `interval_grid` and the grid checkers (`kernel`, `lean`, `iv`, `iv-tape`, `c`,
-`iv-gpu`, `gpu`) are explained side by side in [TRUST_MODELS.md](TRUST_MODELS.md).
+The grid trust models are mapped to the two tiers in
+[Grid trust models and certificate formats](#grid-trust-models-and-certificate-formats) and explained in detail in [TRUST_MODELS.md](TRUST_MODELS.md).
 For `xgrid`, the `iv-tape` soundness theorems (`proveWPureTape_valid`, `proveXPureTape`,
 `proveCampaignXTape`) use only the standard axioms (plus `native_decide` when run), and the
 `iv-gpu` ones (`proveWPureGpu_valid`, `proveXPureGpu`, `proveCampaignXGpu`) add only the shared
@@ -164,7 +206,7 @@ The grid checkers are the largest piece of hand-written C that a proof can trust
 specifications `checkGridW` / `checkGridX` (`checkGridWT_eq`, `checkGridXT_eq` are `rfl`); the kernel only
 sees the `native_decide` axiom "this evaluated to `true`". So a `native_decide` proof through these
 checkers trusts the Lean compiler **and** that the C code returns what the specification returns (not proved;
-tested by comparing C and specification on smaller problems, `RealFPGridN6Tests`). The soundness theorem
+tested by comparing C and specification on smaller problems, `RealFPGridXTests`). The soundness theorem
 (a passing check implies the mathematical statement) is kernel-checked for the specification.
 
 * The pure backend (`IV64_BACKEND=pure`) skips this C checker rather than replacing it: grid checks are

@@ -19,7 +19,7 @@ hash-consed DAG:
   and their arguments are not walked).
 
 Data only: no proof reads these functions (`checkW` reads `domConds` and `compile` itself, and
-`checkGridWT_eq` is `rfl`). Tested against `tapeTW` / `tapeQW` in `RealFPGridN6Tests/W.lean`. -/
+`checkGridWT_eq` is `rfl`). Tested against `tapeTW` / `tapeQW` in `RealFPGridXTests/W.lean`. -/
 
 open Interval64 Interval64.KF
 

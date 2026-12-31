@@ -1,5 +1,6 @@
 # realfp documentation
 
+- [Features, packages and build details](FEATURES.md) — feature list, package names, toolchain and compiler options, and release highlights
 - [Getting started](GETTING_STARTED.md) — install Lean, a C compiler and realfp on Windows 11 (WSL), Linux or macOS from scratch; run the examples; first theorem
 - [Tutorial](TUTORIAL.md) — hands-on guide from setup to tactics and certificates; every snippet is compiled
 - [Examples](EXAMPLES.md) — five short, self-contained proofs of famous inequalities and constants

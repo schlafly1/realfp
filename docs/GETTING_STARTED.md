@@ -367,6 +367,23 @@ the interval, the function or the bound. The [tutorial](TUTORIAL.md) explains wh
 `realfp` can prove, its options, and the other tactics; the
 [examples](EXAMPLES.md) are good models to copy.
 
+### Which tier checked the proof?
+
+realfp has two trust tiers:
+
+- **Kernel** (the default): Lean's kernel checks the proof, which depends only on
+  Lean's standard axioms `propext`, `Classical.choice` and `Quot.sound`, as
+  `my_first` does above.
+- **Native**: writing `realfp (trust := native)` closes the check with
+  `native_decide`. This is faster, and it is needed for big grids, large-matrix
+  linear algebra and GPU checking, but the proof then also trusts the Lean
+  compiler and realfp's compiled C/native code (in the pure-Lean backend, the
+  compiler and compiled Lean code). GPU grid checks add an explicit GPU axiom.
+
+Start with the kernel tier and switch to native only when a proof needs it.
+[SOUNDNESS.md](SOUNDNESS.md#two-trust-tiers) maps all the detailed grid trust
+models and certificate formats to these two tiers.
+
 *Tested:* §8 with the path form on the fresh Ubuntu machine: `lake exe cache get`
 56 s, `lake build` 9 s (realfp was already built in §6). The Git form (which also
 builds realfp inside the project) took 175 s for both commands together, with

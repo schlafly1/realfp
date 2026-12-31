@@ -82,7 +82,7 @@ theorem proveTwoStagesX (D1 : XData P1 Ts1) (D2 : XData P2 Ts2) (hT1 …) (hT2 �
   `XHolds_mono` (by cases, fully general), `XHolds_weaken_fams` (same plain and tab atoms, weaker
   families).
 
-## Example: the N=6 application (`RealFPGridN6Sound/Problem6Stages.lean`)
+## Example: the N=6 application (`sphere-packing/lean-n6/RealFPGridN6Sound/Problem6Stages.lean`)
 
 What the collar means (math, answers-for-lean.md §1): the fam leaf proves
 `cos(dist(c_k, row_k)) ≥ c_W` for all five centres, i.e. every centre is within `W_eff = acos(c_W)` of
@@ -111,7 +111,7 @@ certificate then has to cover 2.5° (see the open questions).
 
 ## Test
 
-`RealFPGridN6Tests/Stages.lean`: d = 2, box0 = [0, 1]², plain atom x0² + x1² ≥ 1/100, family "within
+`RealFPGridXTests/Stages.lean`: d = 2, box0 = [0, 1]², plain atom x0² + x1² ≥ 1/100, family "within
 the collar" (x0 − y0)² + (x1 − y1)² ≤ c around the row (0, 0). Stage 1 (c = 1/400) leaves 4 open boxes
 at depth 8 that its producer cannot close (`p1_fails_on_opens`); stage 2 (c = 1/50) starts on exactly
 those, with their depths, and closes them. `toy_two_stages` and `toy_stages_list` prove stage 2's
@@ -119,6 +119,6 @@ claim on all of box0 (C checker by `native_decide`, as for every campaign test).
 
 ## Axioms
 
-The audit `lake build RealFPGridN6Audit` now also covers `RealFPGrid.Stages`. Every new theorem
+The audit `lake build RealFPGridXAudit` now also covers `RealFPGrid.Stages`. Every new theorem
 outside the tests uses only `propext`, `Classical.choice`, `Quot.sound` (`stages_sound`: none). The
 tests also use `native_decide`. No `sorry`.

@@ -211,6 +211,6 @@ theorem refRecsOK_of_checkP {qs : List GAtom} {A : Array AT} {ws : Array WV.TWit
       exact this
     · exact h2 k hlt (by simp only [List.length_cons] at hk2; omega)
 
--- Axioms verified by RealFPGridN6Audit / RealFPGridN6Tests.VPure: [propext, Classical.choice, Quot.sound]
+-- Axioms verified by RealFPGridXAudit / RealFPGridXTests.VPure: [propext, Classical.choice, Quot.sound]
 
 end RealFP.Grid.VPure

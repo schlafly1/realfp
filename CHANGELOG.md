@@ -24,6 +24,13 @@ between minor versions.
 - **Python 3.14 wheels.** Added CPython 3.14 wheels on all six release platforms and updated
   cibuildwheel from v2.22 to v4.4. Python 3.9 through 3.13 wheels are retained.
 
+- **Documentation.** Shortened `README.md` to an overview, installation, three checked examples,
+  a trust summary and links; moved the detailed material to [docs/FEATURES.md](docs/FEATURES.md).
+  The README, [Getting started](docs/GETTING_STARTED.md) and [Soundness](docs/SOUNDNESS.md#two-trust-tiers)
+  now present two trust tiers, **kernel** and **native**, with a reference table of the grid trust
+  models and certificate formats in Soundness. `scripts/check_tutorial_snippets.py` also checks the
+  README examples.
+
 ## [0.3.2] — 2026-12-30
 
 - **Soundness fix: packed tapes of `iv-tape` / `iv-gpu`.** The batch evaluators `evalLeafBatchCpu` and
