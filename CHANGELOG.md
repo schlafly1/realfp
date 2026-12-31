@@ -6,6 +6,10 @@ between minor versions.
 
 ## Unreleased
 
+- **Documentation.** Expanded `README.md` and organized it for three kinds of users: mathematicians
+  proving numerical lemmas in Lean, programmers using the Python and JavaScript packages, and
+  mathematicians working on large computer-assisted proofs.
+
 - **Documentation.** Shortened `README.md` to an overview, installation, three checked examples,
   a trust summary and links; moved the detailed material to [docs/FEATURES.md](docs/FEATURES.md).
   The README, [Getting started](docs/GETTING_STARTED.md) and [Soundness](docs/SOUNDNESS.md#two-trust-tiers)
