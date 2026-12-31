@@ -72,7 +72,7 @@ Wheels are built on GitHub Actions. [`.github/workflows/wheels.yml`](../.github/
 ("Wheels", started by hand with workflow_dispatch) runs `pypa/cibuildwheel` on six runners:
 `ubuntu-latest` and `ubuntu-24.04-arm` (Linux x86_64 and aarch64, manylinux), `macos-15-intel` and
 `macos-15` (macOS x86_64 and arm64; the earlier `macos-13` and `macos-14` runners are retired), and `windows-latest` and `windows-11-arm` (Windows x64 and ARM64). The
-`[tool.cibuildwheel]` settings in `python/pyproject.toml` build CPython 3.9 to 3.13 wheels for
+`[tool.cibuildwheel]` settings in `python/pyproject.toml` build CPython 3.9 to 3.14 wheels for
 x86_64 and aarch64 on Linux, x86_64 and arm64 on macOS, and AMD64 and ARM64 on Windows (32-bit,
 PyPy and musllinux are skipped).
 In both workflows each runner builds only its native

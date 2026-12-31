@@ -44,7 +44,22 @@ require realfp_core from git
   "https://github.com/schlafly1/realfp" @ "v0.3.2"
 ```
 
+<<<<<<< HEAD
 ### Examples
+=======
+Python and JavaScript:
+
+```bash
+pip install realfp
+npm install @realfp/interval
+```
+
+For compiler and backend options, building this repository, and
+local clones, see [build details](docs/FEATURES.md#install). Stick to this
+toolchain for now; see the note there about Lean `v4.38.0-rc2`.
+
+## Examples
+>>>>>>> origin/main
 
 **Kernel-checked inequality** (the default). From [LogIneq.lean](RealFPMathlib/RealFPMathlib/Examples/LogIneq.lean):
 

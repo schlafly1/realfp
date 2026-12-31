@@ -7,9 +7,9 @@
 # (not workflow_dispatch-only) because the existing CI already installs elan,
 # caches Lake, and fetches the Mathlib cache.
 # `offline-windows`: offline tests, install elan, and `realfp doctor`. A full
-# Mathlib build plus a `solve` smoke test is not done on windows-latest: existing
-# Windows CI (pure.yml) only builds the core library, and a Mathlib build would
-# not fit a reasonable cap. Native Windows `solve` is run on a development machine.
+# Mathlib build plus a solve smoke test is not done by this Python workflow
+# on windows-latest. The windows-mathlib job in ci.yml builds the Windows
+# Mathlib layer separately. Native Windows solve is run on a development machine.
 name: Python
 
 on:
@@ -17,11 +17,45 @@ on:
     branches: [main]
     paths:
       - 'python/**'
+      - 'c/**'
+      - 'Interval64/**'
+      - 'Interval64.lean'
+      - 'Interval128/**'
+      - 'Interval128.lean'
+      - 'Interval64Proofs/**'
+      - 'Interval64Proofs.lean'
+      - 'RealFPMathlib/**'
+      - 'lakefile.lean'
+      - 'lake-manifest.json'
+      - 'lean-toolchain'
+      - 'sos/**'
+      - 'lp/**'
+      - 'milp/**'
+      - 'qp/**'
+      - 'sdp/**'
+      - 'grid/**'
       - '.github/workflows/python.yml'
   pull_request:
     branches: [main]
     paths:
       - 'python/**'
+      - 'c/**'
+      - 'Interval64/**'
+      - 'Interval64.lean'
+      - 'Interval128/**'
+      - 'Interval128.lean'
+      - 'Interval64Proofs/**'
+      - 'Interval64Proofs.lean'
+      - 'RealFPMathlib/**'
+      - 'lakefile.lean'
+      - 'lake-manifest.json'
+      - 'lean-toolchain'
+      - 'sos/**'
+      - 'lp/**'
+      - 'milp/**'
+      - 'qp/**'
+      - 'sdp/**'
+      - 'grid/**'
       - '.github/workflows/python.yml'
   workflow_dispatch:
 
@@ -34,10 +68,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -58,10 +92,10 @@ jobs:
       REALFP_REPO: ${{ github.workspace }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache elan
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.elan
           key: elan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain') }}
@@ -73,7 +107,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Cache core Lake build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .lake
           key: lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
@@ -81,7 +115,7 @@ jobs:
             lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
 
       - name: Cache RealFPMathlib build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: RealFPMathlib/.lake/build
           key: lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-${{ github.sha }}
@@ -89,7 +123,7 @@ jobs:
             lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -119,10 +153,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

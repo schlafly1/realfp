@@ -52,10 +52,10 @@ jobs:
       IV64_BACKEND: rnerr
       LAKE: lake -R -Kbackend=rnerr
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache elan
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.elan
           key: elan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain') }}
@@ -67,7 +67,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Cache core Lake build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .lake
           key: lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
@@ -75,7 +75,7 @@ jobs:
             lake-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
 
       - name: Cache RealFPMathlib build artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: RealFPMathlib/.lake/build
           key: lake-rfp-core-rnerr-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-${{ github.sha }}
@@ -169,6 +169,83 @@ jobs:
           LEAN
           scripts/check_axioms.sh RealFPMathlib "$RUNNER_TEMP/SosTool.lean"
 
+  # Native Windows uses the pure-Lean backend by default (docs/PURE_LEAN.md).
+  # The optional RealFP.Grid C checker is not available on this backend.
+  windows-mathlib:
+    name: build (Windows, RealFPMathlib)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      IV64_BACKEND: pure
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Enable long paths
+        shell: pwsh
+        run: git config --global core.longpaths true
+
+      - uses: actions/checkout@v7
+
+      - name: Cache elan
+        uses: actions/cache@v6
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain') }}
+
+      - name: Install elan
+        shell: pwsh
+        run: |
+          curl.exe -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.ps1 -o elan-init.ps1
+          ./elan-init.ps1 -NoPrompt 1 -DefaultToolchain none
+          "$env:USERPROFILE\.elan\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Cache core Lake build
+        uses: actions/cache@v6
+        with:
+          path: .lake
+          key: lake-core-pure-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-core-pure-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
+
+      - name: Cache RealFPMathlib build artifacts
+        uses: actions/cache@v6
+        with:
+          path: RealFPMathlib/.lake/build
+          key: lake-rfp-core-pure-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-rfp-core-pure-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain', 'RealFPMathlib/lakefile.lean', 'RealFPMathlib/lake-manifest.json') }}-
+
+      - name: Build core library and proofs
+        run: |
+          lake env lean --version
+          lake -R build Interval64 Interval128 Interval64Proofs
+
+      - name: Get Mathlib cache
+        working-directory: RealFPMathlib
+        run: lake -R exe cache get
+
+      # Required: the library modules (no Examples/Tests) audited by AxiomAuditCore.
+      # Examples and tests run on Linux; under the pure-Lean backend several exceed
+      # their heartbeat limits and the ODE examples take about an hour each.
+      - name: Build RealFPMathlib library modules
+        working-directory: RealFPMathlib
+        run: |
+          mapfile -t targets < <(awk '$1 == "import" {print $2}' RealFPMathlib/AxiomAuditCore.lean |
+            grep -v -x RealFPMathlib | grep -v -E '\.(Examples|Tests)\.')
+          test ${#targets[@]} -gt 0
+          echo "Building ${#targets[@]} library modules"
+          lake -R build "${targets[@]}"
+
+      # The pure-Lean backend is much slower than the C kernels: the ODE examples take
+      # about an hour each and several LP/SDP/QP and FiniteSum tests exceed their
+      # heartbeat limits. Run the full audit for information only.
+      - name: Full RealFPMathlib axiom audit (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 60
+        working-directory: RealFPMathlib
+        run: lake -R build RealFPMathlib.AxiomAuditCore
+
   avx512:
     name: AVX-512 backend (native or Intel SDE)
     runs-on: ubuntu-latest
@@ -179,7 +256,7 @@ jobs:
       SDE_URL: https://downloadmirror.intel.com/924984/sde-external-10.13.1-2026-07-28-lin.tar.xz
       SDE_SHA256: 94e97d623fec54385686e1e7ba65ebc9941748c05ee451423948334892bf2b50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Does this runner have AVX-512?
         id: cpu
@@ -227,7 +304,7 @@ jobs:
 
       - name: Cache core Lake build (AVX-512)
         if: steps.cpu.outputs.native == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .lake
           key: lake-core-avx512-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
@@ -249,7 +326,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, avx512]
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install elan (if missing)
         run: |
