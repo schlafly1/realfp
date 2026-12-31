@@ -2,8 +2,8 @@
 
 The Python package is on PyPI: <https://pypi.org/project/realfp/>. Version 0.2.0 was the first
 upload (3 December 2026). `pip install realfp==0.2.0` installs it. That release is **pure Python**.
-The current release is 0.3.1 (tag `v0.3.1`, 24 December 2026). Pushing the tag does not publish
-anything: 0.3.1 reaches PyPI only when its GitHub Release is published (step 5 below).
+The current release is 0.3.2 (tag `v0.3.2`, 30 December 2026). Pushing the tag does not publish
+anything: 0.3.2 reaches PyPI only when its GitHub Release is published (step 5 below).
 Since 0.2.0 the package gained an optional C extension, `realfp._iv64` (the `realfp.Interval64`
 kernels): it is compiled at install time when a C compiler is available, and otherwise realfp falls
 back to ctypes or exact pure Python (`realfp.backend()` says which). Either way the package does
@@ -17,22 +17,22 @@ publish anything. `main` may be ahead of the PyPI release; users who want unrele
 from GitHub (`pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"`).
 Keep entries for the next release under `## Unreleased` in `CHANGELOG.md` as you go.
 
-## Making a release (for example 0.3.1)
+## Making a release (for example 0.3.2)
 
-1. Rename `## Unreleased` in `CHANGELOG.md` to `## [0.3.1] — date`, and add a new empty `## Unreleased`.
+1. Rename `## Unreleased` in `CHANGELOG.md` to `## [0.3.2] — date`, and add a new empty `## Unreleased`.
 2. Bump the version everywhere it appears:
    * `python/pyproject.toml` (`version`),
    * `python/src/realfp/_version.py` (`__version__` and `REALFP_REV`, the tag `realfp.init` pins by default),
    * `lakefile.lean` (`version := v!"..."`),
    * `wasm/package.json` (`"version"`),
    * `CITATION.cff` (`version`; the frozen `paper/realfp-v0.2.0.*` file names stay as they are),
-   * `README.md` (the release overview headings, the PyPI install lines, and the `@ "v0.3.1"` dependency pin),
+   * `README.md` (the release overview headings, the PyPI install lines, and the `@ "v0.3.2"` dependency pin),
    * `RealFPMathlib/lakefile.lean` and `docbuild/lakefile.toml` (package versions),
    * `CHANGELOG.md` (promote `## Unreleased`, step 1),
-   * the other `@v0.3.1` pins in docs (`rg "0\.3\.0"` finds them).
+   * the other `@v0.3.2` pins in docs (`rg "0\.3\.0"` finds them).
 3. Run the tests (Lean core and Mathlib builds, `interval64_tests`, `python -m pytest`,
    `realfp doctor`), and rebuild the paper.
-4. Merge to `main`, then tag: `git tag -a v0.3.1 -m "realfp v0.3.1" && git push origin v0.3.1`.
+4. Merge to `main`, then tag: `git tag -a v0.3.2 -m "realfp v0.3.2" && git push origin v0.3.2`.
    Tagging does not publish to PyPI.
 5. On GitHub create a release from that tag (paste the CHANGELOG section as the notes).
    **Publishing the release starts the PyPI upload.** The workflow
@@ -40,7 +40,7 @@ Keep entries for the next release under `## Unreleased` in `CHANGELOG.md` as you
    (the live release workflow) builds from the tag, fails if
    `pyproject.toml` has a different version than the tag, runs `twine check`, and uploads with
    PyPI trusted publishing (no stored password or token).
-6. Check: `pip install realfp==0.3.1` in a clean venv and `realfp --version`.
+6. Check: `pip install realfp==0.3.2` in a clean venv and `realfp --version`.
 
 To republish or retry an existing tag, run the workflow by hand: Actions, "Publish Python package
 to PyPI", Run workflow, `ref` = the tag, confirm = `publish`. PyPI versions are immutable: a version

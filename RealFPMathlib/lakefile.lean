@@ -20,7 +20,7 @@ def trustEvalArgs : Array String :=
     #[]
 
 package «realfp_mathlib» where
-  version := v!"0.3.1"
+  version := v!"0.3.2"
   description := "realfp: kernel-checked real-number bounds in Lean 4 + Mathlib via interval arithmetic"
   license := "Apache-2.0"
   homepage := "https://github.com/schlafly1/realfp"

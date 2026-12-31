@@ -52,6 +52,14 @@ it is now `realfp_core`, so a project that requires the core directly writes
 - Verified linear algebra (solve, eigenvalues, singular values, least squares, nonsymmetric),
   sum-of-squares certificates and the opt-in GPU / many-box tools, which were added since v0.1.1.
 
+**New in v0.3.2** ([CHANGELOG](CHANGELOG.md#032--2026-12-30)):
+
+- **Soundness fix**: the packed tapes of `iv-tape` / `iv-gpu` now carry a proof that they belong to the atoms
+  being proved. API change: `PackedFor.build` replaces `packATs`; `checkGridWPureBatchF` and `leavesOKBatch`
+  take `D` first.
+- **Grid hardening**: the grid C code aborts when out of memory, and the grid checkers recheck a C `false` with
+  the Lean specification. CI now audits every native hook and runs randomized grid differential tests.
+
 **New in v0.3.1** ([CHANGELOG](CHANGELOG.md#031--2026-12-24)):
 
 - **Soundness fixes**: the C kernels `iv64_next_up` / `iv64_next_down` now agree with Lean at signed zero,
@@ -122,7 +130,7 @@ package «my_project»
 
 -- Brings the core and Mathlib (v4.37.1) with it.
 require realfp_mathlib from git
-  "https://github.com/schlafly1/realfp" @ "v0.3.1" / "RealFPMathlib"
+  "https://github.com/schlafly1/realfp" @ "v0.3.2" / "RealFPMathlib"
 
 @[default_target]
 lean_lib MyProject
@@ -170,10 +178,10 @@ core package already precompiles its modules.
 ### Python
 
 ```bash
-pip install realfp               # from PyPI (0.3.1 once the v0.3.1 GitHub Release is published)
+pip install realfp               # from PyPI (0.3.2 once the v0.3.2 GitHub Release is published)
 # or the development version of this repository:
 # pip install "git+https://github.com/schlafly1/realfp.git#subdirectory=python"
-python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.3.1
+python -c "import realfp; realfp.init('myproject', fetch=True)"    # Lean project that depends on realfp v0.3.2
 ```
 
 You still need [elan](https://github.com/leanprover/elan); see [docs/PYTHON.md](docs/PYTHON.md) for the

@@ -6,6 +6,8 @@ between minor versions.
 
 ## Unreleased
 
+## [0.3.2] — 2026-12-30
+
 - **Soundness fix: packed tapes of `iv-tape` / `iv-gpu`.** The batch evaluators `evalLeafBatchCpu` and
   `evalLeafBatchGpu`, and the theorems on top of them (`proveVPureTape`, `proveWPureTape_valid`, … and their GPU
   versions), took packed tapes that nothing tied to the atoms being proved, while the C code runs on those tapes. With
@@ -15,7 +17,7 @@ between minor versions.
   now rechecked with the Lean definition, since the C code also returns `false` when it runs out of memory or does
   not accept the tapes. API change: build the tapes with `PackedFor.build as A` (was `packATs as A`);
   `checkGridWPureBatchF` and `leavesOKBatch` take the data `D` first. Regression tests are in
-  `Tests/NativeSoundnessTest.lean`.
+  `Tests/NativeSoundnessTest.lean`. Fixed in [#3](https://github.com/schlafly1/realfp/pull/3) (`2c21ed6`).
 
 - **Grid C OOM hardening & GPU cache verification.** Allocation failures in `RealFPMathlib/c/grid_tape.c`
   and `grid_w.c` now abort (`rfg_oom`) instead of returning `false`, and all seven grid `@[implemented_by]`
@@ -40,6 +42,16 @@ between minor versions.
   `docs/SOUNDNESS.md`, `docs/COMPARISONS.md`, `docs/SOS.md`, and `docs/REFERENCE.md` (kernel-checked
   small-matrix linear algebra `RealFP.KLin`, `iv-gpu` CPU fallback, in-Lean SOS solver with symmetry
   reduction, hybrid SOS + interval grid, complex intervals, and Lean 4.37.1 toolchain notes).
+
+- **Build fix.** All grid C code is compiled as GNU C11, avoiding a link error with the glibc C23
+  `__isoc23_strtol` symbol on newer compilers (`ccb067f`). The root lakefile passes
+  `-DtrustEvalAsAxioms=true` on Lean 4.38 and later (`1ec1e42`).
+
+- **npm.** The WebAssembly package `@realfp/interval` is published to npm by a GitHub Actions workflow on
+  each GitHub Release (`a0e02b7`, `572c902`).
+
+- **Paper.** `paper/realfp.tex` is the working draft for `main`; `paper/realfp-v0.3.2.tex` / `.pdf` is the
+  frozen paper for this release.
 
 ## [0.3.1] — 2026-12-24
 

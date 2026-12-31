@@ -61,7 +61,7 @@ def trustEvalArgs : Array String :=
     #[]
 
 package «realfp_core» where
-  version := v!"0.3.1"
+  version := v!"0.3.2"
   description := "Binary64 interval arithmetic with hardware directed rounding (realfp core)"
   license := "Apache-2.0"
   homepage := "https://github.com/schlafly1/realfp"

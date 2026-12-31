@@ -68,7 +68,7 @@ ORCID: \href{https://orcid.org/0009-0006-9524-245X}{\texttt{0009-0006-9524-245X}
 %  - FloatLib has no hardware directed-rounding path (checked at d24844f only);
 %  - the em8/four-body numbers are recorded from earlier runs, not re-run;
 %  - the roughly 740 CPU-hour estimate for kernel replay of the four-body certificates.
-\date{\textbf{Working draft}\\ Text for the current \texttt{main} (release~0.3.1); December 2026}
+\date{\textbf{Working draft}\\ Text for the current \texttt{main} (release~0.3.2); December 2026}
 
 \emergencystretch=2em
 \begin{document}
@@ -186,7 +186,7 @@ used to give a Lean proof of Kepler~\cite{keplerlean}.
   to the Kepler conjecture (\cref{sec:apps}).
 \end{itemize}
 This working draft describes the current \texttt{main} branch of the repository.
-At the time of writing \texttt{main} contains release~0.3.1, and is revised as
+At the time of writing \texttt{main} contains release~0.3.2, and is revised as
 \texttt{main} advances. Release~0.3.1 adds, since 0.3.0,
 sum-of-squares upgrades (a pure-Lean SDP solver with symmetry reduction,
 \lean{realfp\_sos?} witness printing, lifting of $\mathbb N$, $\mathbb Z$
@@ -198,9 +198,13 @@ hypotheses and inverse trigonometric and hyperbolic functions
 (\cref{par:complex}), smooth treatment of $\operatorname{sinc}$ across $0$
 and multi-argument registered functions (\cref{par:registry}), and
 kernel-checked linear solves, determinants and symmetric eigenvalue bounds
-for small matrices (\cref{par:klin}). The texts of
+for small matrices (\cref{par:klin}). Release~0.3.2 fixes a soundness bug in the batched tiers \lean{iv-tape} and
+\lean{iv-gpu}, tying packed tapes to the atoms being proved
+(\cref{par:trusttiers}), and adds further checks for the grid code.
+The texts of
 the releases are frozen: \texttt{paper/realfp-v0.2.0.pdf},
-\texttt{paper/realfp-v0.3.0.pdf} and \texttt{paper/realfp-v0.3.1.pdf} in the repository. Version~0.2.0 adds to the earlier
+\texttt{paper/realfp-v0.3.0.pdf}, \texttt{paper/realfp-v0.3.1.pdf} and
+\texttt{paper/realfp-v0.3.2.pdf} in the repository. Version~0.2.0 adds to the earlier
 releases (0.1.0, and 0.1.1 with the touching-point features and build
 portability) elementary functions in the
 grid module, Taylor-model leaves, sum-of-squares certificates, verified
@@ -1298,7 +1302,7 @@ checked through the extended format-5 checker. The tape limit is now
 65{,}536 instructions. A fast mode searches on the GPU or CPU automatically
 and caches certificates.
 
-\paragraph{Trust tiers.} A grid certificate can be checked at one of seven
+\paragraph{Trust tiers.}\label{par:trusttiers} A grid certificate can be checked at one of seven
 tiers, named \lean{kernel}, \lean{lean}, \lean{iv}, \lean{iv-tape},
 \lean{c}, \lean{iv-gpu} and \lean{gpu} (\texttt{docs/TRUST\_MODELS.md}).
 The tier decides which code runs during the check; the theorem proved is the
@@ -1318,6 +1322,15 @@ kernel for \lean{iv-gpu}, which adds the axiom
 check \lean{xgrid} certificates and campaign ranges, with leaves batched
 across trees and roots. \lean{iv-gpu} handles up to 32 variables, and
 \lean{\#grid\_trust\_report} lists the theorems that trusted a GPU.
+Before version~0.3.2, the batched evaluators accepted packed tapes with no
+proof that the tapes matched the atoms being proved, so mismatched tapes could
+be used to prove \lean{False}. Since version~0.3.2 these evaluators take
+\lean{PackedFor} (or \lean{PackedW} per context), which carries that proof,
+and the axiom \lean{gpu\_tape\_batch\_trusted} is stated over the same type.
+A \lean{false} result of the C evaluator, which can also occur on a memory
+allocation failure or when tapes are rejected, is rechecked with the Lean
+definition; the grid checkers do the same, and allocation failures in the
+grid tape code now abort.
 
 \paragraph{Campaigns, crash-safe files and sharding.} Long searches write
 sealed certificate files (atomic writes with a SHA-256 trailer), can resume
@@ -2409,7 +2422,7 @@ pre-checks can only refuse to run Lean; ``no counterexample found'' is never
 used as evidence. The package is on PyPI (\lean{pip install realfp}); changes after a release install from a checkout or
 from GitHub (\lean{pip install "git+https://github.com/schlafly1/realfp.git\#subdirectory=python"}), and
 \lean{realfp.init} scaffolds a Lean project. The scaffold depends on the
-tag \lean{v0.3.0}, which contains every checker the package wraps
+tag \lean{v0.3.2}, which contains every checker the package wraps
 (\lean{init} also accepts another revision or a local path). The
 offline tests also run in continuous integration on \lean{windows-latest}.
 We have not run the Lean-backed functions on native Windows, because the
@@ -2851,7 +2864,7 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
   dense $n\times n$ variable (16\,s at $n=100$); nonlinear enclosures are for boxes only and are slow in the
   kernel beyond about three variables; Lyapunov certificates cover strict stability only.
 \item \emph{Python.} The scaffold pins the
-  release \lean{v0.3.1}, and its Lean-backed functions have not been run on
+  release \lean{v0.3.2}, and its Lean-backed functions have not been run on
   native Windows (\cref{sec:python}).
 \item \emph{Python intervals.} \lean{realfp.Interval64} has
   no trusted role: a Python interval computation is not a Lean theorem unless
@@ -2876,10 +2889,10 @@ prove each added row. The built-in float simplex is slow beyond a few hundred ro
 the Apache-2.0 license. A project uses it by adding
 \begin{lstlisting}
 require realfp_mathlib from git
-  "https://github.com/schlafly1/realfp" @ "v0.3.1" / "RealFPMathlib"
+  "https://github.com/schlafly1/realfp" @ "v0.3.2" / "RealFPMathlib"
 \end{lstlisting}
 to its lakefile and using the same Lean and Mathlib versions
-(\lean{v4.37.1}). The pin is the latest release (\lean{v0.3.1}), which includes all the work
+(\lean{v4.37.1}). The pin is the latest release (\lean{v0.3.2}), which includes all the work
 described in this paper.
 The repository contains a tutorial in which every snippet
 is compiled, a reference manual, the soundness notes summarized in
