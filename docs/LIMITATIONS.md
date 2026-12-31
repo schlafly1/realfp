@@ -117,9 +117,13 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   untrusted reports.
 - **Integrals (`integral_bound`).**
   - One variable only.
-  - Supported: `+ - * / ^n`, rationals, `π`, `exp`, `sin`, `cos`, `log`. Other functions
-    make the search fail.
-  - `1/·` and `log` need the argument away from 0 on each cell.
+  - Supported by the fixed-point Taylor-model backend (`I128TMF`, used at `precision := 128` and
+    automatically at default precision when symbolic-derivative quadrature fails or needs many
+    transcendental cells): `+ - * / ^n`, rationals, `π`, `sqrt`, `exp`, `log`, `logb 2`,
+    `logb 10`, `sin`, `cos`, `tan`, `arctan`, `sinh`, `cosh`, `tanh`. Other functions
+    (`arcsin`, `arccos`, registered functions) use the precision-64 symbolic-derivative backend
+    (`KQuadShare`) and fail at `precision := 128`.
+  - `1/·`, `log`, and `sqrt` need the argument away from 0 on each cell.
   - At most 64 cells by default, and orders 8–30.
   - Kernel time is about 0.15 s per Taylor-model product, so it grows with cells × order.
     Integrands that need many cells are slow in the kernel: a certificate of 640 products

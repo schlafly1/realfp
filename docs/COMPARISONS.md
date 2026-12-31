@@ -106,7 +106,7 @@ Where both succeed with a non-trivial certificate, realfp’s kernel check is mu
 | p14 | 4.67 | 89.54 | 4.37 |
 | p15 | 5.72 | fails | 52.98 |
 
-Observed reasons for LeanCert failures: no derivative or monotonicity certificates in the router (touching bounds p08, p09, p13); multivariate dependency (p11, p20, p21); first-order partition integration (p15); the integration front door did not reify `1/x` or `arctan` (p16, p18, p19). p17 is tight (margin about 4.6e-6); realfp found no certificate with Taylor order ≤ 8 and ≤ 512 cells.
+Observed reasons for LeanCert failures: no derivative or monotonicity certificates in the router (touching bounds p08, p09, p13); multivariate dependency (p11, p20, p21); first-order partition integration (p15); the integration front door did not reify `1/x` or `arctan` (p16, p18, p19). p17 (`∫₀¹ arctan x ≤ 0.43882`) is actually mathematically false: `∫₀¹ arctan x dx = π/4 − (ln 2)/2 ≈ 0.4388245731 > 0.43882` (off by `4.57e-6` in the wrong direction), which is why neither tool could prove it. True tight bounds (`0.43882 < ∫₀¹ arctan x`, `∫₀¹ arctan x ≤ 0.43883`, and 12–16 digit `Set.Icc` enclosures) are now proved by `integral_bound` in kernel mode via fixed-point Taylor models.
 
 ### Roots
 

@@ -16,4 +16,4 @@ including ≈3.4 s of imports; single outliers are box contention).
 | x03 2×2 system, `∃!` (Krawczyk) | 4.46 | — |
 
 realfp proves 20 of the 21 shared bound/integral goals plus x01, all with standard axioms only;
-p17 (`∫₀¹ arctan ≤ 0.43882`, margin 4.6·10⁻⁶) fails for both tools.
+p17 (`∫₀¹ arctan ≤ 0.43882`) fails for both tools because the statement is mathematically false: `∫₀¹ arctan x dx = π/4 − (ln 2)/2 ≈ 0.4388245731 > 0.43882` (off by `4.57e-6` in the wrong direction). True tight bounds (`0.43882 < ∫₀¹ arctan x`, 12–16 digit enclosures) are proved by `integral_bound` in kernel mode.
