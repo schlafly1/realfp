@@ -39,8 +39,17 @@ jobs:
       - name: Override toolchain and install elan
         id: setup
         run: |
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain none
+          installed=0
+          for attempt in 1 2 3; do
+            if curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh" \
+               && sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none; then
+              installed=1
+              break
+            fi
+            echo "elan installation attempt $attempt failed"
+            sleep 10
+          done
+          test "$installed" = 1
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.elan/bin:$PATH"
           echo "leanprover/lean4:$NEXT_LEAN_VERSION" > lean-toolchain
