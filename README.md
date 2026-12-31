@@ -39,7 +39,7 @@ npm install @realfp/interval
 
 For compiler and backend options, building this repository, and
 local clones, see [build details](docs/FEATURES.md#install). Stick to this
-toolchain for now; see the warning there about Lean `v4.38.0-rc2`.
+toolchain for now; see the note there about Lean `v4.38.0-rc2`.
 
 ## Examples
 

@@ -6,6 +6,24 @@ between minor versions.
 
 ## Unreleased
 
+- **CI maintenance.** Added an optional Lean 4.38 RC compatibility workflow and a Windows job for
+  the RealFPMathlib library modules (pure-Lean backend); examples, tests and the full axiom audit run
+  there only as a non-blocking step, because under the pure-Lean backend several examples exceed their
+  heartbeat limits and the ODE examples take about an hour each. Python tests now also run when the Lean sources, C
+  sources, build configuration or search tools they depend on change. GitHub Actions were updated
+  to current major versions that run on Node 24.
+
+- **Windows Mathlib build.** On native Windows the Mathlib layer now skips the optional grid C
+  libraries (which use POSIX APIs) even when a C compiler is installed, consistent with the default
+  pure-Lean backend. Setting `CC` explicitly still enables them.
+
+- **Windows: disable precompiled Mathlib libraries by default.** Native Windows now interprets
+  the LP, SOS and grid libraries in RealFPMathlib instead of building and loading DLLs, matching
+  the core pure-Lean backend.
+
+- **Python 3.14 wheels.** Added CPython 3.14 wheels on all six release platforms and updated
+  cibuildwheel from v2.22 to v4.4. Python 3.9 through 3.13 wheels are retained.
+
 - **Documentation.** Shortened `README.md` to an overview, installation, three checked examples,
   a trust summary and links; moved the detailed material to [docs/FEATURES.md](docs/FEATURES.md).
   The README, [Getting started](docs/GETTING_STARTED.md) and [Soundness](docs/SOUNDNESS.md#two-trust-tiers)

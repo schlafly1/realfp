@@ -46,7 +46,7 @@ jobs:
       IV64_BACKEND: rnerr
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Free disk space and add swap
         run: |
@@ -66,7 +66,7 @@ jobs:
           awk '/Commit|MemTotal|MemAvailable|Swap/ {print}' /proc/meminfo
 
       - name: Cache elan
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.elan
           key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'RealFPMathlib/lean-toolchain') }}
@@ -78,7 +78,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Cache core Lake build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .lake
           key: lake-core-rnerr-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
@@ -86,7 +86,7 @@ jobs:
             lake-core-rnerr-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
 
       - name: Cache RealFPMathlib packages and build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           # docbuild/lakefile.toml shares this packagesDir with RealFPMathlib
           path: |
@@ -140,9 +140,10 @@ jobs:
           exit "$status"
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: docbuild/.lake/build/doc
+          include-hidden-files: true
 
   deploy:
     name: Deploy to GitHub Pages
@@ -155,4 +156,4 @@ jobs:
     steps:
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
