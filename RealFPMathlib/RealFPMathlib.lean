@@ -85,6 +85,8 @@ import RealFPMathlib.Extensions.Logb
 import RealFPMathlib.Kernel
 import RealFPMathlib.SOS.Gram
 import RealFPMathlib.SOS.Tactic
+import RealFPMathlib.TaylorSOS
+import RealFPMathlib.TaylorSOSTactic
 import RealFPMathlib.LP.Duality
 import RealFPMathlib.LP.Tactic
 import RealFPMathlib.LP.Float

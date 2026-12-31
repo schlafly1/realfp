@@ -20,6 +20,7 @@ import RealFPMathlib.Examples.PolyQuad
 import RealFPMathlib.Examples.Bernstein
 import RealFPMathlib.Examples.Quad2
 import RealFPMathlib.Examples.Taylor2
+import RealFPMathlib.Examples.TaylorSOS
 import RealFPMathlib.Examples.IntegralTactic
 import RealFPMathlib.FiniteSum
 import RealFPMathlib.FiniteSumTactic
@@ -1188,3 +1189,14 @@ import RealFPMathlib.Tests.MatanTest
 #print axioms RealFP.MatanTests.b04
 #print axioms RealFP.MatanTests.b05
 #print axioms RealFP.MatanTests.b06
+#print axioms RealFP.TaylorSOS.ok_mtmEval
+#print axioms RealFP.TaylorSOS.tsosOK_sound
+#print axioms RealFP.TaylorSOS.checkTSOS_sound
+#print axioms RealFP.TaylorSOS.proveTSOS_le
+#print axioms RealFP.TaylorSOS.proveTSOS_ge
+#print axioms RealFP.TaylorSOS.proveTSOS_lt
+#print axioms RealFP.TaylorSOS.proveTSOS_gt
+#print axioms RealFP.Examples.TaylorSOS.exp_valley_2d
+#print axioms RealFP.Examples.TaylorSOS.exp_cos_cancel_2d
+#print axioms RealFP.Examples.TaylorSOS.atan_sqrt_2d
+#print axioms RealFP.Examples.TaylorSOS.exp_amgm_3d
