@@ -15,6 +15,10 @@ between minor versions.
   libraries (which use POSIX APIs) even when a C compiler is installed, consistent with the default
   pure-Lean backend. Setting `CC` explicitly still enables them.
 
+- **Windows: disable precompiled Mathlib libraries by default.** Native Windows now interprets
+  the LP, SOS and grid libraries in RealFPMathlib instead of building and loading DLLs, matching
+  the core pure-Lean backend.
+
 - **Python 3.14 wheels.** Added CPython 3.14 wheels on all six release platforms and updated
   cibuildwheel from v2.22 to v4.4. Python 3.9 through 3.13 wheels are retained.
 

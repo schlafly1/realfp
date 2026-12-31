@@ -19,6 +19,10 @@ def trustEvalArgs : Array String :=
   else
     #[]
 
+/-- Native Windows defaults to the pure-Lean backend, which does not build or load dynamic
+    libraries. Use the interpreter there for the Mathlib layer too (LP, SOS and grid). -/
+def mathlibPrecompile : Bool := !System.Platform.isWindows
+
 package «realfp_mathlib» where
   version := v!"0.3.2"
   description := "realfp: kernel-checked real-number bounds in Lean 4 + Mathlib via interval arithmetic"
@@ -151,7 +155,7 @@ extern_lib librealfpgrid pkg := do
 /-- Native part of `RealFP.Grid` (no Mathlib), compiled to native code for `native_decide`. -/
 lean_lib RealFPGridNative where
   globs := #[.andSubmodules `RealFPGridNative]
-  precompileModules := true
+  precompileModules := mathlibPrecompile
 
 /-- `import RealFPGrid`: soundness theorems and the `interval_grid` tactic (needs Mathlib). -/
 lean_lib RealFPGrid where
@@ -183,7 +187,7 @@ lean_lib RealFPGridSplitQ2 where
     `RealFPMathlib.SOS.Basic` (so it is built with the default target). -/
 lean_lib RealFPSOSNative where
   roots := #[`RealFPSOSNative, `RealFPSOSGram, `RealFPSOSSolve]
-  precompileModules := true
+  precompileModules := mathlibPrecompile
 
 /-- Mathlib-free part of the LP certificates (`docs/LP.md`), compiled to native code:
     `RealFPLPNative` (rows, multipliers, the exact check over `Rat`; the `realfp_lp` pre-check)
@@ -192,7 +196,7 @@ lean_lib RealFPSOSNative where
     `docs/SDP.md`). Imported by `RealFPMathlib.LP.Basic` / `LP.Float` / `SDP.Basic` (default target). -/
 lean_lib RealFPLPNative where
   roots := #[`RealFPLPNative, `RealFPLPFloat, `RealFPSDPFloat, `RealFPMILP, `RealFPQP, `RealFPIntLP, `RealFPLPBatch, `RealFPLPTree, `RealFPLPITree]
-  precompileModules := true
+  precompileModules := mathlibPrecompile
 
 /-- DRAFT (wip-n6mvs): the format-5 checker `rfg_check_x` (`c/grid_x.c`, which includes
     `c/grid_tape.c` with its entry points renamed, plus `c/rfx_iv.h`, `c/rfx_split.h`). -/
@@ -257,7 +261,7 @@ re-export shims under the old module names. -/
     tree checker `checkX` (C: `rfg_check_x`), the refinement (fine leaf), root lists, shard drivers. -/
 lean_lib RealFPGridX where
   globs := #[.andSubmodules `RealFPGridX]
-  precompileModules := true
+  precompileModules := mathlibPrecompile
 
 /-- Randomized C-vs-Lean differential tests for grid formats 1-4 and iv-tape. -/
 lean_exe grid_diff_test where
@@ -276,7 +280,7 @@ the old module names are shims. -/
     (no Mathlib, precompiled). -/
 lean_lib RealFPGridN6 where
   globs := #[.andSubmodules `RealFPGridN6]
-  precompileModules := true
+  precompileModules := mathlibPrecompile
 
 /-- `Problem6Stages` (N=6) and re-export shims of the generic soundness modules (Mathlib). -/
 lean_lib RealFPGridN6Sound where
@@ -321,7 +325,7 @@ lean_lib RealFPGridN6FineCert where
     (wip-generic: moved to `RealFPGridND`; `RealFPGridN6ND.Check` is a shim). -/
 lean_lib RealFPGridND where
   globs := #[.andSubmodules `RealFPGridND]
-  precompileModules := true
+  precompileModules := mathlibPrecompile
 
 /-- Soundness of the embedded-data check (needs Mathlib). Generic (`RealFPGridNDSound.ND`). -/
 lean_lib RealFPGridNDSound where
@@ -330,7 +334,7 @@ lean_lib RealFPGridNDSound where
 /-- Shims for the old module names `RealFPGridN6ND.Check` (native, precompiled). -/
 lean_lib RealFPGridN6ND where
   globs := #[.andSubmodules `RealFPGridN6ND]
-  precompileModules := true
+  precompileModules := mathlibPrecompile
 
 /-- Shim for the old module name `RealFPGridN6NDSound.ND`. -/
 lean_lib RealFPGridN6NDSound where
