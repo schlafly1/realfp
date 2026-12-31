@@ -6,6 +6,12 @@ The theorem statement never depends on the tier: the same certificate is checked
 statement is proved, at every tier that supports it. A lower tier trusts less and is usually
 slower, so you pick the point on the speed-versus-trust scale that you want.
 
+Beginners need only distinguish two tiers: **kernel** (the default; checked by Lean's kernel,
+standard axioms only) and **native** (`native_decide`: trusts the Lean compiler and realfp's
+compiled C/native code, or only compiled Lean code in tier `lean`).
+[SOUNDNESS.md](SOUNDNESS.md#grid-trust-models-and-certificate-formats) maps every name on this
+page to one of the two.
+
 This page is the main guide to the tiers. The pure-Lean backend itself is described in
 [PURE_LEAN.md](PURE_LEAN.md), the per-feature trust table in [SOUNDNESS.md](SOUNDNESS.md), and
 the certificate formats and their checkers in [CertificateFormats.md](CertificateFormats.md).
