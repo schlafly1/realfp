@@ -6,6 +6,10 @@ between minor versions.
 
 ## Unreleased
 
+- **Documentation.** Expanded `README.md` and organized it for three kinds of users: mathematicians
+  proving numerical lemmas in Lean, programmers using the Python and JavaScript packages, and
+  mathematicians working on large computer-assisted proofs.
+
 - **CI maintenance.** Added an optional Lean 4.38 RC compatibility workflow and a Windows job for
   the RealFPMathlib library modules (pure-Lean backend); examples, tests and the full axiom audit run
   there only as a non-blocking step, because under the pure-Lean backend several examples exceed their
