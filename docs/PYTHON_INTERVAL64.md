@@ -222,7 +222,7 @@ itself.  It refuses to compile under `-ffast-math` or with x87 excess precision
 
 ## Wheels (cibuildwheel)
 
-`python/pyproject.toml` has a `[tool.cibuildwheel]` block: CPython 3.9–3.13 on
+`python/pyproject.toml` has a `[tool.cibuildwheel]` block: CPython 3.9–3.14 on
 Linux x86_64 / aarch64 (manylinux), macOS x86_64 / arm64 and Windows AMD64 /
 ARM64, with `REALFP_REQUIRE_EXT=1` and `python/tests/test_interval64.py` run
 against the installed wheel (`REALFP_TEST_INSTALLED=1` makes `conftest.py` use the

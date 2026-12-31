@@ -41,7 +41,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.ref }}
 
@@ -60,7 +60,7 @@ jobs:
           sudo apt-get install -y clang lld wasi-libc libclang-rt-dev-wasm32 gcc
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
@@ -88,7 +88,7 @@ jobs:
           done
           npm pack --pack-destination "$RUNNER_TEMP"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-package
           path: ${{ runner.temp }}/realfp-interval-*.tgz
@@ -102,14 +102,14 @@ jobs:
       contents: read
       id-token: write   # npm Trusted Publishing (OIDC) and provenance
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
       - name: Use an npm that supports trusted publishing (>= 11.5.1)
         run: npm install -g npm@latest && npm --version
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: npm-package
           path: dist

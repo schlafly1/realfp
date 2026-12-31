@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **CI maintenance.** Added an optional Lean 4.38 RC compatibility workflow and a Windows job for
+  the RealFPMathlib layer (pure-Lean backend). Python tests now also run when the Lean sources, C
+  sources, build configuration or search tools they depend on change. GitHub Actions were updated
+  to current major versions that run on Node 24.
+
+- **Python 3.14 wheels.** Added CPython 3.14 wheels on all six release platforms and updated
+  cibuildwheel from v2.22 to v4.4. Python 3.9 through 3.13 wheels are retained.
+
 ## [0.3.2] — 2026-12-30
 
 - **Soundness fix: packed tapes of `iv-tape` / `iv-gpu`.** The batch evaluators `evalLeafBatchCpu` and
