@@ -7,7 +7,9 @@ between minor versions.
 ## Unreleased
 
 - **CI maintenance.** Added an optional Lean 4.38 RC compatibility workflow and a Windows job for
-  the RealFPMathlib library (pure-Lean backend); its full axiom audit runs as a non-blocking step because the pure-Lean backend is too slow for the ODE and optimization examples. Python tests now also run when the Lean sources, C
+  the RealFPMathlib library modules (pure-Lean backend); examples, tests and the full axiom audit run
+  there only as a non-blocking step, because under the pure-Lean backend several examples exceed their
+  heartbeat limits and the ODE examples take about an hour each. Python tests now also run when the Lean sources, C
   sources, build configuration or search tools they depend on change. GitHub Actions were updated
   to current major versions that run on Node 24.
 

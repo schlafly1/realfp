@@ -225,9 +225,17 @@ jobs:
         working-directory: RealFPMathlib
         run: lake -R exe cache get
 
-      - name: Build RealFPMathlib library
+      # Required: the library modules (no Examples/Tests) audited by AxiomAuditCore.
+      # Examples and tests run on Linux; under the pure-Lean backend several exceed
+      # their heartbeat limits and the ODE examples take about an hour each.
+      - name: Build RealFPMathlib library modules
         working-directory: RealFPMathlib
-        run: lake -R build RealFPMathlib
+        run: |
+          mapfile -t targets < <(awk '$1 == "import" {print $2}' RealFPMathlib/AxiomAuditCore.lean |
+            grep -v -x RealFPMathlib | grep -v -E '\.(Examples|Tests)\.')
+          test ${#targets[@]} -gt 0
+          echo "Building ${#targets[@]} library modules"
+          lake -R build "${targets[@]}"
 
       # The pure-Lean backend is much slower than the C kernels: the ODE examples take
       # about an hour each and several LP/SDP/QP and FiniteSum tests exceed their
