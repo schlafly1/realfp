@@ -1108,7 +1108,7 @@
       "category": "c_hook",
       "tests": [
         {
-          "file": "RealFPMathlib/RealFPGridN6Tests/W.lean",
+          "file": "RealFPMathlib/RealFPGridXTests/W.lean",
           "test": "agreeOn"
         }
       ],
@@ -1124,7 +1124,7 @@
       "category": "c_hook",
       "tests": [
         {
-          "file": "RealFPMathlib/RealFPGridN6Tests/XPureVsC.lean",
+          "file": "RealFPMathlib/RealFPGridXTests/XPureVsC.lean",
           "test": "disagreeC"
         }
       ],

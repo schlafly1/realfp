@@ -20,15 +20,17 @@ format or leaf code changed in that renaming.
 | `RealFPGridN6NDSound.ND` | `RealFPGridNDSound.ND` | `RealFPGridNDSound` (Mathlib) |
 
 (They are separate top-level names, not `RealFPGrid.*`: the precompiled native part must be its own library, as `RealFPGridNative` / `RealFPGrid` already are, and adding modules to those libraries would change what `lake build RealFPGrid` and the default audits cover. The `xgrid` libraries stay opt-in, like the N=6 ones.)
-The old module names still exist as one-line re-export shims
-(`import RealFPGridN6.X` imports `RealFPGridX.X`; no code was deleted).
+The old `RealFPGridN6*` compatibility shims and N=6-specific modules (`Problem6*`, `RealPath`, `Problem6Stages`,
+`TabCert*`, `FineCert*`, `NDPilot*`, `NDFull*`) have since moved out of `realfp` into
+[sphere-packing](https://github.com/schlafly1/sphere-packing) (`lean-n6/`). The generic format-5 tests and audit
+remain here as `RealFPGridXTests` and `RealFPGridXAudit`.
 
 Namespaces: the Lean declarations of the Mathlib part moved from `RealFP.N6` to `RealFP.Grid` (e.g.
 `RealFP.Grid.XHolds`, `checkX_sound`, `TabCert`, `RefCert`, `rootChainOK_sound`, `campaign_soundXD`, `xStage`, `argMod2_mem`). The old
 names `RealFP.N6.<name>` still resolve (98 aliases, `export` in the `RealFPGridN6Sound.*` shims). The native part was already in
 `RealFP.Grid`, `RealFP.Grid.ND`, `RealFP.Grid.ShardIO`. N=6-specific declarations stay in `RealFP.N6.*` (`P6`, `TabCertD2`, `FineCertD2`, `NDFull`, `NDPilot`).
-Still N=6 (not moved): `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealFPGridN6Sound.Problem6Stages`, `RealFPGridN6{TabCert, FineCert, NDPilot, NDFull}`,
-`sphere-packing/n6/realfp/*` (the table / refinement certificate generators `gen_tabcert.py`, `gen_finecert.py` too).
+Moved to `sphere-packing/lean-n6/`: `RealFPGridN6.{Problem6, Problem6Rows, RealPath}`, `RealFPGridN6Sound.Problem6Stages`, `RealFPGridN6{TabCert, FineCert, NDPilot, NDFull}*`,
+and `sphere-packing/n6/realfp/*` (the table / refinement certificate generators `gen_tabcert.py`, `gen_finecert.py` too).
 
 ## What the generic pieces do
 
