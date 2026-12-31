@@ -6,11 +6,10 @@ between minor versions.
 
 ## Unreleased
 
-<<<<<<< HEAD
 - **Documentation.** Expanded `README.md` and organized it for three kinds of users: mathematicians
   proving numerical lemmas in Lean, programmers using the Python and JavaScript packages, and
   mathematicians working on large computer-assisted proofs.
-=======
+
 - **CI maintenance.** Added an optional Lean 4.38 RC compatibility workflow and a Windows job for
   the RealFPMathlib library modules (pure-Lean backend); examples, tests and the full axiom audit run
   there only as a non-blocking step, because under the pure-Lean backend several examples exceed their
@@ -28,7 +27,6 @@ between minor versions.
 
 - **Python 3.14 wheels.** Added CPython 3.14 wheels on all six release platforms and updated
   cibuildwheel from v2.22 to v4.4. Python 3.9 through 3.13 wheels are retained.
->>>>>>> origin/main
 
 - **Documentation.** Shortened `README.md` to an overview, installation, three checked examples,
   a trust summary and links; moved the detailed material to [docs/FEATURES.md](docs/FEATURES.md).

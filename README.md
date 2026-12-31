@@ -13,8 +13,7 @@ available as a library for Python and JavaScript.
 - **[Math programs in Python and JavaScript](#math-programs-in-python-and-javascript)**: you want a library that computes guaranteed bounds.
 - **[Large computer-assisted proofs](#large-computer-assisted-proofs)**: your proof depends on millions or billions of interval checks.
 
-See the [features overview](docs/FEATURES.md) for a longer list and the
-[CHANGELOG](CHANGELOG.md) for recent changes.
+See the [features overview](docs/FEATURES.md) for a longer list and the [CHANGELOG](CHANGELOG.md) for recent changes.
 
 ## Proving numerical lemmas in Lean
 
@@ -44,22 +43,11 @@ require realfp_core from git
   "https://github.com/schlafly1/realfp" @ "v0.3.2"
 ```
 
-<<<<<<< HEAD
-### Examples
-=======
-Python and JavaScript:
-
-```bash
-pip install realfp
-npm install @realfp/interval
-```
-
 For compiler and backend options, building this repository, and
 local clones, see [build details](docs/FEATURES.md#install). Stick to this
 toolchain for now; see the note there about Lean `v4.38.0-rc2`.
 
-## Examples
->>>>>>> origin/main
+### Examples
 
 **Kernel-checked inequality** (the default). From [LogIneq.lean](RealFPMathlib/RealFPMathlib/Examples/LogIneq.lean):
 
@@ -146,12 +134,9 @@ console.log(z.toString());
 ```
 
 The npm package is the realfp C core compiled to WebAssembly. It runs in Node.js
-and browsers, includes TypeScript declarations, and has no dependencies, which
-makes it easy to add rigorous bounds to a web application or to share numerical
-results between a server and a browser. It also offers batch operations and exact
+and browsers, includes TypeScript declarations, and has no dependencies. It also offers batch operations and exact
 geometric predicates (orientation, in-circle and similar tests), useful when a
-geometry program must not take a wrong branch because of rounding.
-See [JavaScript / WebAssembly](docs/WASM.md).
+geometry program must not take a wrong branch because of rounding. See [JavaScript / WebAssembly](docs/WASM.md).
 
 ## Large computer-assisted proofs
 
@@ -197,8 +182,7 @@ run on CPUs), and see [sum-of-squares certificates](docs/SOS.md),
 - [Tutorial](docs/TUTORIAL.md)
 - [Reference](docs/REFERENCE.md) and [API reference](https://schlafly1.github.io/realfp/)
 - [Features](docs/FEATURES.md) and [documentation index](docs/README.md)
-- [Soundness](docs/SOUNDNESS.md)
-- [Limitations](docs/LIMITATIONS.md)
+- [Soundness](docs/SOUNDNESS.md) and [Limitations](docs/LIMITATIONS.md)
 - [GPU / many-box proofs](docs/GPU.md)
 - [Sum-of-squares certificates](docs/SOS.md)
 - [JavaScript / WebAssembly](docs/WASM.md)
