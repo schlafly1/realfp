@@ -23,7 +23,7 @@ functions, unchanged.
 **Status: prototype.** The two unproved theorems stated about `checkGridWPure` (`checkGridWPure_eq`,
 `checkGridWPure_sound`, each with a `sorry`) were moved to `experimental/wpure-prototype/WPureUnproved.lean`;
 nothing in the library, and no theorem of lean-n6, depends on this module. It is tested differentially against the
-C checker and the specification (`RealFPGridN6Tests/WPure.lean`). Slow by design: every register
+C checker and the specification (`RealFPGridXTests/WPure.lean`). Slow by design: every register
 of the needed tape prefix is recomputed at every leaf, as the C checker does, but with boxed intervals.
 See docs/PURE_LEAN.md ("Prototype: a pure-Lean checker for the W grid format") for the measurements and the proof plan. -/
 

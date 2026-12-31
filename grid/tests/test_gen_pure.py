@@ -23,8 +23,8 @@ sys.path.insert(0, N6)
 import n6_nd_config, pure_lean  # noqa: E402
 
 # modules whose native_decide runs a C grid checker (or that import one): never imported by --pure output
-C_MODULES = {'RealFPGridN6Tests.Tapes', 'RealFPGridND.Check', 'RealFPGridNDSound.ND', 'RealFPGridN6ND.Check',
-             'RealFPGridN6NDSound.ND', 'RealFPGridN6Tests.X', 'RealFPGridXSound.Tab'}
+C_MODULES = {'RealFPGridXTests.Tapes', 'RealFPGridND.Check', 'RealFPGridNDSound.ND', 'RealFPGridN6ND.Check',
+             'RealFPGridN6NDSound.ND', 'RealFPGridXTests.X', 'RealFPGridXSound.Tab'}
 C_PREFIXES = ('RealFPGridN6TabGen.', 'RealFPGridN6FineGen.', 'RealFPGridN6NDGen.')
 
 

@@ -2,7 +2,7 @@
 
 For the sharded-campaign driver's file bindings (chunk, manifest and table digests). Not part of
 any proof: a digest mismatch only makes the driver reject. Precompiled with `RealFPGridX`.
-Tested against `sha256sum` in `RealFPGridN6Tests/Shards.lean`. -/
+Tested against `sha256sum` in `RealFPGridXTests/Shards.lean`. -/
 
 namespace RealFP.Grid.Sha256
 

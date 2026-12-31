@@ -212,7 +212,7 @@ interval kernels, instead of trusting `rfg_check_w`.
 
 ### Differential tests (C `checkGridWT` vs specification vs pure)
 
-* `RealFPGridN6Tests/WPure.lean` (`native_decide`, part of the build): the existing W test problems
+* `RealFPGridXTests/WPure.lean` (`native_decide`, part of the build): the existing W test problems
   (basic `xgrid` with tables, `auto`, conj, weighted leaf, x-cut, parameters, mono, family/fine/table leaves),
   733 + 733 + 733 + 675 + 628 + 628 + 181 + 109 candidate trees, about 4 400 in all, with 1 to 206
   accepted per problem. **C, specification and pure agree on every case** (0 mismatches).
@@ -289,7 +289,7 @@ prebuilt tapes (`BuilderOK`). `checkGridWPure_eq` / `checkGridWPure_sound` as st
   equal the specification's rules, the closed-form tape indices of conjunctive components, and `leafFaith_of_builder`.
 * `RealFPGridXSound/WPure.lean`: `proveWPure_builder (D) (hB : BuilderOK D) … (h : checkGridWPureF D l0 hex env = true) : WHolds P Ts xs`
   (axioms: propext, Classical.choice, Quot.sound only).
-* `RealFPGridN6Tests/WPureF.lean`: `checkGridWPureF` agrees with C and the specification on all the W test cases (same 4 400 cases);
+* `RealFPGridXTests/WPureF.lean`: `checkGridWPureF` agrees with C and the specification on all the W test cases (same 4 400 cases);
   `ZScratch` cert subtrees: see the report.
 * **What is left: `BuilderOK D`.** For every atom (slot or conjunction component) of `P.cAtoms`, the tape decoded from `D` satisfies
   `TapeFull`. This is the correctness of `WD.tapeQD`/`tapeTD` (hash-consed DAG: `diffD`, `dsimpD`, `regD`, `condsD`, string-keyed
@@ -314,7 +314,7 @@ theorem proveWPure_valid (D : WData P Ts) (ws : Array WV.TWit) (hV : WV.builderV
 ```
 
 Both `Bool` hypotheses are discharged by `native_decide` on the actual data. That adds the usual
-`…native_decide.ax…` axioms; see `pw2_holds` in RealFPGridN6Tests/WPureValidE2E.lean. `checkGridWPure` and its
+`…native_decide.ax…` axioms; see `pw2_holds` in RealFPGridXTests/WPureValidE2E.lean. `checkGridWPure` and its
 `checkGridWPure_eq` (one `sorry`) are **superseded**. The definition `checkGridWPure` stays in
 RealFPGridX/WPure.lean; the two unproved theorems were moved to
 `experimental/wpure-prototype/WPureUnproved.lean`, so the library itself has no `sorry`. Nothing depends on them.
@@ -360,7 +360,7 @@ witness has five parts:
 
 **Tests and timings.** Run with `IV64_BACKEND` unset (C kernels), on the bot's Linux box.
 
-* **W test problems.** RealFPGridN6Tests/WTapeValid.lean (`native_decide`, part of the build):
+* **W test problems.** RealFPGridXTests/WTapeValid.lean (`native_decide`, part of the build):
   * `builderValid D (genWits D)` is `true` for all 8 problems (DW, DW0, DWA, DC, DW2, DWW, DX, DP).
   * Corrupted tapes are rejected: 69 variants on DW, DC, DW2, DX and DP (opcode of the value register, a constant's low bit, the value output, a
     condition's kind or register, `ne`), each with the original witness and with a fresh witness for the corrupted tape.
@@ -388,7 +388,7 @@ theorem holds (xs : List ℝ) (hxs : RealFP.InBoxes xs bs) : WHolds P Ts xs :=
 
 * `hT`/`hR` are the table certificates, as for `proveWSpec`; for `Ts = []` they are `by simp`.
 * If `tapes_ok` fails, find the failing atom with `WV.tapeValid P.d T a.e (Nat.ble 2 a.ord) (WV.genWit …)` per atom
-  (RealFPGridN6Tests/WTapeValid.lean shows how to list the tapes).
+  (RealFPGridXTests/WTapeValid.lean shows how to list the tapes).
 * Atoms containing `ext` have no tape (the builder rejects them), so they cannot occur.
 * `cert_ok` is the expensive part (see "Speed" above). The full 78 MB N6 certificate has not been run in the pure path.
 
@@ -404,7 +404,7 @@ tape machinery unchanged (`WPure.AT`, `evalTo`, `encP` / `q2P` / `monoP`, `TapeF
 * RealFPGridXSound/VPure.lean: `proveVPure`, `leafOKRP_sound`, `campaign_soundRP`, `proveCampaignRP`,
   `cellOK_of_jobP`, `rowsOK_of_checkP` (`TabCert`), `refCell_of_jobP`, `refRecsOK_of_checkP` (`RefCert`).
   No sorry; `#print axioms`: `propext`, `Classical.choice`, `Quot.sound`.
-* RealFPGridN6Tests/VPure.lean (builds under both backends; data copies in VPureData.lean) and VPureVsC.lean
+* RealFPGridXTests/VPure.lean (builds under both backends; data copies in VPureData.lean) and VPureVsC.lean
   (C build only: data equality, C timings, cell-by-cell agreement on tampered certificates).
 
 Smoke timings on the box (x86-64, AVX-512), N=6 pair-table data (15 atoms, 3 variables, `grid` with the widest split rule):
@@ -448,11 +448,11 @@ certificates and generated modules.
 
 All library theorems (37 in `RealFP.Grid.XP.*`) use only `[propext, Classical.choice, Quot.sound]`; no `sorry`.
 
-Tests (no test imports a module that runs a C grid checker): `RealFPGridN6Tests/XPure.lean` (data:
-`RealFPGridN6Tests/XPureData/`, definition-only copies written by `sphere-packing/n6/realfp/gen_xpure_data.py`): tab (tiny and
+Tests (no test imports a module that runs a C grid checker): `RealFPGridXTests/XPure.lean` (data:
+`RealFPGridXTests/XPureData/`, definition-only copies written by `sphere-packing/n6/realfp/gen_xpure_data.py`): tab (tiny and
 120 × 120), fam, plain, split rule 2 and cyclic, cuts (table, mono subtree, chunk top), auto (and an invalid auto
 problem rejected), mono, campaigns through `leafOKXP`, one-bit mutations agreeing with the specification, end-to-end
-corollaries with the tiny table certified by the pure table check. `RealFPGridN6Tests/XPureND.lean`: a three-root
+corollaries with the tiny table certified by the pure table check. `RealFPGridXTests/XPureND.lean`: a three-root
 ND stage built in Lean in chunk format v5 (multi-pass chain, open box, rejected bad record). `XPureVsC.lean` (C build
 only): the copies are the originals; pure = C verdict on every mutation (1,700+ strings). No fine (refined-table) leaf
 test data exists locally; the fine leaf is the spec's `fineOK` in the W walk (as tab).
@@ -461,8 +461,8 @@ Build times of the test modules (`lake build`, incl. ~3 s import; x86-64 AVX-512
 
 | module | `iv`: C intervals | `lean`: `IV64_BACKEND=pure` |
 |---|---|---|
-| `RealFPGridN6Tests.XPure` (13 native_decide) | 6.5 s | 17 s |
-| `RealFPGridN6Tests.XPureND` | 3.2 s | 3.7 s |
+| `RealFPGridXTests.XPure` (13 native_decide) | 6.5 s | 17 s |
+| `RealFPGridXTests.XPureND` | 3.2 s | 3.7 s |
 
 N=6 data (`iv`): the pair table's tape validator 1.0 s; 2 rows of the table (`checkTabRowsP`) 9.5 s; 2 fine
 records 1.1 s; the N=6 `validX Db` 1.7 s; one bulk root (B028 root 0) by `XP.ND.ndRange` **127 s** against **2.6 s**

@@ -11,7 +11,7 @@ A problem with none of the new features is checked exactly as the basic `xgrid` 
 | problem, tree, decoder, rule (spec) | `RealFPGridX/W.lean`: `WProb`, `WCert`, `decodeW`, `checkW`, `checkGridW` | |
 | C checker (trusted under `native_decide`) | `checkGridWT`, `checkGridWT_eq : … = checkGridW … := rfl` | `c/grid_w.c`: `rfg_check_w` (it includes `grid_x.c` with the exported names renamed) |
 | soundness | `RealFPGridXSound/W.lean` | |
-| tests | `RealFPGridN6Tests/W.lean`, `RealFPGridN6Tests/WSound.lean`, `sphere-packing/n6/realfp/WSpotCheck.lean` | |
+| tests | `RealFPGridXTests/W.lean`, `RealFPGridXTests/WSound.lean`, `sphere-packing/n6/realfp/WSpotCheck.lean` | |
 
 `WProb.ofX P` turns a basic `xgrid` problem into an extended one with no new feature. For it:
 * `problemTextW (ofX P) = problemTextX P`, so the fnv is the same. This was tested on the basic `xgrid` test problems and on
@@ -163,7 +163,7 @@ problemTextX P` still holds byte for byte and every basic `xgrid` text and fnv i
 `tapeAux ∘ compile` memoized by node with keys made of the operation and the child registers (a register is
 emitted once per `tapeAux` key, so the keys correspond and the instruction order, registers and constants are
 `tapeAux`'s). The output is the same as the tree-walk reference `tapeVWRef` (`tapeQW` / `tapeTW` with
-`domCondsW`); this is tested in `RealFPGridN6Tests/W.lean` (`dag_tapes`: all constructors, repeated subtrees,
+`domCondsW`); this is tested in `RealFPGridXTests/W.lean` (`dag_tapes`: all constructors, repeated subtrees,
 nested min-via-abs; `dag_tapes_tests`: the atoms of the basic and extended `xgrid` test problems at ord 0, 1, 2).
 On the N=6 local problem (lean-n6 `PL`, 91 plain atoms, 280 blocks) the tree walk took about 240 s per
 conjunctive atom for slots with triangle 0 against triangles 1 and 2, and more than 25 min (8.6 GB) for the first slot
@@ -197,7 +197,7 @@ theorem wholds_ofX (P : XProb) Ts xs : WHolds (WProb.ofX P) Ts xs ↔ XHolds P T
 ```
 
 The only axioms are `propext`, `Classical.choice` and `Quot.sound`; the tests also use `native_decide`
-(`RealFPGridN6Audit`).
+(`RealFPGridXAudit`).
 
 ## 9. For the producer
 
@@ -207,11 +207,11 @@ The only axioms are `propext`, `Classical.choice` and `Quot.sound`; the tests al
   goal line as `C_m`. Accumulate `sumQ` from the last term. Use `U.hi ≤ 0`.
 * Term weights are untrusted: any positive `m·2^-e` is sound. The sign comes from the slack's goal direction.
 * Parameters: split variables are the first `ds`. Put the never-split variables last.
-* Test vectors: `RealFPGridN6Tests/W.lean` (`hw1…hw4` accepted, `hn1…hn6` and `hni` rejected, greedy trees for the
+* Test vectors: `RealFPGridXTests/W.lean` (`hw1…hw4` accepted, `hn1…hn6` and `hni` rejected, greedy trees for the
   conjunctive, weighted, explicit-cut and parameter problems).
 
 ## 10. CI
 
 No workflow change is needed. The new modules are under the existing `RealFPGridX`, `RealFPGridXSound` and
-`RealFPGridN6Tests` globs, and they are audited by `RealFPGridN6Audit`. The new C file is the lakefile target
+`RealFPGridXTests` globs, and they are audited by `RealFPGridXAudit`. The new C file is the lakefile target
 `grid_w.o` / `extern_lib librealfpgridw`.

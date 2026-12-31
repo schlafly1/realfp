@@ -1,9 +1,12 @@
 # N=6 campaign modules: rebuild instructions moved
 
-The instructions for regenerating and building the N=6 campaign modules (the gitignored
-`RealFPGridN6TabGen*`, `RealFPGridN6FineGen*` and `RealFPGridN6NDGen*` modules), with their inputs, sha256
-values, times and memory, are specific to the N=6 triangle-packing application. They are moving to
-[schlafly1/sphere-packing](https://github.com/schlafly1/sphere-packing) together with the other N=6 notes.
+The N=6 triangle-packing Lean modules (`RealFPGridN6.{Problem6, Problem6Rows, RealPath}`,
+`RealFPGridN6Sound.Problem6Stages`, `RealFPGridN6{TabCert, FineCert, NDPilot, NDFull}*`, and the N=6-specific
+tests), along with the instructions for regenerating and building the gitignored
+`RealFPGridN6TabGen*`, `RealFPGridN6FineGen*` and `RealFPGridN6NDGen*` modules, have moved to
+[schlafly1/sphere-packing](https://github.com/schlafly1/sphere-packing) (`lean-n6/` and `n6/realfp/`).
+The generic format-5 grid libraries (`RealFPGridX*`, `RealFPGridND*`), their tests (`RealFPGridXTests`), and
+their axiom audit (`RealFPGridXAudit`) stay in this repository.
 
 The previous text of this page, and the N=6 notes it referred to, remain in this repository's git history at
 commit `5caf049`, for example:

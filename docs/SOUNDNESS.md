@@ -164,7 +164,7 @@ The grid checkers are the largest piece of hand-written C that a proof can trust
 specifications `checkGridW` / `checkGridX` (`checkGridWT_eq`, `checkGridXT_eq` are `rfl`); the kernel only
 sees the `native_decide` axiom "this evaluated to `true`". So a `native_decide` proof through these
 checkers trusts the Lean compiler **and** that the C code returns what the specification returns (not proved;
-tested by comparing C and specification on smaller problems, `RealFPGridN6Tests`). The soundness theorem
+tested by comparing C and specification on smaller problems, `RealFPGridXTests`). The soundness theorem
 (a passing check implies the mathematical statement) is kernel-checked for the specification.
 
 * The pure backend (`IV64_BACKEND=pure`) skips this C checker rather than replacing it: grid checks are
