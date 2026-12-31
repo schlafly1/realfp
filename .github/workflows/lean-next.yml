@@ -27,7 +27,7 @@ jobs:
   compat:
     name: Lean 4.38 RC (${{ matrix.layer }})
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -139,7 +139,11 @@ jobs:
         working-directory: RealFPMathlib
         run: $LAKE build RealFPMathlib.AxiomAuditCore
 
-      - name: Build RealFP.Grid and run its checker tests
+      # Grid builds slowly on an uncached RC toolchain. Cap it and keep going so the
+      # RealFPMathlib cache still saves and later runs get further.
+      - name: Build RealFP.Grid and run its checker tests (non-blocking)
+        continue-on-error: true
+        timeout-minutes: 75
         if: ${{ !cancelled() && matrix.layer == 'mathlib' && steps.setup.outcome == 'success' && steps.mathlib-cache.outcome == 'success' }}
         working-directory: RealFPMathlib
         run: |
