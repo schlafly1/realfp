@@ -126,7 +126,15 @@ target grid_persist.o pkg : System.FilePath := do
 /-- Is there a C compiler (`$CC`, `cc`, `gcc`, `clang`)? Without one (native Windows, pure-Lean core build) the grid's C
     batch checker cannot be built; the archive is then empty and `RealFPGridNative` is unusable
     (the rest of the package does not need it). -/
-def haveCC : IO Bool := return (← cCompiler?).isSome
+def haveCC : IO Bool := do
+  -- Native Windows uses the pure-Lean backend by default, and the optional grid
+  -- C libraries use POSIX APIs. Skip them there even if a C compiler is on PATH
+  -- (for example on GitHub-hosted Windows runners), unless CC is set explicitly.
+  if System.Platform.isWindows then
+    let cc ← IO.getEnv "CC"
+    if cc.getD "" == "" then
+      return false
+  return (← cCompiler?).isSome
 
 extern_lib librealfpgrid pkg := do
   let lib := pkg.staticLibDir / nameToStaticLib "realfpgrid"

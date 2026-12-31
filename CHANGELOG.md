@@ -11,6 +11,10 @@ between minor versions.
   sources, build configuration or search tools they depend on change. GitHub Actions were updated
   to current major versions that run on Node 24.
 
+- **Windows Mathlib build.** On native Windows the Mathlib layer now skips the optional grid C
+  libraries (which use POSIX APIs) even when a C compiler is installed, consistent with the default
+  pure-Lean backend. Setting `CC` explicitly still enables them.
+
 - **Python 3.14 wheels.** Added CPython 3.14 wheels on all six release platforms and updated
   cibuildwheel from v2.22 to v4.4. Python 3.9 through 3.13 wheels are retained.
 
