@@ -69,6 +69,8 @@ The HTML is written to `docbuild/.lake/build/doc/` (gitignored). Serve it with
 - **Tutorial snippets are compiled.** If you edit `docs/TUTORIAL.md`, update
   `RealFPMathlib/RealFPMathlib/Examples/Tutorial.lean` to match, and run
   `scripts/check_tutorial_snippets.py`.
+  The same script checks the Lean examples in `README.md` against the compiled
+  files linked just before them.
 - The short showcase examples in `RealFPMathlib/Examples/` are listed in
   `docs/EXAMPLES.md`. New ones should be self-contained, kernel-checked, and
   elaborate in well under 30 s.
