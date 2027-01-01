@@ -16,6 +16,9 @@ import RealFPMathlib.Ops
 import RealFPMathlib.Pow
 import RealFPMathlib.Complex
 import RealFPMathlib.ComplexTactic
+import RealFPMathlib.ComplexZeroCount
+import RealFPMathlib.ComplexZeroCountTactic
+import RealFPMathlib.ContourIntegral
 import RealFPMathlib.IntervalSound
 import RealFPMathlib.IntervalDeriv
 import RealFPMathlib.IntervalTactic

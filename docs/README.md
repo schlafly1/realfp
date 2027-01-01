@@ -14,6 +14,7 @@
 - [SDP bounds](SDP.md) — `realfp_sdp`: rigorous weak-duality bounds for semidefinite programs (max-cut, Lovász theta) from Clarabel duals, Jansson-style eigenvalue correction, exact (`decide +kernel`) or binary64 (`native_decide`) checking
 - [Python: LP / SDP wrappers](PYTHON.md#linear-and-semidefinite-programs-lp-sdp) — `realfp.LP`, `realfp.SDP`, `realfp.prove_linear`, CLI `realfp lp|sdp`
 - [2D and improper integrals](INTEGRALS_2D_IMPROPER.md) — `integral2_bound` (2D rectangles, iterated and Fubini product form) and `improper_integral_bound` (infinite domains with explicit tails, `log`/`x^(-α)`/`1/√x` endpoint singularities, `x = u²` desingularization)
+- [Complex analysis](COMPLEX_ANALYSIS.md) — `complex_zero_count` (kernel-checked polynomial root counting with multiplicity in disks and rectangles, plus Rouché's theorem), contour integral enclosures (`circleIntegral`, `rectIntegral`), and branch-cut enclosures (`arg`, `sqrt`, `log`)
 - [Gamma and log-Gamma](GAMMA.md) — kernel-checked Stirling enclosures for Mathlib's `Real.Gamma` and `RealFP.lgamma`, with directed-rounding C kernels
 - [Finite sums](FINITE_SUMS.md) — `sum_bound` / `#realfp_sum`: bounds on `∑ i ∈ Finset.range N, f i` for concrete `N`, kernel or native, pairwise-tree enclosures, harmonic/Basel/`exp`/`sin` examples
 - [Eventual bounds](EVENTUAL_BOUNDS.md) — `eventually_bound` / `#realfp_eventually`: `∀ n ≥ N`, `∀ x ≥ X`, `∀ᶠ`, `∃ N` bounds; half-line certificates, `log`/`exp`/`1/t` substitutions, step method for sums and factorials, least cut-off; limits and LeanCert comparison

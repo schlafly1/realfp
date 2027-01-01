@@ -44,6 +44,7 @@ import RealFPMathlib.Examples.NLOpt
 import RealFPMathlib.Examples.Lyapunov
 import RealFPMathlib.Examples.TouchingPoints
 import RealFPMathlib.Examples.Complex
+import RealFPMathlib.Examples.ComplexAnalysis
 import RealFPMathlib.Examples.HybridSOS
 import RealFPMathlib.Examples.KLinAlg
 import RealFPMathlib.Examples.MultiArgExt
@@ -129,6 +130,7 @@ import RealFPMathlib.Tests.NativeSoundnessTest
 import RealFPMathlib.Tests.SOSSolveTest
 import RealFPMathlib.Tests.ComplexTacticTest
 import RealFPMathlib.Tests.ComplexTest
+import RealFPMathlib.Tests.ComplexAnalysisTest
 import RealFPMathlib.Tests.ODETest
 import RealFPMathlib.Tests.PredicatesTest
 import RealFPMathlib.Tests.Integral2DImproperTest

@@ -212,18 +212,33 @@ def ccosh (a : CBox) : CBox :=
 /-- Complex hyperbolic tangent `Complex.tanh z = sinh z / cosh z`. -/
 def ctanh (a : CBox) : CBox := csinh a / ccosh a
 
-/-- Principal argument `Complex.arg z ∈ (-π, π]`, tight on the right, upper, and lower
-    half-planes and `[-π, π]` on boxes meeting the negative real axis. -/
-def carg (a : CBox) : Interval64 := atan2I a.im a.re
+/-- Principal argument `Complex.arg z ∈ (-π, π]`: tight on the right, upper, and lower
+    half-planes and on the closed upper half-plane along the negative real axis
+    (`re < 0, im ≥ 0`, including points on `(-∞, 0)` where `arg = π`), and `[-π, π]` on boxes
+    strictly straddling the branch cut `(-∞, 0]`. -/
+def carg (a : CBox) : Interval64 :=
+  if anyNan a.im a.re then Interval64.invalid
+  else if a.re.hi < (0 : Float) then
+    if a.im.lo < (0 : Float) then atan2I a.im a.re
+    else Interval64.atan (a.im * Interval64.inv a.re) + Interval64.pi
+  else atan2I a.im a.re
 
 /-- Principal complex logarithm `Complex.log z = (log (normSq z)) / 2 + i * arg z`. -/
 def clog (a : CBox) : CBox :=
   ⟨Interval64.log a.normSq / (2 : Interval64), a.carg⟩
 
-/-- Principal complex square root `z ^ (1 / 2 : ℂ) = exp (log z / 2)`. -/
+/-- Principal complex square root `z ^ (1 / 2 : ℂ)` via the algebraic half-angle formula
+    `re = √((‖z‖ + z.re) / 2)`, `im = ±√((‖z‖ - z.re) / 2)`. Sound everywhere on `ℂ`
+    (including `0`, the negative real axis, and boxes straddling the branch cut). -/
 def csqrt (a : CBox) : CBox :=
-  let l := a.clog
-  cexp ⟨l.re / (2 : Interval64), l.im / (2 : Interval64)⟩
+  let r := a.abs
+  let u := Interval64.sqrt ((r + a.re) / (2 : Interval64))
+  let v := Interval64.sqrt ((r - a.re) / (2 : Interval64))
+  if anyNan a.im a.re then CBox.whole
+  else if a.im.lo < (0 : Float) then
+    if a.im.hi < (0 : Float) then ⟨u, -v⟩
+    else ⟨u, (-v).hull v⟩
+  else ⟨u, v⟩
 
 /-- Principal complex power `z ^ w = exp (w * log z)`. -/
 def cpow (a b : CBox) : CBox := cexp (b * a.clog)
@@ -391,44 +406,65 @@ theorem carg_mem {a : CBox} {z : ℂ} (hz : z ∈ a) : Complex.arg z ∈ a.carg 
   obtain ⟨⟨hXl, hXl'⟩, ⟨hXh, hXh'⟩⟩ := mem_toSet_iff_toE.1 hz.1
   obtain ⟨⟨hYl, hYl'⟩, ⟨hYh, hYh'⟩⟩ := mem_toSet_iff_toE.1 hz.2
   have hnan : anyNan a.im a.re = false := by simp [anyNan, hXl, hXh, hYl, hYh]
-  unfold carg atan2I
+  unfold carg
   simp only [hnan, Bool.false_eq_true, ↓reduceIte]
-  by_cases h1 : (0 : Float) < a.re.lo
-  · simp only [h1, decide_true, ↓reduceIte]
-    have h0 : (0 : EReal) < a.re.lo.toE := (zero_lt_iff_toE hXl).1 h1
-    have hxp : 0 < z.re := EReal.coe_pos.1 (lt_of_lt_of_le h0 hXl')
-    have harg : Complex.arg z = Real.arctan (z.im * z.re⁻¹) := by
-      have h := RealFP.InvTrig.arg_right (y := z.im) hxp
-      rw [Complex.re_add_im z, div_eq_mul_inv] at h
-      exact h
-    rw [harg]
-    exact Iv.atan_mem (Iv.mem_mul hz.2 (mem_inv hz.1 hxp.ne'))
-  · simp only [h1, decide_false, Bool.false_eq_true, ↓reduceIte]
-    by_cases h2 : (0 : Float) < a.im.lo
-    · simp only [h2, decide_true, ↓reduceIte]
-      have h0 : (0 : EReal) < a.im.lo.toE := (zero_lt_iff_toE hYl).1 h2
-      have hyp : 0 < z.im := EReal.coe_pos.1 (lt_of_lt_of_le h0 hYl')
-      have harg : Complex.arg z = Real.pi / 2 - Real.arctan (z.re * z.im⁻¹) := by
-        have h := RealFP.InvTrig.arg_upper (x := z.re) hyp
+  have h_atan2 : Complex.arg z ∈ atan2I a.im a.re := by
+    unfold atan2I
+    simp only [hnan, Bool.false_eq_true, ↓reduceIte]
+    by_cases h1 : (0 : Float) < a.re.lo
+    · simp only [h1, decide_true, ↓reduceIte]
+      have h0 : (0 : EReal) < a.re.lo.toE := (zero_lt_iff_toE hXl).1 h1
+      have hxp : 0 < z.re := EReal.coe_pos.1 (lt_of_lt_of_le h0 hXl')
+      have harg : Complex.arg z = Real.arctan (z.im * z.re⁻¹) := by
+        have h := RealFP.InvTrig.arg_right (y := z.im) hxp
         rw [Complex.re_add_im z, div_eq_mul_inv] at h
         exact h
       rw [harg]
-      exact Iv.sub_mem RealFP.InvTrig.halfPi_mem_toSet
-        (Iv.atan_mem (Iv.mem_mul hz.1 (mem_inv hz.2 hyp.ne')))
-    · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte]
-      by_cases h3 : a.im.hi < (0 : Float)
-      · simp only [h3, decide_true, ↓reduceIte]
-        have h0 : a.im.hi.toE < (0 : EReal) := (lt_zero_iff_toE hYh).1 h3
-        have hyn : z.im < 0 := EReal.coe_neg'.1 (lt_of_le_of_lt hYh' h0)
-        have harg : Complex.arg z = -(Real.pi / 2) - Real.arctan (z.re * z.im⁻¹) := by
-          have h := RealFP.InvTrig.arg_lower (x := z.re) hyn
+      exact Iv.atan_mem (Iv.mem_mul hz.2 (mem_inv hz.1 hxp.ne'))
+    · simp only [h1, decide_false, Bool.false_eq_true, ↓reduceIte]
+      by_cases h2 : (0 : Float) < a.im.lo
+      · simp only [h2, decide_true, ↓reduceIte]
+        have h0 : (0 : EReal) < a.im.lo.toE := (zero_lt_iff_toE hYl).1 h2
+        have hyp : 0 < z.im := EReal.coe_pos.1 (lt_of_lt_of_le h0 hYl')
+        have harg : Complex.arg z = Real.pi / 2 - Real.arctan (z.re * z.im⁻¹) := by
+          have h := RealFP.InvTrig.arg_upper (x := z.re) hyp
           rw [Complex.re_add_im z, div_eq_mul_inv] at h
           exact h
         rw [harg]
-        exact Iv.sub_mem RealFP.InvTrig.negHalfPi_mem_toSet
-          (Iv.atan_mem (Iv.mem_mul hz.1 (mem_inv hz.2 hyn.ne)))
-      · simp only [h3, decide_false, Bool.false_eq_true, ↓reduceIte]
-        exact RealFP.InvTrig.arg_mem_argHull z
+        exact Iv.sub_mem RealFP.InvTrig.halfPi_mem_toSet
+          (Iv.atan_mem (Iv.mem_mul hz.1 (mem_inv hz.2 hyp.ne')))
+      · simp only [h2, decide_false, Bool.false_eq_true, ↓reduceIte]
+        by_cases h3 : a.im.hi < (0 : Float)
+        · simp only [h3, decide_true, ↓reduceIte]
+          have h0 : a.im.hi.toE < (0 : EReal) := (lt_zero_iff_toE hYh).1 h3
+          have hyn : z.im < 0 := EReal.coe_neg'.1 (lt_of_le_of_lt hYh' h0)
+          have harg : Complex.arg z = -(Real.pi / 2) - Real.arctan (z.re * z.im⁻¹) := by
+            have h := RealFP.InvTrig.arg_lower (x := z.re) hyn
+            rw [Complex.re_add_im z, div_eq_mul_inv] at h
+            exact h
+          rw [harg]
+          exact Iv.sub_mem RealFP.InvTrig.negHalfPi_mem_toSet
+            (Iv.atan_mem (Iv.mem_mul hz.1 (mem_inv hz.2 hyn.ne)))
+        · simp only [h3, decide_false, Bool.false_eq_true, ↓reduceIte]
+          exact RealFP.InvTrig.arg_mem_argHull z
+  by_cases hre : a.re.hi < (0 : Float)
+  · simp only [hre, ↓reduceIte]
+    by_cases him : a.im.lo < (0 : Float)
+    · simp only [him, ↓reduceIte]; exact h_atan2
+    · simp only [him, ↓reduceIte]
+      have hre0 : a.re.hi.toE < (0 : EReal) := (lt_zero_iff_toE hXh).1 hre
+      have hxn : z.re < 0 := EReal.coe_neg'.1 (lt_of_le_of_lt hXh' hre0)
+      have him0 : (0 : EReal) ≤ a.im.lo.toE := by
+        by_contra hlt; push Not at hlt; exact him ((lt_zero_iff_toE hYl).2 hlt)
+      have hyn : 0 ≤ z.im := EReal.coe_nonneg.1 (le_trans him0 hYl')
+      have harg : Complex.arg z = Real.arctan (z.im * z.re⁻¹) + Real.pi := by
+        rcases eq_or_lt_of_le hyn with him_eq | him_pos
+        · have hz_eq : z = (z.re : ℂ) := Complex.ext rfl (by simpa using him_eq.symm)
+          rw [hz_eq, Complex.arg_ofReal_of_neg hxn]; simp
+        · rw [RealFP.InvTrig.arg_eq_arctan_add_pi hxn him_pos, div_eq_mul_inv]
+      rw [harg]
+      exact Iv.add_mem (Iv.atan_mem (Iv.mem_mul hz.2 (mem_inv hz.1 hxn.ne))) Iv.pi_mem
+  · simp only [hre, ↓reduceIte]; exact h_atan2
 
 theorem clog_mem {a : CBox} {z : ℂ} (hz : z ∈ a) (hz0 : z ≠ 0) :
     Complex.log z ∈ a.clog := by
@@ -439,23 +475,131 @@ theorem clog_mem {a : CBox} {z : ℂ} (hz : z ∈ a) (hz0 : z ≠ 0) :
   · rw [Complex.log_im]
     exact carg_mem hz
 
-theorem csqrt_mem {a : CBox} {z : ℂ} (hz : z ∈ a) (hz0 : z ≠ 0) :
-    z ^ (1 / 2 : ℂ) ∈ a.csqrt := by
-  rw [Complex.cpow_def_of_ne_zero hz0]
-  have hl := clog_mem hz hz0
-  have hhalf : Complex.log z * (1 / 2 : ℂ) ∈
-      (⟨a.clog.re / (2 : Interval64), a.clog.im / (2 : Interval64)⟩ : CBox) := by
-    refine ⟨?_, ?_⟩
-    · have hre : (Complex.log z * (1 / 2 : ℂ)).re = (Complex.log z).re / 2 := by
-        simp [div_eq_mul_inv]
-      rw [hre]
-      exact Iv.mem_div hl.1 (ofNat_mem 2) (by norm_num)
-    · have him : (Complex.log z * (1 / 2 : ℂ)).im = (Complex.log z).im / 2 := by
-        simp [div_eq_mul_inv]
-      rw [him]
-      exact Iv.mem_div hl.2 (ofNat_mem 2) (by norm_num)
-  exact cexp_mem hhalf
+private theorem csqrt_mul_half_eq (z : ℂ) :
+    Complex.log z * (1 / 2 : ℂ) =
+      (((Real.log ‖z‖ / 2 : ℝ) : ℂ) + ((Complex.arg z / 2 : ℝ) : ℂ) * Complex.I) := by
+  apply Complex.ext
+  · simp [Complex.log_re, div_eq_mul_inv]
+  · simp [Complex.log_im, div_eq_mul_inv]
 
+private theorem csqrt_re_eq (z : ℂ) :
+    (z ^ (1 / 2 : ℂ)).re = Real.sqrt ((‖z‖ + z.re) / 2) := by
+  by_cases hz0 : z = 0
+  · subst hz0; simp [Complex.zero_cpow]
+  · rw [Complex.cpow_def_of_ne_zero hz0, csqrt_mul_half_eq, Complex.exp_add, Complex.exp_mul_I]
+    simp only [← Complex.ofReal_exp, ← Complex.ofReal_cos, ← Complex.ofReal_sin,
+      Complex.mul_re, Complex.ofReal_re, Complex.ofReal_im,
+      Complex.add_re, Complex.I_re,
+      Complex.I_im, mul_zero, sub_zero, zero_mul, add_zero, mul_one]
+    have hnorm_pos : 0 < ‖z‖ := norm_pos_iff.2 hz0
+    have hexp : Real.exp (Real.log ‖z‖ / 2) = Real.sqrt ‖z‖ := by
+      rw [Real.sqrt_eq_rpow, Real.rpow_def_of_pos hnorm_pos]; congr 1; ring
+    rw [hexp]
+    have harg_le : Complex.arg z ≤ Real.pi := Complex.arg_le_pi z
+    have harg_gt : -Real.pi < Complex.arg z := Complex.neg_pi_lt_arg z
+    have hcos_nn : 0 ≤ Real.cos (Complex.arg z / 2) :=
+      Real.cos_nonneg_of_mem_Icc ⟨by linarith, by linarith⟩
+    have hsq : (Real.sqrt ‖z‖ * Real.cos (Complex.arg z / 2)) ^ 2 = (‖z‖ + z.re) / 2 := by
+      rw [mul_pow, Real.sq_sqrt hnorm_pos.le, Real.cos_sq]
+      have h2 : 2 * (Complex.arg z / 2) = Complex.arg z := by ring
+      rw [h2, Complex.cos_arg hz0]
+      field_simp [hnorm_pos.ne']
+    rw [← Real.sqrt_sq (mul_nonneg (Real.sqrt_nonneg _) hcos_nn), hsq]
+
+private theorem csqrt_im_eq_of_nonneg {z : ℂ} (him : 0 ≤ z.im) :
+    (z ^ (1 / 2 : ℂ)).im = Real.sqrt ((‖z‖ - z.re) / 2) := by
+  by_cases hz0 : z = 0
+  · subst hz0; simp [Complex.zero_cpow]
+  · rw [Complex.cpow_def_of_ne_zero hz0, csqrt_mul_half_eq, Complex.exp_add, Complex.exp_mul_I]
+    simp only [← Complex.ofReal_exp, ← Complex.ofReal_cos, ← Complex.ofReal_sin,
+      Complex.mul_im, Complex.ofReal_re, Complex.ofReal_im,
+      Complex.add_im, Complex.I_re,
+      Complex.I_im, mul_zero, zero_mul, zero_add, add_zero, mul_one]
+    have hnorm_pos : 0 < ‖z‖ := norm_pos_iff.2 hz0
+    have hexp : Real.exp (Real.log ‖z‖ / 2) = Real.sqrt ‖z‖ := by
+      rw [Real.sqrt_eq_rpow, Real.rpow_def_of_pos hnorm_pos]; congr 1; ring
+    rw [hexp]
+    have harg_nn : 0 ≤ Complex.arg z := Complex.arg_nonneg_iff.2 him
+    have harg_le : Complex.arg z ≤ Real.pi := Complex.arg_le_pi z
+    have hsin_nn : 0 ≤ Real.sin (Complex.arg z / 2) :=
+      Real.sin_nonneg_of_nonneg_of_le_pi (by linarith) (by linarith)
+    have hsq : (Real.sqrt ‖z‖ * Real.sin (Complex.arg z / 2)) ^ 2 = (‖z‖ - z.re) / 2 := by
+      rw [mul_pow, Real.sq_sqrt hnorm_pos.le, Real.sin_sq_eq_half_sub]
+      have h2 : 2 * (Complex.arg z / 2) = Complex.arg z := by ring
+      rw [h2, Complex.cos_arg hz0]
+      field_simp [hnorm_pos.ne']
+    rw [← Real.sqrt_sq (mul_nonneg (Real.sqrt_nonneg _) hsin_nn), hsq]
+
+private theorem csqrt_im_eq_of_neg {z : ℂ} (him : z.im < 0) :
+    (z ^ (1 / 2 : ℂ)).im = -Real.sqrt ((‖z‖ - z.re) / 2) := by
+  have hz0 : z ≠ 0 := fun h => by subst h; simp at him
+  rw [Complex.cpow_def_of_ne_zero hz0, csqrt_mul_half_eq, Complex.exp_add, Complex.exp_mul_I]
+  simp only [← Complex.ofReal_exp, ← Complex.ofReal_cos, ← Complex.ofReal_sin,
+    Complex.mul_im, Complex.ofReal_re, Complex.ofReal_im,
+    Complex.add_im, Complex.I_re,
+    Complex.I_im, mul_zero, zero_mul, zero_add, add_zero, mul_one]
+  have hnorm_pos : 0 < ‖z‖ := norm_pos_iff.2 hz0
+  have hexp : Real.exp (Real.log ‖z‖ / 2) = Real.sqrt ‖z‖ := by
+    rw [Real.sqrt_eq_rpow, Real.rpow_def_of_pos hnorm_pos]; congr 1; ring
+  rw [hexp]
+  have harg_neg : Complex.arg z < 0 := Complex.arg_neg_iff.2 him
+  have harg_gt : -Real.pi < Complex.arg z := Complex.neg_pi_lt_arg z
+  have hsin_np : Real.sin (Complex.arg z / 2) ≤ 0 := by
+    have := Real.sin_nonneg_of_nonneg_of_le_pi (x := -(Complex.arg z / 2))
+      (by linarith) (by linarith)
+    rw [Real.sin_neg] at this; linarith
+  have hsq : (-(Real.sqrt ‖z‖ * Real.sin (Complex.arg z / 2))) ^ 2 = (‖z‖ - z.re) / 2 := by
+    rw [neg_sq, mul_pow, Real.sq_sqrt hnorm_pos.le, Real.sin_sq_eq_half_sub]
+    have h2 : 2 * (Complex.arg z / 2) = Complex.arg z := by ring
+    rw [h2, Complex.cos_arg hz0]
+    field_simp [hnorm_pos.ne']
+  have hnn : 0 ≤ -(Real.sqrt ‖z‖ * Real.sin (Complex.arg z / 2)) := by
+    have := mul_nonpos_of_nonneg_of_nonpos (Real.sqrt_nonneg ‖z‖) hsin_np
+    linarith
+  have hrt := Real.sqrt_sq hnn
+  rw [hsq] at hrt
+  linarith
+
+theorem csqrt_mem_all {a : CBox} {z : ℂ} (hz : z ∈ a) :
+    z ^ (1 / 2 : ℂ) ∈ a.csqrt := by
+  obtain ⟨⟨hXl, _⟩, ⟨hXh, _⟩⟩ := mem_toSet_iff_toE.1 hz.1
+  obtain ⟨⟨hYl, hYl'⟩, ⟨hYh, hYh'⟩⟩ := mem_toSet_iff_toE.1 hz.2
+  have hnan : anyNan a.im a.re = false := by simp [anyNan, hXl, hXh, hYl, hYh]
+  have habs := abs_mem hz
+  have hle : |z.re| ≤ ‖z‖ := Complex.abs_re_le_norm z
+  have hadd_nn : 0 ≤ (‖z‖ + z.re) / 2 := by
+    have := neg_le_of_abs_le hle; linarith
+  have hsub_nn : 0 ≤ (‖z‖ - z.re) / 2 := by
+    have := le_of_abs_le hle; linarith
+  have hu : Real.sqrt ((‖z‖ + z.re) / 2) ∈ Interval64.sqrt ((a.abs + a.re) / (2 : Interval64)) :=
+    Iv.mem_sqrt (Iv.mem_div (Iv.add_mem habs hz.1) (ofNat_mem 2) (by norm_num)) hadd_nn
+  have hv : Real.sqrt ((‖z‖ - z.re) / 2) ∈ Interval64.sqrt ((a.abs - a.re) / (2 : Interval64)) :=
+    Iv.mem_sqrt (Iv.mem_div (Iv.sub_mem habs hz.1) (ofNat_mem 2) (by norm_num)) hsub_nn
+  unfold csqrt
+  simp only [hnan, Bool.false_eq_true, ↓reduceIte]
+  by_cases h1 : a.im.lo < (0 : Float)
+  · simp only [h1, ↓reduceIte]
+    by_cases h2 : a.im.hi < (0 : Float)
+    · simp only [h2, ↓reduceIte]
+      have him0 : a.im.hi.toE < (0 : EReal) := (lt_zero_iff_toE hYh).1 h2
+      have hyn : z.im < 0 := EReal.coe_neg'.1 (lt_of_le_of_lt hYh' him0)
+      exact ⟨csqrt_re_eq z ▸ hu, csqrt_im_eq_of_neg hyn ▸ mem_neg hv⟩
+    · simp only [h2, ↓reduceIte]
+      refine ⟨csqrt_re_eq z ▸ hu, ?_⟩
+      by_cases hyn : 0 ≤ z.im
+      · rw [csqrt_im_eq_of_nonneg hyn]
+        exact mem_hull_right hv
+      · push Not at hyn
+        rw [csqrt_im_eq_of_neg hyn]
+        exact mem_hull_left (mem_neg hv)
+  · simp only [h1, ↓reduceIte]
+    have him0 : (0 : EReal) ≤ a.im.lo.toE := by
+      by_contra hlt; push Not at hlt; exact h1 ((lt_zero_iff_toE hYl).2 hlt)
+    have hyn : 0 ≤ z.im := EReal.coe_nonneg.1 (le_trans him0 hYl')
+    exact ⟨csqrt_re_eq z ▸ hu, csqrt_im_eq_of_nonneg hyn ▸ hv⟩
+
+theorem csqrt_mem {a : CBox} {z : ℂ} (hz : z ∈ a) (_hz0 : z ≠ 0) :
+    z ^ (1 / 2 : ℂ) ∈ a.csqrt := csqrt_mem_all hz
 theorem cpow_mem {a b : CBox} {z w : ℂ} (hz : z ∈ a) (hw : w ∈ b) (hz0 : z ≠ 0) :
     z ^ w ∈ a.cpow b := by
   rw [Complex.cpow_def_of_ne_zero hz0, mul_comm]
@@ -678,14 +822,25 @@ def ccosh (a : KCBox) : KCBox :=
 
 def ctanh (a : KCBox) : KCBox := csinh a / ccosh a
 
-def carg (a : KCBox) : KI := atan2K a.im a.re
+def carg (a : KCBox) : KI :=
+  bif KI.anyNan a.im a.re then KI.invalid
+  else bif lt a.re.hi 0 then
+    bif lt a.im.lo 0 then atan2K a.im a.re
+    else KI.add (KI.atan (KI.mul a.im (KI.inv a.re))) KI.pi
+  else atan2K a.im a.re
 
 def clog (a : KCBox) : KCBox :=
   ⟨KI.div (KI.log a.normSq) kTwo, a.carg⟩
 
 def csqrt (a : KCBox) : KCBox :=
-  match a.clog with
-  | ⟨lre, lim⟩ => cexp ⟨KI.div lre kTwo, KI.div lim kTwo⟩
+  let r := a.abs
+  let u := KI.sqrt (KI.div (KI.add r a.re) kTwo)
+  let v := KI.sqrt (KI.div (KI.sub r a.re) kTwo)
+  bif KI.anyNan a.im a.re then KCBox.whole
+  else bif lt a.im.lo 0 then
+    bif lt a.im.hi 0 then ⟨u, KI.neg v⟩
+    else ⟨u, KI.hull (KI.neg v) v⟩
+  else ⟨u, v⟩
 
 def cpow (a b : KCBox) : KCBox := cexp (b * a.clog)
 
@@ -903,9 +1058,34 @@ theorem ctanh_toCBox {a : KCBox} (ha : a.WF) :
   exact ⟨by show (a.csinh / a.ccosh).toCBox = a.toCBox.csinh / a.toCBox.ccosh; rw [hd, hs, hc], hdw⟩
 
 theorem carg_toI {a : KCBox} (ha : a.WF) :
-    toI a.carg = a.toCBox.carg ∧ Interval64.KF.WF a.carg :=
-  atan2K_toI ha.2 ha.1
-
+    toI a.carg = a.toCBox.carg ∧ Interval64.KF.WF a.carg := by
+  unfold carg CBox.carg
+  have eNan : anyNan a.toCBox.im a.toCBox.re = KI.anyNan a.im a.re := anyNan_toI ha.2 ha.1
+  have e1 : decide (a.toCBox.re.hi < 0) = lt a.re.hi 0 := by
+    show decide (toF a.re.hi < 0) = _; rw [← toF_zero, lt_toF ha.1.2 zero_lt]
+  have e2 : decide (a.toCBox.im.lo < 0) = lt a.im.lo 0 := by
+    show decide (toF a.im.lo < 0) = _; rw [← toF_zero, lt_toF ha.2.1 zero_lt]
+  rw [eNan]
+  cases KI.anyNan a.im a.re
+  · simp only [Bool.cond_false, Bool.false_eq_true, ite_false]
+    by_cases h1 : a.toCBox.re.hi < 0
+    · have h1' : lt a.re.hi 0 = true := by rw [← e1]; exact decide_eq_true h1
+      simp only [h1, h1', Bool.cond_true, ↓reduceIte]
+      by_cases h2 : a.toCBox.im.lo < 0
+      · have h2' : lt a.im.lo 0 = true := by rw [← e2]; exact decide_eq_true h2
+        simp only [h2, h2', Bool.cond_true, ↓reduceIte]
+        exact atan2K_toI ha.2 ha.1
+      · have h2' : lt a.im.lo 0 = false := by rw [← e2]; exact decide_eq_false h2
+        simp only [h2, h2', Bool.cond_false, ↓reduceIte]
+        have hmul := mul_wf ha.2 (inv_wf ha.1)
+        have hat := atan_toI hmul
+        refine ⟨?_, add_wf hat.2 pi_toI.2⟩
+        rw [add_toI hat.2 pi_toI.2, hat.1, mul_toI ha.2 (inv_wf ha.1), inv_toI ha.1, pi_toI.1]
+        rfl
+    · have h1' : lt a.re.hi 0 = false := by rw [← e1]; exact decide_eq_false h1
+      simp only [h1, h1', Bool.cond_false, ↓reduceIte]
+      exact atan2K_toI ha.2 ha.1
+  · simp only [Bool.cond_true, ite_true]; exact ⟨toI_invalid, wf_invalid⟩
 theorem clog_toCBox {a : KCBox} (ha : a.WF) :
     a.clog.toCBox = a.toCBox.clog ∧ a.clog.WF := by
   obtain ⟨hns, hnsw⟩ := normSq_toI ha
@@ -916,21 +1096,46 @@ theorem clog_toCBox {a : KCBox} (ha : a.WF) :
 
 theorem csqrt_toCBox {a : KCBox} (ha : a.WF) :
     a.csqrt.toCBox = a.toCBox.csqrt ∧ a.csqrt.WF := by
-  obtain ⟨hl, hlw⟩ := clog_toCBox ha
-  have hhalf : KCBox.WF ⟨KI.div a.clog.re kTwo, KI.div a.clog.im kTwo⟩ :=
-    ⟨div_wf hlw.1 kTwo_toI.2, div_wf hlw.2 kTwo_toI.2⟩
-  obtain ⟨he, hew⟩ := cexp_toCBox hhalf
-  have hcs : a.csqrt = (⟨KI.div a.clog.re kTwo, KI.div a.clog.im kTwo⟩ : KCBox).cexp := by
-    unfold csqrt; cases a.clog; rfl
-  rw [hcs]
-  refine ⟨?_, hew⟩
-  rw [he]
-  dsimp only [CBox.csqrt]
-  apply congrArg CBox.cexp
-  have hre : toI a.clog.re = a.toCBox.clog.re := congrArg CBox.re hl
-  have him : toI a.clog.im = a.toCBox.clog.im := congrArg CBox.im hl
-  simp [toCBox, div_toI hlw.1 kTwo_toI.2, div_toI hlw.2 kTwo_toI.2, kTwo_toI.1, hre, him]
-
+  obtain ⟨hr, hrw⟩ := abs_toI ha
+  have haddw := add_wf hrw ha.1
+  have hsubw := sub_wf hrw ha.1
+  have hduw := div_wf haddw kTwo_toI.2
+  have hdvw := div_wf hsubw kTwo_toI.2
+  have huw := sqrt_wf hduw
+  have hvw := sqrt_wf hdvw
+  have hu_eq : toI (KI.sqrt (KI.div (KI.add a.abs a.re) kTwo)) =
+      Interval64.sqrt ((a.toCBox.abs + a.toCBox.re) / (2 : Interval64)) := by
+    simp [toCBox, sqrt_toI hduw, div_toI haddw kTwo_toI.2, add_toI hrw ha.1, hr, kTwo_toI.1]
+  have hv_eq : toI (KI.sqrt (KI.div (KI.sub a.abs a.re) kTwo)) =
+      Interval64.sqrt ((a.toCBox.abs - a.toCBox.re) / (2 : Interval64)) := by
+    simp [toCBox, sqrt_toI hdvw, div_toI hsubw kTwo_toI.2, sub_toI hrw ha.1, hr, kTwo_toI.1]
+  unfold csqrt CBox.csqrt
+  dsimp only
+  have eNan : anyNan a.toCBox.im a.toCBox.re = KI.anyNan a.im a.re := anyNan_toI ha.2 ha.1
+  have e1 : decide (a.toCBox.im.lo < 0) = lt a.im.lo 0 := by
+    show decide (toF a.im.lo < 0) = _; rw [← toF_zero, lt_toF ha.2.1 zero_lt]
+  have e2 : decide (a.toCBox.im.hi < 0) = lt a.im.hi 0 := by
+    show decide (toF a.im.hi < 0) = _; rw [← toF_zero, lt_toF ha.2.2 zero_lt]
+  rw [eNan]
+  cases KI.anyNan a.im a.re
+  · simp only [Bool.cond_false, Bool.false_eq_true, ite_false]
+    by_cases h1 : a.toCBox.im.lo < 0
+    · have h1' : lt a.im.lo 0 = true := by rw [← e1]; exact decide_eq_true h1
+      simp only [h1, h1', Bool.cond_true, ↓reduceIte]
+      by_cases h2 : a.toCBox.im.hi < 0
+      · have h2' : lt a.im.hi 0 = true := by rw [← e2]; exact decide_eq_true h2
+        simp only [h2, h2', Bool.cond_true, ↓reduceIte]
+        refine ⟨?_, ⟨huw, neg_wf hvw⟩⟩
+        simp only [toCBox, hu_eq, neg_toI hvw, hv_eq]
+      · have h2' : lt a.im.hi 0 = false := by rw [← e2]; exact decide_eq_false h2
+        simp only [h2, h2', Bool.cond_false, ↓reduceIte]
+        refine ⟨?_, ⟨huw, hull_wf (neg_wf hvw) hvw⟩⟩
+        simp only [toCBox, hu_eq, hull_toI (neg_wf hvw) hvw, neg_toI hvw, hv_eq]
+    · have h1' : lt a.im.lo 0 = false := by rw [← e1]; exact decide_eq_false h1
+      simp only [h1, h1', Bool.cond_false, ↓reduceIte]
+      refine ⟨?_, ⟨huw, hvw⟩⟩
+      simp only [toCBox, hu_eq, hv_eq]
+  · simp only [Bool.cond_true, ite_true]; exact whole_toCBox
 theorem cpow_toCBox {a b : KCBox} (ha : a.WF) (hb : b.WF) :
     (a.cpow b).toCBox = a.toCBox.cpow b.toCBox ∧ (a.cpow b).WF := by
   obtain ⟨hl, hlw⟩ := clog_toCBox ha

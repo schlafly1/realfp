@@ -60,7 +60,7 @@ def zpowS (a : KCBox) : ℤ → KCBox
 def clogS (a : KCBox) : KCBox := if nonzero a then a.clog else KCBox.whole
 
 /-- Total principal square root. -/
-def csqrtS (a : KCBox) : KCBox := if nonzero a then a.csqrt else KCBox.whole
+def csqrtS (a : KCBox) : KCBox := a.csqrt
 
 /-- Total principal power. -/
 def cpowS (a b : KCBox) : KCBox := if nonzero a then a.cpow b else KCBox.whole
@@ -123,19 +123,12 @@ theorem clogS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
   · next h => rw [(clog_toCBox ha).1]; exact CBox.clog_mem hz (nonzero_ne ha h hz)
   · rw [whole_toCBox.1]; exact CBox.mem_whole _
 
-theorem csqrtS_wf {a : KCBox} (ha : a.WF) : a.csqrtS.WF := by
-  unfold csqrtS; split
-  · exact (csqrt_toCBox ha).2
-  · exact whole_toCBox.2
+theorem csqrtS_wf {a : KCBox} (ha : a.WF) : a.csqrtS.WF :=
+  (csqrt_toCBox ha).2
 
 theorem csqrtS_mem {a : KCBox} (ha : a.WF) {z : ℂ} (hz : z ∈ a.toCBox) :
     z ^ (1 / 2 : ℂ) ∈ a.csqrtS.toCBox := by
-  unfold csqrtS; split
-  · next h =>
-    by_cases hz0 : z = 0
-    · exact absurd hz0 (nonzero_ne ha h hz)
-    · rw [(csqrt_toCBox ha).1]; exact CBox.csqrt_mem hz hz0
-  · rw [whole_toCBox.1]; exact CBox.mem_whole _
+  rw [csqrtS, (csqrt_toCBox ha).1]; exact CBox.csqrt_mem_all hz
 
 theorem cpowS_wf {a b : KCBox} (ha : a.WF) (hb : b.WF) : (a.cpowS b).WF := by
   unfold cpowS; split
@@ -1322,7 +1315,7 @@ partial def reifyC (e0 : Expr) : RM CExpr := do
       return .zpow (← reifyC a) k
     if β.isConstOf ``Complex then
       let b ← reifyC n
-      if b == .rat (1 / 2) then return .sqrt (← reifyC a)
+      if b == .rat (1 / 2) || b == .div (.rat 1) (.rat 2) then return .sqrt (← reifyC a)
       return .cpow (← reifyC a) b
     throwError "realfp_complex: unsupported exponent type{indentExpr β}"
   | _ => pure ()
