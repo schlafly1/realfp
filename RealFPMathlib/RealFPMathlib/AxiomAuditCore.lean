@@ -52,6 +52,8 @@ import RealFPMathlib.Extensions.Arsinh
 import RealFPMathlib.Extensions.Artanh
 import RealFPMathlib.Extensions.Erf
 import RealFPMathlib.Extensions.Gamma
+import RealFPMathlib.Extensions.Zeta
+import RealFPMathlib.Extensions.Bessel
 import RealFPMathlib.Extensions.Sinc
 import RealFPMathlib.Front
 import RealFPMathlib.Hyp
