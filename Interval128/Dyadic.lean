@@ -391,6 +391,51 @@ def tanhPt (d : Dy) : DI :=
 def DI.tanh (X : DI) : DI :=
   DI.clamp1 ⟨X.lo.bind (fun a => (tanhPt a).lo), X.hi.bind (fun b => (tanhPt b).hi)⟩
 
+/-- Maclaurin coefficients of `arctan` at `0`: `(-1)^j / (2j + 1)` for `k = 2j + 1`, else `0`. -/
+def atanCoef (k : Nat) : Rat :=
+  if k % 2 = 1 then (if (k / 2) % 2 = 0 then (1 : Rat) else -1) / (k : Rat) else 0
+
+/-- Binomial coefficients of `√(1 + u)` at `0`. -/
+def sqrtCoef : Nat → Rat
+  | 0 => 1
+  | k + 1 => sqrtCoef k * ((1 : Rat) / 2 - (k : Rat)) / ((k + 1 : Nat) : Rat)
+
+/-- `arctan` series for `|w| ≤ 1/32` (remainder `≤ 2 · 32^(-32) = 2^(-159)`). -/
+def nAtan : Nat := 32
+def remAtan : Rat := 2 * (1 / 32) ^ nAtan
+
+def atanSer (w : Dy) : DI :=
+  if decide (-(1 / 32) ≤ toRat w ∧ toRat w ≤ 1 / 32) then
+    DI.add (horner (coefs atanCoef 0 nAtan) w) (DI.pm remAtan)
+  else DI.whole
+
+/-- Half-angle reduction: `arctan x = 2 · arctan (x / (1 + √(1 + x²)))`. -/
+def halfAtan (X : DI) : DI :=
+  DI.div X (DI.add (DI.pt one) (DI.sqrt (DI.add (DI.pt one) (DI.mul X X))))
+
+def halfAtanIter : Nat → DI → DI
+  | 0, X => X
+  | n + 1, X => halfAtanIter n (halfAtan X)
+
+/-- `arctan` on an interval `X ⊆ [0, 1]` via 5 half-angle steps (`|w| ≤ tan(π/128) < 1/32`). -/
+def atanUnit (X : DI) : DI :=
+  let R := halfAtanIter 5 X
+  ⟨R.lo.bind (fun w => ((atanSer w).lo).map (Dy.scale 5)),
+   R.hi.bind (fun w => ((atanSer w).hi).map (Dy.scale 5))⟩
+
+def atanPos (d : Dy) : DI :=
+  if le d one then atanUnit (DI.pt d)
+  else DI.sub (DI.scale (-1) DI.pi) (atanUnit (DI.inv (DI.pt d)))
+
+def atanPt (d : Dy) : DI :=
+  if d.m = 0 then DI.zero
+  else if 0 < d.m then atanPos d
+  else DI.neg (atanPos (Dy.neg d))
+
+/-- `arctan` is increasing: endpoint values. -/
+def DI.atan (X : DI) : DI :=
+  ⟨X.lo.bind (fun a => (atanPt a).lo), X.hi.bind (fun b => (atanPt b).hi)⟩
+
 /-! ### Functions through the Interval64 kernel evaluator -/
 
 /-- Lower endpoint from a binary64 bit pattern (`none` if infinite / NaN). -/

@@ -682,4 +682,204 @@ theorem mem_tanh {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.tanh x) (DI.tanh 
     obtain ⟨b, hb, hu⟩ := hu
     exact le_trans (tanh_le_tanh (hx.2 b hb)) ((mem_tanhPt b).2 u hu)
 
+/-! ### `arctan` -/
+
+theorem atanCoef_sum (w : ℝ) (n : ℕ) :
+    polyR (Interval128.Dy.coefs Interval128.Dy.atanCoef 0 n) w =
+      ∑ j ∈ range (n / 2), (-1 : ℝ) ^ j * w ^ (2 * j + 1) / (2 * j + 1) := by
+  rw [polyR_coefs]; simp only [zero_add]
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [sum_range_succ]
+    rcases Nat.even_or_odd n with ⟨k, rfl⟩ | ⟨k, rfl⟩
+    · have h1 : (k + k) % 2 = 0 := by omega
+      have h2 : (k + k + 1) / 2 = (k + k) / 2 := by omega
+      rw [h2, ← ih]
+      simp [Interval128.Dy.atanCoef, h1]
+    · have h1 : (2 * k + 1) % 2 = 1 := by omega
+      have h2 : (2 * k + 1) / 2 = k := by omega
+      have h3 : (2 * k + 1 + 1) / 2 = k + 1 := by omega
+      rw [ih, h2, h3, sum_range_succ]
+      congr 1
+      simp only [Interval128.Dy.atanCoef, h1, ↓reduceIte, h2]
+      rcases Nat.even_or_odd k with ⟨m, rfl⟩ | ⟨m, rfl⟩
+      · have hm : (m + m) % 2 = 0 := by omega
+        have hp : (-1 : ℝ) ^ (m + m) = 1 := Even.neg_one_pow ⟨m, rfl⟩
+        rw [hm, hp]; simp only [↓reduceIte]; push_cast; ring
+      · have hm : (2 * m + 1) % 2 = 1 := by omega
+        have hp : (-1 : ℝ) ^ (2 * m + 1) = -1 := Odd.neg_one_pow ⟨m, rfl⟩
+        rw [ite_eq_right (by omega : ¬(2 * m + 1) % 2 = 0), hp]; push_cast; ring
+
+theorem arctan_taylor_bound {w r : ℝ} (hw : |w| ≤ r) (hr : r < 1) (n : ℕ) :
+    |Real.arctan w - polyR (Interval128.Dy.coefs Interval128.Dy.atanCoef 0 n) w| ≤
+      r ^ n / (1 - r) := by
+  have hr0 : 0 ≤ r := le_trans (abs_nonneg w) hw
+  have hw1 : ‖w‖ < 1 := by rw [Real.norm_eq_abs]; linarith
+  have hs := Real.hasSum_arctan hw1
+  set M := n / 2
+  have htail := (hasSum_nat_add_iff' M).2 hs
+  rw [atanCoef_sum]
+  have hnorm : HasSum (fun k : ℕ => r ^ (2 * (k + M) + 1)) (r ^ (2 * M + 1) / (1 - r ^ 2)) := by
+    have hgeo := hasSum_geometric_of_lt_one (sq_nonneg r) (by nlinarith : r ^ 2 < 1)
+    have hmul := hgeo.mul_left (r ^ (2 * M + 1))
+    convert hmul using 1
+    · ext k; rw [← pow_mul, ← pow_add]; congr 1; ring
+    · ring
+  have hle : ∀ k : ℕ, ‖(-1 : ℝ) ^ (k + M) * w ^ (2 * (k + M) + 1) / ↑(2 * (k + M) + 1)‖ ≤
+      r ^ (2 * (k + M) + 1) := by
+    intro k
+    rw [Real.norm_eq_abs, abs_div, abs_mul, abs_pow, abs_neg, abs_one, one_pow, one_mul, abs_pow]
+    have hden : (1 : ℝ) ≤ |(↑(2 * (k + M) + 1) : ℝ)| := by
+      rw [abs_of_nonneg (by positivity)]; exact_mod_cast (by omega : 1 ≤ 2 * (k + M) + 1)
+    calc |w| ^ (2 * (k + M) + 1) / |(↑(2 * (k + M) + 1) : ℝ)|
+        ≤ |w| ^ (2 * (k + M) + 1) / 1 := div_le_div_of_nonneg_left (by positivity) (by positivity) hden
+      _ = |w| ^ (2 * (k + M) + 1) := div_one _
+      _ ≤ r ^ (2 * (k + M) + 1) := pow_le_pow_left₀ (abs_nonneg _) hw _
+  have hbound : ‖Real.arctan w - ∑ j ∈ range M, (-1 : ℝ) ^ j * w ^ (2 * j + 1) / ↑(2 * j + 1)‖ ≤
+      r ^ (2 * M + 1) / (1 - r ^ 2) := by
+    rw [← htail.tsum_eq]
+    calc ‖∑' k, (-1 : ℝ) ^ (k + M) * w ^ (2 * (k + M) + 1) / ↑(2 * (k + M) + 1)‖
+        ≤ ∑' k, ‖(-1 : ℝ) ^ (k + M) * w ^ (2 * (k + M) + 1) / ↑(2 * (k + M) + 1)‖ :=
+          norm_tsum_le_tsum_norm (htail.summable.norm)
+      _ ≤ ∑' k, r ^ (2 * (k + M) + 1) :=
+          Summable.tsum_le_tsum hle htail.summable.norm hnorm.summable
+      _ = r ^ (2 * M + 1) / (1 - r ^ 2) := hnorm.tsum_eq
+  rw [Real.norm_eq_abs] at hbound; push_cast at hbound
+  refine le_trans hbound ?_
+  have h1r : 0 < 1 - r := by linarith
+  have h1r2 : 0 < 1 - r ^ 2 := by nlinarith
+  have hpow : r ^ (2 * M + 1) ≤ r ^ n := by
+    have : n ≤ 2 * M + 1 := by omega
+    exact pow_le_pow_of_le_one hr0 hr.le this
+  calc r ^ (2 * M + 1) / (1 - r ^ 2)
+      ≤ r ^ n / (1 - r ^ 2) := div_le_div_of_nonneg_right hpow h1r2.le
+    _ ≤ r ^ n / (1 - r) := div_le_div_of_nonneg_left (by positivity) h1r (by nlinarith)
+
+theorem atan_ser_mem (w : Dy) : ∀ Y, Interval128.Dy.atanSer w = Y →
+    (Y.lo.isSome ∨ Y.hi.isSome) → mem (Real.arctan (val w)) Y := by
+  intro Y hY hs
+  subst hY
+  unfold Interval128.Dy.atanSer at hs ⊢
+  split_ifs at hs ⊢ with h
+  · have h' := of_decide_eq_true h
+    have hw : |val w| ≤ 1 / 32 := by
+      rw [← toRat_val, abs_le]
+      have t1 := (Rat.cast_le (K := ℝ)).2 h'.1
+      have t2 := (Rat.cast_le (K := ℝ)).2 h'.2
+      push_cast at t1 t2; exact ⟨t1, t2⟩
+    have hb := arctan_taylor_bound hw (by norm_num : (1 / 32 : ℝ) < 1) Interval128.Dy.nAtan
+    have hR : (1 / 32 : ℝ) ^ Interval128.Dy.nAtan / (1 - 1 / 32) ≤ ((Interval128.Dy.remAtan : ℚ) : ℝ) := by
+      simp only [Interval128.Dy.remAtan]; push_cast
+      rw [div_le_iff₀ (by norm_num)]
+      have : (0 : ℝ) ≤ (1 / 32 : ℝ) ^ Interval128.Dy.nAtan := by positivity
+      linarith
+    exact mem_taylor _ w (le_trans hb hR)
+  · simp [DI.whole] at hs
+
+def halfAtanR (x : ℝ) : ℝ := x / (1 + Real.sqrt (1 + x ^ 2))
+
+theorem arctan_eq_two_halfAtan (x : ℝ) : Real.arctan x = 2 * Real.arctan (halfAtanR x) := by
+  set s := Real.sqrt (1 + x ^ 2)
+  have hs0 : 0 < s := Real.sqrt_pos.2 (by positivity)
+  have hs2 : s ^ 2 = 1 + x ^ 2 := Real.sq_sqrt (by positivity)
+  have hden : 0 < 1 + s := by linarith
+  set u := x / (1 + s)
+  have hu2 : u * u < 1 := by
+    rw [show u * u = x ^ 2 / (1 + s) ^ 2 by simp only [u, div_mul_div_comm, sq]]
+    rw [div_lt_one (by positivity)]
+    nlinarith [hs2]
+  have hadd := Real.arctan_add hu2
+  have hfrac : (u + u) / (1 - u * u) = x := by
+    have h1 : 1 - u * u = 2 / (1 + s) := by
+      simp only [u]; field_simp; nlinarith [hs2]
+    rw [h1]
+    simp only [u]; field_simp; ring
+  rw [hfrac] at hadd
+  change Real.arctan x = 2 * Real.arctan u
+  linarith
+
+theorem mem_halfAtan {X : DI} {x : ℝ} (hx : mem x X) :
+    mem (halfAtanR x) (Interval128.Dy.halfAtan X) := by
+  unfold halfAtanR Interval128.Dy.halfAtan
+  have hsq : mem (x ^ 2) (DI.mul X X) := by rw [sq]; exact mem_mul hx hx
+  exact mem_div hx (mem_add (by simpa [val_one] using mem_pt Interval128.Dy.one)
+    (mem_sqrt (mem_add (by simpa [val_one] using mem_pt Interval128.Dy.one) hsq)))
+
+theorem mem_halfAtanIter : ∀ (j : ℕ) {X : DI} {x : ℝ}, mem x X →
+    mem (halfAtanR^[j] x) (Interval128.Dy.halfAtanIter j X) := by
+  intro j
+  induction j with
+  | zero => intro X x h; simpa [Interval128.Dy.halfAtanIter] using h
+  | succ n ih =>
+    intro X x h
+    simp only [Interval128.Dy.halfAtanIter, Function.iterate_succ_apply]
+    exact ih (mem_halfAtan h)
+
+theorem arctan_halfAtanIter : ∀ (j : ℕ) (x : ℝ),
+    Real.arctan x = (2 : ℝ) ^ j * Real.arctan (halfAtanR^[j] x) := by
+  intro j
+  induction j with
+  | zero => intro x; simp
+  | succ n ih =>
+    intro x
+    simp only [Function.iterate_succ_apply]
+    rw [arctan_eq_two_halfAtan x, ih (halfAtanR x), pow_succ]; ring
+
+theorem mem_atanUnit {X : DI} {x : ℝ} (hx : mem x X) :
+    mem (Real.arctan x) (Interval128.Dy.atanUnit X) := by
+  have hm := mem_halfAtanIter 5 hx
+  have heq := arctan_halfAtanIter 5 x
+  constructor
+  · intro l hl
+    simp only [Interval128.Dy.atanUnit, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hl
+    obtain ⟨w, hw, l0, hl0, rfl⟩ := hl
+    have hser := atan_ser_mem w _ rfl (by rw [hl0]; simp)
+    have h1 := le_trans (hser.1 l0 hl0) (Real.arctan_strictMono.monotone (hm.1 w hw))
+    rw [val_scale, heq]; linarith
+  · intro u hu
+    simp only [Interval128.Dy.atanUnit, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hu
+    obtain ⟨w, hw, u0, hu0, rfl⟩ := hu
+    have hser := atan_ser_mem w _ rfl (by rw [hu0]; simp)
+    have h1 := le_trans (Real.arctan_strictMono.monotone (hm.2 w hw)) (hser.2 u0 hu0)
+    rw [val_scale, heq]; linarith
+
+theorem mem_atanPos (d : Dy) (hd : 0 < val d) :
+    mem (Real.arctan (val d)) (Interval128.Dy.atanPos d) := by
+  unfold Interval128.Dy.atanPos
+  split_ifs with h
+  · exact mem_atanUnit (mem_pt d)
+  · have hpi : mem (Real.pi / 2) (DI.scale (-1) DI.pi) := by
+      convert mem_scale (-1) mem_pi using 1; rw [zpow_neg_one]; ring
+    have hinv := mem_atanUnit (mem_inv (mem_pt d))
+    have hsub := mem_sub hpi hinv
+    have hinvEq := Real.arctan_inv_of_pos hd
+    rwa [show Real.pi / 2 - Real.arctan (val d)⁻¹ = Real.arctan (val d) by linarith] at hsub
+
+theorem mem_atanPt (d : Dy) : mem (Real.arctan (val d)) (Interval128.Dy.atanPt d) := by
+  unfold Interval128.Dy.atanPt
+  split_ifs with h0 hp
+  · have hd : val d = 0 := by simp [val, h0]
+    rw [hd, Real.arctan_zero]; exact mem_zeroD
+  · exact mem_atanPos d ((val_pos_iff d).2 hp)
+  · have hneg : 0 < val (Interval128.Dy.neg d) := by
+      rw [val_neg]
+      have : val d < 0 := by
+        have hm : d.m < 0 := by omega
+        simp only [val]; exact mul_neg_of_neg_of_pos (by exact_mod_cast hm) (two_zpow_pos _)
+      linarith
+    have h1 := mem_neg (mem_atanPos (Interval128.Dy.neg d) hneg)
+    rwa [val_neg, Real.arctan_neg, neg_neg] at h1
+
+theorem mem_atan {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.arctan x) (DI.atan X) := by
+  constructor
+  · intro l hl
+    simp only [DI.atan, Option.bind_eq_some_iff] at hl
+    obtain ⟨a, ha, hl⟩ := hl
+    exact le_trans ((mem_atanPt a).1 l hl) (Real.arctan_strictMono.monotone (hx.1 a ha))
+  · intro u hu
+    simp only [DI.atan, Option.bind_eq_some_iff] at hu
+    obtain ⟨b, hb, hu⟩ := hu
+    exact le_trans (Real.arctan_strictMono.monotone (hx.2 b hb)) ((mem_atanPt b).2 u hu)
+
 end RealFP.I128Q
