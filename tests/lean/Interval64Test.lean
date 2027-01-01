@@ -2249,6 +2249,111 @@ def sparseTests : IO Nat := do
   fails := fails + ex
   return fails
 
+
+/-! ## Riemann zeta and Bessel J_0, J_1: C directed hooks vs Lean specs -/
+
+def zetaBesselTests : IO Nat := do
+  let t0 ← IO.monoMsNow
+  let mut fails := 0
+  let mut nChecks := 0
+  let mut bad : Array String := #[]
+  let checkPair := fun (name : String) (x : Float)
+      (cLo cHi sLo sHi : Float) (fails : Nat) (bad : Array String) =>
+    let close := fun (a b : Float) =>
+      a == b || (a.isFinite && b.isFinite &&
+        (a - b).abs <= 1.0e-11 * max 1.0 (max a.abs b.abs) + 1.0e-300)
+    let ok :=
+      if sLo.isNaN || sHi.isNaN then cLo.isNaN && cHi.isNaN
+      else !cLo.isNaN && !cHi.isNaN && cLo <= sHi && sLo <= cHi && cLo <= cHi &&
+        close cLo sLo && close cHi sHi
+    if ok then (fails, bad)
+    else (fails + 1, bad.push s!"{name}({x}): C=[{showF cLo}, {showF cHi}] spec=[{showF sLo}, {showF sHi}]")
+  -- Zeta fixed + randomized points
+  let zetaPts : Array Float := #[
+    1.0001, 1.01, 1.5, 2.0, 3.0, 4.0, 10.0, 24.5, 25.0, 40.0, 64.0, 100.0,
+    1.0, 0.5, 0.0, -1.0,
+    Float.ofBits 0x7ff0000000000000, Float.ofBits 0xfff0000000000000,
+    Float.ofBits 0x7ff8000000000000
+  ]
+  for x in zetaPts do
+    let b := x.toBits
+    let (f', b') := checkPair "zeta" x
+      (Float.ofBits (Zeta.zetaDownBits b)) (Float.ofBits (Zeta.zetaUpBits b))
+      (Float.ofBits (Zeta.zetaDownBitsSpec b)) (Float.ofBits (Zeta.zetaUpBitsSpec b)) fails bad
+    fails := f'; bad := b'; nChecks := nChecks + 1
+  let mut s : UInt64 := 0x2E7AB5
+  for _ in [0:60] do
+    s := xorshift s
+    let x1 := 1.001 + unitF s * 24.0
+    let b1 := x1.toBits
+    let (f', b') := checkPair "zeta" x1
+      (Float.ofBits (Zeta.zetaDownBits b1)) (Float.ofBits (Zeta.zetaUpBits b1))
+      (Float.ofBits (Zeta.zetaDownBitsSpec b1)) (Float.ofBits (Zeta.zetaUpBitsSpec b1)) fails bad
+    fails := f'; bad := b'; nChecks := nChecks + 1
+    s := xorshift s
+    let x2 := 25.0 + unitF s * 45.0
+    let b2 := x2.toBits
+    let (f2, b2') := checkPair "zeta" x2
+      (Float.ofBits (Zeta.zetaDownBits b2)) (Float.ofBits (Zeta.zetaUpBits b2))
+      (Float.ofBits (Zeta.zetaDownBitsSpec b2)) (Float.ofBits (Zeta.zetaUpBitsSpec b2)) fails bad
+    fails := f2; bad := b2'; nChecks := nChecks + 1
+  -- Bessel J_0, J_1 fixed + randomized points
+  let besselPts : Array Float := #[
+    0.0, -0.0, 0.5, 1.0, 2.404, 2.405, 3.8317, 5.0, 10.0, 20.0, 31.5, 32.0, 33.0, 100.0,
+    -0.5, -2.4048, -10.0, -32.0, -40.0,
+    Float.ofBits 0x7ff0000000000000, Float.ofBits 0xfff0000000000000,
+    Float.ofBits 0x7ff8000000000000
+  ]
+  for x in besselPts do
+    let b := x.toBits
+    let (f0, b0) := checkPair "besselJ0" x
+      (Float.ofBits (Bessel.besselJ0DownBits b)) (Float.ofBits (Bessel.besselJ0UpBits b))
+      (Float.ofBits (Bessel.besselJ0DownBitsSpec b)) (Float.ofBits (Bessel.besselJ0UpBitsSpec b)) fails bad
+    let (f1, b1) := checkPair "besselJ1" x
+      (Float.ofBits (Bessel.besselJ1DownBits b)) (Float.ofBits (Bessel.besselJ1UpBits b))
+      (Float.ofBits (Bessel.besselJ1DownBitsSpec b)) (Float.ofBits (Bessel.besselJ1UpBitsSpec b)) f0 b0
+    fails := f1; bad := b1; nChecks := nChecks + 2
+  for _ in [0:80] do
+    s := xorshift s
+    let x := (unitF s * 2.0 - 1.0) * 32.0
+    let b := x.toBits
+    let (f0, b0) := checkPair "besselJ0" x
+      (Float.ofBits (Bessel.besselJ0DownBits b)) (Float.ofBits (Bessel.besselJ0UpBits b))
+      (Float.ofBits (Bessel.besselJ0DownBitsSpec b)) (Float.ofBits (Bessel.besselJ0UpBitsSpec b)) fails bad
+    let (f1, b1) := checkPair "besselJ1" x
+      (Float.ofBits (Bessel.besselJ1DownBits b)) (Float.ofBits (Bessel.besselJ1UpBits b))
+      (Float.ofBits (Bessel.besselJ1DownBitsSpec b)) (Float.ofBits (Bessel.besselJ1UpBitsSpec b)) f0 b0
+    fails := f1; bad := b1; nChecks := nChecks + 2
+  -- Interval soundness checks for zeta, besselJ0, besselJ1
+  for X in (#[⟨1.5, 2.5⟩, ⟨2.0, 2.0⟩, ⟨3.0, 4.0⟩, ⟨24.0, 26.0⟩] : Array Interval64) do
+    let Z := Interval64.zeta X
+    let m := (X.lo + X.hi) * 0.5
+    let zmLo := zetaDown m
+    let zmHi := zetaUp m
+    if Z.lo.isNaN || Z.hi.isNaN || !(Z.lo <= zmHi && zmLo <= Z.hi) then
+      fails := fails + 1
+      bad := bad.push s!"zeta({X.lo}..{X.hi})=[{Z.lo},{Z.hi}] missed mid {m}"
+  for X in (#[⟨0.5, 1.5⟩, ⟨1.0, 2.0⟩, ⟨-1.0, 0.5⟩] : Array Interval64) do
+    let Z := Interval64.zeta X
+    if !(Z.lo.isInf && Z.lo < 0.0 && Z.hi.isInf && Z.hi > 0.0) then
+      fails := fails + 1
+      bad := bad.push s!"zeta pole interval({X.lo}..{X.hi}) returned [{Z.lo},{Z.hi}]"
+  for X in (#[⟨0.0, 1.0⟩, ⟨2.4, 2.41⟩, ⟨-3.0, 3.0⟩, ⟨30.0, 35.0⟩] : Array Interval64) do
+    let J0 := Interval64.besselJ0 X
+    let J1 := Interval64.besselJ1 X
+    let m := (X.lo + X.hi) * 0.5
+    if J0.lo.isNaN || J0.hi.isNaN || !(J0.lo <= besselJ0Up m && besselJ0Down m <= J0.hi) then
+      fails := fails + 1
+      bad := bad.push s!"besselJ0({X.lo}..{X.hi})=[{J0.lo},{J0.hi}] missed mid {m}"
+    if J1.lo.isNaN || J1.hi.isNaN || !(J1.lo <= besselJ1Up m && besselJ1Down m <= J1.hi) then
+      fails := fails + 1
+      bad := bad.push s!"besselJ1({X.lo}..{X.hi})=[{J1.lo},{J1.hi}] missed mid {m}"
+  let dt := (← IO.monoMsNow) - t0
+  IO.println s!"zeta/bessel C vs Lean spec: {nChecks} point checks + 15 intervals, fails={fails} ({dt} ms)"
+  for msg in bad.toList.take 10 do
+    IO.println s!"  FAIL: {msg}"
+  return fails
+
 def main : IO UInt32 := do
   IO.println "Interval64 tests (Lean 4.37, compiled exe)"
   IO.println s!"C backend: {← backendName}"
@@ -2450,6 +2555,7 @@ def main : IO UInt32 := do
   let funcFails ← funcTests
   let fn1Fails ← fn1Tests
   let gammaFails ← gammaTests
+  let zbFails ← zetaBesselTests
   let splitFails ← splitTests
   let opsFails ← opsTests
   IO.println "----- PD / polynomials / quadrature -----"
@@ -2469,11 +2575,11 @@ def main : IO UInt32 := do
   let gpu2Fails ← gpu2Tests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + gammaFails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + gpu2Fails + lsqFails + expmFails + spFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + gammaFails + zbFails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + gpu2Fails + lsqFails + expmFails + spFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} gamma={gammaFails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} expm={expmFails} sparse={spFails} gpu={gpuFails} gpu2={gpu2Fails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} gamma={gammaFails} zb={zbFails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} expm={expmFails} sparse={spFails} gpu={gpuFails} gpu2={gpu2Fails} ckern={cFails2}"
     return 1
