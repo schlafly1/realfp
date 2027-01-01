@@ -6,6 +6,18 @@ between minor versions.
 
 ## Unreleased
 
+- **Certified complex analysis (`complex_zero_count`, contour integrals, branch cuts).** Added
+  kernel-checked polynomial zero counting with multiplicity in open disks and open rectangles
+  (`RealFPMathlib/ComplexZeroCount.lean`, `ComplexZeroCountTactic.lean`) using an adaptive
+  4-half-plane winding-number certificate (`WindTree`), rational stereographic circle and
+  piecewise-linear rectangle contours, and Rouché's theorem (`HasWind.rouche`). Added
+  `circleIntegral` and `rectIntegral` real/imaginary reductions to 1D `intervalIntegral`s for
+  `integral_bound` (`RealFPMathlib/ContourIntegral.lean`). Upgraded `CBox.carg`/`KCBox.carg`
+  (tight upper-half-plane boundary on `(-∞, 0)`) and `CBox.csqrt`/`KCBox.csqrt` (exact
+  algebraic half-angle formula `csqrt_mem_all`, sound everywhere including `0` and across
+  `(-∞, 0)`), with examples, tests, axiom-audit wiring, and
+  [documentation](docs/COMPLEX_ANALYSIS.md). All theorems use only standard Lean axioms.
+
 - **Gamma and log-Gamma.** Added kernel-checked enclosures for Mathlib's `Real.Gamma`, including
   negative non-integer arguments, and for `RealFP.lgamma = Real.log ∘ Real.Gamma` on positive
   arguments, based on proved Stirling bounds. Added directed-rounding C hooks, C-versus-Lean
