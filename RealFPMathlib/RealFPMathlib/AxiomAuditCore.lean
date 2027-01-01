@@ -138,6 +138,8 @@ import RealFPMathlib.Tests.PredicatesTest
 import RealFPMathlib.Tests.Integral2DImproperTest
 import RealFPMathlib.Tests.GammaTest
 import RealFPMathlib.Examples.Gamma
+import RealFPMathlib.Tests.ZetaBesselTest
+import RealFPMathlib.Examples.ZetaBessel
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc
 import RealFPMathlib.Trig
