@@ -2141,20 +2141,16 @@ lemma spLookup_of_gt {row : List (Nat × Int)} {j : ℕ}
     simp only [spLookup, hne, Bool.false_eq_true, ↓reduceIte]
     exact ih (fun q hq => h q (List.mem_cons_of_mem _ hq))
 
-lemma spDotDense_go_eq {n : ℕ} :
-    ∀ (idx : ℕ) (r : List (Nat × Int)) (xs : List Int) (acc : Int),
-      idx + xs.length = n →
-      (∀ p ∈ r, idx ≤ p.1 ∧ p.1 < n) →
-      r.Pairwise (fun a b => a.1 < b.1) →
-      (spDotDense.go idx r xs acc : ℝ) =
-        (acc : ℝ) + ∑ t : Fin xs.length, (spLookup r (idx + t.1) : ℝ) * (xs.getD t.1 0 : ℝ) := by
-  intro idx r xs
-  induction xs generalizing idx r with
+lemma spDotDense_go_eq {n : ℕ} (idx : ℕ) (r : List (Nat × Int)) (xs : List Int) (acc : Int)
+    (hlen : idx + xs.length = n)
+    (hbounds : ∀ p ∈ r, idx ≤ p.1 ∧ p.1 < n)
+    (hpw : r.Pairwise (fun a b => a.1 < b.1)) :
+    (spDotDense.go idx r acc xs : ℝ) =
+      (acc : ℝ) + ∑ t : Fin xs.length, (spLookup r (idx + t.1) : ℝ) * (xs.getD t.1 0 : ℝ) := by
+  induction xs generalizing idx r acc with
   | nil =>
-    intro acc _ _ _
-    cases r <;> simp [spDotDense.go]
+    simp [spDotDense.go]
   | cons xh xts ih =>
-    intro acc hlen hbounds hpw
     cases r with
     | nil =>
       simp [spDotDense.go, spLookup]
@@ -2182,20 +2178,25 @@ lemma spDotDense_go_eq {n : ℕ} :
         rw [htail]; simp only [spLookup]; ring
       · have hbf : (c == idx) = false := beq_false_of_ne hci
         have hlt : idx < c := by omega
-        simp only [hbf, Bool.false_eq_true, hlt, ↓reduceIte]
-        have hB' : ∀ q ∈ (c, v) :: rs, idx + 1 ≤ q.1 ∧ q.1 < n := fun q hq => by
+        simp only [hbf, Bool.false_eq_true, ↓reduceIte, hlt]
+        have hAllB : ∀ q ∈ (c, v) :: rs, idx + 1 ≤ q.1 ∧ q.1 < n := fun q hq => by
           rcases List.mem_cons.mp hq with rfl | hq'
           · exact ⟨by omega, hcB.2⟩
           · exact ⟨by have := hpw'.1 q hq'; omega, (hbounds q (List.mem_cons_of_mem _ hq')).2⟩
-        rw [ih (idx + 1) ((c, v) :: rs) acc (by simp at hlen; omega) hB' hpw]
+        rw [ih (idx + 1) ((c, v) :: rs) acc (by simp at hlen; omega) hAllB hpw]
         rw [List.length_cons, Fin.sum_univ_succ]
-        have hzero : spLookup ((c, v) :: rs) (idx + 0) = 0 :=
+        simp only [Fin.val_zero, Nat.add_zero, getD_cons_zero, Fin.val_succ, getD_cons_succ]
+        have hlu0 : spLookup ((c, v) :: rs) idx = 0 :=
           spLookup_of_gt fun q hq => by
             rcases List.mem_cons.mp hq with rfl | hq'
-            · omega
+            · exact hlt
             · have := hpw'.1 q hq'; omega
-        simp only [Fin.val_zero, hzero, Int.cast_zero, zero_mul, zero_add, Fin.val_succ, getD_cons_succ]
-        congr 1; refine Finset.sum_congr rfl fun x _ => by simp [Nat.add_assoc, Nat.add_comm 1 x.1]
+        have htail : ∑ x : Fin xts.length, (spLookup ((c, v) :: rs) (idx + 1 + x.1) : ℝ) * (xts.getD x.1 0 : ℝ) =
+            ∑ x : Fin xts.length, (spLookup ((c, v) :: rs) (idx + (x.1 + 1)) : ℝ) * (xts.getD x.1 0 : ℝ) := by
+          refine Finset.sum_congr rfl fun x _ => ?_
+          have hidx : idx + 1 + x.1 = idx + (x.1 + 1) := by omega
+          rw [hidx]
+        rw [hlu0, htail]; simp
 
 lemma spDotDense_eq_sum {n : ℕ} {row : List (Nat × Int)} {x : List Int}
     (hrow : spRowWF n row = true) (hx : x.length = n) :

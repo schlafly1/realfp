@@ -262,9 +262,8 @@ def mkNsEigIntCert (n SA SQ SR SLam radDen : Nat) (A : List (List Int)) : NsEigI
     let lamIm : List Int := List.ofFn fun i : Fin n => roundFloatToInt ((vals[i.1]!).2 * sLamF)
     -- Compute tight radii
     let (Gre, Gim) := mulCMatT Rre Rim QreT QimT
-    let AT := transposeGo n A
-    let AQreT := mulMatT QreT AT
-    let AQimT := mulMatT QimT AT
+    let AQreT := mulMatT QreT A
+    let AQimT := mulMatT QimT A
     let (Mre, Mim) := mulCMatT Rre Rim AQreT AQimT
     let saI : Int := SA
     let sLamI : Int := SLam
@@ -331,6 +330,8 @@ instance : ToExpr NsEigIntCert where
 elab "int_mat% " t:term:max : term => do
   let ty := mkApp (Lean.mkConst ``List [Level.zero]) (mkApp (Lean.mkConst ``List [Level.zero]) (Lean.mkConst ``Int))
   let e ← elabTermEnsuringType t ty
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
   let v ← unsafe evalExpr (List (List Int)) ty e
   return toExpr v
 
@@ -338,6 +339,8 @@ elab "int_mat% " t:term:max : term => do
 elab "int_vec% " t:term:max : term => do
   let ty := mkApp (Lean.mkConst ``List [Level.zero]) (Lean.mkConst ``Int)
   let e ← elabTermEnsuringType t ty
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
   let v ← unsafe evalExpr (List Int) ty e
   return toExpr v
 
@@ -345,6 +348,8 @@ elab "int_vec% " t:term:max : term => do
 elab "nat_vec% " t:term:max : term => do
   let ty := mkApp (Lean.mkConst ``List [Level.zero]) (Lean.mkConst ``Nat)
   let e ← elabTermEnsuringType t ty
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
   let v ← unsafe evalExpr (List Nat) ty e
   return toExpr v
 
@@ -353,6 +358,8 @@ elab "int_sp_mat% " t:term:max : term => do
   let pairTy := mkApp2 (Lean.mkConst ``Prod [Level.zero, Level.zero]) (Lean.mkConst ``Nat) (Lean.mkConst ``Int)
   let ty := mkApp (Lean.mkConst ``List [Level.zero]) (mkApp (Lean.mkConst ``List [Level.zero]) pairTy)
   let e ← elabTermEnsuringType t ty
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
   let v ← unsafe evalExpr (List (List (Nat × Int))) ty e
   return toExpr v
 
@@ -360,6 +367,8 @@ elab "int_sp_mat% " t:term:max : term => do
 elab "nseig_int_cert% " t:term:max : term => do
   let ty := Lean.mkConst ``NsEigIntCert
   let e ← elabTermEnsuringType t ty
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let e ← instantiateMVars e
   let v ← unsafe evalExpr NsEigIntCert ty e
   return toExpr v
 

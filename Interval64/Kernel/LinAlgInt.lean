@@ -502,15 +502,16 @@ def spMatWF (rows cols : Nat) (A : List (List (Nat × Int))) : Bool :=
 /-- Linear two-pointer dot product of a sorted sparse row with a dense vector `x`,
     `O(n)` total work without random indexing. -/
 def spDotDense (row : List (Nat × Int)) (x : List Int) : Int :=
-  let rec go (idx : Nat) (r : List (Nat × Int)) (xs : List Int) (acc : Int) : Int :=
-    match r, xs with
-    | [], _ => acc
-    | _, [] => acc
-    | (c, v) :: rs, xh :: xts =>
-      if c == idx then go (idx + 1) rs xts (acc + v * xh)
-      else if idx < c then go (idx + 1) ((c, v) :: rs) xts acc
-      else go idx rs (xh :: xts) acc
-  go 0 row x 0
+  let rec go (idx : Nat) (r : List (Nat × Int)) (acc : Int) : List Int → Int
+    | [] => acc
+    | xh :: xts =>
+      match r with
+      | [] => acc
+      | (c, v) :: rs =>
+        if c == idx then go (idx + 1) rs (acc + v * xh) xts
+        else if idx < c then go (idx + 1) ((c, v) :: rs) acc xts
+        else go (idx + 1) rs acc xts
+  go 0 row 0 x
 
 /-- Sparse matrix-vector product `A * x`. -/
 def spMulVec (A : List (List (Nat × Int))) (x : List Int) : List Int :=
