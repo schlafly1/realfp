@@ -713,13 +713,27 @@ static void iv64_bessel_jn_pair(int n, double x, double *out_lo, double *out_hi)
 
   double lo = raw_lo, hi = raw_hi;
   if (n == 1) {
-    double half_x = x * 0.5; /* exact for normal |x| <= 32 */
-    if (half_x >= 0.0) {
-      lo = iv64_op_mul(half_x, raw_lo, 0);
-      hi = iv64_op_mul(half_x, raw_hi, 1);
+    if (ax >= 0x1p-1021) {
+      double half_x = x * 0.5; /* exact for 2^-1021 <= |x| <= 32 */
+      if (half_x >= 0.0) {
+        lo = iv64_op_mul(half_x, raw_lo, 0);
+        hi = iv64_op_mul(half_x, raw_hi, 1);
+      } else {
+        lo = iv64_op_mul(half_x, raw_hi, 0);
+        hi = iv64_op_mul(half_x, raw_lo, 1);
+      }
     } else {
-      lo = iv64_op_mul(half_x, raw_hi, 0);
-      hi = iv64_op_mul(half_x, raw_lo, 1);
+      /* x / 2 may underflow: round both operations outwards. */
+      double p_lo, p_hi;
+      if (x >= 0.0) {
+        p_lo = iv64_op_mul(x, raw_lo, 0);
+        p_hi = iv64_op_mul(x, raw_hi, 1);
+      } else {
+        p_lo = iv64_op_mul(x, raw_hi, 0);
+        p_hi = iv64_op_mul(x, raw_lo, 1);
+      }
+      lo = iv64_op_mul(p_lo, 0.5, 0);
+      hi = iv64_op_mul(p_hi, 0.5, 1);
     }
   }
   if (lo < -1.0) lo = -1.0;

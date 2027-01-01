@@ -2348,6 +2348,15 @@ def zetaBesselTests : IO Nat := do
     if J1.lo.isNaN || J1.hi.isNaN || !(J1.lo <= besselJ1Up m && besselJ1Down m <= J1.hi) then
       fails := fails + 1
       bad := bad.push s!"besselJ1({X.lo}..{X.hi})=[{J1.lo},{J1.hi}] missed mid {m}"
+  -- Smallest subnormals: 0 < J_1(2^-1074) < 2^-1074, and J_1 is odd.
+  let tiny : Float := Float.ofBits 1
+  for (lo, hi, wantLo, wantHi) in [
+      (Float.ofBits (Bessel.besselJ1DownBits tiny.toBits), Float.ofBits (Bessel.besselJ1UpBits tiny.toBits), (0.0 : Float), tiny),
+      (Float.ofBits (Bessel.besselJ1DownBits (-tiny).toBits), Float.ofBits (Bessel.besselJ1UpBits (-tiny).toBits), -tiny, (0.0 : Float))] do
+    nChecks := nChecks + 1
+    if !(lo == wantLo && hi == wantHi) then
+      fails := fails + 1
+      bad := bad.push s!"besselJ1 subnormal: [{showF lo}, {showF hi}], expected [{showF wantLo}, {showF wantHi}]"
   let dt := (← IO.monoMsNow) - t0
   IO.println s!"zeta/bessel C vs Lean spec: {nChecks} point checks + 15 intervals, fails={fails} ({dt} ms)"
   for msg in bad.toList.take 10 do
