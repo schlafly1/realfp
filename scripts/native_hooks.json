@@ -1264,6 +1264,66 @@
       "kind": "implemented_by",
       "category": "meta_tactic",
       "justification": "MetaM tactic helper using Lean.Meta.evalExpr to evaluate a closed List of rationals (polynomial coefficients) during complex_zero_count certificate search; never appears in proof terms."
+    },
+    "Interval64/Zeta.lean::zetaDownBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "zetaBesselTests"
+        }
+      ]
+    },
+    "Interval64/Zeta.lean::zetaUpBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "zetaBesselTests"
+        }
+      ]
+    },
+    "Interval64/Bessel.lean::besselJ0DownBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "zetaBesselTests"
+        }
+      ]
+    },
+    "Interval64/Bessel.lean::besselJ0UpBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "zetaBesselTests"
+        }
+      ]
+    },
+    "Interval64/Bessel.lean::besselJ1DownBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "zetaBesselTests"
+        }
+      ]
+    },
+    "Interval64/Bessel.lean::besselJ1UpBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "zetaBesselTests"
+        }
+      ]
     }
   }
 }
