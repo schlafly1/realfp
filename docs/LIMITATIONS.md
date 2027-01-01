@@ -61,8 +61,17 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 - Disk centers and radii must be rational (a `Complex.normSq` disk uses a rational squared radius).
 - `(touch := _)` and real-only options (`order`, `maxBoxes`, `precision`) are not supported for
   `ℂ` goals.
-- `Complex.arctan`, `RealFP.carcsin`, `RealFP.carccos`, `RealFP.carsinh`, `RealFP.carcosh`,
-  `RealFP.cartanh` use the principal branches; a box that meets a branch cut is not enclosed.
+- `Complex.arg`, `z ^ (1 / 2 : ℂ)`, and `Complex.log` are sound on boxes touching or straddling
+  `(-∞, 0)` (with `clogS` returning `KCBox.whole` on boxes containing `0`, and `csqrt` sound
+  everywhere including `0`). `Complex.arctan`, `RealFP.carcsin`, `RealFP.carccos`, `RealFP.carsinh`,
+  `RealFP.carcosh`, `RealFP.cartanh` still require boxes disjoint from their branch cuts.
+- **Complex zero counting (`complex_zero_count`):** automated root counting targets complex-rational
+  polynomials (`polyOfCoeffs cs`) on open disks and open rectangles with rational parameters, and
+  requires no roots on the boundary. `HasWind` and `HasWind.rouche` apply to general continuous
+  loops, but a general analytic-function argument principle is not yet formalized.
+- **Contour integrals:** `circleIntegral_re_eq`/`im_eq` and `rectIntegral_re_eq`/`im_eq` reduce
+  contour integrals to 1D `intervalIntegral`s for `integral_bound`; simplifying the complex
+  integrand's real/imaginary part to a real expression is currently done before calling `integral_bound`.
 
 ## Kernel cost
 - In kernel mode each `log` costs about 0.1 s and each `sin`/`cos` about 0.5 s, so tight bounds
