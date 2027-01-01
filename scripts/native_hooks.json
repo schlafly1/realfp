@@ -1254,6 +1254,16 @@
           "test": "gammaTests"
         }
       ]
+    },
+    "RealFPMathlib/RealFPMathlib/ComplexZeroCountTactic.lean::evalClosed": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr to evaluate a closed complex expression or certificate during complex_zero_count certificate search; never appears in proof terms."
+    },
+    "RealFPMathlib/RealFPMathlib/ComplexZeroCountTactic.lean::evalRatList": {
+      "kind": "implemented_by",
+      "category": "meta_tactic",
+      "justification": "MetaM tactic helper using Lean.Meta.evalExpr to evaluate a closed List of rationals (polynomial coefficients) during complex_zero_count certificate search; never appears in proof terms."
     }
   }
 }
