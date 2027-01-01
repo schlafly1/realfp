@@ -6,6 +6,19 @@ between minor versions.
 
 ## Unreleased
 
+- **Precision-128 `arctan`, `tan`, `arcsin`, `arccos` and multivariate centred forms (`MCertQ`).**
+  Wired 128-bit `DI.atan` into `Interval128.Dy.evalQ` and added 128-bit `DI.tan` (endpoint
+  evaluation when `cos` excludes `0` on the interval, `[-∞, ∞]` near/across poles), `DI.asin`,
+  and `DI.acos` (cancellation-free near `±1` via `arctan` and `√((1 - x)(1 + x))`) with
+  soundness proofs (`mem_atan`, `mem_tan`, `mem_asin`, `mem_acos`) in
+  `RealFPMathlib/I128DyTransc.lean`. Added 128-bit nested multivariate centred-form certificates
+  (`ECertQ`, `encQ`, `MCertQ`, `checkMQ` in `Interval128/Dyadic.lean`; `encQ_mem`,
+  `checkMQ_sound`, `proveM_le/lt/ge/gt` in `RealFPMathlib/I128Deriv.lean`) wired into
+  `interval (precision := 128)` (`IntervalTactic.lean`). Extended `interval128_tests` to 177
+  points and 154 intervals against 50-digit `mpmath` references (0 failures), and added 30+ digit
+  examples and a 2D centred-form tightness example in `Examples/Precision128.lean`. Only the
+  standard three axioms; no `sorry`.
+
 - **Augmented-system kernel least squares.** Added `lsqAugIntCheck`
   (`Interval64/Kernel/LinAlgInt.lean`), which certifies `min ‖A x - b‖₂` by solving the dense
   augmented system `[[I, A], [Aᵀ, 0]] [r; x] = [b; 0]` with `linSolveVecIntCheck`, and

@@ -118,16 +118,18 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   four points needs about 70 s and a raised `maxHeartbeats`.
 
 ## Precision 128 (`(precision := 128)`)
-- **Functions.** `arctan`, `atan2`, `tan`, `arcsin`, `arccos`, registered functions, and
+- **Functions.** `atan2`, registered functions, and
   `log` / `logb` on intervals not known to be positive are evaluated with Interval64 precision
-  (about `1e-16` relative), and the failure message lists them.
+  (about `1e-16` relative), and the failure message lists them. (`arctan`, `tan`, `arcsin`,
+  and `arccos` are evaluated at 128 bits; `tan` returns `[-∞, ∞]` when the interval `cos`
+  enclosure contains `0`, including near or across poles `π/2 + kπ`.)
 - **`sin`/`cos` accuracy.** It degrades for large arguments: about `3e-31` relative near
   `x ≈ 10³`, because the double-angle steps amplify the error. An interval `sin`/`cos` is
   centre `±` radius, so wide intervals are coarse.
-- **Certificates.** Derivative certificates are the one-variable-at-a-time `DCert`
-  (bisection, monotonicity, centred form). The multivariate centred forms (`MCert`) and the
-  Taylor and Bernstein certificates of precision 64 do not exist at 128. Registered functions
-  are never differentiated at 128, and `≠` is plain bisection.
+- **Certificates.** Bounds use multivariate centred-form certificates `MCertQ`
+  (bisection, monotonicity up to `order`, nested multivariate centred forms `ECertQ`, and
+  `DCert` leaves). The Taylor and Bernstein certificates of precision 64 do not exist at 128.
+  Registered functions are never differentiated at 128, and `≠` is plain bisection.
 - **Kernel cost.**
   - Arithmetic: about 10–30 ms per box.
   - Elementary functions: about 0.1–0.7 s per point evaluation, with two per interval for

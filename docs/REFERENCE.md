@@ -1201,7 +1201,7 @@ with `fail_if_success` at precision 64.
 
 | Goal | Backend at 128 | Certificate |
 |---|---|---|
-| `f ≤ c`, `f < c`, `≥`, `>`, `∈ Icc`, `∧`, boxes | `interval` | `Interval128.Dy.DCert`: bisection at dyadic points, monotonicity (sign of `∂ᵢf` proved recursively up to `order`), centred form; `checkDQ_sound` |
+| `f ≤ c`, `f < c`, `≥`, `>`, `∈ Icc`, `∧`, boxes | `interval` | `Interval128.Dy.MCertQ`: bisection at dyadic points, monotonicity (sign of `∂ᵢf` proved recursively up to `order`), nested multivariate centred forms (`ECertQ`/`encQ`), `DCert` leaves; `checkMQ_sound` |
 | `f ≠ c` | `interval` | bisection until every box excludes `0` (`nzQ`, `prove_neQ`) |
 | `∃ x ∈ [a, b], f x = 0`, `∃!` (one variable) | `root_exists` / `root_unique` | sign change at the endpoints or at a grid cell (`ivtCheckQ`); `∃!` adds a strict sign of `f'` by a `DCert` (`unique_oneQ`); Krawczyk is the fallback |
 | systems of `n` equations | `root_exists` / `root_unique` | Krawczyk at 128 bits (`I128Kraw.lean`, `krawCheckQ`, `kraw_existsUniqueQ`, `kraw_exists_inQ`) |
@@ -1228,9 +1228,12 @@ These are computed at 128 bits (`Interval128/Dyadic.lean`; soundness in
 | `sin`, `cos` | same reduction, `Complex.exp_bound` at `y·I`, double-angle steps; an interval is centre `±` radius | `3e-31` worst (at `x ≈ -1764`), better near 0 |
 | `log`, `logb 2`, `logb 10` | square roots to `\|1 - w\| ≤ 1/64`, 23-term series + `Real.abs_log_sub_add_sum_range_le` | `5e-36` |
 | `sinh`, `cosh`, `tanh` | odd series near 0, else from `exp` | `8e-34` (`tanh` `5e-35`) |
+| `arctan` | 5 half-angle reductions `x / (1 + √(1 + x²))`, 32-term Maclaurin series on `|w| ≤ 1/32` | `1e-36` |
+| `tan` | `sin d / cos d` at endpoints when `cos` excludes `0` on the interval, else `[-∞, ∞]` | `5e-31` worst (at large `|x|`), `~1e-35` near 0 |
+| `arcsin`, `arccos` | reduced to `arctan` + `√((1 - x)(1 + x))` (cancellation-free near `±1`), monotone/antitone on `ℝ` | `2e-34` (`arcsin`), `2e-29` worst near `1` (`arccos`) |
 
-These figures come from 117 points against 50-digit `mpmath` values (`interval128_tests`,
-`scripts/dytransc_ref.py`). `arctan`, `atan2`, `tan`, `arcsin`, `arccos`, registered functions,
+These figures come from 177 points and 154 intervals against 50-digit `mpmath` values
+(`interval128_tests`, `scripts/dytransc_ref.py`). `atan2`, registered functions,
 and `log` / `logb` on intervals not known to be positive are still accepted, but they go
 through Interval64 (`lift1` / `lift2`, about `1e-16` relative). The failure message names
 them (`Interval128.Dy.lifted`).
