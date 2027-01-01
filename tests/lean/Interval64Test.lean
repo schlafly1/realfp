@@ -404,6 +404,83 @@ def enclQ (I : Interval64) (q : Rat) : Bool :=
     | none => I.hi.isInf && decide (I.hi > 0)
   loOk && hiOk
 
+
+/-! ## Gamma and log-Gamma: C directed hooks vs Lean Stirling spec -/
+
+def gammaTests : IO Nat := do
+  let t0 ← IO.monoMsNow
+  let mut fails := 0
+  let mut nChecks := 0
+  let mut bad : Array String := #[]
+  let checkPair := fun (name : String) (x : Float)
+      (cLo cHi sLo sHi : Float) (fails : Nat) (bad : Array String) =>
+    let close := fun (a b : Float) =>
+      a == b || (a.isFinite && b.isFinite &&
+        (a - b).abs <= 1.0e-11 * max 1.0 (max a.abs b.abs) + 1.0e-300)
+    let ok :=
+      if sLo.isNaN || sHi.isNaN then cLo.isNaN && cHi.isNaN
+      else !cLo.isNaN && !cHi.isNaN && cLo <= sHi && sLo <= cHi && cLo <= cHi &&
+        close cLo sLo && close cHi sHi
+    if ok then (fails, bad)
+    else (fails + 1, bad.push s!"{name}({x}): C=[{showF cLo}, {showF cHi}] spec=[{showF sLo}, {showF sHi}]")
+  let checkPt := fun (x : Float) (fails : Nat) (bad : Array String) =>
+    let b := x.toBits
+    let (fails, bad) := checkPair "lgamma" x
+      (Float.ofBits (Gamma.lgammaDownBits b)) (Float.ofBits (Gamma.lgammaUpBits b))
+      (Float.ofBits (Gamma.lgammaDownBitsSpec b))
+      (Float.ofBits (Gamma.lgammaUpBitsSpec b)) fails bad
+    checkPair "gamma" x
+      (Float.ofBits (Gamma.gammaDownBits b)) (Float.ofBits (Gamma.gammaUpBits b))
+      (Float.ofBits (Gamma.gammaDownBitsSpec b))
+      (Float.ofBits (Gamma.gammaUpBitsSpec b)) fails bad
+  let fixedPts : Array Float := #[
+    0.5, 1.0, 1.4616321449683623, 2.0, 3.0, 5.0, 10.0, 16.0, 50.0,
+    170.0, 171.5, 172.0, 1000.0,
+    -0.5, -1.5, -2.5, -10.25, -50.5, 0.0, -0.0, -1.0, -2.0, -172.0,
+    Float.ofBits 0x7ff0000000000000, Float.ofBits 0xfff0000000000000,
+    Float.ofBits 0x7ff8000000000000
+  ]
+  for x in fixedPts do
+    let (f', b') := checkPt x fails bad
+    fails := f'; bad := b'; nChecks := nChecks + 2
+  -- Randomized positive, near-minimum, large, and negative non-integer inputs
+  let mut s : UInt64 := 0x6A33A1
+  for _ in [0:120] do
+    s := xorshift s
+    let x1 := 0.05 + unitF s * 25.0
+    let (f', b') := checkPt x1 fails bad
+    fails := f'; bad := b'; nChecks := nChecks + 2
+    s := xorshift s
+    let x2 := 25.0 + unitF s * 145.0
+    let (f', b') := checkPt x2 fails bad
+    fails := f'; bad := b'; nChecks := nChecks + 2
+    s := xorshift s
+    let x3 := -(0.05 + unitF s * 20.0)
+    let (f', b') := checkPt x3 fails bad
+    fails := f'; bad := b'; nChecks := nChecks + 2
+  -- Interval soundness checks on positive, minimum-straddling, negative non-integer, and pole intervals
+  let ivSamples : Array Interval64 := #[
+    ⟨0.5, 0.5⟩, ⟨0.5, 1.0⟩, ⟨1.0, 2.0⟩, ⟨1.45, 1.47⟩, ⟨2.0, 3.0⟩, ⟨-1.75, -1.25⟩, ⟨-0.75, -0.25⟩
+  ]
+  for X in ivSamples do
+    let G := Interval64.gamma X
+    let m := (X.lo + X.hi) * 0.5
+    let gmLo := gammaDown m
+    let gmHi := gammaUp m
+    if G.lo.isNaN || G.hi.isNaN || !(G.lo <= gmHi && gmLo <= G.hi) then
+      fails := fails + 1
+      bad := bad.push s!"gamma({X.lo}..{X.hi})=[{G.lo},{G.hi}] missed mid {m} [{gmLo},{gmHi}]"
+  -- Pole-containing intervals must return whole [-inf, +inf]
+  for X in (#[⟨-0.5, 0.5⟩, ⟨-1.5, -0.5⟩, ⟨0.0, 1.0⟩] : Array Interval64) do
+    let G := Interval64.gamma X
+    if !isWhole G then
+      fails := fails + 1
+      bad := bad.push s!"gamma({X.lo}..{X.hi}) expected whole, got [{G.lo},{G.hi}]"
+  let dt := (← IO.monoMsNow) - t0
+  IO.println s!"gamma / lgamma: {nChecks} point checks + {ivSamples.size + 3} interval checks; mismatches: {fails} ({dt} ms)"
+  for m in bad[:6] do IO.println s!"  {m}"
+  return fails
+
 /-- Extended division: case table and random sampling (exact rational quotients). -/
 def splitTests : IO Nat := do
   let mut bad := 0
@@ -2372,6 +2449,7 @@ def main : IO UInt32 := do
   let transcFails ← transcTests
   let funcFails ← funcTests
   let fn1Fails ← fn1Tests
+  let gammaFails ← gammaTests
   let splitFails ← splitTests
   let opsFails ← opsTests
   IO.println "----- PD / polynomials / quadrature -----"
@@ -2391,11 +2469,11 @@ def main : IO UInt32 := do
   let gpu2Fails ← gpu2Tests
   IO.println "----- C poly / Bernstein / quadrature kernels -----"
   let cFails2 ← cTests
-  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + gpu2Fails + lsqFails + expmFails + spFails
+  let leanFails := fails.size + ivFails + specFails.size + ratFails + transcFails + funcFails + fn1Fails + gammaFails + splitFails + opsFails + nsFails + cFails2 + linFails + eigFails + cntFails + eigNsFails + lin128Fails + eig128Fails + gpuFails + gpu2Fails + lsqFails + expmFails + spFails
   if leanFails == 0 then
     IO.println "ALL LEAN DIFFERENTIAL / POLICY TESTS PASSED"
     IO.println "  (backend vs fesetround, and C runtime vs Lean Spec, bit-identical on specials+randoms)"
     return 0
   else
-    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} expm={expmFails} sparse={spFails} gpu={gpuFails} gpu2={gpu2Fails} ckern={cFails2}"
+    IO.println s!"FAILED leanFails={leanFails} avxVsFe={fails.size} policy={ivFails} vsSpec={specFails.size} transc={transcFails} func={funcFails} fn1={fn1Fails} gamma={gammaFails} split={splitFails} ops={opsFails} ns={nsFails} lin={linFails} eig={eigFails} cnt={cntFails} eigns={eigNsFails} lin128={lin128Fails} eig128={eig128Fails} lsq={lsqFails} expm={expmFails} sparse={spFails} gpu={gpuFails} gpu2={gpu2Fails} ckern={cFails2}"
     return 1

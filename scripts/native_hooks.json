@@ -1214,6 +1214,46 @@
       "kind": "implemented_by",
       "category": "meta_tactic",
       "justification": "Lake build-script configuration probe (reads environment variable); not part of any Lean library or proof."
+    },
+    "Interval64/Gamma.lean::lgammaDownBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gammaTests"
+        }
+      ]
+    },
+    "Interval64/Gamma.lean::lgammaUpBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gammaTests"
+        }
+      ]
+    },
+    "Interval64/Gamma.lean::gammaDownBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gammaTests"
+        }
+      ]
+    },
+    "Interval64/Gamma.lean::gammaUpBits": {
+      "kind": "iv64_by",
+      "category": "c_hook",
+      "tests": [
+        {
+          "file": "tests/lean/Interval64Test.lean",
+          "test": "gammaTests"
+        }
+      ]
     }
   }
 }

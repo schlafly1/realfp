@@ -14,6 +14,7 @@ import Interval64.Hyp
 import Interval64.Tan
 import Interval64.Asin
 import Interval64.Pow
+import Interval64.Gamma
 import Interval64.Ops
 import Interval64.Display
 import Interval64.FloatFormat
