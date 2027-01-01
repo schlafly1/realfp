@@ -326,6 +326,40 @@ def lsqIntCheck (m n : Nat) (SA SB SR SX : Nat)
   let c := mulVecInt AT b      -- c = Aᵀ b
   linSolveVecIntCheck n (SA * SA) (SA * SB) SR SX N N R c x rhoNum zMax errNum errDen
 
+/-! ### 4b. Least squares via the augmented system -/
+
+/-- Top block row `i` of the scaled augmented matrix: `SA * e_i` followed by row `i` of `A`. -/
+def augTopRowInt (m : Nat) (SA : Nat) (i : Nat) (aRow : List Int) : List Int :=
+  (List.range m).map (fun j => if i == j then (SA : Int) else 0) ++ aRow
+
+/-- Bottom block row of the scaled augmented matrix: a row of `Aᵀ` followed by `n` zeros. -/
+def augBotRowInt (n : Nat) (atRow : List Int) : List Int :=
+  atRow ++ List.replicate n 0
+
+/-- Scaled augmented matrix `[[SA·I, A], [Aᵀ, 0]]` of size `(m + n) × (m + n)`, representing
+    `[[I, A/SA], [Aᵀ/SA, 0]]`. It is symmetric whenever `AT = Aᵀ`. -/
+def augMatInt (m n : Nat) (SA : Nat) (A AT : List (List Int)) : List (List Int) :=
+  (List.range m).map (fun i => augTopRowInt m SA i (A.getD i [])) ++
+    AT.map (fun r => augBotRowInt n r)
+
+/-- Augmented right-hand side `[b; 0]` of length `m + n`. -/
+def augRhsInt (n : Nat) (b : List Int) : List Int :=
+  b ++ List.replicate n 0
+
+/-- Least squares `min_x ‖(A/SA) x - (b/SB)‖₂` through the augmented system
+    `[[I, A/SA], [Aᵀ/SA, 0]] [r; x] = [b/SB; 0]`.
+    `z` (length `m + n`, scaled by `SX`) approximates `[r; x]`, and `R` (scaled by `SR`)
+    approximates the inverse of the augmented matrix `K`. The check is
+    `linSolveVecIntCheck` on `K z = [b; 0]`, so the condition number involved is about `κ(A)`
+    rather than `κ(A)²` as in the normal equations used by `lsqIntCheck`. -/
+def lsqAugIntCheck (m n : Nat) (SA SB SR SX : Nat)
+    (A AT : List (List Int)) (b : List Int) (R : List (List Int)) (z : List Int)
+    (rhoNum zMax errNum errDen : Nat) : Bool :=
+  isTranspose m n A AT &&
+  b.length == m && z.length == m + n &&
+  let K := augMatInt m n SA A AT
+  linSolveVecIntCheck (m + n) SA SB SR SX K K R (augRhsInt n b) z rhoNum zMax errNum errDen
+
 /-! ### 5. Nonsymmetric / complex eigenvalue enclosures -/
 
 /-- Complex matrix multiplication `(Are + i Aim) * (Bre + i Bim)`, given `BreT, BimT` (transposes). -/
