@@ -8,7 +8,7 @@ returned and written into the generated file.
 
 Accepted: numbers (exact: ``0.1`` means 1/10), names (variables), ``+ - * /``, ``**`` with a
 non-negative integer literal exponent, unary ``-``/``+``, the functions ``exp log sqrt sin cos
-tan atan (arctan) asin (arcsin) acos (arccos) sinh cosh tanh gamma lgamma abs log2 log10``, ``pi``, and
+tan atan (arctan) asin (arcsin) acos (arccos) sinh cosh tanh gamma lgamma zeta besselJ0 besselJ1 abs log2 log10``, ``pi``, and
 comparisons ``<= < >= > ==`` (goals).  A ``math.``/``np.``/``numpy.`` prefix is ignored.
 """
 from __future__ import annotations
@@ -31,6 +31,8 @@ _FUNCS = {
     "acos": "Real.arccos", "arccos": "Real.arccos",
     "sinh": "Real.sinh", "cosh": "Real.cosh", "tanh": "Real.tanh",
     "gamma": "Real.Gamma", "lgamma": "RealFP.lgamma",
+    "zeta": "RealFP.zeta", "besselJ0": "RealFP.besselJ0", "besselJ1": "RealFP.besselJ1",
+    "j0": "RealFP.besselJ0", "j1": "RealFP.besselJ1",
 }
 _SPECIAL = {"abs": None, "Abs": None, "log2": None, "log10": None}
 _PREFIXES = {"math", "np", "numpy", "sympy", "sp"}

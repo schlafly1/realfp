@@ -28,6 +28,13 @@ between minor versions.
   to `n = 16` (5.50 s), and sparse tridiagonal `PosDef`/solve to `n = 128` (1.10 s).
   Examples in `RealFPMathlib/Examples/KLinAlgInt.lean`; documentation in `docs/KERNEL_LINALG.md`.
 
+- **Riemann zeta and Bessel functions.** Added kernel-checked enclosures for `RealFP.zeta`
+  (Mathlib's `riemannZeta`, for real arguments greater than 1) using Euler–Maclaurin bounds,
+  and for `RealFP.besselJ0` and `RealFP.besselJ1` (from Mathlib's `Complex.besselJ`) using
+  alternating power series. Added directed-rounding C hooks, C-versus-Lean randomized tests,
+  Python expression-translator support, examples, tests, and
+  [documentation](docs/ZETA_BESSEL.md). Kernel proofs use only standard axioms.
+
 - **Certified complex analysis (`complex_zero_count`, contour integrals, branch cuts).** Added
   kernel-checked polynomial zero counting with multiplicity in open disks and open rectangles
   (`RealFPMathlib/ComplexZeroCount.lean`, `ComplexZeroCountTactic.lean`) using an adaptive
