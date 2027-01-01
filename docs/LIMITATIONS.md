@@ -53,6 +53,12 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
 - **Gamma range:** `log Γ` (`RealFP.lgamma`) supports only positive arguments. For `x ≥ 172`, the binary64 enclosure of `Γ(x)` is `[MaxFinite, +∞]`; use `RealFP.lgamma` for large arguments.
 - **Gamma derivatives:** no derivative is registered for `Real.Gamma` or `RealFP.lgamma`, so derivative-based tactics (including `integral_bound`, centred forms and Taylor models) do not automatically handle them.
 - **Gamma bindings:** Python proof expressions accept `gamma` and `lgamma`. The separate Python `realfp.Interval64` API and the JavaScript `@realfp/interval` package do not expose Gamma.
+- **Zeta:** only real arguments greater than 1 are supported. If an interval contains 1 or any value below 1, or has a NaN or infinite endpoint, the interval evaluator returns `KI.whole`; proofs that need a bounded enclosure fail. Complex arguments and real arguments below 1 (via the functional equation) are not implemented. The tactic recognizes `RealFP.zeta`; rewrite `riemannZeta` using `RealFP.ZetaProof.ofReal_zeta` first.
+- **Zeta precision:** for `s ≥ 64`, the enclosure is the coarse bound near `[1, 1 + 2⁻⁶⁰]` (rounded outward to a slightly wider binary64 interval in C). Binary64 tactic proofs are limited to binary64 precision.
+- **Bessel range:** `J₀` and `J₁` use the power series only on `[−32, 32]`. For finite points or intervals outside this range, the result is `[−1, 1]`; no asymptotic expansion is used. NaN or infinite interval endpoints give `KI.whole`. On wide intervals the midpoint Lipschitz bound can be loose.
+- **Bessel orders:** only `RealFP.besselJ0` and `RealFP.besselJ1` are registered for the tactics and have proved enclosures. `RealFP.besselJ n` is defined for every `n : ℕ`, but higher orders are not registered. Bessel functions of the second kind and non-integer orders are not supported.
+- **Zeta and Bessel derivatives:** no derivatives are registered for `RealFP.zeta`, `RealFP.besselJ0` or `RealFP.besselJ1`, so derivative-based tactics (including `integral_bound`, centred forms and Taylor models) do not automatically handle them.
+- **Zeta and Bessel bindings:** Python proof expressions accept `zeta`, `besselJ0`, `besselJ1`, `j0` and `j1`. The separate Python `realfp.Interval64` API and the JavaScript `@realfp/interval` package do not expose these functions.
 
 ## Complex bounds (`realfp_complex`, and `interval` / `realfp` on `ℂ` goals)
 - Boxes are rectangles; a disk hypothesis (`‖z - z₀‖ ≤ r`, `Complex.normSq …`) is handled by

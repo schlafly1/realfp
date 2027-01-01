@@ -952,6 +952,7 @@ Further registered functions, using Mathlib's definitions (`import RealFPMathlib
   optimisation, and `integral_bound` across `0` (e.g. `∫ x in (-1)..1, Real.sinc x`) all work
   under `decide +kernel`.
 * `Real.Gamma` and `RealFP.lgamma` (`Extensions/Gamma.lean`): proved Stirling bounds with recurrence shifts, interval monotonicity and convexity; see [GAMMA.md](GAMMA.md).
+* `RealFP.zeta`, `RealFP.besselJ0` and `RealFP.besselJ1` (`Extensions/Zeta.lean`, `Extensions/Bessel.lean`): Euler–Maclaurin bounds for zeta on `s > 1`, and alternating power series for Bessel functions of the first kind; see [ZETA_BESSEL.md](ZETA_BESSEL.md).
 * `Real.logb` (`Extensions/Logb.lean`): built-in 2-argument extension (`ExtSound2`) for
   variable-base logarithms `Real.logb b x = Real.log x / Real.log b` on `b > 0, b ≠ 1, x > 0`
   (bases `2` and `10` continue to use the native `IExpr.log2` / `IExpr.log10` nodes), with both
