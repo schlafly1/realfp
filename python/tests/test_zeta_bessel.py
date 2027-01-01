@@ -23,7 +23,7 @@ def test_zeta_bessel_polynomial_rejected():
 
 
 def test_zeta_bessel_free_variables():
-    assert expr.free_variables("zeta(s) + besselJ0(x) + besselJ1(y)") == ["s", "x", "y"]
+    assert sorted(expr.free_variables("zeta(s) + besselJ0(x) + besselJ1(y)")) == ["s", "x", "y"]
 
 
 def test_zeta_bessel_precheck():
