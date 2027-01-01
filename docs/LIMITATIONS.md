@@ -49,6 +49,10 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   uses order-2 Taylor quadrature.
 - **artanh:** boxes must lie strictly inside (−1, 1); boxes touching ±1 are rejected.
 - **erf:** defined via its integral (Mathlib has no erf); enclosures are about 1e-9 wide.
+- **Gamma and log-Gamma:** the kernel interval evaluator returns `KI.whole` for intervals containing a pole (zero or a negative integer), and for NaN or infinite input endpoints; proofs over such intervals fail. Negative intervals are supported only when strictly inside `(−m, −m+1)` for `1 ≤ m ≤ 170`. Point evaluation of negative arguments below −172 returns an unbounded enclosure.
+- **Gamma range:** `log Γ` (`RealFP.lgamma`) supports only positive arguments. For `x ≥ 172`, the binary64 enclosure of `Γ(x)` is `[MaxFinite, +∞]`; use `RealFP.lgamma` for large arguments.
+- **Gamma derivatives:** no derivative is registered for `Real.Gamma` or `RealFP.lgamma`, so derivative-based tactics (including `integral_bound`, centred forms and Taylor models) do not automatically handle them.
+- **Gamma bindings:** Python proof expressions accept `gamma` and `lgamma`. The separate Python `realfp.Interval64` API and the JavaScript `@realfp/interval` package do not expose Gamma.
 
 ## Complex bounds (`realfp_complex`, and `interval` / `realfp` on `ℂ` goals)
 - Boxes are rectangles; a disk hypothesis (`‖z - z₀‖ ≤ r`, `Complex.normSq …`) is handled by

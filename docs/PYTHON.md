@@ -463,7 +463,7 @@ libraries; `replay` does not change that.
 
 `realfp.translate("exp(-x**2) + 0.1*sin(y)")` returns `(lean_text, variables)`, the Lean `ℝ` term and the names it uses. Accepted: exact numbers (`0.1`
 means 1/10), names, `+ - * /`, `**` with a non-negative integer literal, unary `-`, `exp log sqrt sin cos
-tan atan asin acos sinh cosh tanh abs log2 log10`, `pi`, with an optional `math.`/`np.` prefix, and
+tan atan asin acos sinh cosh tanh gamma lgamma abs log2 log10`, `pi`, with an optional `math.`/`np.` prefix, and
 comparisons `<= < >= >` for goals. In sums also `q**i` (constant `q`) and `factorial(i)`.
 Anything else (`x**y`, `x**-1`, `x**0.5`, other functions, `e`, subscripts, conditionals) raises
 `TranslationError`; it never guesses. sympy expressions are accepted via `str(expr)` (same grammar).

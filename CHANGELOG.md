@@ -6,6 +6,12 @@ between minor versions.
 
 ## Unreleased
 
+- **Gamma and log-Gamma.** Added kernel-checked enclosures for Mathlib's `Real.Gamma`, including
+  negative non-integer arguments, and for `RealFP.lgamma = Real.log ∘ Real.Gamma` on positive
+  arguments, based on proved Stirling bounds. Added directed-rounding C hooks, C-versus-Lean
+  randomized tests, Python expression-translator support, examples, tests, and
+  [documentation](docs/GAMMA.md). Kernel proofs use only standard axioms.
+
 - **2D and improper kernel integrals (`integral2_bound`, `improper_integral_bound`).** Added
   kernel-checked 2D rectangle integration (`RealFPMathlib/Integral2D.lean`,
   `RealFPMathlib/Integral2DTactic.lean`) using multivariate Taylor models (`mtmEval`) and

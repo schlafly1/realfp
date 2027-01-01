@@ -129,6 +129,7 @@ import RealFPMathlib.Ext
 import RealFPMathlib.Extensions.Arsinh
 import RealFPMathlib.Extensions.Artanh
 import RealFPMathlib.Extensions.Erf
+import RealFPMathlib.Extensions.Gamma
 import RealFPMathlib.Extensions.Sinc
 import RealFPMathlib.Front
 import RealFPMathlib.Hyp
@@ -204,6 +205,8 @@ import RealFPMathlib.Tests.ComplexTest
 import RealFPMathlib.Tests.ODETest
 import RealFPMathlib.Tests.PredicatesTest
 import RealFPMathlib.Tests.Integral2DImproperTest
+import RealFPMathlib.Tests.GammaTest
+import RealFPMathlib.Examples.Gamma
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc
 import RealFPMathlib.Trig

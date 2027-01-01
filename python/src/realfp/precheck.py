@@ -57,6 +57,8 @@ class _Ev:
             "arcsin": m.asin if m else math.asin, "acos": m.acos if m else math.acos,
             "arccos": m.acos if m else math.acos, "sinh": m.sinh if m else math.sinh,
             "cosh": m.cosh if m else math.cosh, "tanh": m.tanh if m else math.tanh,
+            "gamma": m.gamma if m else math.gamma,
+            "lgamma": (lambda x: m.loggamma(x) if x > 0 else m.nan) if m else (lambda x: math.lgamma(x) if x > 0 else math.nan),
             "abs": abs, "Abs": abs,
             "log2": (lambda x: m.log(x, 2)) if m else math.log2,
             "log10": (lambda x: m.log10(x)) if m else math.log10,

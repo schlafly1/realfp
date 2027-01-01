@@ -82,6 +82,7 @@ import RealFPMathlib.EventualTactic
 import RealFPMathlib.Front
 import RealFPMathlib.Registry
 import RealFPMathlib.Extensions.Erf
+import RealFPMathlib.Extensions.Gamma
 import RealFPMathlib.Extensions.Arsinh
 import RealFPMathlib.Extensions.Artanh
 import RealFPMathlib.Extensions.Sinc
