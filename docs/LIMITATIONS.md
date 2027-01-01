@@ -4,8 +4,11 @@ Current as of December 2026. These are known gaps, not bugs in soundness:
 every proof that succeeds is checked by Lean, and the axiom audit runs in the default build.
 
 ## Trust: native-only large linear algebra and grid tiers
-- The tactics are kernel-checked by default, and small-matrix linear algebra (`RealFP.KLin` in
-  `RealFPMathlib/KLinAlg.lean`: solve, inverse, determinant, and symmetric eigenvalues), `pos_def`,
+- The tactics are kernel-checked by default, and kernel-checked linear algebra (`RealFP.KLin` in `RealFPMathlib/KLinAlg.lean` for small interval
+  matrices, and `RealFP.KLinInt` in `RealFPMathlib/KLinAlgInt.lean` / `KLinAlgIntExpm.lean` for
+  scaled-integer solve, inverse, determinant, positive-definiteness, symmetric and complex
+  eigenvalues, least squares, `NormedSpace.exp`, and sparse systems up to `n = 32` dense /
+  `n = 128` sparse — see [KERNEL_LINALG.md](KERNEL_LINALG.md)), `pos_def`,
   and `Interval64.Mat` (`lamMinGt`, `pdCheck`) are kernel-checked via `decide +kernel`. However,
   the large-matrix `Interval64.Lin` checks (singular values, least squares, nonsymmetric
   eigenvalues, double-double `…128` variants, and large solves/eigenvalues), the matrix

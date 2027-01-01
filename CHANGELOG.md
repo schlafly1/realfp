@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- **Larger kernel-checked linear algebra (`RealFP.KLinInt`).** Added scaled-integer `List (List Int)`
+  kernel checkers (`Interval64/Kernel/LinAlgInt.lean`), `Float` certificate generators and
+  elaboration macros (`Interval64/Kernel/LinAlgIntCert.lean`), and full soundness proofs against
+  Mathlib `Matrix` and `NormedSpace.exp` (`RealFPMathlib/KLinAlgInt.lean`, `KLinAlgIntExpm.lean`)
+  with only the standard three axioms (`decide +kernel`, zero `sorry`, no `native_decide`).
+  Scales dense linear solve to `n = 32` (2.44 s; `n = 8` is 0.08 s vs 2.28 s for `RealFP.KLin`,
+  29× faster), inverse/determinant/`LDLᵀ` `PosDef`/symmetric eigenvalues to `n = 16`, least squares
+  to `32 × 16` (1.18 s), nonsymmetric complex eigenvalues to `n = 16` (1.85 s), `NormedSpace.exp`
+  to `n = 16` (5.50 s), and sparse tridiagonal `PosDef`/solve to `n = 128` (1.10 s).
+  Examples in `RealFPMathlib/Examples/KLinAlgInt.lean`; documentation in `docs/KERNEL_LINALG.md`.
+
 - **Certified complex analysis (`complex_zero_count`, contour integrals, branch cuts).** Added
   kernel-checked polynomial zero counting with multiplicity in open disks and open rectangles
   (`RealFPMathlib/ComplexZeroCount.lean`, `ComplexZeroCountTactic.lean`) using an adaptive

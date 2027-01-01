@@ -220,7 +220,7 @@ See the [CHANGELOG](../CHANGELOG.md) for the full history.
 - **Complex intervals**: `realfp_complex`, automatic dispatch from `interval` and `realfp`, disk hypotheses
   with pruning, and complex inverse trigonometric and hyperbolic functions.
 - **Registered functions**: smooth `Real.sinc` across `0`, and multi-argument `@[realfp_fn]` with `Real.logb`.
-- **Kernel-checked linear algebra** for small matrices: solve, determinant and symmetric eigenvalues.
+- **Kernel-checked linear algebra** for small interval matrices (`RealFP.KLin`) and larger scaled-integer matrices up to `n = 32` dense / `n = 128` sparse (`RealFP.KLinInt`: solve, inverse, determinant, `PosDef`, symmetric & complex eigenvalues, least squares, `NormedSpace.exp`, sparse; [docs/KERNEL_LINALG.md](KERNEL_LINALG.md)).
 - Lean and Mathlib **v4.37.1**.
 
 **New in v0.3.0** ([CHANGELOG](../CHANGELOG.md#030--2026-12-21)):
