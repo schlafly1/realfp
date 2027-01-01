@@ -1694,6 +1694,330 @@ theorem lsqIntCheck_sound {m n SA SB SR SX rhoNum zMax errNum errDen : ℕ}
     linarith [Finset.sum_nonneg (s := Finset.univ) fun i _ => sq_nonneg (d i)]
   exact ⟨hInj, hNdet, hNormEq, hMin, hBounds⟩
 
+lemma getD_append_lt {α : Type*} (l l' : List α) (d : α) (n : ℕ) (h : n < l.length) :
+    (l ++ l').getD n d = l.getD n d := by
+  induction l generalizing n with
+  | nil => simp at h
+  | cons x xs ih =>
+    cases n with
+    | zero => rfl
+    | succ n =>
+      simp only [List.cons_append, getD_cons_succ]
+      exact ih n (by simpa using h)
+
+lemma getD_append_ge {α : Type*} (l l' : List α) (d : α) (n : ℕ) (h : l.length ≤ n) :
+    (l ++ l').getD n d = l'.getD (n - l.length) d := by
+  induction l generalizing n with
+  | nil => simp
+  | cons x xs ih =>
+    cases n with
+    | zero => simp at h
+    | succ n =>
+      simp only [List.cons_append, getD_cons_succ, List.length_cons, Nat.succ_sub_succ]
+      exact ih n (by simpa using h)
+
+lemma getD_replicate_int_zero (n k : ℕ) : (List.replicate n (0 : ℤ)).getD k 0 = 0 := by
+  induction n generalizing k with
+  | zero =>
+    cases k <;> rfl
+  | succ n ih =>
+    cases k with
+    | zero => rfl
+    | succ k => exact ih k
+
+/-! ### 4b. Soundness of `lsqAugIntCheck` (augmented-system least squares) -/
+
+lemma range_getD {m i : ℕ} (hi : i < m) : (List.range m).getD i 0 = i := by
+  rw [getD_eq_getElem (by simpa using hi)]
+  simp
+
+/-- Left block index `i < m` inside `Fin (m + n)`. -/
+def augL (m n : ℕ) (i : Fin m) : Fin (m + n) := Fin.castAdd n i
+
+/-- Right block index `m + j` inside `Fin (m + n)`. -/
+def augR (m n : ℕ) (j : Fin n) : Fin (m + n) := Fin.natAdd m j
+
+lemma augL_val (m n : ℕ) (i : Fin m) : (augL m n i).1 = i.1 := rfl
+lemma augR_val (m n : ℕ) (j : Fin n) : (augR m n j).1 = m + j.1 := rfl
+
+section AugEntries
+
+variable {m n SA : ℕ} {A AT : List (List Int)}
+
+lemma augTop_length (m SA i : ℕ) (r : List Int) : (augTopRowInt m SA i r).length = m + r.length := by
+  simp [augTopRowInt]
+
+lemma aug_top_row (hAT : hasShape n m AT = true) (i : ℕ) (hi : i < m) :
+    (augMatInt m n SA A AT).getD i [] = augTopRowInt m SA i (A.getD i []) := by
+  have hlen : ((List.range m).map (fun i => augTopRowInt m SA i (A.getD i []))).length = m := by
+    simp
+  unfold augMatInt
+  rw [getD_append_lt _ _ _ _ (by rw [hlen]; exact hi)]
+  rw [getD_eq_getElem (l := (List.range m).map _) (by rw [hlen]; exact hi), List.getElem_map]
+  simp [range_getD hi]
+
+lemma aug_bot_row (hAT : hasShape n m AT = true) (k : ℕ) (hk : k < n) :
+    (augMatInt m n SA A AT).getD (m + k) [] = augBotRowInt n (AT.getD k []) := by
+  have hlen : ((List.range m).map (fun i => augTopRowInt m SA i (A.getD i []))).length = m := by
+    simp
+  have hATlen := (hasShape_iff.mp hAT).1
+  unfold augMatInt
+  rw [getD_append_ge _ _ _ _ (by rw [hlen]; omega), hlen, Nat.add_sub_cancel_left]
+  rw [getD_eq_getElem (l := AT.map _) (by rw [List.length_map, hATlen]; exact hk), List.getElem_map]
+  rw [getD_eq_getElem (l := AT) (by rw [hATlen]; exact hk)]
+
+lemma aug_top_left (hAT : hasShape n m AT = true) (i j : ℕ) (hi : i < m) (hj : j < m) :
+    ((augMatInt m n SA A AT).getD i []).getD j 0 = if i = j then (SA : Int) else 0 := by
+  rw [aug_top_row hAT i hi]
+  unfold augTopRowInt
+  rw [getD_append_lt _ _ _ _ (by simp; exact hj)]
+  rw [getD_eq_getElem (l := (List.range m).map _) (by simp; exact hj), List.getElem_map]
+  simp [range_getD hj]
+
+lemma aug_top_right (hAT : hasShape n m AT = true) (i l : ℕ) (hi : i < m) :
+    ((augMatInt m n SA A AT).getD i []).getD (m + l) 0 = (A.getD i []).getD l 0 := by
+  rw [aug_top_row hAT i hi]
+  unfold augTopRowInt
+  rw [getD_append_ge _ _ _ _ (by simp), List.length_map, List.length_range,
+    Nat.add_sub_cancel_left]
+
+lemma aug_bot_left (hAT : hasShape n m AT = true) (k j : ℕ) (hk : k < n) (hj : j < m) :
+    ((augMatInt m n SA A AT).getD (m + k) []).getD j 0 = (AT.getD k []).getD j 0 := by
+  rw [aug_bot_row hAT k hk]
+  unfold augBotRowInt
+  have hrow := (hasShape_iff.mp hAT).2 k hk
+  rw [getD_append_lt _ _ _ _ (by rw [hrow]; exact hj)]
+
+lemma aug_bot_right (hAT : hasShape n m AT = true) (k l : ℕ) (hk : k < n) :
+    ((augMatInt m n SA A AT).getD (m + k) []).getD (m + l) 0 = 0 := by
+  rw [aug_bot_row hAT k hk]
+  unfold augBotRowInt
+  have hrow := (hasShape_iff.mp hAT).2 k hk
+  rw [getD_append_ge _ _ _ _ (by rw [hrow]; omega), hrow, Nat.add_sub_cancel_left]
+  exact getD_replicate_int_zero n l
+
+end AugEntries
+
+lemma augRhs_left {m n : ℕ} {b : List Int} (hb : b.length = m) (i : ℕ) (hi : i < m) :
+    (augRhsInt n b).getD i 0 = b.getD i 0 := by
+  unfold augRhsInt
+  exact getD_append_lt _ _ _ _ (by rw [hb]; exact hi)
+
+lemma augRhs_right {m n : ℕ} {b : List Int} (hb : b.length = m) (k : ℕ) :
+    (augRhsInt n b).getD (m + k) 0 = 0 := by
+  unfold augRhsInt
+  rw [getD_append_ge _ _ _ _ (by rw [hb]; omega), hb, Nat.add_sub_cancel_left]
+  exact getD_replicate_int_zero n k
+
+/-- **Augmented-system least squares soundness**: if `lsqAugIntCheck` passes for the `m × n`
+    matrix `A` and right-hand side `b`, with augmented certificate `z ≈ [r; x]`, then the same
+    conclusions as `lsqIntCheck_sound` hold:
+    1. `A` has full column rank (`Function.Injective A.mulVec` and `(Aᵀ * A).det ≠ 0`).
+    2. The least-squares solution `x* = (Aᵀ * A)⁻¹ *ᵥ (Aᵀ *ᵥ b)` satisfies the normal equations and
+       globally minimizes `∑ i, (A *ᵥ x - b) i ^ 2`.
+    3. Every coordinate satisfies `|x* j - z̃ (m + j)| ≤ errNum / errDen`, where `z̃ = z / SX`. -/
+theorem lsqAugIntCheck_sound {m n SA SB SR SX rhoNum zMax errNum errDen : ℕ}
+    {A AT R : List (List Int)} {b z : List Int}
+    (h : lsqAugIntCheck m n SA SB SR SX A AT b R z rhoNum zMax errNum errDen = true) :
+    let AM := matOfList m n SA A
+    let bV := vecOfList m SB b
+    Function.Injective AM.mulVec ∧
+    (AMᵀ * AM).det ≠ 0 ∧
+    let xStar := (AMᵀ * AM)⁻¹ *ᵥ (AMᵀ *ᵥ bV)
+    AMᵀ *ᵥ (AM *ᵥ xStar - bV) = 0 ∧
+    (∀ y : Fin n → ℝ, ∑ i : Fin m, (AM *ᵥ xStar - bV) i ^ 2 ≤ ∑ i : Fin m, (AM *ᵥ y - bV) i ^ 2) ∧
+    (∀ j : Fin n, |xStar j - vecOfList (m + n) SX z (augR m n j)| ≤ (errNum : ℝ) / (errDen : ℝ)) := by
+  simp only [lsqAugIntCheck, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨⟨hTr, hbLen⟩, hzLen⟩, hLin⟩
+  obtain ⟨hA, hAT, hATget⟩ := isTranspose_spec hTr
+  obtain ⟨hKdet, hBounds⟩ := linSolveVecIntCheck_sound hLin
+  have hSA : 0 < SA := Nat.pos_of_ne_zero (by
+    intro h0
+    have hL := hLin
+    simp [linSolveVecIntCheck, h0] at hL)
+  have hSB : 0 < SB := Nat.pos_of_ne_zero (by
+    intro h0
+    have hL := hLin
+    simp [linSolveVecIntCheck, h0] at hL)
+  have hSA' : (SA : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+  have hSB' : (SB : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+  set AM := matOfList m n SA A
+  set bV := vecOfList m SB b
+  set KM := matOfList (m + n) (m + n) SA (augMatInt m n SA A AT)
+  set rhsV := vecOfList (m + n) SB (augRhsInt n b)
+  -- Block entries of the augmented matrix.
+  have hLL : ∀ i j : Fin m, KM (augL m n i) (augL m n j) = if i = j then 1 else 0 := by
+    intro i j
+    simp only [KM, matOfList, of_apply, augL_val]
+    rw [aug_top_left hAT i.1 j.1 i.2 j.2]
+    by_cases hij : i = j
+    · subst hij; simp [hSA']
+    · have : i.1 ≠ j.1 := fun e => hij (Fin.ext e)
+      simp [hij, this]
+  have hLR : ∀ (i : Fin m) (j : Fin n), KM (augL m n i) (augR m n j) = AM i j := by
+    intro i j
+    simp only [KM, AM, matOfList, of_apply, augL_val, augR_val]
+    rw [aug_top_right hAT i.1 j.1 i.2]
+  have hRL : ∀ (k : Fin n) (i : Fin m), KM (augR m n k) (augL m n i) = AM i k := by
+    intro k i
+    simp only [KM, AM, matOfList, of_apply, augR_val, augL_val]
+    rw [aug_bot_left hAT k.1 i.1 k.2 i.2, hATget i k]
+  have hRR : ∀ k j : Fin n, KM (augR m n k) (augR m n j) = 0 := by
+    intro k j
+    simp only [KM, matOfList, of_apply, augR_val]
+    rw [aug_bot_right hAT k.1 j.1 k.2]
+    simp
+  have hbL : ∀ i : Fin m, rhsV (augL m n i) = bV i := by
+    intro i
+    simp only [rhsV, bV, vecOfList, augL_val]
+    rw [augRhs_left hbLen i.1 i.2]
+  have hbR : ∀ k : Fin n, rhsV (augR m n k) = 0 := by
+    intro k
+    simp only [rhsV, vecOfList, augR_val]
+    rw [augRhs_right hbLen k.1]
+    simp
+  -- Block action of the augmented matrix.
+  have hactL : ∀ (w : Fin (m + n) → ℝ) (i : Fin m),
+      (KM *ᵥ w) (augL m n i) = w (augL m n i) + (AM *ᵥ fun j => w (augR m n j)) i := by
+    intro w i
+    simp only [mulVec, dotProduct]
+    rw [Fin.sum_univ_add]
+    congr 1
+    · rw [Finset.sum_eq_single i]
+      · rw [show (Fin.castAdd n i) = augL m n i from rfl, hLL, if_pos rfl, one_mul]
+      · intro j _ hj
+        rw [show (Fin.castAdd n j) = augL m n j from rfl, hLL, if_neg (Ne.symm hj), zero_mul]
+      · intro hi; exact absurd (Finset.mem_univ i) hi
+    · refine Finset.sum_congr rfl fun j _ => ?_
+      rw [show (Fin.natAdd m j) = augR m n j from rfl, hLR]
+  have hactR : ∀ (w : Fin (m + n) → ℝ) (k : Fin n),
+      (KM *ᵥ w) (augR m n k) = (AMᵀ *ᵥ fun i => w (augL m n i)) k := by
+    intro w k
+    simp only [mulVec, dotProduct]
+    rw [Fin.sum_univ_add]
+    have h2 : ∑ j : Fin n, KM (augR m n k) (Fin.natAdd m j) * w (Fin.natAdd m j) = 0 := by
+      refine Finset.sum_eq_zero fun j _ => ?_
+      rw [show (Fin.natAdd m j) = augR m n j from rfl, hRR, zero_mul]
+    rw [h2, add_zero]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [show (Fin.castAdd n i) = augL m n i from rfl, hRL, transpose_apply]
+  -- The augmented solution.
+  set zStar := KM⁻¹ *ᵥ rhsV
+  have hKz : KM *ᵥ zStar = rhsV := by
+    simp only [zStar, mulVec_mulVec, Matrix.mul_nonsing_inv KM (isUnit_iff_ne_zero.mpr hKdet),
+      one_mulVec]
+  set rS : Fin m → ℝ := fun i => zStar (augL m n i)
+  set xS : Fin n → ℝ := fun j => zStar (augR m n j)
+  have hTop : rS + AM *ᵥ xS = bV := by
+    funext i
+    have := congrFun hKz (augL m n i)
+    rw [hactL, hbL] at this
+    exact this
+  have hBot : AMᵀ *ᵥ rS = 0 := by
+    funext k
+    have := congrFun hKz (augR m n k)
+    rw [hactR, hbR] at this
+    exact this
+  -- Full column rank.
+  have hInj : Function.Injective AM.mulVec := by
+    intro u v huv
+    set w : Fin (m + n) → ℝ := Fin.addCases (fun _ => (0 : ℝ)) (u - v)
+    have hwL : ∀ i : Fin m, w (augL m n i) = 0 := fun i => by
+      simp [w, augL]
+    have hwR : ∀ j : Fin n, w (augR m n j) = (u - v) j := fun j => by
+      simp [w, augR]
+    have hKw : KM *ᵥ w = 0 := by
+      funext p
+      refine Fin.addCases (fun i => ?_) (fun k => ?_) p
+      · show (KM *ᵥ w) (augL m n i) = 0
+        rw [hactL, hwL]
+        have : (fun j => w (augR m n j)) = u - v := funext hwR
+        rw [this, zero_add, mulVec_sub, huv, sub_self]
+        rfl
+      · show (KM *ᵥ w) (augR m n k) = 0
+        rw [hactR]
+        have : (fun i => w (augL m n i)) = 0 := funext hwL
+        rw [this, mulVec_zero]
+        rfl
+    have hw0 : w = 0 := by
+      have := congrArg (fun t => KM⁻¹ *ᵥ t) hKw
+      simp only [mulVec_mulVec, Matrix.nonsing_inv_mul KM (isUnit_iff_ne_zero.mpr hKdet),
+        one_mulVec, mulVec_zero] at this
+      exact this
+    funext j
+    have := congrFun hw0 (augR m n j)
+    rw [hwR] at this
+    have h2 : u j - v j = 0 := this
+    exact sub_eq_zero.mp h2
+  have hGram : Function.Injective (AMᵀ * AM).mulVec := by
+    intro u v huv
+    apply hInj
+    have h0 : (AMᵀ * AM) *ᵥ (u - v) = 0 := by
+      rw [mulVec_sub, huv, sub_self]
+    have hdot : (u - v) ⬝ᵥ ((AMᵀ * AM) *ᵥ (u - v)) = 0 := by
+      rw [h0, dotProduct_zero]
+    have hsq : (AM *ᵥ (u - v)) ⬝ᵥ (AM *ᵥ (u - v)) = 0 := by
+      rw [← hdot, ← mulVec_mulVec, dotProduct_comm, Matrix.dotProduct_mulVec,
+        ← Matrix.mulVec_transpose, dotProduct_comm]
+    have hsum : ∑ i : Fin m, (AM *ᵥ (u - v)) i ^ 2 = 0 := by
+      rw [← hsq]
+      simp [dotProduct, sq]
+    have hall := (Finset.sum_eq_zero_iff_of_nonneg fun i _ => sq_nonneg ((AM *ᵥ (u - v)) i)).mp hsum
+    have hAv : AM *ᵥ (u - v) = 0 := by
+      funext i
+      have := hall i (Finset.mem_univ i)
+      exact pow_eq_zero_iff (n := 2) (by norm_num) |>.mp this
+    rw [mulVec_sub] at hAv
+    exact sub_eq_zero.mp hAv
+  have hNdet : (AMᵀ * AM).det ≠ 0 := by
+    intro hd
+    obtain ⟨v, hv, hMv⟩ := Matrix.exists_mulVec_eq_zero_iff.mpr hd
+    apply hv
+    have hvv : (AMᵀ * AM) *ᵥ v = (AMᵀ * AM) *ᵥ 0 := by rw [hMv, mulVec_zero]
+    exact hGram hvv
+  -- The tail of the augmented solution is the least-squares solution.
+  set xStar := (AMᵀ * AM)⁻¹ *ᵥ (AMᵀ *ᵥ bV)
+  have hNormal : AMᵀ *ᵥ (AM *ᵥ xS - bV) = 0 := by
+    have hr : rS = bV - AM *ᵥ xS := by
+      rw [← hTop]; abel
+    rw [hr] at hBot
+    rw [show AM *ᵥ xS - bV = -(bV - AM *ᵥ xS) by abel, mulVec_neg, hBot, neg_zero]
+  have hxEq : xS = xStar := by
+    have hNx : (AMᵀ * AM) *ᵥ xS = AMᵀ *ᵥ bV := by
+      have := hNormal
+      rw [mulVec_sub, mulVec_mulVec] at this
+      exact sub_eq_zero.mp this
+    calc xS = (AMᵀ * AM)⁻¹ *ᵥ ((AMᵀ * AM) *ᵥ xS) := by
+          rw [mulVec_mulVec, Matrix.nonsing_inv_mul _ (isUnit_iff_ne_zero.mpr hNdet), one_mulVec]
+      _ = xStar := by rw [hNx]
+  have hNormEq : AMᵀ *ᵥ (AM *ᵥ xStar - bV) = 0 := by rw [← hxEq]; exact hNormal
+  have hMin : ∀ y : Fin n → ℝ, ∑ i : Fin m, (AM *ᵥ xStar - bV) i ^ 2 ≤ ∑ i : Fin m, (AM *ᵥ y - bV) i ^ 2 := by
+    intro y
+    set r := AM *ᵥ xStar - bV
+    set d := AM *ᵥ (y - xStar)
+    have hsplit : AM *ᵥ y - bV = r + d := by
+      simp only [r, d, mulVec_sub]; abel
+    have horth : ∑ i : Fin m, r i * d i = 0 := by
+      have : r ⬝ᵥ (AM *ᵥ (y - xStar)) = (AMᵀ *ᵥ r) ⬝ᵥ (y - xStar) := by
+        rw [Matrix.dotProduct_mulVec, Matrix.mulVec_transpose]
+      change r ⬝ᵥ d = 0
+      rw [this, hNormEq, zero_dotProduct]
+    have hsq : ∑ i : Fin m, (AM *ᵥ y - bV) i ^ 2 =
+        (∑ i : Fin m, r i ^ 2) + 2 * (∑ i : Fin m, r i * d i) + ∑ i : Fin m, d i ^ 2 := by
+      rw [hsplit]
+      simp only [Pi.add_apply, add_sq, Finset.sum_add_distrib]
+      have h2 : ∑ i : Fin m, 2 * r i * d i = 2 * ∑ i : Fin m, r i * d i := by
+        rw [Finset.mul_sum]; refine Finset.sum_congr rfl fun i _ => by ring
+      rw [h2]
+    rw [hsq, horth, mul_zero, add_zero]
+    linarith [Finset.sum_nonneg (s := Finset.univ) fun i _ => sq_nonneg (d i)]
+  refine ⟨hInj, hNdet, hNormEq, hMin, ?_⟩
+  intro j
+  have hb := hBounds (augR m n j)
+  have hxj : xS j = ((AMᵀ * AM)⁻¹ *ᵥ AMᵀ *ᵥ bV) j := congrFun hxEq j
+  rw [← hxj]
+  exact hb
+
 /-! ### 5. Soundness of `nsEigIntCheck` (Nonsymmetric / Complex Eigenvalues) -/
 
 lemma mulCMatT_hasShape {m k n : ℕ} {Are Aim BreT BimT : List (List Int)}
