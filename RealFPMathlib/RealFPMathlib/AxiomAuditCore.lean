@@ -118,6 +118,7 @@ import RealFPMathlib.Tests.LPFloatHypsTest
 import RealFPMathlib.Tests.SDPTest
 import RealFPMathlib.Tests.SDPBlockTest
 import RealFPMathlib.Tests.LPSDPDocsTest
+import RealFPMathlib.Tests.KLinAlgIntTest
 import RealFPMathlib.Tests.LP2Test
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.SOSGramTest
