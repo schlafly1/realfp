@@ -6,6 +6,19 @@ between minor versions.
 
 ## Unreleased
 
+- **2D and improper kernel integrals (`integral2_bound`, `improper_integral_bound`).** Added
+  kernel-checked 2D rectangle integration (`RealFPMathlib/Integral2D.lean`,
+  `RealFPMathlib/Integral2DTactic.lean`) using multivariate Taylor models (`mtmEval`) and
+  adaptive binary split trees (`RectCert`), supporting both iterated
+  `∫ x in a..b, ∫ y in c..d, f x y` and product-rectangle Bochner integrals
+  `∫ p in Set.Icc a b ×ˢ Set.Icc c d, f p` (via Fubini). Added improper-integral splitting,
+  dominating-tail (exponential, Gaussian, power-law), endpoint-singularity (`log`, `x^(-α)`,
+  `1/√x`), and square-root desingularization (`x = u²`) lemmas
+  (`RealFPMathlib/ImproperIntegral.lean`) plus the `improper_integral_bound` tactic
+  (`RealFPMathlib/ImproperIntegralTactic.lean`), examples, unit tests, and documentation
+  ([docs/INTEGRALS_2D_IMPROPER.md](docs/INTEGRALS_2D_IMPROPER.md)). All theorems are
+  kernel-checked with standard axioms only.
+
 - **Taylor-model + SOS hybrid (`realfp_taylor_sos`).** Added multivariate Taylor models
   (`RealFPMathlib/TaylorSOS.lean`) paired with exact Putinar sum-of-squares certificates
   (`RealFPMathlib/TaylorSOSTactic.lean`, `docs/TAYLOR_SOS.md`) for proving non-polynomial

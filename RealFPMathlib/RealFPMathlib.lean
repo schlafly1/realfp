@@ -71,6 +71,10 @@ import RealFPMathlib.Quad2
 import RealFPMathlib.Taylor2
 import RealFPMathlib.KTaylor2
 import RealFPMathlib.IntegralTactic
+import RealFPMathlib.Integral2D
+import RealFPMathlib.Integral2DTactic
+import RealFPMathlib.ImproperIntegral
+import RealFPMathlib.ImproperIntegralTactic
 import RealFPMathlib.FiniteSum
 import RealFPMathlib.FiniteSumTactic
 import RealFPMathlib.Eventual

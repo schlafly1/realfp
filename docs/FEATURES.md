@@ -5,7 +5,7 @@
 **realfp** is a Lean 4 library for proving facts about real numbers with interval
 arithmetic. It uses hardware directed rounding (IEEE 754 binary64), so bounds
 are both fast and rigorous. By default the tactics (`realfp`, `interval`, `realfp_complex`, roots,
-integrals, sums, eventual bounds, `pos_def`, `realfp_sos`) are checked by the
+1D/2D/improper integrals, sums, eventual bounds, `pos_def`, `realfp_sos`, `realfp_taylor_sos`) are checked by the
 Lean kernel and depend only on Lean's standard axioms (`propext`,
 `Classical.choice`, `Quot.sound`). Small-matrix linear solve, inverse, determinant, and symmetric eigenvalues
 (`RealFP.KLin`) and small Core Grid trees (`interval_grid (kernel := true)`)
