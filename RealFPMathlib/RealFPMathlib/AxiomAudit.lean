@@ -125,6 +125,7 @@ import RealFPMathlib.Examples.Complex
 import RealFPMathlib.Examples.ComplexAnalysis
 import RealFPMathlib.Examples.HybridSOS
 import RealFPMathlib.Examples.KLinAlg
+import RealFPMathlib.Examples.KLinAlgInt
 import RealFPMathlib.Examples.MultiArgExt
 import RealFPMathlib.Ext
 import RealFPMathlib.Extensions.Arsinh
@@ -190,6 +191,7 @@ import RealFPMathlib.Tests.LPFloatHypsTest
 import RealFPMathlib.Tests.SDPTest
 import RealFPMathlib.Tests.SDPBlockTest
 import RealFPMathlib.Tests.LPSDPDocsTest
+import RealFPMathlib.Tests.KLinAlgIntTest
 import RealFPMathlib.Tests.LP2Test
 import RealFPMathlib.Tests.SOSTest
 import RealFPMathlib.Tests.SOSGramTest

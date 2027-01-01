@@ -6,6 +6,28 @@ between minor versions.
 
 ## Unreleased
 
+- **Augmented-system kernel least squares.** Added `lsqAugIntCheck`
+  (`Interval64/Kernel/LinAlgInt.lean`), which certifies `min ‖A x - b‖₂` by solving the dense
+  augmented system `[[I, A], [Aᵀ, 0]] [r; x] = [b; 0]` with `linSolveVecIntCheck`, and
+  `lsqAugIntCheck_sound` (`RealFPMathlib/KLinAlgInt.lean`), with the same conclusions as
+  `lsqIntCheck_sound`: full column rank, the normal equations, global `L²` optimality, and
+  entrywise bounds on the least-squares solution. `lsqIntCheck` stays the fast path.
+  `lsqAug_32x16` takes 12.1 s (normal equations `lsq_32x16`: 1.1 s). On a `5 × 4` matrix with
+  `κ₂(A) ≈ 4.7·10⁹`, `lsqNormal_ill_fails` shows the normal-equations check rejects the `Float`
+  certificate, while `lsqAug_ill` certifies the solution in 0.11 s. Tests `lsq_aug_3x2` and
+  `reject_rank_deficient_aug`. Only the standard three axioms; no `sorry`.
+
+- **Larger kernel-checked linear algebra (`RealFP.KLinInt`).** Added scaled-integer `List (List Int)`
+  kernel checkers (`Interval64/Kernel/LinAlgInt.lean`), `Float` certificate generators and
+  elaboration macros (`Interval64/Kernel/LinAlgIntCert.lean`), and full soundness proofs against
+  Mathlib `Matrix` and `NormedSpace.exp` (`RealFPMathlib/KLinAlgInt.lean`, `KLinAlgIntExpm.lean`)
+  with only the standard three axioms (`decide +kernel`, zero `sorry`, no `native_decide`).
+  Scales dense linear solve to `n = 32` (2.44 s; `n = 8` is 0.08 s vs 2.28 s for `RealFP.KLin`,
+  29× faster), inverse/determinant/`LDLᵀ` `PosDef`/symmetric eigenvalues to `n = 16`, least squares
+  to `32 × 16` (1.18 s), nonsymmetric complex eigenvalues to `n = 16` (1.85 s), `NormedSpace.exp`
+  to `n = 16` (5.50 s), and sparse tridiagonal `PosDef`/solve to `n = 128` (1.10 s).
+  Examples in `RealFPMathlib/Examples/KLinAlgInt.lean`; documentation in `docs/KERNEL_LINALG.md`.
+
 - **Riemann zeta and Bessel functions.** Added kernel-checked enclosures for `RealFP.zeta`
   (Mathlib's `riemannZeta`, for real arguments greater than 1) using Euler–Maclaurin bounds,
   and for `RealFP.besselJ0` and `RealFP.besselJ1` (from Mathlib's `Complex.besselJ`) using

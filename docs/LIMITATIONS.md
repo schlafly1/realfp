@@ -4,8 +4,11 @@ Current as of December 2026. These are known gaps, not bugs in soundness:
 every proof that succeeds is checked by Lean, and the axiom audit runs in the default build.
 
 ## Trust: native-only large linear algebra and grid tiers
-- The tactics are kernel-checked by default, and small-matrix linear algebra (`RealFP.KLin` in
-  `RealFPMathlib/KLinAlg.lean`: solve, inverse, determinant, and symmetric eigenvalues), `pos_def`,
+- The tactics are kernel-checked by default, and kernel-checked linear algebra (`RealFP.KLin` in `RealFPMathlib/KLinAlg.lean` for small interval
+  matrices, and `RealFP.KLinInt` in `RealFPMathlib/KLinAlgInt.lean` / `KLinAlgIntExpm.lean` for
+  scaled-integer solve, inverse, determinant, positive-definiteness, symmetric and complex
+  eigenvalues, least squares, `NormedSpace.exp`, and sparse systems up to `n = 32` dense /
+  `n = 128` sparse — see [KERNEL_LINALG.md](KERNEL_LINALG.md)), `pos_def`,
   and `Interval64.Mat` (`lamMinGt`, `pdCheck`) are kernel-checked via `decide +kernel`. However,
   the large-matrix `Interval64.Lin` checks (singular values, least squares, nonsymmetric
   eigenvalues, double-double `…128` variants, and large solves/eigenvalues), the matrix
@@ -14,6 +17,13 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   reduce. Such proofs trust the Lean compiler and the C kernels (plus the thread drivers, and the
   GPU stack when a GPU is used). Table:
   [SOUNDNESS.md](SOUNDNESS.md#which-features-the-kernel-checks).
+- **Kernel least squares conditioning.** `lsqIntCheck` uses the normal equations, whose condition
+  number is `κ(A)²`. The alternative `lsqAugIntCheck` solves the dense augmented system
+  `[[I, A], [Aᵀ, 0]] [r; x] = [b; 0]` and certifies an ill-conditioned `5 × 4` problem with
+  `κ₂(A) ≈ 4.7·10⁹` that the normal-equations check rejects. It costs more (12.1 s versus 1.1 s
+  at `32 × 16`), and it does not help when the smallest singular value of `A` is tiny (for example
+  a Läuchli matrix with `ε = 10⁻⁹`), because then the augmented matrix is itself ill-conditioned
+  and the `Float` certificate generator fails. See [KERNEL_LINALG.md](KERNEL_LINALG.md).
 
 ## Grid trust tiers and kernel-mode grid limits
 - Grid certificates can be checked at seven trust tiers, `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu` and `gpu`, which differ in

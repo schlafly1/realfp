@@ -1234,7 +1234,14 @@ general matrix use `spLinCheck`). No sparse LU / Cholesky, no sparse eigenvalue 
 `toIMat` gives a dense copy for the other dense checks. CSR input must have strictly
 increasing columns in each row (`wf`); the checks reject other layouts.
 
-## Kernel-checked linear algebra (small matrices)
+## Kernel-checked linear algebra (small matrices; see [KERNEL_LINALG.md](KERNEL_LINALG.md) for `n = 16–128`)
+
+> **New:** For larger kernel-checked problems (`n = 16–32` dense, `n = 64–128` sparse), plus
+> kernel-checked least squares, nonsymmetric/complex eigenvalues, matrix exponential
+> (`NormedSpace.exp`), and sparse systems, see [`RealFP.KLinInt`](KERNEL_LINALG.md) (29× faster
+> than `RealFP.KLin` at `n = 8`).
+
+### Small-matrix interval mirror (`RealFP.KLin`)
 
 For small matrices (roughly `n ≤ 6–8`), linear solve, determinant bounds, and real symmetric
 eigenvalue bounds can be verified purely inside the Lean kernel with `decide +kernel` —
