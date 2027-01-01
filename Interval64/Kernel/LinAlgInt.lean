@@ -352,8 +352,8 @@ def nsEigIntCheck (n : Nat) (SA SQ SR SLam radDen : Nat)
   hasShape n n Rre && hasShape n n Rim &&
   lamRe.length == n && lamIm.length == n && radNums.length == n &&
   let (Gre, Gim) := mulCMatT Rre Rim QreT QimT
-  let AQreT := mulMatT QreT (transposeGo n A)   -- (A * Qre)ᵀ = Qreᵀ * Aᵀ
-  let AQimT := mulMatT QimT (transposeGo n A)   -- (A * Qim)ᵀ = Qimᵀ * Aᵀ
+  let AQreT := mulMatT QreT A   -- (A * Qre)ᵀ = Qreᵀ * Aᵀ
+  let AQimT := mulMatT QimT A   -- (A * Qim)ᵀ = Qimᵀ * Aᵀ
   let (Mre, Mim) := mulCMatT Rre Rim AQreT AQimT
   let saI : Int := SA
   let sLamI : Int := SLam
