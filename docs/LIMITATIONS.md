@@ -115,8 +115,11 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   In one variable the box width is limited to about `10⁻¹⁶` by the quadratic value gap (at 128
   bits); the 128-bit stationary-point refinement of the witness is one-variable only. `#realfp_min` / `#realfp_max` at 128 are
   untrusted reports.
-- **Integrals (`integral_bound`).**
-  - One variable only.
+- **Integrals (`integral_bound`, `integral2_bound`, `improper_integral_bound`).**
+  - `integral_bound` is one variable only; 2D rectangles use `integral2_bound` (see
+    [INTEGRALS_2D_IMPROPER.md](INTEGRALS_2D_IMPROPER.md), currently limited to rectangular domains,
+    `mtmEval` operations, and moderate precision in kernel mode) and improper integrals use
+    `improper_integral_bound` with an explicit tail/head bound.
   - Supported by the fixed-point Taylor-model backend (`I128TMF`, used at `precision := 128` and
     automatically at default precision when symbolic-derivative quadrature fails or needs many
     transcendental cells): `+ - * / ^n`, rationals, `π`, `sqrt`, `exp`, `log`, `logb 2`,

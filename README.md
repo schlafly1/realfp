@@ -184,6 +184,7 @@ run on CPUs), and see [sum-of-squares certificates](docs/SOS.md),
 - [Features](docs/FEATURES.md) and [documentation index](docs/README.md)
 - [Soundness](docs/SOUNDNESS.md) and [Limitations](docs/LIMITATIONS.md)
 - [GPU / many-box proofs](docs/GPU.md)
+- [2D and improper integrals](docs/INTEGRALS_2D_IMPROPER.md)
 - [Sum-of-squares certificates](docs/SOS.md)
 - [JavaScript / WebAssembly](docs/WASM.md)
 - [Python](docs/PYTHON.md), [Python intervals](docs/PYTHON_INTERVAL64.md) and [PyPI releases](docs/PYPI.md)

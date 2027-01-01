@@ -79,6 +79,8 @@ import RealFPMathlib.Examples.Erf
 import RealFPMathlib.Examples.ExpPi
 import RealFPMathlib.Examples.Gaussian
 import RealFPMathlib.Examples.IntegralTactic
+import RealFPMathlib.Examples.Integral2D
+import RealFPMathlib.Examples.ImproperIntegral
 import RealFPMathlib.Examples.FiniteSum
 import RealFPMathlib.Examples.Eventual
 import RealFPMathlib.Examples.Jacobian
@@ -142,6 +144,10 @@ import RealFPMathlib.I128Roots
 import RealFPMathlib.I128Kraw
 import RealFPMathlib.PiBounds
 import RealFPMathlib.IntegralTactic
+import RealFPMathlib.Integral2D
+import RealFPMathlib.Integral2DTactic
+import RealFPMathlib.ImproperIntegral
+import RealFPMathlib.ImproperIntegralTactic
 import RealFPMathlib.IntervalDeriv
 import RealFPMathlib.IntervalSound
 import RealFPMathlib.Matan
@@ -197,6 +203,7 @@ import RealFPMathlib.Tests.ComplexTacticTest
 import RealFPMathlib.Tests.ComplexTest
 import RealFPMathlib.Tests.ODETest
 import RealFPMathlib.Tests.PredicatesTest
+import RealFPMathlib.Tests.Integral2DImproperTest
 import RealFPMathlib.Tight
 import RealFPMathlib.Transc
 import RealFPMathlib.Trig
