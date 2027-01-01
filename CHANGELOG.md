@@ -6,6 +6,14 @@ between minor versions.
 
 ## Unreleased
 
+- **Taylor-model + SOS hybrid (`realfp_taylor_sos`).** Added multivariate Taylor models
+  (`RealFPMathlib/TaylorSOS.lean`) paired with exact Putinar sum-of-squares certificates
+  (`RealFPMathlib/TaylorSOSTactic.lean`, `docs/TAYLOR_SOS.md`) for proving non-polynomial
+  inequalities on boxes (`exp`, `log`, `sin`, `cos`, `sinh`, `cosh`, `sqrt`, `atan`, and
+  rational/polynomial operations). Proved kernel-checked soundness (`ok_mtmEval`,
+  `tsosOK_sound`, `checkTSOS_sound`, `proveTSOS_le`/`ge`/`lt`/`gt`) using only standard Lean
+  axioms, with 2D and 3D tight-margin examples in `RealFPMathlib/Examples/TaylorSOS.lean`.
+
 - **Stronger kernel integrals (`integral_bound`).** Added 128-bit dyadic `arctan` (`DI.atan`)
   and extended fixed-point Taylor models (`I128TMF`) to support `arctan`, `sqrt`, `sinh`,
   `cosh`, `tanh`, `tan`, `logb 2`, and `logb 10` (all kernel-checked with standard axioms
