@@ -251,8 +251,8 @@ def adaptF (e : IExpr) (N K : Nat) (qa qb : ℚ) (lower upper : Option (ℚ × B
       if w * 4 ≥ wmax then [(l, (l + h) / 2), ((l + h) / 2, h)] else [(l, h)]
   return none
 
-/-- Precisions (bits) tried at 128 for the fixed-point Taylor models. -/
-def precs128 : List Nat := [96, 160, 224]
+/-- Precisions (bits) tried for the fixed-point Taylor models. -/
+def precs128 : List Nat := [64, 96, 160, 224]
 
 def fmToExpr (W : Interval128.F.FM) : Expr :=
   mkApp2 (mkConst ``Interval128.F.FM.mk) (toExpr W.c) (toExpr W.r)
@@ -288,8 +288,9 @@ def addBound128 (I : Expr) (lower upper : Option (ℚ × Bool)) (cfg : ICfg := {
         break
   let some (N, K, ds, l, h) := found |
     throwError "integral_bound (precision := 128): no Taylor-model certificate with order in \
-      {orders} and ≤ {maxCells} cells (supported: + - * / ^, exp, log, sin, cos, π; \
-      log and 1/· need the argument bounded away from 0 on each cell); loosen the bound"
+      {orders} and ≤ {maxCells} cells (supported: + - * / ^, sqrt, exp, log, logb 2/10, \
+      sin, cos, tan, arctan, sinh, cosh, tanh, π; log, sqrt and 1/· need the argument bounded \
+      away from 0 on each cell); loosen the bound"
   let ql := match lower with
     | some (c, false) => c | some (c, true) => between c l | none => ((l.floor : ℤ) : ℚ) - 1
   let qh := match upper with
@@ -330,20 +331,78 @@ def closeTac : TacticM Unit := do
      obtain ⟨$h1:ident, $h2:ident⟩ := $h:ident
      first
      | linarith
-     | (norm_num at $h1:ident $h2:ident ⊢; linarith))))
+     | (norm_num at $h1:ident $h2:ident ⊢; linarith)
+     | (constructor <;> first | linarith | (norm_num at $h1:ident $h2:ident ⊢; linarith)))))
+
+/-- Parse a single inequality `c ≤/< I` or `I ≤/< c` into `(I, lower?, upper?)`. -/
+def parseIneq (t : Expr) : TacticM (Option (Expr × Option (ℚ × Bool) × Option (ℚ × Bool))) := do
+  let t ← whnfR (← instantiateMVars t)
+  match t.getAppFnArgs with
+  | (``LE.le, #[_, _, l, r]) | (``LT.lt, #[_, _, l, r]) =>
+    let strict := t.isAppOf ``LT.lt
+    if let some c ← ratOf? l then return some (r, some (c, strict), none)
+    else if let some c ← ratOf? r then return some (l, none, some (c, strict))
+    else return none
+  | _ => return none
+
+/-- Smart dispatcher at default precision: uses `KQuadShare` when cheap, and automatically
+switches to fixed-point Taylor models (`addBound128`, still kernel-checked with standard axioms)
+when `KQuadShare` fails or needs many expensive transcendental cell evaluations. -/
+def addBoundAuto (I : Expr) (lower upper : Option (ℚ × Bool)) (cfg : ICfg := {}) : TacticM Unit := do
+  -- Explicit `(order := K)`: honor the user's precision-64 Taylor order.
+  if cfg.orders != [2, 4, 6, 8] then
+    addBound I lower upper cfg
+    return
+  let some (f, aE, bE) ← (do
+      let (fn, as) := I.getAppFnArgs
+      if fn == ``intervalIntegral && as.size ≥ 4 then
+        pure (some (as[as.size - 4]!, as[as.size - 3]!, as[as.size - 2]!))
+      else pure none) | throwError "integral_bound: expected `∫ x in a..b, f x`, got {I}"
+  let some qa ← ratOf? aE | throwError "integral_bound: lower limit is not a numeral"
+  let some qb ← ratOf? bE | throwError "integral_bound: upper limit is not a numeral"
+  let e ← lambdaTelescope f fun xs body => do
+    unless xs.size == 1 do throwError "integral_bound: unexpected integrand"
+    reify xs body
+  let useC := (← Interval64.Directed.backendId ()) != 2
+  -- If endpoints are floats, check whether KQuadShare has a cheap certificate.
+  let useTM : Bool ← do
+    if !e.extFree || qb < qa then pure false
+    else match exactBits qa, exactBits qb with
+    | some a, some b =>
+      match searchQ e a b qa qb lower upper cfg.maxCells cfg.orders useC with
+      | none => pure true
+      | some (K, cs, _, _) =>
+        let cost1 := (shareDerivs e K).1.foldl (fun s d => s + letCost d) 1
+        -- Transcendentals in KQuadShare cost ~0.5–1 s per cell in the kernel;
+        -- once ≥ 4 transcendental cells are needed, I128TMF is typically 5–25× faster.
+        pure (cost1 ≥ 30 && cs.length ≥ 4)
+    | _, _ => pure true
+  if useTM then
+    try
+      addBound128 I lower upper cfg
+      return
+    catch _ => pure ()
+  addBound I lower upper cfg
 
 partial def core (cfg : ICfg := {}) (prec128 : Bool := false) : TacticM Unit := do
   let goal ← getMainGoal
   let t ← whnfR (← instantiateMVars (← goal.getType))
+  let add := fun I lo up => if prec128 then addBound128 I lo up cfg else addBoundAuto I lo up cfg
   match t.getAppFnArgs with
-  | (``And, #[_, _]) =>
+  | (``And, #[p, q]) =>
+    -- Single certificate when both conjuncts bound the same integral (e.g. `I ∈ Set.Icc a b`).
+    if let (some (I1, lo1, up1), some (I2, lo2, up2)) := (← parseIneq p, ← parseIneq q) then
+      if (← isDefEq I1 I2) then
+        if lo1.isSome && up2.isSome then
+          add I1 lo1 up2; closeTac; return
+        if up1.isSome && lo2.isSome then
+          add I1 lo2 up1; closeTac; return
     evalTactic (← `(tactic| constructor))
     let gs ← getGoals
     for g in gs do
       setGoals [g]; core cfg prec128
   | (``LE.le, #[_, _, l, r]) | (``LT.lt, #[_, _, l, r]) =>
     let strict := t.isAppOf ``LT.lt
-    let add := fun I lo up => if prec128 then addBound128 I lo up cfg else addBound I lo up cfg
     if let some c ← ratOf? l then add r (some (c, strict)) none
     else if let some c ← ratOf? r then add l none (some (c, strict))
     else throwError "integral_bound: one side must be a rational numeral"

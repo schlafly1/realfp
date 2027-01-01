@@ -13,6 +13,18 @@ between minor versions.
   rational/polynomial operations). Proved kernel-checked soundness (`ok_mtmEval`,
   `tsosOK_sound`, `checkTSOS_sound`, `proveTSOS_le`/`ge`/`lt`/`gt`) using only standard Lean
   axioms, with 2D and 3D tight-margin examples in `RealFPMathlib/Examples/TaylorSOS.lean`.
+
+- **Stronger kernel integrals (`integral_bound`).** Added 128-bit dyadic `arctan` (`DI.atan`)
+  and extended fixed-point Taylor models (`I128TMF`) to support `arctan`, `sqrt`, `sinh`,
+  `cosh`, `tanh`, `tan`, `logb 2`, and `logb 10` (all kernel-checked with standard axioms
+  only). `integral_bound` now proves paired `Set.Icc` / `And` bounds with a single certificate
+  (2× faster), adds `K = 64` fixed-point precision, and automatically uses fixed-point Taylor
+  models at default precision when symbolic-derivative quadrature (`KQuadShare`) fails or needs
+  many transcendental cell evaluations (e.g. 12-digit `∫₀¹ arctan x` drops from ~170 s to ~7 s,
+  and 16-digit enclosures of `∫₀¹ arctan x`, `∫₀¹ exp(-x²)`, and `∫₁² log x` prove in kernel
+  mode). Documented that the LeanCert benchmark goal `p17` (`∫₀¹ arctan x ≤ 0.43882`) is
+  mathematically false since `∫₀¹ arctan x dx = π/4 − (ln 2)/2 ≈ 0.4388245731 > 0.43882`.
+
 - **Documentation.** Expanded `README.md` and organized it for three kinds of users: mathematicians
   proving numerical lemmas in Lean, programmers using the Python and JavaScript packages, and
   mathematicians working on large computer-assisted proofs.

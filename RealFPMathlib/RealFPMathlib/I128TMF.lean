@@ -203,6 +203,88 @@ def logF (A : FM) (ws : List FM) : Option (FM × List FM) :=
     | _, _ => none
   else none
 
+def sqrtF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  if 0 < head C A then
+    match relF mo C A ws, constDI C (DI.sqrt (DI.ofRat (head C A))) with
+    | some ((_, U, r), ws1), some S0 =>
+      match serF mo C U (Interval128.Dy.coefs Interval128.Dy.sqrtCoef 0 (C.N + 1)) ws1 with
+      | some (S, ws2) =>
+        mo C S0 (S.addR (remN C (r ^ (C.N + 1) / ((1 - r) * (1 - r))))) ws2
+      | none => none
+    | _, _ => none
+  else none
+
+def atanF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  let p0 := head C A
+  let G := A.tail
+  let rg := magF C G
+  let ap0 := if p0 < 0 then -p0 else p0
+  if 0 < 1 + p0 * p0 - ap0 * rg then
+    match mo C (constQ C p0) G ws with
+    | some (P, ws1) =>
+      let D := FM.add (constQ C (1 + p0 * p0)) P
+      match invF mo C D ws1 with
+      | some (ID, ws2) =>
+        match mo C G ID ws2 with
+        | some (W, ws3) =>
+          let r := magF C W
+          if r < 1 then
+            match constDI C (DI.atan (DI.ofRat p0)) with
+            | some A0 =>
+              match serF mo C W (Interval128.Dy.coefs Interval128.Dy.atanCoef 0 (C.N + 1)) ws3 with
+              | some (S, ws4) =>
+                some (FM.add A0 (S.addR (remN C (r ^ (C.N + 1) / (1 - r)))), ws4)
+              | none => none
+            | none => none
+          else none
+        | none => none
+      | none => none
+    | none => none
+  else none
+
+def sinhF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  match expF mo C A ws with
+  | some (E1, ws1) =>
+    match expF mo C (FM.neg A) ws1 with
+    | some (E2, ws2) => mo C (constQ C (1 / 2)) (FM.sub E1 E2) ws2
+    | none => none
+  | none => none
+
+def coshF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  match expF mo C A ws with
+  | some (E1, ws1) =>
+    match expF mo C (FM.neg A) ws1 with
+    | some (E2, ws2) => mo C (constQ C (1 / 2)) (FM.add E1 E2) ws2
+    | none => none
+  | none => none
+
+def tanhF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  match sinhF mo C A ws with
+  | some (S, ws1) =>
+    match coshF mo C A ws1 with
+    | some (Ch, ws2) =>
+      match invF mo C Ch ws2 with
+      | some (IC, ws3) => mo C S IC ws3
+      | none => none
+    | none => none
+  | none => none
+
+def tanF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  match sinCosF mo C false A ws with
+  | some (S, ws1) =>
+    match sinCosF mo C true A ws1 with
+    | some (Co, ws2) =>
+      match invF mo C Co ws2 with
+      | some (IC, ws3) => mo C S IC ws3
+      | none => none
+    | none => none
+  | none => none
+
+def logBaseF (b : Rat) (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  match logF mo C A ws, constDI C (DI.inv (DI.logConst b)) with
+  | some (L, ws1), some IB => mo C L IB ws1
+  | _, _ => none
+
 /-- Model of `e` (variable `0`) on the cell. -/
 def tmF : IExpr → List FM → Option (FM × List FM)
   | .var i, ws => if i = 0 then some (var C, ws) else none
@@ -250,6 +332,30 @@ def tmF : IExpr → List FM → Option (FM × List FM)
     | none => none
   | .cos a, ws => match tmF a ws with
     | some (A, ws1) => sinCosF mo C true A ws1
+    | none => none
+  | .sqrt a, ws => match tmF a ws with
+    | some (A, ws1) => sqrtF mo C A ws1
+    | none => none
+  | .atan a, ws => match tmF a ws with
+    | some (A, ws1) => atanF mo C A ws1
+    | none => none
+  | .sinh a, ws => match tmF a ws with
+    | some (A, ws1) => sinhF mo C A ws1
+    | none => none
+  | .cosh a, ws => match tmF a ws with
+    | some (A, ws1) => coshF mo C A ws1
+    | none => none
+  | .tanh a, ws => match tmF a ws with
+    | some (A, ws1) => tanhF mo C A ws1
+    | none => none
+  | .tan a, ws => match tmF a ws with
+    | some (A, ws1) => tanF mo C A ws1
+    | none => none
+  | .log2 a, ws => match tmF a ws with
+    | some (A, ws1) => logBaseF mo C 2 A ws1
+    | none => none
+  | .log10 a, ws => match tmF a ws with
+    | some (A, ws1) => logBaseF mo C 10 A ws1
     | none => none
   | _, _ => none
 
@@ -883,6 +989,309 @@ theorem ok_log {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A
     linarith [neg_abs_le ((f t - (head C A : ℝ)) / (head C A : ℝ))]
   rw [← Real.log_mul hne h1u.ne']; congr 1; field_simp; ring
 
+omit hC hmo in
+theorem sqrtCoef_rec (k : ℕ) :
+    (Interval128.Dy.sqrtCoef (k + 1) : ℝ) * (k + 1) =
+      (Interval128.Dy.sqrtCoef k : ℝ) * (1 / 2 - k) := by
+  simp only [Interval128.Dy.sqrtCoef]
+  push_cast
+  have hne : (k : ℝ) + 1 ≠ 0 := by positivity
+  field_simp
+
+omit hC hmo in
+theorem sqrtCoef_abs_mul : ∀ k : ℕ,
+    |(Interval128.Dy.sqrtCoef (k + 1) : ℝ) * (k + 1)| ≤ 1 / 2
+  | 0 => by simp [Interval128.Dy.sqrtCoef]
+  | k + 1 => by
+    rw [sqrtCoef_rec (k + 1)]
+    have hk1 : (k : ℝ) + 1 ≠ 0 := by positivity
+    have hsplit : (Interval128.Dy.sqrtCoef (k + 1) : ℝ) * (1 / 2 - ↑(k + 1)) =
+        ((Interval128.Dy.sqrtCoef (k + 1) : ℝ) * (k + 1)) * ((1 / 2 - ((k : ℝ) + 1)) / (k + 1)) := by
+      push_cast; field_simp
+    rw [hsplit, abs_mul]
+    have h1 := sqrtCoef_abs_mul k
+    have h2 : |(1 / 2 - ((k : ℝ) + 1)) / (k + 1)| ≤ 1 := by
+      rw [abs_div, abs_of_pos (by positivity : (0 : ℝ) < k + 1), div_le_one (by positivity), abs_le]
+      constructor <;> linarith
+    nlinarith [abs_nonneg ((Interval128.Dy.sqrtCoef (k + 1) : ℝ) * (k + 1))]
+
+omit hC hmo in
+theorem hasDerivAt_sqrtPoly (n : ℕ) (t : ℝ) :
+    HasDerivAt (fun x => ∑ k ∈ range n, (Interval128.Dy.sqrtCoef k : ℝ) * x ^ k)
+      (∑ k ∈ range n, (Interval128.Dy.sqrtCoef k : ℝ) * ((k : ℝ) * t ^ (k - 1))) t := by
+  apply HasDerivAt.fun_sum
+  intro k _
+  simpa [mul_assoc] using (hasDerivAt_pow k t).const_mul (Interval128.Dy.sqrtCoef k : ℝ)
+
+omit hC hmo in
+theorem sqrtPoly_ode : ∀ (n : ℕ) (_hn : 1 ≤ n) (t : ℝ),
+    2 * (1 + t) * (∑ k ∈ range n, (Interval128.Dy.sqrtCoef k : ℝ) * ((k : ℝ) * t ^ (k - 1))) -
+      (∑ k ∈ range n, (Interval128.Dy.sqrtCoef k : ℝ) * t ^ k) =
+      -2 * ((Interval128.Dy.sqrtCoef n : ℝ) * n) * t ^ (n - 1)
+  | 0, hn, _ => by omega
+  | 1, _, t => by simp [Interval128.Dy.sqrtCoef]
+  | n + 2, _, t => by
+    have ih := sqrtPoly_ode (n + 1) (by omega) t
+    rw [sum_range_succ (n := n + 1), sum_range_succ (n := n + 1)]
+    have hrec := sqrtCoef_rec (n + 1)
+    have hpow : t * t ^ n = t ^ (n + 1) := by rw [pow_succ']
+    have hsub : n + 1 - 1 = n := by omega
+    have hsub2 : n + 2 - 1 = n + 1 := by omega
+    rw [hsub] at ih; rw [hsub2]
+    push_cast at ih hrec ⊢
+    linear_combination ih + 2 * hrec * t ^ (n + 1) + 2 * (Interval128.Dy.sqrtCoef (n + 1) : ℝ) * ((n : ℝ) + 1) * hpow
+
+omit hC hmo in
+theorem sqrt_taylor_bound {u r : ℝ} (hu : |u| ≤ r) (hr : r < 1) {n : ℕ} (hn : 1 ≤ n) :
+    |Real.sqrt (1 + u) - polyR (Interval128.Dy.coefs Interval128.Dy.sqrtCoef 0 n) u| ≤
+      r ^ n / ((1 - r) * (1 - r)) := by
+  rw [polyR_coefs]; simp only [zero_add]
+  set P : ℝ → ℝ := fun x => ∑ k ∈ range n, (Interval128.Dy.sqrtCoef k : ℝ) * x ^ k
+  set h : ℝ → ℝ := fun x => P x / Real.sqrt (1 + x)
+  have hr0 : 0 ≤ r := le_trans (abs_nonneg u) hu
+  have h1r : 0 < 1 - r := by linarith
+  have hderiv : ∀ x ∈ Set.Icc (-r) r, HasDerivAt h
+      (-((Interval128.Dy.sqrtCoef n : ℝ) * n) * x ^ (n - 1) / ((1 + x) * Real.sqrt (1 + x))) x := by
+    intro x hx
+    have hxpos : 0 < 1 + x := by linarith [hx.1]
+    have hspos : 0 < Real.sqrt (1 + x) := Real.sqrt_pos.2 hxpos
+    have hsq : Real.sqrt (1 + x) ^ 2 = 1 + x := Real.sq_sqrt hxpos.le
+    have hP := hasDerivAt_sqrtPoly n x
+    have hS : HasDerivAt (fun y => Real.sqrt (1 + y)) (1 / (2 * Real.sqrt (1 + x))) x := by
+      have := (Real.hasDerivAt_sqrt hxpos.ne').comp x ((hasDerivAt_id x).const_add 1)
+      simpa [Function.comp_def, mul_comm] using this
+    have hQ := hP.div hS hspos.ne'
+    convert hQ using 1
+    have hode := sqrtPoly_ode n hn x
+    field_simp [hspos.ne', hxpos.ne']
+    rw [hsq]
+    have hode' : 2 * (1 + x) * ∑ k ∈ range n, (Interval128.Dy.sqrtCoef k : ℝ) * (k : ℝ) * x ^ (k - 1) -
+        ∑ k ∈ range n, (Interval128.Dy.sqrtCoef k : ℝ) * x ^ k =
+        -2 * ((Interval128.Dy.sqrtCoef n : ℝ) * n) * x ^ (n - 1) := by
+      simpa only [mul_assoc] using hode
+    nlinarith [hode']
+  have hbound : ∀ x ∈ Set.Icc (-r) r,
+      ‖deriv h x‖ ≤ (1 / 2) * r ^ (n - 1) / ((1 - r) * (1 - r)) := by
+    intro x hx
+    rw [(hderiv x hx).deriv, Real.norm_eq_abs, abs_div, abs_mul, abs_neg, abs_pow]
+    have hxpos : 0 < 1 + x := by linarith [hx.1]
+    have hspos : 0 < Real.sqrt (1 + x) := Real.sqrt_pos.2 hxpos
+    have hden_pos : 0 < (1 + x) * Real.sqrt (1 + x) := mul_pos hxpos hspos
+    rw [abs_of_pos hden_pos]
+    have hc : |(Interval128.Dy.sqrtCoef n : ℝ) * n| ≤ 1 / 2 := by
+      obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : n ≠ 0)
+      simpa using sqrtCoef_abs_mul k
+    have hxabs : |x| ≤ r := abs_le.2 hx
+    have hxpow : |x| ^ (n - 1) ≤ r ^ (n - 1) := pow_le_pow_left₀ (abs_nonneg x) hxabs _
+    have hnum : |(Interval128.Dy.sqrtCoef n : ℝ) * n| * |x| ^ (n - 1) ≤ (1 / 2) * r ^ (n - 1) :=
+      mul_le_mul hc hxpow (by positivity) (by positivity)
+    have h1r_le_sqrt : 1 - r ≤ Real.sqrt (1 + x) := by
+      rw [Real.le_sqrt h1r.le hxpos.le]
+      nlinarith [hx.1]
+    have hden : (1 - r) * (1 - r) ≤ (1 + x) * Real.sqrt (1 + x) :=
+      mul_le_mul (by linarith [hx.1]) h1r_le_sqrt h1r.le hxpos.le
+    calc |(Interval128.Dy.sqrtCoef n : ℝ) * n| * |x| ^ (n - 1) / ((1 + x) * Real.sqrt (1 + x))
+        ≤ (1 / 2) * r ^ (n - 1) / ((1 + x) * Real.sqrt (1 + x)) :=
+          div_le_div_of_nonneg_right hnum hden_pos.le
+      _ ≤ (1 / 2) * r ^ (n - 1) / ((1 - r) * (1 - r)) :=
+          div_le_div_of_nonneg_left (by positivity) (mul_pos h1r h1r) hden
+  have hdiff : DifferentiableOn ℝ h (Set.Icc (-r) r) :=
+    fun x hx => (hderiv x hx).differentiableAt.differentiableWithinAt
+  have hmvt := Convex.norm_image_sub_le_of_norm_deriv_le (x := 0) (y := u)
+    (fun x hx => (hderiv x hx).differentiableAt)
+    (fun x hx => hbound x hx) (convex_Icc (-r) r) ⟨by linarith, by linarith⟩ (abs_le.1 hu)
+  have h0 : h 0 = 1 := by
+    simp only [h, P, add_zero, Real.sqrt_one, div_one]
+    obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : n ≠ 0)
+    rw [sum_range_succ']
+    simp [Interval128.Dy.sqrtCoef]
+  rw [h0, sub_zero, Real.norm_eq_abs, Real.norm_eq_abs] at hmvt
+  have hupos : 0 < 1 + u := by linarith [(abs_le.1 hu).1]
+  have hspos : 0 < Real.sqrt (1 + u) := Real.sqrt_pos.2 hupos
+  have hsqrt_le2 : Real.sqrt (1 + u) ≤ 2 := by
+    rw [Real.sqrt_le_iff]; constructor <;> linarith [(abs_le.1 hu).2]
+  have hdiff_eq : Real.sqrt (1 + u) - P u = -(Real.sqrt (1 + u) * (h u - 1)) := by
+    simp only [h]; field_simp [hspos.ne']; ring
+  rw [hdiff_eq, abs_neg, abs_mul, abs_of_pos hspos]
+  have hpow : r ^ (n - 1) * |u| ≤ r ^ n := by
+    calc r ^ (n - 1) * |u| ≤ r ^ (n - 1) * r := mul_le_mul_of_nonneg_left hu (by positivity)
+      _ = r ^ (n - 1 + 1) := (pow_succ r (n - 1)).symm
+      _ = r ^ n := by congr 1; omega
+  calc Real.sqrt (1 + u) * |h u - 1|
+      ≤ 2 * ((1 / 2) * r ^ (n - 1) / ((1 - r) * (1 - r)) * |u|) :=
+        mul_le_mul hsqrt_le2 hmvt (abs_nonneg _) (by positivity)
+    _ = r ^ (n - 1) * |u| / ((1 - r) * (1 - r)) := by ring
+    _ ≤ r ^ n / ((1 - r) * (1 - r)) := div_le_div_of_nonneg_right hpow (by positivity)
+
+theorem ok_sqrt {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : sqrtF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.sqrt (f t)) R := by
+  unfold sqrtF at h
+  split_ifs at h with hpos
+  rcases hr : relF mo C A ws with _ | ⟨⟨I0, U, r⟩, ws1⟩
+  · rw [hr] at h; simp at h
+  rcases hS0 : constDI C (DI.sqrt (DI.ofRat (head C A))) with _ | S0
+  · rw [hr, hS0] at h; simp at h
+  rw [hr, hS0] at h; simp only at h
+  obtain ⟨hne, hr1, -, hU, hu⟩ := ok_rel hC hmo hf hr
+  rcases hS : serF mo C U (Interval128.Dy.coefs Interval128.Dy.sqrtCoef 0 (C.N + 1)) ws1 with _ | ⟨S, ws2⟩
+  · rw [hS] at h; simp at h
+  rw [hS] at h; simp only at h
+  have hp : (0 : ℝ) < (head C A : ℝ) := by exact_mod_cast hpos
+  have hs0 := ok_constDI (lo := lo) (hi := hi) (C := C) (mem_sqrt (mem_ofRat (head C A))) hS0
+  have hS' : FMok C (lo := lo) (hi := hi) (fun t => Real.sqrt (1 + (f t - (head C A : ℝ)) / (head C A : ℝ))) _ :=
+    ok_addR (ok_ser hC hmo hU _ _ _ _ hS) fun t h1 h2 => by
+      refine le_trans (sqrt_taylor_bound (hu t h1 h2) hr1 (Nat.succ_pos C.N))
+        (le_trans (le_of_eq ?_) (remN_ge (C := C) (r ^ (C.N + 1) / ((1 - r) * (1 - r)))))
+      push_cast; ring
+  refine (ok_mo hC hmo hs0 hS' h).congr fun t h1 h2 => ?_
+  rw [← Real.sqrt_mul hp.le]
+  congr 1; field_simp; ring
+
+omit hC hmo in
+theorem arctan_sub_eq {a b : ℝ} (hab : 0 < 1 + a * b) :
+    Real.arctan b - Real.arctan a = Real.arctan ((b - a) / (1 + a * b)) := by
+  have h := Real.arctan_add (x := b) (y := -a) (by nlinarith)
+  rw [Real.arctan_neg, show (b + -a) / (1 - b * -a) = (b - a) / (1 + a * b) by ring] at h
+  linarith
+
+theorem ok_atan {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : atanF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.arctan (f t)) R := by
+  unfold atanF at h
+  dsimp only at h
+  by_cases hden : 0 < 1 + head C A * head C A - (if head C A < 0 then -head C A else head C A) * magF C A.tail
+  swap
+  · simp only [hden, ↓reduceIte] at h; exact absurd h (by simp)
+  simp only [hden, ↓reduceIte] at h
+  rcases hP : mo C (constQ C (head C A)) A.tail ws with _ | ⟨P, ws1⟩
+  · rw [hP] at h; simp at h
+  rw [hP] at h; simp only at h
+  rcases hID : invF mo C (FM.add (constQ C (1 + head C A * head C A)) P) ws1 with _ | ⟨ID, ws2⟩
+  · rw [hID] at h; simp at h
+  rw [hID] at h; simp only at h
+  rcases hW : mo C A.tail ID ws2 with _ | ⟨W, ws3⟩
+  · rw [hW] at h; simp at h
+  rw [hW] at h; simp only at h
+  split_ifs at h with hr1
+  rcases hA0 : constDI C (DI.atan (DI.ofRat (head C A))) with _ | A0
+  · rw [hA0] at h; simp at h
+  rw [hA0] at h; simp only at h
+  rcases hS : serF mo C W (Interval128.Dy.coefs Interval128.Dy.atanCoef 0 (C.N + 1)) ws3 with _ | ⟨S, ws4⟩
+  · rw [hS] at h; simp at h
+  rw [hS] at h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+  obtain ⟨rfl, rfl⟩ := h
+  have hg := ok_tail hf
+  have hPok := ok_mo hC hmo (ok_constQ (head C A)) hg hP
+  have hDok : FMok C (lo := lo) (hi := hi) (fun t => 1 + (head C A : ℝ) * f t)
+      (FM.add (constQ C (1 + head C A * head C A)) P) :=
+    (ok_add (ok_constQ (1 + head C A * head C A)) hPok).congr fun t _ _ => by push_cast; ring
+  have hIDok := ok_inv hC hmo hDok hID
+  have hWok : FMok C (lo := lo) (hi := hi)
+      (fun t => (f t - (head C A : ℝ)) / (1 + (head C A : ℝ) * f t)) W :=
+    (ok_mo hC hmo hg hIDok hW).congr fun t _ _ => by rw [div_eq_mul_inv]
+  have hw := mag_le hWok hC
+  have hr1' : (magF C W : ℝ) < 1 := by exact_mod_cast hr1
+  have ha0 := ok_constDI (lo := lo) (hi := hi) (C := C) (mem_atan (mem_ofRat (head C A))) hA0
+  have hS' : FMok C (lo := lo) (hi := hi)
+      (fun t => Real.arctan ((f t - (head C A : ℝ)) / (1 + (head C A : ℝ) * f t))) _ :=
+    ok_addR (ok_ser hC hmo hWok _ _ _ _ hS) fun t h1 h2 => by
+      refine le_trans (arctan_taylor_bound (hw t h1 h2) hr1' (C.N + 1))
+        (le_trans (le_of_eq ?_) (remN_ge (C := C) (magF C W ^ (C.N + 1) / (1 - magF C W))))
+      push_cast; ring
+  refine (ok_add ha0 hS').congr fun t h1 h2 => ?_
+  have hpos : 0 < 1 + (head C A : ℝ) * f t := by
+    have hgt : |f t - (head C A : ℝ)| ≤ (magF C A.tail : ℝ) := mag_le hg hC t h1 h2
+    have hden' : (0 : ℝ) < 1 + (head C A : ℝ) * (head C A : ℝ) -
+        |(head C A : ℝ)| * (magF C A.tail : ℝ) := by
+      have hcast : (0 : ℝ) < ((1 + head C A * head C A -
+          (if head C A < 0 then -head C A else head C A) * magF C A.tail : ℚ) : ℝ) := by
+        exact_mod_cast hden
+      have habs : ((if head C A < 0 then -head C A else head C A : ℚ) : ℝ) = |(head C A : ℝ)| := by
+        split_ifs with hlt
+        · rw [abs_of_neg (by exact_mod_cast hlt)]; push_cast; ring
+        · rw [abs_of_nonneg (by exact_mod_cast (not_lt.1 hlt))]
+      push_cast at hcast; rwa [habs] at hcast
+    have hmul : |(head C A : ℝ) * (f t - (head C A : ℝ))| ≤ |(head C A : ℝ)| * (magF C A.tail : ℝ) := by
+      rw [abs_mul]; exact mul_le_mul_of_nonneg_left hgt (abs_nonneg _)
+    have := (abs_le.1 hmul).1
+    nlinarith
+  have heq := arctan_sub_eq hpos
+  linarith
+
+theorem ok_sinh {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : sinhF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.sinh (f t)) R := by
+  unfold sinhF at h
+  rcases h1 : expF mo C A ws with _ | ⟨E1, ws1⟩
+  · rw [h1] at h; simp at h
+  rw [h1] at h; simp only at h
+  rcases h2 : expF mo C (FM.neg A) ws1 with _ | ⟨E2, ws2⟩
+  · rw [h2] at h; simp at h
+  rw [h2] at h; simp only at h
+  exact (ok_mo hC hmo (ok_constQ (1 / 2))
+    (ok_sub (ok_exp hC hmo hf h1) (ok_exp hC hmo (ok_neg hf) h2)) h).congr fun t _ _ => by
+      rw [Real.sinh_eq]; push_cast; ring
+
+theorem ok_cosh {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : coshF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.cosh (f t)) R := by
+  unfold coshF at h
+  rcases h1 : expF mo C A ws with _ | ⟨E1, ws1⟩
+  · rw [h1] at h; simp at h
+  rw [h1] at h; simp only at h
+  rcases h2 : expF mo C (FM.neg A) ws1 with _ | ⟨E2, ws2⟩
+  · rw [h2] at h; simp at h
+  rw [h2] at h; simp only at h
+  exact (ok_mo hC hmo (ok_constQ (1 / 2))
+    (ok_add (ok_exp hC hmo hf h1) (ok_exp hC hmo (ok_neg hf) h2)) h).congr fun t _ _ => by
+      rw [Real.cosh_eq]; push_cast; ring
+
+theorem ok_tanh {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : tanhF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.tanh (f t)) R := by
+  unfold tanhF at h
+  rcases h1 : sinhF mo C A ws with _ | ⟨S, ws1⟩
+  · rw [h1] at h; simp at h
+  rw [h1] at h; simp only at h
+  rcases h2 : coshF mo C A ws1 with _ | ⟨Ch, ws2⟩
+  · rw [h2] at h; simp at h
+  rw [h2] at h; simp only at h
+  rcases h3 : invF mo C Ch ws2 with _ | ⟨IC, ws3⟩
+  · rw [h3] at h; simp at h
+  rw [h3] at h; simp only at h
+  exact (ok_mo hC hmo (ok_sinh hC hmo hf h1) (ok_inv hC hmo (ok_cosh hC hmo hf h2) h3) h).congr
+    fun t _ _ => by rw [Real.tanh_eq_sinh_div_cosh, div_eq_mul_inv]
+
+theorem ok_tan {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : tanF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.tan (f t)) R := by
+  unfold tanF at h
+  rcases h1 : sinCosF mo C false A ws with _ | ⟨S, ws1⟩
+  · rw [h1] at h; simp at h
+  rw [h1] at h; simp only at h
+  rcases h2 : sinCosF mo C true A ws1 with _ | ⟨Co, ws2⟩
+  · rw [h2] at h; simp at h
+  rw [h2] at h; simp only at h
+  rcases h3 : invF mo C Co ws2 with _ | ⟨IC, ws3⟩
+  · rw [h3] at h; simp at h
+  rw [h3] at h; simp only at h
+  exact (ok_mo hC hmo (ok_sinCos hC hmo false hf h1) (ok_inv hC hmo (ok_sinCos hC hmo true hf h2) h3) h).congr
+    fun t _ _ => by simp only [scR, Bool.false_eq_true, ↓reduceIte]; rw [Real.tan_eq_sin_div_cos, div_eq_mul_inv]
+
+theorem ok_logBase {b : ℚ} (hb : 0 < b) {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A)
+    {ws R ws'} (h : logBaseF mo C b A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.logb (b : ℝ) (f t)) R := by
+  unfold logBaseF at h
+  rcases h1 : logF mo C A ws with _ | ⟨L, ws1⟩
+  · rw [h1] at h; simp at h
+  rcases h2 : constDI C (DI.inv (DI.logConst b)) with _ | IB
+  · rw [h1, h2] at h; simp at h
+  rw [h1, h2] at h; simp only at h
+  have hib := ok_constDI (lo := lo) (hi := hi) (C := C) (I128Q.mem_inv (mem_logConst hb)) h2
+  exact (ok_mo hC hmo (ok_log hC hmo hf h1) hib h).congr fun t _ _ => by
+    rw [Real.logb, div_eq_mul_inv]
+
 set_option linter.concreteInstances false
 variable [ExtTbl] [ExtSem]
 
@@ -992,9 +1401,57 @@ theorem ok_tmF : ∀ (e : IExpr) {ws R ws'}, tmF mo C e ws = some (R, ws') →
     · rw [ha] at h; simp at h
     rw [ha] at h; simp only at h
     exact (ok_sinCos hC hmo true (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote, scR]
-  | .sqrt _, _, _, _, h | .abs _, _, _, _, h | .atan _, _, _, _, h | .atan2 _ _, _, _, _, h
-  | .sinh _, _, _, _, h | .cosh _, _, _, _, h | .tanh _, _, _, _, h | .log2 _, _, _, _, h
-  | .log10 _, _, _, _, h | .tan _, _, _, _, h | .asin _, _, _, _, h | .acos _, _, _, _, h
+  | .sqrt a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_sqrt hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .atan a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_atan hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .sinh a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_sinh hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .cosh a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_cosh hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .tanh a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_tanh hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .tan a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_tan hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .log2 a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_logBase hC hmo (by norm_num : (0 : ℚ) < 2) (ok_tmF a ha) h).congr fun t _ _ => by
+      simp [IExpr.denote]
+  | .log10 a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_logBase hC hmo (by norm_num : (0 : ℚ) < 10) (ok_tmF a ha) h).congr fun t _ _ => by
+      simp [IExpr.denote]
+  | .abs _, _, _, _, h | .atan2 _ _, _, _, _, h | .asin _, _, _, _, h | .acos _, _, _, _, h
   | .matan _, _, _, _, h | .ext _ _ _, _, _, _, h | .extN _ _ _, _, _, _, h => by unfold tmF at h; simp at h
 
 end RealFP.TMF
