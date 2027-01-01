@@ -63,4 +63,28 @@ theorem rat_exact_2 :
     (f := fun r c => if r == c then (3, 2) else (1, 4))
     (by decide +kernel)).2.2
 
+
+/-- Augmented-system least squares on a `3 × 2` problem, via `lsqAugIntCheck_sound`. -/
+theorem lsq_aug_3x2 :
+    let AM := matOfList 3 2 1 [[1, 0], [0, 1], [1, 1]]
+    let bV := vecOfList 3 1 [1, 2, 2]
+    Function.Injective AM.mulVec ∧
+    (AMᵀ * AM).det ≠ 0 ∧
+    let xStar := (AMᵀ * AM)⁻¹ *ᵥ (AMᵀ *ᵥ bV)
+    AMᵀ *ᵥ (AM *ᵥ xStar - bV) = 0 ∧
+    (∀ y : Fin 2 → ℝ, ∑ i : Fin 3, (AM *ᵥ xStar - bV) i ^ 2 ≤ ∑ i : Fin 3, (AM *ᵥ y - bV) i ^ 2) ∧
+    (∀ j : Fin 2, |xStar j - vecOfList 5 3 [1, 1, -1, 2, 5] (augR 3 2 j)| ≤ (0 : ℝ) / (1 : ℕ)) :=
+  lsqAugIntCheck_sound (m := 3) (n := 2) (SA := 1) (SB := 1) (SR := 3) (SX := 3)
+    (A := [[1, 0], [0, 1], [1, 1]]) (AT := [[1, 0, 1], [0, 1, 1]]) (b := [1, 2, 2])
+    (R := [[1, 1, -1, 2, -1], [1, 1, -1, -1, 2], [-1, -1, 1, 1, 1], [2, -1, 1, -2, 1], [-1, 2, 1, 1, -2]])
+    (z := [1, 1, -1, 2, 5]) (rhoNum := 0) (zMax := 0) (errNum := 0) (errDen := 1)
+    (by decide +kernel)
+
+/-- Negative test: a rank-deficient `3 × 2` matrix is rejected by `lsqAugIntCheck`. -/
+theorem reject_rank_deficient_aug :
+    lsqAugIntCheck 3 2 1 1 100 100 [[1, 2], [2, 4], [3, 6]] [[1, 2, 3], [2, 4, 6]] [1, 1, 1]
+      [[100, 0, 0, 0, 0], [0, 100, 0, 0, 0], [0, 0, 100, 0, 0], [0, 0, 0, 100, 0], [0, 0, 0, 0, 100]]
+      [0, 0, 0, 0, 0] 99 100 1 1 = false := by
+  decide +kernel
+
 end RealFP.Tests.KLinAlgIntTest

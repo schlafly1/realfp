@@ -6,6 +6,17 @@ between minor versions.
 
 ## Unreleased
 
+- **Augmented-system kernel least squares.** Added `lsqAugIntCheck`
+  (`Interval64/Kernel/LinAlgInt.lean`), which certifies `min ‖A x - b‖₂` by solving the dense
+  augmented system `[[I, A], [Aᵀ, 0]] [r; x] = [b; 0]` with `linSolveVecIntCheck`, and
+  `lsqAugIntCheck_sound` (`RealFPMathlib/KLinAlgInt.lean`), with the same conclusions as
+  `lsqIntCheck_sound`: full column rank, the normal equations, global `L²` optimality, and
+  entrywise bounds on the least-squares solution. `lsqIntCheck` stays the fast path.
+  `lsqAug_32x16` takes 12.1 s (normal equations `lsq_32x16`: 1.1 s). On a `5 × 4` matrix with
+  `κ₂(A) ≈ 4.7·10⁹`, `lsqNormal_ill_fails` shows the normal-equations check rejects the `Float`
+  certificate, while `lsqAug_ill` certifies the solution in 0.11 s. Tests `lsq_aug_3x2` and
+  `reject_rank_deficient_aug`. Only the standard three axioms; no `sorry`.
+
 - **Larger kernel-checked linear algebra (`RealFP.KLinInt`).** Added scaled-integer `List (List Int)`
   kernel checkers (`Interval64/Kernel/LinAlgInt.lean`), `Float` certificate generators and
   elaboration macros (`Interval64/Kernel/LinAlgIntCert.lean`), and full soundness proofs against

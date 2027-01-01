@@ -32,7 +32,7 @@ scalar multiply-add unpacks and re-packs IEEE-754 exponents and significands.
 
 | File | Role |
 |---|---|
-| `Interval64/Kernel/LinAlgInt.lean` | Pure kernel checkers (`invIntCheck`, `linSolveVecIntCheck`, `linSolveMatIntCheck`, `detIntCheck`, `posDefGershIntCheck`, `posDefCongrIntCheck`, `symEigIntCheck`, `lsqIntCheck`, `nsEigIntCheck`, `expmIntCompute`/`expmIntCheck`, `spPosDefCheck`, `spDiagDomSolveCheck`, `spLinSolveVecCheck`) |
+| `Interval64/Kernel/LinAlgInt.lean` | Pure kernel checkers (`invIntCheck`, `linSolveVecIntCheck`, `linSolveMatIntCheck`, `detIntCheck`, `posDefGershIntCheck`, `posDefCongrIntCheck`, `symEigIntCheck`, `lsqIntCheck`, `lsqAugIntCheck`, `nsEigIntCheck`, `expmIntCompute`/`expmIntCheck`, `spPosDefCheck`, `spDiagDomSolveCheck`, `spLinSolveVecCheck`) |
 | `Interval64/Kernel/LinAlgIntCert.lean` | Untrusted `Float` certificate generators and elaboration macros (`int_mat%`, `int_vec%`, `nat_vec%`, `int_sp_mat%`, `nseig_int_cert%`) |
 | `RealFPMathlib/RealFPMathlib/KLinAlgInt.lean` | Kernel soundness proofs against Mathlib `Matrix` for solve, inverse, determinant, positive-definiteness, symmetric eigenvalues, least squares, nonsymmetric/complex eigenvalues, and sparse systems |
 | `RealFPMathlib/RealFPMathlib/KLinAlgIntExpm.lean` | Kernel soundness proofs for `NormedSpace.exp` via scaling-and-squaring Horner Taylor + `L∞`-norm remainder |
@@ -70,6 +70,8 @@ no `native_decide`), total kernel type-checking time **18.4 s**:
 | 1. Scale (PosDef) | `posDef_gersh_32` | `n = 32` | Gershgorin `O(n²)` `PosDef` | 0.20 s |
 | 1. Scale (sym eig) | `symEig_tridiag_16` | `n = 16` | All 16 real eigenvalues enclosed via `(Qᵀ A Q, Qᵀ Q)` | 1.07 s |
 | 2. Least squares | `lsq_32x16` | `32 × 16` | Full column rank, normal eqs, optimality, `‖x* - x‖_∞ ≤ 10⁻⁵` | 1.18 s |
+| 2. Least squares (augmented) | `lsqAug_32x16` | `32 × 16` (augmented `48 × 48`) | Same conclusions via `[[I, A], [Aᵀ, 0]] [r; x] = [b; 0]`, `10⁻⁵` | 12.1 s |
+| 2. Least squares (ill-conditioned) | `lsqAug_ill` | `5 × 4`, `κ₂(A) ≈ 4.7·10⁹` | Augmented check succeeds, `10⁻⁵`; normal-equations check `lsqNormal_ill_fails` returns `false` | 0.11 s |
 | 3. Nonsym eig | `nsEig_8` | `n = 8` | Complex conjugate eigenvalue discs via `(R A Q, R Q)` | 0.24 s |
 | 3. Nonsym eig | `nsEig_16` | `n = 16` | Complex conjugate eigenvalue discs via `(R A Q, R Q)` | 1.85 s |
 | 4. Matrix exp | `expm_8` | `n = 8` | `‖NormedSpace.exp A - M‖_∞ ≤ 10⁻⁶` | 0.61 s |
@@ -96,6 +98,13 @@ no `native_decide`), total kernel type-checking time **18.4 s**:
 - **Least squares:** Exact integer normal equations `Aᵀ A x = Aᵀ b` verified by
   `linSolveVecIntCheck` on `(Aᵀ A, Aᵀ b)`, proving `Function.Injective A.mulVec`,
   `(Aᵀ A).det ≠ 0`, `Aᵀ (A x* - b) = 0`, global `L²` optimality, and entrywise bounds.
+- **Least squares, augmented system:** `lsqAugIntCheck` builds the dense symmetric
+  `(m + n) × (m + n)` matrix `K = [[SA·I, A], [Aᵀ, 0]]` (representing `[[I, A/SA], [Aᵀ/SA, 0]]`)
+  and the right-hand side `[b; 0]`, then runs `linSolveVecIntCheck` on `K [r; x] = [b; 0]`.
+  The certificate `z / SX` approximates `[r; x]`, and the bounds apply to its last `n` entries.
+  `lsqAugIntCheck_sound` gives the same conclusions as `lsqIntCheck_sound`. The identity and zero
+  blocks are stored densely; skipping them was not needed for the sizes below. `lsqIntCheck`
+  remains the fast path (`n × n` instead of `(m + n) × (m + n)`).
 - **Matrix exponential:** Scaling-and-squaring (`B = A / (SA · 2^s)` with `‖B‖_∞ ≤ 1`),
   degree-`p` Horner evaluation in scaled integers, Mathlib's `RealFP.Lin.exp_tail_le`
   remainder bound, and `s` squarings tracking `L∞` rounding + propagation error.
@@ -112,8 +121,17 @@ no `native_decide`), total kernel type-checking time **18.4 s**:
   for tight radii); they do not yet include a kernel-checked Sylvester inertia / eigenvalue-count
   certificate or defective Jordan blocks.
 - **Least squares conditioning:** Forming the normal equations `Aᵀ A` squares the condition
-  number `κ(A)`; very ill-conditioned rectangular problems should use a larger scale `SR` or
-  the native QR / SVD paths in `Interval64.Lin`.
+  number `κ(A)`. `lsqAugIntCheck` avoids forming `Aᵀ A`, but the unscaled augmented matrix
+  `[[I, A], [Aᵀ, 0]]` has condition about `κ(A)` only when the singular values of `A` are not
+  all far below 1. For the `5 × 4` example `Aill` (`κ₂(A) ≈ 4.7·10⁹`, singular values about
+  `4·10⁹` down to `0.86`) the augmented check succeeds with `SR = 2⁴⁰`, while the
+  normal-equations check fails (`κ₂(AᵀA) ≈ 2·10¹⁹`, beyond `Float` precision). When instead the
+  smallest singular value is tiny, as for a Läuchli matrix with `ε = 10⁻⁹`, the augmented matrix
+  itself has condition about `10¹⁷`, and the `Float` certificate generator fails for both checks.
+  Such problems need the native QR / SVD paths in `Interval64.Lin`, or a certificate computed
+  in exact rational arithmetic (not implemented).
+- **Augmented least squares cost:** the kernel checks a dense `(m + n) × (m + n)` system, so
+  `lsqAug_32x16` takes 12.1 s versus 1.1 s for `lsq_32x16` on the same data.
 - **Matrix exponential:** Dense `O((p + s) n³)` integer multiplications; practical up to
   roughly `n = 16–24` in the kernel (5.5 s at `n = 16`, `p = 12, s = 1`).
 - **General sparse solve:** `spLinSolveVecCheck` still takes a dense approximate inverse `R`

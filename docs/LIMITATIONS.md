@@ -17,6 +17,13 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   reduce. Such proofs trust the Lean compiler and the C kernels (plus the thread drivers, and the
   GPU stack when a GPU is used). Table:
   [SOUNDNESS.md](SOUNDNESS.md#which-features-the-kernel-checks).
+- **Kernel least squares conditioning.** `lsqIntCheck` uses the normal equations, whose condition
+  number is `κ(A)²`. The alternative `lsqAugIntCheck` solves the dense augmented system
+  `[[I, A], [Aᵀ, 0]] [r; x] = [b; 0]` and certifies an ill-conditioned `5 × 4` problem with
+  `κ₂(A) ≈ 4.7·10⁹` that the normal-equations check rejects. It costs more (12.1 s versus 1.1 s
+  at `32 × 16`), and it does not help when the smallest singular value of `A` is tiny (for example
+  a Läuchli matrix with `ε = 10⁻⁹`), because then the augmented matrix is itself ill-conditioned
+  and the `Float` certificate generator fails. See [KERNEL_LINALG.md](KERNEL_LINALG.md).
 
 ## Grid trust tiers and kernel-mode grid limits
 - Grid certificates can be checked at seven trust tiers, `kernel`, `lean`, `iv`, `iv-tape`, `c`, `iv-gpu` and `gpu`, which differ in

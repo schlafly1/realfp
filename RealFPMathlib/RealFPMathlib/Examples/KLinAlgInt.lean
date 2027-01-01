@@ -324,4 +324,69 @@ theorem spLinSolve_32 :
       rw [h])
     (by decide +kernel)
 
+/-! ### Goal 2b: Least squares via the augmented system -/
+
+/-- Augmented matrix `[[10·I, A], [Aᵀ, 0]]` (`48 × 48`) for the `32 × 16` design matrix. -/
+def KlsqAug : List (List Int) := int_mat% (augMatInt 32 16 10 (lsqDesignMat 32 16) (transposeGo 16 (lsqDesignMat 32 16)))
+def RlsqAug : List (List Int) := int_mat% (mkApproxInvInt 48 10 16777216
+  (augMatInt 32 16 10 (lsqDesignMat 32 16) (transposeGo 16 (lsqDesignMat 32 16))))
+def zlsqAug : List Int := int_vec% (mkApproxSolveVecInt 48 10 1 16777216
+  (augMatInt 32 16 10 (lsqDesignMat 32 16) (transposeGo 16 (lsqDesignMat 32 16)))
+  (augRhsInt 16 (rhsVec 32)))
+
+/-- `32 × 16` least squares certified through the augmented system `[[I, A], [Aᵀ, 0]]`. -/
+theorem lsqAug_32x16 :
+    let AM := matOfList 32 16 10 Alsq
+    let bV := vecOfList 32 1 blsq
+    Function.Injective AM.mulVec ∧
+    (AMᵀ * AM).det ≠ 0 ∧
+    let xStar := (AMᵀ * AM)⁻¹ *ᵥ (AMᵀ *ᵥ bV)
+    AMᵀ *ᵥ (AM *ᵥ xStar - bV) = 0 ∧
+    (∀ y : Fin 16 → ℝ, ∑ i : Fin 32, (AM *ᵥ xStar - bV) i ^ 2 ≤ ∑ i : Fin 32, (AM *ᵥ y - bV) i ^ 2) ∧
+    (∀ j : Fin 16, |xStar j - vecOfList 48 16777216 zlsqAug (augR 32 16 j)| ≤ (1 : ℝ) / (100000 : ℕ)) :=
+  lsqAugIntCheck_sound (m := 32) (n := 16) (SA := 10) (SB := 1) (SR := 16777216) (SX := 16777216)
+    (A := Alsq) (AT := AlsqT) (R := RlsqAug) (b := blsq) (z := zlsqAug)
+    (rhoNum := 1000) (zMax := 100000000) (errNum := 1) (errDen := 100000)
+    (by decide +kernel)
+
+/-- Ill-conditioned `5 × 4` least-squares matrix (`κ₂(A) ≈ 4.7·10⁹`, `κ₂(AᵀA) ≈ 2·10¹⁹`). -/
+def Aill : List (List Int) :=
+  [[1000000000, 3, 1, 2],
+   [2000000000, 1, 4, 1],
+   [1000000000, 2, 1, 3],
+   [3000000000, 4, 2, 1],
+   [1000000000, 1, 3, 2]]
+def AillT : List (List Int) := int_mat% (transposeGo 4 Aill)
+def bill : List Int := [1, 2, 3, 4, 5]
+def RillAug : List (List Int) := int_mat% (mkApproxInvInt 9 1 1099511627776 (augMatInt 5 4 1 Aill (transposeGo 4 Aill)))
+def zillAug : List Int := int_vec% (mkApproxSolveVecInt 9 1 1 1099511627776
+  (augMatInt 5 4 1 Aill (transposeGo 4 Aill)) (augRhsInt 4 bill))
+def RillN : List (List Int) := int_mat% (mkApproxInvInt 4 1 1099511627776
+  (mulMatT (transposeGo 4 Aill) (transposeGo 4 Aill)))
+def xillN : List Int := int_vec% (mkApproxSolveVecInt 4 1 1 1099511627776
+  (mulMatT (transposeGo 4 Aill) (transposeGo 4 Aill)) (mulVecInt (transposeGo 4 Aill) bill))
+
+/-- The normal-equations check rejects this certificate: the `Float` inverse of `AᵀA`
+    (`κ ≈ 2·10¹⁹`) is inaccurate, even with `SR = 2⁴⁰` and any `rhoNum`. -/
+theorem lsqNormal_ill_fails :
+    lsqIntCheck 5 4 1 1 1099511627776 1099511627776 Aill AillT bill RillN xillN
+      1099511627775 1000000000000000000000000 1 1 = false := by
+  decide +kernel
+
+/-- The augmented-system check certifies the same ill-conditioned least-squares problem. -/
+theorem lsqAug_ill :
+    let AM := matOfList 5 4 1 Aill
+    let bV := vecOfList 5 1 bill
+    Function.Injective AM.mulVec ∧
+    (AMᵀ * AM).det ≠ 0 ∧
+    let xStar := (AMᵀ * AM)⁻¹ *ᵥ (AMᵀ *ᵥ bV)
+    AMᵀ *ᵥ (AM *ᵥ xStar - bV) = 0 ∧
+    (∀ y : Fin 4 → ℝ, ∑ i : Fin 5, (AM *ᵥ xStar - bV) i ^ 2 ≤ ∑ i : Fin 5, (AM *ᵥ y - bV) i ^ 2) ∧
+    (∀ j : Fin 4, |xStar j - vecOfList 9 1099511627776 zillAug (augR 5 4 j)| ≤ (1 : ℝ) / (100000 : ℕ)) :=
+  lsqAugIntCheck_sound (m := 5) (n := 4) (SA := 1) (SB := 1) (SR := 1099511627776) (SX := 1099511627776)
+    (A := Aill) (AT := AillT) (R := RillAug) (b := bill) (z := zillAug)
+    (rhoNum := 6000000000) (zMax := 600000000000) (errNum := 1) (errDen := 100000)
+    (by decide +kernel)
+
+
 end RealFP.Examples.KLinAlgInt
