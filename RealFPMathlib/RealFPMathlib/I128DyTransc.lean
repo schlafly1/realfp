@@ -872,14 +872,273 @@ theorem mem_atanPt (d : Dy) : mem (Real.arctan (val d)) (Interval128.Dy.atanPt d
     rwa [val_neg, Real.arctan_neg, neg_neg] at h1
 
 theorem mem_atan {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.arctan x) (DI.atan X) := by
-  constructor
-  · intro l hl
-    simp only [DI.atan, Option.bind_eq_some_iff] at hl
-    obtain ⟨a, ha, hl⟩ := hl
-    exact le_trans ((mem_atanPt a).1 l hl) (Real.arctan_strictMono.monotone (hx.1 a ha))
-  · intro u hu
-    simp only [DI.atan, Option.bind_eq_some_iff] at hu
-    obtain ⟨b, hb, hu⟩ := hu
-    exact le_trans (Real.arctan_strictMono.monotone (hx.2 b hb)) ((mem_atanPt b).2 u hu)
+  unfold DI.atan
+  cases hlo : X.lo with
+  | none =>
+    cases hhi : X.hi with
+    | none => simp [mem]
+    | some b =>
+      constructor
+      · intro l hl; simp at hl
+      · intro u hu
+        simp only [Option.bind_eq_some_iff] at hu
+        obtain ⟨b', hb', hu⟩ := hu
+        cases hb'
+        exact le_trans (Real.arctan_strictMono.monotone (hx.2 b hhi)) ((mem_atanPt b).2 u hu)
+  | some a =>
+    cases hhi : X.hi with
+    | none =>
+      constructor
+      · intro l hl
+        simp only [Option.bind_eq_some_iff] at hl
+        obtain ⟨a', ha', hl⟩ := hl
+        cases ha'
+        exact le_trans ((mem_atanPt a).1 l hl) (Real.arctan_strictMono.monotone (hx.1 a hlo))
+      · intro u hu; simp at hu
+    | some b =>
+      dsimp only
+      split_ifs with hab
+      · have heq : a = b := eq_of_beq hab
+        subst heq
+        have hxa : x = val a := le_antisymm (hx.2 a hhi) (hx.1 a hlo)
+        rw [hxa]; exact mem_atanPt a
+      · constructor
+        · intro l hl
+          exact le_trans ((mem_atanPt a).1 l hl) (Real.arctan_strictMono.monotone (hx.1 a hlo))
+        · intro u hu
+          exact le_trans (Real.arctan_strictMono.monotone (hx.2 b hhi)) ((mem_atanPt b).2 u hu)
+
+/-! ### `tan` -/
+
+theorem ne_zero_of_nzQ {X : DI} (h : Interval128.Dy.nzQ X = true) {x : ℝ} (hx : mem x X) :
+    x ≠ 0 := by
+  unfold Interval128.Dy.nzQ Interval128.Dy.posQ at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · split at h
+    · rename_i a ha
+      exact (lt_of_lt_of_le ((val_pos_iff a).2 (of_decide_eq_true h)) (hx.1 a ha)).ne'
+    · simp at h
+  · split at h
+    · rename_i b hb
+      exact (lt_of_le_of_lt (hx.2 b hb) ((val_neg_iff b).2 (of_decide_eq_true h))).ne
+    · simp at h
+
+theorem mem_tanPt (d : Dy) : mem (Real.tan (val d)) (Interval128.Dy.tanPt d) := by
+  unfold Interval128.Dy.tanPt
+  rw [Real.tan_eq_sin_div_cos]
+  have h := mem_sinCosPt d
+  exact mem_div h.1 h.2
+
+theorem mem_tan {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.tan x) (DI.tan X) := by
+  unfold DI.tan
+  cases hlo : X.lo with
+  | none => exact mem_whole _
+  | some a =>
+    cases hhi : X.hi with
+    | none => exact mem_whole _
+    | some b =>
+      dsimp only
+      split_ifs with hab hnz
+      · have heq : a = b := eq_of_beq hab
+        subst heq
+        have hxa : x = val a := le_antisymm (hx.2 a hhi) (hx.1 a hlo)
+        rw [hxa]; exact mem_tanPt a
+      · have hax : val a ≤ x := hx.1 a hlo
+        have hxb : x ≤ val b := hx.2 b hhi
+        have hcos : ∀ t ∈ Set.Icc (val a) (val b), Real.cos t ≠ 0 := by
+          intro t ht
+          have htX : mem t X := by
+            constructor
+            · intro l hl; rw [hlo] at hl; cases hl; exact ht.1
+            · intro u hu; rw [hhi] at hu; cases hu; exact ht.2
+          exact ne_zero_of_nzQ hnz (mem_cos htX)
+        have hcont : ContinuousOn Real.tan (Set.Icc (val a) (val b)) := fun t ht =>
+          (Real.continuousAt_tan.2 (hcos t ht)).continuousWithinAt
+        have hderiv : ∀ t ∈ interior (Set.Icc (val a) (val b)),
+            HasDerivAt Real.tan (1 / Real.cos t ^ 2) t := fun t ht =>
+          Real.hasDerivAt_tan (hcos t (interior_subset ht))
+        have hmono : MonotoneOn Real.tan (Set.Icc (val a) (val b)) :=
+          monotoneOn_of_deriv_nonneg (convex_Icc _ _) hcont
+            (fun t ht => (hderiv t ht).differentiableAt.differentiableWithinAt)
+            (fun t ht => by rw [(hderiv t ht).deriv]; positivity)
+        have hta : Real.tan (val a) ≤ Real.tan x :=
+          hmono ⟨le_rfl, le_trans hax hxb⟩ ⟨hax, hxb⟩ hax
+        have htb : Real.tan x ≤ Real.tan (val b) :=
+          hmono ⟨hax, hxb⟩ ⟨le_trans hax hxb, le_rfl⟩ hxb
+        constructor
+        · intro l hl; exact le_trans ((mem_tanPt a).1 l hl) hta
+        · intro u hu; exact le_trans htb ((mem_tanPt b).2 u hu)
+      · exact mem_whole _
+
+/-! ### `arcsin` and `arccos` -/
+
+theorem val_half : val Interval128.Dy.half = 1 / 2 := by
+  simp [val, Interval128.Dy.half]
+
+theorem arccos_eq_arctan_of_pos {x : ℝ} (h0 : 0 < x) (h1 : x ≤ 1) :
+    Real.arccos x = Real.arctan (Real.sqrt ((1 - x) * (1 + x)) / x) := by
+  have hlt : Real.arccos x < Real.pi / 2 := by
+    rw [Real.arccos_eq_pi_div_two_sub_arcsin]
+    have : 0 < Real.arcsin x := Real.arcsin_pos.2 h0
+    linarith
+  have hnn : 0 ≤ Real.arccos x := Real.arccos_nonneg x
+  have htan : Real.tan (Real.arccos x) = Real.sqrt ((1 - x) * (1 + x)) / x := by
+    rw [Real.tan_eq_sin_div_cos, Real.sin_arccos, Real.cos_arccos (by linarith) h1]
+    congr 2; ring
+  rw [← htan, Real.arctan_tan (by linarith [Real.pi_pos]) hlt]
+
+theorem arcsin_eq_arctan_of_lt_one {x : ℝ} (hm : -1 < x) (hp : x < 1) :
+    Real.arcsin x = Real.arctan (x / Real.sqrt ((1 - x) * (1 + x))) := by
+  have hlo : -(Real.pi / 2) < Real.arcsin x := by
+    rw [← Real.arcsin_neg_one]; exact Real.arcsin_lt_arcsin (by linarith) hm hp.le
+  have hhi : Real.arcsin x < Real.pi / 2 := by
+    rw [← Real.arcsin_one]; exact Real.arcsin_lt_arcsin (by linarith) hp le_rfl
+  have htan : Real.tan (Real.arcsin x) = x / Real.sqrt ((1 - x) * (1 + x)) := by
+    rw [Real.tan_eq_sin_div_cos, Real.sin_arcsin hm.le hp.le, Real.cos_arcsin]
+    congr 2; ring
+  rw [← htan, Real.arctan_tan hlo hhi]
+
+theorem mem_pi_div_two : mem (Real.pi / 2) (DI.scale (-1) DI.pi) := by
+  convert mem_scale (-1) mem_pi using 1; rw [zpow_neg_one]; ring
+
+theorem mem_asinPos (d : Dy) (hd : 0 < val d) :
+    mem (Real.arcsin (val d)) (Interval128.Dy.asinPos d) := by
+  unfold Interval128.Dy.asinPos
+  split_ifs with h1 h2
+  · have hle : val d ≤ 1 / 2 := by
+      have := (le_iff d Interval128.Dy.half).1 h1; rwa [val_half] at this
+    have hu : mem ((1 - val d) * (1 + val d))
+        (DI.mul (DI.sub (DI.pt Interval128.Dy.one) (DI.pt d))
+          (DI.add (DI.pt Interval128.Dy.one) (DI.pt d))) := by
+      have h1m : mem (1 - val d) (DI.sub (DI.pt Interval128.Dy.one) (DI.pt d)) := by
+        simpa [val_one] using mem_sub (mem_pt Interval128.Dy.one) (mem_pt d)
+      have h1p : mem (1 + val d) (DI.add (DI.pt Interval128.Dy.one) (DI.pt d)) := by
+        simpa [val_one] using mem_add (mem_pt Interval128.Dy.one) (mem_pt d)
+      exact mem_mul h1m h1p
+    rw [arcsin_eq_arctan_of_lt_one (by linarith) (by linarith)]
+    exact mem_atan (mem_div (mem_pt d) (mem_sqrt hu))
+  · have hle : val d ≤ 1 := by
+      have := (le_iff d Interval128.Dy.one).1 h2; rwa [val_one] at this
+    have hu : mem ((1 - val d) * (1 + val d))
+        (DI.mul (DI.sub (DI.pt Interval128.Dy.one) (DI.pt d))
+          (DI.add (DI.pt Interval128.Dy.one) (DI.pt d))) := by
+      have h1m : mem (1 - val d) (DI.sub (DI.pt Interval128.Dy.one) (DI.pt d)) := by
+        simpa [val_one] using mem_sub (mem_pt Interval128.Dy.one) (mem_pt d)
+      have h1p : mem (1 + val d) (DI.add (DI.pt Interval128.Dy.one) (DI.pt d)) := by
+        simpa [val_one] using mem_add (mem_pt Interval128.Dy.one) (mem_pt d)
+      exact mem_mul h1m h1p
+    have harc := arccos_eq_arctan_of_pos hd hle
+    have hsum := Real.arccos_eq_pi_div_two_sub_arcsin (val d)
+    rw [show Real.arcsin (val d) = Real.pi / 2 - Real.arctan (Real.sqrt ((1 - val d) * (1 + val d)) / val d)
+        by linarith]
+    exact mem_sub mem_pi_div_two (mem_atan (mem_div (mem_sqrt hu) (mem_pt d)))
+  · have hgt : 1 ≤ val d := by
+      have : ¬ val d ≤ val Interval128.Dy.one := fun h => h2 ((le_iff d Interval128.Dy.one).2 h)
+      rw [val_one] at this; linarith
+    rw [Real.arcsin_eq_pi_div_two.2 hgt]
+    exact mem_pi_div_two
+
+theorem mem_asinPt (d : Dy) : mem (Real.arcsin (val d)) (Interval128.Dy.asinPt d) := by
+  unfold Interval128.Dy.asinPt
+  split_ifs with h0 hp
+  · have hd : val d = 0 := by simp [val, h0]
+    rw [hd, Real.arcsin_zero]; exact mem_zeroD
+  · exact mem_asinPos d ((val_pos_iff d).2 hp)
+  · have hneg : 0 < val (Interval128.Dy.neg d) := by
+      rw [val_neg]
+      have : val d < 0 := by
+        have hm : d.m < 0 := by omega
+        simp only [val]; exact mul_neg_of_neg_of_pos (by exact_mod_cast hm) (two_zpow_pos _)
+      linarith
+    have h1 := mem_neg (mem_asinPos (Interval128.Dy.neg d) hneg)
+    rwa [val_neg, Real.arcsin_neg, neg_neg] at h1
+
+theorem mem_asin {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.arcsin x) (DI.asin X) := by
+  unfold DI.asin
+  have hnegPi : mem (-(Real.pi / 2)) (DI.neg (DI.scale (-1) DI.pi)) := mem_neg mem_pi_div_two
+  cases hlo : X.lo with
+  | none =>
+    cases hhi : X.hi with
+    | none =>
+      constructor
+      · intro l hl; exact le_trans (hnegPi.1 l hl) (Real.neg_pi_div_two_le_arcsin x)
+      · intro u hu; exact le_trans (Real.arcsin_le_pi_div_two x) (mem_pi_div_two.2 u hu)
+    | some b =>
+      constructor
+      · intro l hl; exact le_trans (hnegPi.1 l hl) (Real.neg_pi_div_two_le_arcsin x)
+      · intro u hu; exact le_trans (Real.arcsin_le_arcsin (hx.2 b hhi)) ((mem_asinPt b).2 u hu)
+  | some a =>
+    cases hhi : X.hi with
+    | none =>
+      constructor
+      · intro l hl; exact le_trans ((mem_asinPt a).1 l hl) (Real.arcsin_le_arcsin (hx.1 a hlo))
+      · intro u hu; exact le_trans (Real.arcsin_le_pi_div_two x) (mem_pi_div_two.2 u hu)
+    | some b =>
+      dsimp only
+      split_ifs with hab
+      · have heq : a = b := eq_of_beq hab
+        subst heq
+        have hxa : x = val a := le_antisymm (hx.2 a hhi) (hx.1 a hlo)
+        rw [hxa]; exact mem_asinPt a
+      · constructor
+        · intro l hl; exact le_trans ((mem_asinPt a).1 l hl) (Real.arcsin_le_arcsin (hx.1 a hlo))
+        · intro u hu; exact le_trans (Real.arcsin_le_arcsin (hx.2 b hhi)) ((mem_asinPt b).2 u hu)
+
+theorem mem_acosPt (d : Dy) : mem (Real.arccos (val d)) (Interval128.Dy.acosPt d) := by
+  unfold Interval128.Dy.acosPt
+  split_ifs with h1 h2 h3
+  · have hge : 1 ≤ val d := by
+      have := (le_iff Interval128.Dy.one d).1 h1; rwa [val_one] at this
+    rw [Real.arccos_eq_zero.2 hge]; exact mem_zeroD
+  · have hle : val d ≤ -1 := by
+      have := (le_iff d Interval128.Dy.negOne).1 h2; rwa [val_negOne] at this
+    rw [Real.arccos_eq_pi.2 hle]; exact mem_pi
+  · have hge : 1 / 2 ≤ val d := by
+      have := (le_iff Interval128.Dy.half d).1 h3; rwa [val_half] at this
+    have hlt : val d < 1 := by
+      have : ¬ val Interval128.Dy.one ≤ val d := fun h => h1 ((le_iff Interval128.Dy.one d).2 h)
+      rw [val_one] at this; linarith
+    have hu : mem ((1 - val d) * (1 + val d))
+        (DI.mul (DI.sub (DI.pt Interval128.Dy.one) (DI.pt d))
+          (DI.add (DI.pt Interval128.Dy.one) (DI.pt d))) := by
+      have h1m : mem (1 - val d) (DI.sub (DI.pt Interval128.Dy.one) (DI.pt d)) := by
+        simpa [val_one] using mem_sub (mem_pt Interval128.Dy.one) (mem_pt d)
+      have h1p : mem (1 + val d) (DI.add (DI.pt Interval128.Dy.one) (DI.pt d)) := by
+        simpa [val_one] using mem_add (mem_pt Interval128.Dy.one) (mem_pt d)
+      exact mem_mul h1m h1p
+    rw [arccos_eq_arctan_of_pos (by linarith) hlt.le]
+    exact mem_atan (mem_div (mem_sqrt hu) (mem_pt d))
+  · rw [Real.arccos_eq_pi_div_two_sub_arcsin]
+    exact mem_sub mem_pi_div_two (mem_asinPt d)
+
+theorem mem_acos {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.arccos x) (DI.acos X) := by
+  unfold DI.acos
+  cases hlo : X.lo with
+  | none =>
+    cases hhi : X.hi with
+    | none =>
+      constructor
+      · intro l hl; cases hl; rw [val_zero]; exact Real.arccos_nonneg x
+      · intro u hu; exact le_trans (Real.arccos_le_pi x) (mem_pi.2 u hu)
+    | some b =>
+      constructor
+      · intro l hl; exact le_trans ((mem_acosPt b).1 l hl) (Real.arccos_le_arccos (hx.2 b hhi))
+      · intro u hu; exact le_trans (Real.arccos_le_pi x) (mem_pi.2 u hu)
+  | some a =>
+    cases hhi : X.hi with
+    | none =>
+      constructor
+      · intro l hl; cases hl; rw [val_zero]; exact Real.arccos_nonneg x
+      · intro u hu; exact le_trans (Real.arccos_le_arccos (hx.1 a hlo)) ((mem_acosPt a).2 u hu)
+    | some b =>
+      dsimp only
+      split_ifs with hab
+      · have heq : a = b := eq_of_beq hab
+        subst heq
+        have hxa : x = val a := le_antisymm (hx.2 a hhi) (hx.1 a hlo)
+        rw [hxa]; exact mem_acosPt a
+      · constructor
+        · intro l hl; exact le_trans ((mem_acosPt b).1 l hl) (Real.arccos_le_arccos (hx.2 b hhi))
+        · intro u hu; exact le_trans (Real.arccos_le_arccos (hx.1 a hlo)) ((mem_acosPt a).2 u hu)
 
 end RealFP.I128Q

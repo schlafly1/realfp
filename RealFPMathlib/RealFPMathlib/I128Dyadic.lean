@@ -57,7 +57,7 @@ theorem evalQ_sound {xs : List ℝ} {env : List DI} (h : List.Forall₂ mem xs e
   | sin a iha => exact mem_sin iha
   | cos a iha => exact mem_cos iha
   | pi => exact mem_pi
-  | atan a iha => exact mem_lift1 (.atan (.var 0)) iha
+  | atan a iha => exact mem_atan iha
   | atan2 a b iha ihb => exact mem_lift2 (.atan2 (.var 0) (.var 1)) iha ihb
   | sinh a iha => exact mem_sinh iha
   | cosh a iha => exact mem_cosh iha
@@ -76,9 +76,9 @@ theorem evalQ_sound {xs : List ℝ} {env : List DI} (h : List.Forall₂ mem xs e
       have := mem_div (mem_log? iha hY) (mem_logConst (q := 10) (by norm_num))
       simpa [IExpr.denote, Real.logb] using this
     · exact mem_lift1 (.log10 (.var 0)) iha
-  | tan a iha => exact mem_lift1 (.tan (.var 0)) iha
-  | asin a iha => exact mem_lift1 (.asin (.var 0)) iha
-  | acos a iha => exact mem_lift1 (.acos (.var 0)) iha
+  | tan a iha => exact mem_tan iha
+  | asin a iha => exact mem_asin iha
+  | acos a iha => exact mem_acos iha
   | matan a iha => exact mem_lift1 (.matan (.var 0)) iha
   | ext k d a _ iha => exact mem_lift1 (.ext k d (.var 0)) iha
   | extN k _ args _ ih =>
