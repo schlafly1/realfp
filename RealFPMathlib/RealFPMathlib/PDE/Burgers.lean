@@ -1689,3 +1689,1006 @@ theorem burgers_sound {ν h C : ℚ} {N s nSteps : ℕ} {X0 Y : List (ℚ × ℚ
              leK_sound hsub.2 (hres.1 k hk) (memK_ofRat _)⟩
 
 end RealFP
+
+
+namespace RealFP.PDE
+
+/-! ### Fast zero-division, certificate-driven checker (`burgersCheckC`)
+
+Precomputes all step-invariant constants (`k/2`, `k/4`, `ν k²`, `1/m^s`, Duhamel factors,
+and tail-isolation weights) once per trajectory so each verified step executes **zero**
+`KI.div` and **zero** `KI.ofRat` calls, and accepts precomputed step tubes `Bs` so tube
+search never runs inside the Lean kernel. -/
+
+structure BurgersPrecomp where
+  dc : DuhamelCoeffs
+  lamK : List KI        -- ν * k² for k = 1 .. N
+  halfK : List KI       -- k / 2 for k = 1 .. N
+  quarterK : List KI    -- k / 4 for k = 1 .. N
+  invPow : List KI      -- 1 / (N + 1 + r)^s for r = 0 .. N
+  tailRad2 : List KI    -- C² / ((N + 1 + k)^s * (s - 1) * N^(s - 1)) for k = 1 .. N
+  tailL1 : KI           -- C / ((s - 1) * N^(s - 1))
+  powHalf : List KI     -- (Nhalf + r)^s for r = 0 .. N - Nhalf
+  wLowFac : List KI     -- ((N + 1) / (N + 1 - (1 + r)))^s for r = 0 .. Nhalf - 2
+  invTwo : KI           -- 1 / 2
+  invN1 : KI            -- 1 / (N + 1)
+  twoPowS : KI          -- 2^s
+  nuC : KI              -- ν * C
+
+def mkBurgersPrecomp (nuK hK CK : KI) (N s : ℕ) : BurgersPrecomp :=
+  let ks := (List.range N).map (· + 1)
+  let Nhalf := (N + 2) / 2
+  let dc := mkDuhamelCoeffs nuK hK N
+  let lamK := ks.map fun k => KI.mul nuK (kiNat (k * k))
+  let halfK := ks.map fun (k : ℕ) => KI.ofRat (((k : ℕ) : ℚ) / 2)
+  let quarterK := ks.map fun (k : ℕ) => KI.ofRat (((k : ℕ) : ℚ) / 4)
+  let invPow := (List.range (N + 1)).map fun r => KI.div KI.one (kiPow (kiNat (N + 1 + r)) s)
+  let denomTail := KI.mul (kiNat (s - 1)) (kiPow (kiNat N) (s - 1))
+  let tailL1 := KI.div CK denomTail
+  let CK2 := KI.mul CK CK
+  let tailRad2 := ks.map fun k =>
+    KI.div CK2 (KI.mul (kiPow (kiNat (N + 1 + k)) s) denomTail)
+  let powHalf := (List.range (N + 1 - Nhalf)).map fun r => kiPow (kiNat (Nhalf + r)) s
+  let wLowFac := (List.range (Nhalf - 1)).map fun r =>
+    kiPow (KI.div (kiNat (N + 1)) (kiNat (N + 1 - (1 + r)))) s
+  let invTwo := KI.ofRat (1 / 2)
+  let invN1 := KI.ofRat (1 / ((N + 1 : ℕ) : ℚ))
+  let twoPowS := kiNat (2 ^ s)
+  let nuC := KI.mul nuK CK
+  { dc, lamK, halfK, quarterK, invPow, tailRad2, tailL1, powHalf, wLowFac, invTwo, invN1, twoPowS, nuC }
+
+def BurgersPrecompValid (ν h C : ℝ) (N s : ℕ) (P : BurgersPrecomp) : Prop :=
+  let Nhalf := (N + 2) / 2
+  DuhamelCoeffsValid ν h N P.dc ∧
+  (∀ k ∈ Finset.Icc 1 N, MemK (ν * (k : ℝ) ^ 2) (getM P.lamK k)) ∧
+  (∀ k ∈ Finset.Icc 1 N, MemK ((k : ℝ) / 2) (getM P.halfK k)) ∧
+  (∀ k ∈ Finset.Icc 1 N, MemK ((k : ℝ) / 4) (getM P.quarterK k)) ∧
+  (∀ r < N + 1, MemK ((1 : ℝ) / ((N + 1 + r : ℕ) : ℝ) ^ s) (P.invPow.getD r ⟨0, 0⟩)) ∧
+  (∀ k ∈ Finset.Icc 1 N,
+    MemK ((C * C) / (((N + 1 + k : ℕ) : ℝ) ^ s * (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))))
+      (getM P.tailRad2 k)) ∧
+  MemK (C / (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))) P.tailL1 ∧
+  (∀ r < N + 1 - Nhalf, MemK (((Nhalf + r : ℕ) : ℝ) ^ s) (P.powHalf.getD r ⟨0, 0⟩)) ∧
+  (∀ r < Nhalf - 1,
+    MemK ((((N + 1 : ℕ) : ℝ) / ((N + 1 - (1 + r) : ℕ) : ℝ)) ^ s) (P.wLowFac.getD r ⟨0, 0⟩)) ∧
+  MemK ((1 : ℝ) / 2) P.invTwo ∧
+  MemK ((1 : ℝ) / ((N + 1 : ℕ) : ℝ)) P.invN1 ∧
+  MemK ((2 ^ s : ℕ) : ℝ) P.twoPowS ∧
+  MemK (ν * C) P.nuC
+
+theorem mkBurgersPrecomp_valid {ν h C : ℝ} {nuK hK CK : KI} {N s : ℕ}
+    (hν : 0 < ν) (hh : 0 < h) (hN : 1 ≤ N) (hs : 2 ≤ s)
+    (hnuK : MemK ν nuK) (hhK : MemK h hK) (hCK : MemK C CK) :
+    BurgersPrecompValid ν h C N s (mkBurgersPrecomp nuK hK CK N s) := by
+  have hs1_pos : (0 : ℝ) < ((s - 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : 0 < s - 1)
+  have hN_pos : (0 : ℝ) < (N : ℝ) := by exact_mod_cast (by omega : 0 < N)
+  refine ⟨mkDuhamelCoeffs_valid hν hh hnuK hhK, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro k hk; simp only [Finset.mem_Icc] at hk
+    unfold getM mkBurgersPrecomp; dsimp only
+    rw [getM_map_range N _ (⟨0, 0⟩ : KI) hk.1 hk.2]
+    have hkk : (k : ℝ) ^ 2 = ((k * k : ℕ) : ℝ) := by push_cast; ring
+    rw [hkk]; exact memK_mul hnuK (memK_kiNat (k * k))
+  · intro k hk; simp only [Finset.mem_Icc] at hk
+    unfold getM mkBurgersPrecomp; dsimp only
+    rw [getM_map_range N _ (⟨0, 0⟩ : KI) hk.1 hk.2]
+    simpa using memK_ofRat ((k : ℚ) / 2)
+  · intro k hk; simp only [Finset.mem_Icc] at hk
+    unfold getM mkBurgersPrecomp; dsimp only
+    rw [getM_map_range N _ (⟨0, 0⟩ : KI) hk.1 hk.2]
+    simpa using memK_ofRat ((k : ℚ) / 4)
+  · intro r hr
+    unfold mkBurgersPrecomp
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hr, Option.map_some, Option.getD_some]
+    exact memK_div memK_one (memK_kiPow (memK_kiNat _) s) (by positivity)
+  · intro k hk; simp only [Finset.mem_Icc] at hk
+    unfold getM mkBurgersPrecomp; dsimp only
+    rw [getM_map_range N _ (⟨0, 0⟩ : KI) hk.1 hk.2]
+    exact memK_div (memK_mul hCK hCK)
+      (memK_mul (memK_kiPow (memK_kiNat _) s) (memK_mul (memK_kiNat _) (memK_kiPow (memK_kiNat _) (s - 1))))
+      (by positivity)
+  · unfold mkBurgersPrecomp
+    exact memK_div hCK (memK_mul (memK_kiNat _) (memK_kiPow (memK_kiNat _) (s - 1))) (by positivity)
+  · intro r hr
+    unfold mkBurgersPrecomp
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hr, Option.map_some, Option.getD_some]
+    exact memK_kiPow (memK_kiNat _) s
+  · intro r hr
+    unfold mkBurgersPrecomp
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hr, Option.map_some, Option.getD_some]
+    have hden : ((N + 1 - (1 + r) : ℕ) : ℝ) ≠ 0 := by
+      have : 0 < N + 1 - (1 + r) := by omega
+      exact_mod_cast this.ne'
+    exact memK_kiPow (memK_div (memK_kiNat _) (memK_kiNat _) hden) s
+  · unfold mkBurgersPrecomp; simpa using memK_ofRat (1 / 2)
+  · unfold mkBurgersPrecomp; simpa using memK_ofRat (1 / ((N + 1 : ℕ) : ℚ))
+  · unfold mkBurgersPrecomp; exact memK_kiNat (2 ^ s)
+  · unfold mkBurgersPrecomp; exact memK_mul hnuK hCK
+
+/-- Zero-division `burgersFinNK` using precomputed `halfK` and `quarterK`. -/
+def burgersFinNKF (P : BurgersPrecomp) (N : ℕ) (X : List KI) (k : ℕ) : KI :=
+  let s1 := sumK ((List.range (N - k)).map fun r =>
+    KI.mul (getM X (1 + r)) (getM X (1 + r + k)))
+  let s2 := sumK ((List.range (k - 1)).map fun r =>
+    KI.mul (getM X (1 + r)) (getM X (k - (1 + r))))
+  KI.sub (KI.mul (getM P.halfK k) s1) (KI.mul (getM P.quarterK k) s2)
+
+/-- Zero-division `burgersFinNDerivK` using precomputed `halfK` (and symmetry on `s2`:
+`(k/4) ∑ (da_j a_{k-j} + a_j da_{k-j}) = (k/2) ∑ da_j a_{k-j}`). -/
+def burgersFinNDerivKF (P : BurgersPrecomp) (N : ℕ) (B dB : List KI) (k : ℕ) : KI :=
+  let s1 := sumK ((List.range (N - k)).map fun r =>
+    KI.add (KI.mul (getM dB (1 + r)) (getM B (1 + r + k)))
+           (KI.mul (getM B (1 + r)) (getM dB (1 + r + k))))
+  let s2 := sumK ((List.range (k - 1)).map fun r =>
+    KI.mul (getM dB (1 + r)) (getM B (k - (1 + r))))
+  KI.mul (getM P.halfK k) (KI.sub s1 s2)
+
+/-- Zero-division `burgersTailRadK` using precomputed `invPow`, `tailRad2`, `halfK`. -/
+def burgersTailRadKF (P : BurgersPrecomp) (N : ℕ) (B : List KI) (CK : KI) (k : ℕ) : KI :=
+  let s1 := sumK ((List.range k).map fun r =>
+    let j := N - k + 1 + r
+    KI.mul (absMaxK (getM B j)) (P.invPow.getD r ⟨0, 0⟩))
+  KI.mul (getM P.halfK k) (KI.add (KI.mul CK s1) (getM P.tailRad2 k))
+
+/-- Zero-division `burgersTailIsoCheck` using precomputed weights. -/
+def burgersTailIsoCheckF (P : BurgersPrecomp) (N : ℕ) (B : List KI) (CK : KI) : Bool :=
+  let Nhalf := (N + 2) / 2
+  let L1 := KI.add (sumK ((List.range N).map fun r => absMaxK (getM B (1 + r)))) P.tailL1
+  let L1_tail := KI.add (sumK ((List.range (N + 1 - Nhalf)).map fun r =>
+    absMaxK (getM B (Nhalf + r)))) P.tailL1
+  let D_half := maxListK CK ((List.range (N + 1 - Nhalf)).map fun r =>
+    KI.mul (P.powHalf.getD r ⟨0, 0⟩) (absMaxK (getM B (Nhalf + r))))
+  let W_low := sumK ((List.range (Nhalf - 1)).map fun r =>
+    KI.mul (absMaxK (getM B (1 + r))) (P.wLowFac.getD r ⟨0, 0⟩))
+  let t1 := KI.mul P.invTwo (KI.mul CK L1)
+  let t2 := KI.mul P.invTwo (KI.mul D_half (KI.add W_low (KI.mul P.twoPowS L1_tail)))
+  let lhs := KI.mul P.invN1 (KI.add t1 t2)
+  ltK lhs P.nuC
+
+/-- Zero-division step verifier taking a precomputed candidate tube `B`. -/
+def burgersVerifyStepF (P : BurgersPrecomp) (N : ℕ) (CK : KI)
+    (X B : List KI) : Option (List KI) :=
+  let ks := (List.range N).map (· + 1)
+  let R := ks.map fun k => symK (burgersTailRadKF P N B CK k)
+  let G := ks.map fun k => KI.add (burgersFinNKF P N B k) (getM R k)
+  let Tbox := ks.map fun k =>
+    let xk := getM X k
+    KI.hull xk (KI.add (KI.mul (getM P.dc.Etube k) xk) (KI.mul (getM P.dc.P1tube k) (getM G k)))
+  if !allInK N X B || !allInK N Tbox B then none
+  else if !burgersTailIsoCheckF P N B CK then none
+  else
+    let G0 := ks.map fun k => burgersFinNKF P N X k
+    let dB := ks.map fun k =>
+      KI.add (KI.neg (KI.mul (getM P.lamK k) (getM B k))) (getM G k)
+    let DG := ks.map fun k => burgersFinNDerivKF P N B dB k
+    let Xnext := ks.map fun k =>
+      KI.add (KI.add (KI.mul (getM P.dc.E k) (getM X k))
+                     (KI.mul (getM P.dc.P1 k) (KI.add (getM G0 k) (getM R k))))
+             (KI.mul (getM P.dc.P2 k) (getM DG k))
+    some Xnext
+
+/-- Untrusted fast tube finder using `BurgersPrecomp`. -/
+def burgersFindTubeF (P : BurgersPrecomp) (N : ℕ) (CK : KI) (X : List KI) : List KI :=
+  let ks := (List.range N).map (· + 1)
+  let frac := KI.ofRat (1 / 4)
+  let pad := KI.ofRat (1 / 1000000)
+  let B0 := ks.map fun k =>
+    let xk := getM X k
+    let g0 := KI.add (burgersFinNKF P N X k) (symK (burgersTailRadKF P N X CK k))
+    let tk := KI.hull xk (KI.add (KI.mul (getM P.dc.Etube k) xk) (KI.mul (getM P.dc.P1tube k) g0))
+    expandK tk frac pad
+  let rec loop (fuel : ℕ) (B : List KI) : List KI :=
+    match fuel with
+    | 0 => B
+    | fuel' + 1 =>
+      let Tbox := ks.map fun k =>
+        let xk := getM X k
+        let gk := KI.add (burgersFinNKF P N B k) (symK (burgersTailRadKF P N B CK k))
+        KI.hull xk (KI.add (KI.mul (getM P.dc.Etube k) xk) (KI.mul (getM P.dc.P1tube k) gk))
+      if allInK N X B && allInK N Tbox B then B
+      else loop fuel' (Tbox.map fun t => expandK t frac pad)
+  loop 8 B0
+
+/-- Untrusted certificate generator: produces the list of `nSteps` tubes `Bs`. -/
+def burgersGenCert (ν h : ℚ) (N s : ℕ) (C : ℚ) (nSteps : ℕ)
+    (X0 : List (ℚ × ℚ)) : List (List KI) :=
+  let P := mkBurgersPrecomp (KI.ofRat ν) (KI.ofRat h) (KI.ofRat C) N s
+  let CK := KI.ofRat C
+  let Xinit := X0.map fun p => KI.ofRatInterval p.1 p.2
+  let rec go (n : ℕ) (X : List KI) (acc : List (List KI)) : List (List KI) :=
+    match n with
+    | 0 => acc.reverse
+    | n' + 1 =>
+      let B := burgersFindTubeF P N CK X
+      match burgersVerifyStepF P N CK X B with
+      | none => acc.reverse
+      | some X' => go n' X' (B :: acc)
+  go nSteps Xinit []
+
+/-- Certificate-driven multi-step loop. -/
+def burgersRunCert (P : BurgersPrecomp) (N : ℕ) (CK : KI) :
+    List (List KI) → List KI → Option (List KI)
+  | [], X => some X
+  | B :: Bs, X =>
+    match burgersVerifyStepF P N CK X B with
+    | none => none
+    | some X' => burgersRunCert P N CK Bs X'
+
+/-- Fast zero-division, certificate-driven Burgers checker. -/
+def burgersCheckC (ν h : ℚ) (N s : ℕ) (C : ℚ) (nSteps : ℕ)
+    (X0 Y : List (ℚ × ℚ)) (Bs : List (List KI)) : Bool :=
+  if !(0 < ν) || !(0 < h) || !(1 ≤ N) || !(2 ≤ s) || !(0 < C) || !(Bs.length == nSteps) then false
+  else
+    let CK := KI.ofRat C
+    let P := mkBurgersPrecomp (KI.ofRat ν) (KI.ofRat h) CK N s
+    let Xinit := X0.map fun p => KI.ofRatInterval p.1 p.2
+    match burgersRunCert P N CK Bs Xinit with
+    | none => false
+    | some Xend =>
+      (List.range N).all fun r =>
+        let p := Y.getD r (0, 0)
+        leK (KI.ofRat p.1) (getM Xend (1 + r)) && leK (getM Xend (1 + r)) (KI.ofRat p.2)
+
+/-! ### Soundness of the fast zero-division checker -/
+
+theorem memK_burgersFinNKF {ν h C : ℝ} {N s k : ℕ} {P : BurgersPrecomp} {a : ℕ → ℝ} {X : List KI}
+    (hP : BurgersPrecompValid ν h C N s P)
+    (hk1 : 1 ≤ k) (hkN : k ≤ N)
+    (hX : ∀ j ∈ Finset.Icc 1 N, MemK (a j) (getM X j)) :
+    MemK (burgersFinN N a k) (burgersFinNKF P N X k) := by
+  unfold burgersFinN burgersFinNKF
+  have hkI : k ∈ Finset.Icc 1 N := Finset.mem_Icc.2 ⟨hk1, hkN⟩
+  have hs1 : MemK (∑ j ∈ Finset.Icc 1 (N - k), a j * a (j + k))
+      (sumK ((List.range (N - k)).map fun r =>
+        KI.mul (getM X (1 + r)) (getM X (1 + r + k)))) := by
+    rw [sum_Icc_eq_list_sum, show N - k + 1 - 1 = N - k by omega]
+    exact memK_sumK (List.range (N - k)) (fun r => a (1 + r) * a (1 + r + k))
+      (fun r => KI.mul (getM X (1 + r)) (getM X (1 + r + k))) fun r hr => by
+        rw [List.mem_range] at hr
+        exact memK_mul (hX (1 + r) (by simp only [Finset.mem_Icc]; omega))
+          (hX (1 + r + k) (by simp only [Finset.mem_Icc]; omega))
+  have hs2 : MemK (∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j))
+      (sumK ((List.range (k - 1)).map fun r =>
+        KI.mul (getM X (1 + r)) (getM X (k - (1 + r))))) := by
+    rw [sum_Icc_eq_list_sum, show k - 1 + 1 - 1 = k - 1 by omega]
+    exact memK_sumK (List.range (k - 1)) (fun r => a (1 + r) * a (k - (1 + r)))
+      (fun r => KI.mul (getM X (1 + r)) (getM X (k - (1 + r)))) fun r hr => by
+        rw [List.mem_range] at hr
+        exact memK_mul (hX (1 + r) (by simp only [Finset.mem_Icc]; omega))
+          (hX (k - (1 + r)) (by simp only [Finset.mem_Icc]; omega))
+  exact memK_sub (memK_mul (hP.2.2.1 k hkI) hs1) (memK_mul (hP.2.2.2.1 k hkI) hs2)
+
+theorem memK_burgersFinNDerivKF {ν h C : ℝ} {N s k : ℕ} {P : BurgersPrecomp} {a da : ℕ → ℝ} {B dB : List KI}
+    (hP : BurgersPrecompValid ν h C N s P)
+    (hk1 : 1 ≤ k) (hkN : k ≤ N)
+    (hB : ∀ j ∈ Finset.Icc 1 N, MemK (a j) (getM B j))
+    (hdB : ∀ j ∈ Finset.Icc 1 N, MemK (da j) (getM dB j)) :
+    MemK (burgersFinNDeriv N a da k) (burgersFinNDerivKF P N B dB k) := by
+  have hsym : ∑ j ∈ Finset.Icc 1 (k - 1), (da j * a (k - j) + a j * da (k - j)) =
+      2 * ∑ j ∈ Finset.Icc 1 (k - 1), da j * a (k - j) := by
+    rw [Finset.sum_add_distrib, two_mul]
+    congr 1
+    refine Finset.sum_nbij (fun j => k - j) ?_ ?_ ?_ ?_
+    · intro j hj; simp only [Finset.mem_Icc] at hj ⊢; omega
+    · intro j1 hj1 j2 hj2 heq; simp only [Finset.mem_coe, Finset.mem_Icc] at hj1 hj2; dsimp only at heq; omega
+    · intro m hm; simp only [Finset.mem_coe, Finset.mem_Icc] at hm
+      exact ⟨k - m, by simp only [Finset.mem_coe, Finset.mem_Icc]; omega, by dsimp only; omega⟩
+    · intro j hj; simp only [Finset.mem_Icc] at hj
+      rw [Nat.sub_sub_self (by omega : j ≤ k), mul_comm]
+  have heq : burgersFinNDeriv N a da k =
+      ((k : ℝ) / 2) *
+        ((∑ j ∈ Finset.Icc 1 (N - k), (da j * a (j + k) + a j * da (j + k))) -
+         (∑ j ∈ Finset.Icc 1 (k - 1), da j * a (k - j))) := by
+    unfold burgersFinNDeriv; rw [hsym]; ring
+  rw [heq]
+  unfold burgersFinNDerivKF
+  have hkI : k ∈ Finset.Icc 1 N := Finset.mem_Icc.2 ⟨hk1, hkN⟩
+  have hs1 : MemK (∑ j ∈ Finset.Icc 1 (N - k), (da j * a (j + k) + a j * da (j + k)))
+      (sumK ((List.range (N - k)).map fun r =>
+        KI.add (KI.mul (getM dB (1 + r)) (getM B (1 + r + k)))
+               (KI.mul (getM B (1 + r)) (getM dB (1 + r + k))))) := by
+    rw [sum_Icc_eq_list_sum, show N - k + 1 - 1 = N - k by omega]
+    exact memK_sumK (List.range (N - k))
+      (fun r => da (1 + r) * a (1 + r + k) + a (1 + r) * da (1 + r + k))
+      (fun r => KI.add (KI.mul (getM dB (1 + r)) (getM B (1 + r + k)))
+                       (KI.mul (getM B (1 + r)) (getM dB (1 + r + k)))) fun r hr => by
+        rw [List.mem_range] at hr
+        exact memK_add
+          (memK_mul (hdB (1 + r) (by simp only [Finset.mem_Icc]; omega))
+                    (hB (1 + r + k) (by simp only [Finset.mem_Icc]; omega)))
+          (memK_mul (hB (1 + r) (by simp only [Finset.mem_Icc]; omega))
+                    (hdB (1 + r + k) (by simp only [Finset.mem_Icc]; omega)))
+  have hs2 : MemK (∑ j ∈ Finset.Icc 1 (k - 1), da j * a (k - j))
+      (sumK ((List.range (k - 1)).map fun r =>
+        KI.mul (getM dB (1 + r)) (getM B (k - (1 + r))))) := by
+    rw [sum_Icc_eq_list_sum, show k - 1 + 1 - 1 = k - 1 by omega]
+    exact memK_sumK (List.range (k - 1))
+      (fun r => da (1 + r) * a (k - (1 + r)))
+      (fun r => KI.mul (getM dB (1 + r)) (getM B (k - (1 + r)))) fun r hr => by
+        rw [List.mem_range] at hr
+        exact memK_mul (hdB (1 + r) (by simp only [Finset.mem_Icc]; omega))
+          (hB (k - (1 + r)) (by simp only [Finset.mem_Icc]; omega))
+  exact memK_mul (hP.2.2.1 k hkI) (memK_sub hs1 hs2)
+
+theorem memK_burgersTailRF {ν h C : ℝ} {N s k : ℕ} {P : BurgersPrecomp} {a : ℕ → ℝ} {B : List KI} {CK : KI}
+    (hP : BurgersPrecompValid ν h C N s P)
+    (hN : 1 ≤ N) (hs : 2 ≤ s) (hk1 : 1 ≤ k) (hkN : k ≤ N) (hC : 0 < C)
+    (hCK : MemK C CK)
+    (hB : ∀ j ∈ Finset.Icc 1 N, MemK (a j) (getM B j))
+    (htail : ∀ j, N < j → |a j| ≤ C / (j : ℝ) ^ s) :
+    MemK (burgersTailR N a k) (symK (burgersTailRadKF P N B CK k)) := by
+  -- Identical real bound as memK_burgersTailR, just enclosed by burgersTailRadKF!
+  have hts := tsum_tail_inv_pow hN hs
+  set g : ℕ → ℝ := fun j => if N - k + 1 ≤ j then a j * a (j + k) else 0
+  set u1 : ℕ → ℝ := fun j => if j ∈ Finset.Icc (N - k + 1) N then |a j| * C / ((j + k : ℕ) : ℝ) ^ s else 0
+  set u2 : ℕ → ℝ := fun j => if N + 1 ≤ j then (C * C / ((N + 1 + k : ℕ) : ℝ) ^ s) * (1 / (j : ℝ) ^ s) else 0
+  have hu1_sum : Summable u1 :=
+    summable_of_ne_finset_zero (s := Finset.Icc (N - k + 1) N) fun j hj => by
+      simp only [u1, ite_eq_right_iff]; intro h; exact absurd h hj
+  have hu2_eq : u2 = fun j => (C * C / ((N + 1 + k : ℕ) : ℝ) ^ s) *
+      (if N + 1 ≤ j then (1 : ℝ) / (j : ℝ) ^ s else 0) := funext fun j => by
+    simp only [u2]; split_ifs <;> ring
+  have hu2_sum : Summable u2 := by rw [hu2_eq]; exact hts.1.mul_left _
+  have hdom : ∀ j, ‖g j‖ ≤ u1 j + u2 j := fun j => by
+    simp only [g, u1, u2, Real.norm_eq_abs]
+    by_cases h1 : N - k + 1 ≤ j
+    · simp only [h1, ↓reduceIte, abs_mul]
+      by_cases h2 : j ≤ N
+      · have hmem : j ∈ Finset.Icc (N - k + 1) N := Finset.mem_Icc.2 ⟨h1, h2⟩
+        have hnot : ¬(N + 1 ≤ j) := by omega
+        simp only [hmem, hnot, ↓reduceIte, add_zero]
+        have hbound := htail (j + k) (by omega)
+        calc |a j| * |a (j + k)| ≤ |a j| * (C / ((j + k : ℕ) : ℝ) ^ s) := by gcongr
+          _ = |a j| * C / ((j + k : ℕ) : ℝ) ^ s := by ring
+      · have hnot : j ∉ Finset.Icc (N - k + 1) N := by simp only [Finset.mem_Icc]; omega
+        have hN1 : N + 1 ≤ j := by omega
+        simp only [hnot, hN1, ↓reduceIte, zero_add]
+        have hj_tail := htail j (by omega)
+        have hjk_tail := htail (j + k) (by omega)
+        have hjk_le : C / ((j + k : ℕ) : ℝ) ^ s ≤ C / ((N + 1 + k : ℕ) : ℝ) ^ s := by gcongr
+        calc |a j| * |a (j + k)|
+            ≤ (C / (j : ℝ) ^ s) * (C / ((j + k : ℕ) : ℝ) ^ s) :=
+              mul_le_mul hj_tail hjk_tail (abs_nonneg _) (by positivity)
+          _ ≤ (C / (j : ℝ) ^ s) * (C / ((N + 1 + k : ℕ) : ℝ) ^ s) := by gcongr
+          _ = (C * C / ((N + 1 + k : ℕ) : ℝ) ^ s) * (1 / (j : ℝ) ^ s) := by ring
+    · simp only [h1, ↓reduceIte, abs_zero]
+      split_ifs <;> positivity
+  have hg_sum : Summable (fun j => ‖g j‖) :=
+    Summable.of_nonneg_of_le (fun j => norm_nonneg _) hdom (hu1_sum.add hu2_sum)
+  have habs_tsum : |∑' j, g j| ≤ (∑' j, u1 j) + ∑' j, u2 j := by
+    calc |∑' j, g j| = ‖∑' j, g j‖ := (Real.norm_eq_abs _).symm
+      _ ≤ ∑' j, ‖g j‖ := norm_tsum_le_tsum_norm hg_sum
+      _ ≤ ∑' j, (u1 j + u2 j) := hg_sum.tsum_le_tsum hdom (hu1_sum.add hu2_sum)
+      _ = (∑' j, u1 j) + ∑' j, u2 j := hu1_sum.tsum_add hu2_sum
+  have hu1_val' : ∑' j, u1 j = C * ∑ j ∈ Finset.Icc (N - k + 1) N, |a j| * (1 / ((j + k : ℕ) : ℝ) ^ s) := by
+    rw [tsum_eq_sum (s := Finset.Icc (N - k + 1) N) fun j hj => by
+      simp only [u1, ite_eq_right_iff]; intro h; exact absurd h hj, Finset.mul_sum]
+    apply Finset.sum_congr rfl; intro j hj
+    simp only [u1, hj, ↓reduceIte]; ring
+  have hu2_val : ∑' j, u2 j ≤ (C * C) / (((N + 1 + k : ℕ) : ℝ) ^ s * (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))) := by
+    rw [hu2_eq, tsum_mul_left]
+    calc (C * C / ((N + 1 + k : ℕ) : ℝ) ^ s) * (∑' j, if N + 1 ≤ j then (1 : ℝ) / (j : ℝ) ^ s else 0)
+        ≤ (C * C / ((N + 1 + k : ℕ) : ℝ) ^ s) * (1 / (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))) := by gcongr; exact hts.2
+      _ = (C * C) / (((N + 1 + k : ℕ) : ℝ) ^ s * (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))) := by ring
+  set radR := ((k : ℝ) / 2) *
+    (C * (∑ j ∈ Finset.Icc (N - k + 1) N, |a j| * (1 / ((j + k : ℕ) : ℝ) ^ s)) +
+     (C * C) / (((N + 1 + k : ℕ) : ℝ) ^ s * (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))))
+  have hrad_le : |burgersTailR N a k| ≤ radR := by
+    unfold burgersTailR
+    rw [abs_mul, abs_of_nonneg (by positivity : (0 : ℝ) ≤ (k : ℝ) / 2)]
+    exact mul_le_mul_of_nonneg_left (by linarith) (by positivity)
+  have hrad_mem : MemK radR (burgersTailRadKF P N B CK k) := by
+    unfold radR burgersTailRadKF
+    have hkI : k ∈ Finset.Icc 1 N := Finset.mem_Icc.2 ⟨hk1, hkN⟩
+    have hs1_mem : MemK (∑ j ∈ Finset.Icc (N - k + 1) N, |a j| * (1 / ((j + k : ℕ) : ℝ) ^ s))
+        (sumK ((List.range k).map fun r => KI.mul (absMaxK (getM B (N - k + 1 + r))) (P.invPow.getD r ⟨0, 0⟩))) := by
+      rw [sum_Icc_eq_list_sum, show N + 1 - (N - k + 1) = k by omega]
+      exact memK_sumK (List.range k)
+        (fun r => |a (N - k + 1 + r)| * (1 / ((N - k + 1 + r + k : ℕ) : ℝ) ^ s))
+        (fun r => KI.mul (absMaxK (getM B (N - k + 1 + r))) (P.invPow.getD r ⟨0, 0⟩))
+        fun r hr => by
+          rw [List.mem_range] at hr
+          have hjk_eq : N - k + 1 + r + k = N + 1 + r := by omega
+          rw [hjk_eq]
+          exact memK_mul (memK_absMaxK (hB (N - k + 1 + r) (by simp only [Finset.mem_Icc]; omega)))
+            (hP.2.2.2.2.1 r (by omega))
+    exact memK_mul (hP.2.2.1 k hkI) (memK_add (memK_mul hCK hs1_mem) (hP.2.2.2.2.2.1 k hkI))
+  exact memK_symK hrad_mem hrad_le
+
+theorem burgersTailIsoCheckF_sound {ν h C : ℝ} {P : BurgersPrecomp} {CK : KI} {N s : ℕ}
+    {a : ℕ → ℝ} {B : List KI}
+    (hP : BurgersPrecompValid ν h C N s P)
+    (hN : 1 ≤ N) (hs : 2 ≤ s) (hC : 0 < C) (hCK : MemK C CK)
+    (hB : ∀ j ∈ Finset.Icc 1 N, MemK (a j) (getM B j))
+    (htail : ∀ j, N < j → |a j| ≤ C / (j : ℝ) ^ s)
+    (hcheck : burgersTailIsoCheckF P N B CK = true) :
+    ∀ k, N < k → (k : ℝ) ^ (s - 2) * |burgersNonlin a k| < ν * C := by
+  -- Identical real bound as burgersTailIsoCheck_sound, using P's precomputed intervals!
+  set Nhalf := (N + 2) / 2
+  set tailL1R : ℝ := C / (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))
+  set L1R : ℝ := (∑ j ∈ Finset.Icc 1 N, |a j|) + tailL1R
+  set L1_tailR : ℝ := (∑ j ∈ Finset.Icc Nhalf N, |a j|) + tailL1R
+  set W_lowR : ℝ := ∑ j ∈ Finset.Icc 1 (Nhalf - 1),
+    |a j| * (((N + 1 : ℕ) : ℝ) / ((N + 1 - j : ℕ) : ℝ)) ^ s
+  have hD_ex := memK_maxListK (List.range (N + 1 - Nhalf))
+    (fun r => ((Nhalf + r : ℕ) : ℝ) ^ s * |a (Nhalf + r)|)
+    (fun r => KI.mul (P.powHalf.getD r ⟨0, 0⟩) (absMaxK (getM B (Nhalf + r))))
+    C CK hCK fun r hr => by
+      rw [List.mem_range] at hr
+      exact memK_mul (hP.2.2.2.2.2.2.2.1 r hr)
+        (memK_absMaxK (hB (Nhalf + r) (by simp only [Finset.mem_Icc]; omega)))
+  obtain ⟨D_halfR, hD_mem, hC_le_D, hD_ge⟩ := hD_ex
+  have hD_bound : ∀ m, Nhalf ≤ m → |a m| ≤ D_halfR / (m : ℝ) ^ s := by
+    intro m hm
+    have hm_pos : (0 : ℝ) < (m : ℝ) ^ s := by
+      have : (0 : ℝ) < (m : ℝ) := by exact_mod_cast (by omega : 0 < m)
+      positivity
+    by_cases hmN : m ≤ N
+    · have hmem : m - Nhalf ∈ List.range (N + 1 - Nhalf) := by rw [List.mem_range]; omega
+      have h1 := hD_ge (m - Nhalf) hmem
+      have heq : Nhalf + (m - Nhalf) = m := by omega
+      rw [heq] at h1
+      rw [le_div_iff₀ hm_pos, mul_comm]; exact h1
+    · calc |a m| ≤ C / (m : ℝ) ^ s := htail m (by omega)
+        _ ≤ D_halfR / (m : ℝ) ^ s := by gcongr
+  set lhsR : ℝ := (1 / ((N + 1 : ℕ) : ℝ)) *
+    ((1 / 2) * (C * L1R) + (1 / 2) * (D_halfR * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_tailR)))
+  have hL1_mem : MemK L1R (KI.add (sumK ((List.range N).map fun r => absMaxK (getM B (1 + r)))) P.tailL1) := by
+    apply memK_add _ hP.2.2.2.2.2.2.1
+    rw [sum_Icc_eq_list_sum, show N + 1 - 1 = N by omega]
+    exact memK_sumK (List.range N) (fun r => |a (1 + r)|) (fun r => absMaxK (getM B (1 + r))) fun r hr => by
+      rw [List.mem_range] at hr; exact memK_absMaxK (hB (1 + r) (by simp only [Finset.mem_Icc]; omega))
+  have hL1_tail_mem : MemK L1_tailR
+      (KI.add (sumK ((List.range (N + 1 - Nhalf)).map fun r => absMaxK (getM B (Nhalf + r)))) P.tailL1) := by
+    apply memK_add _ hP.2.2.2.2.2.2.1
+    rw [sum_Icc_eq_list_sum]
+    exact memK_sumK (List.range (N + 1 - Nhalf)) (fun r => |a (Nhalf + r)|)
+      (fun r => absMaxK (getM B (Nhalf + r))) fun r hr => by
+        rw [List.mem_range] at hr; exact memK_absMaxK (hB (Nhalf + r) (by simp only [Finset.mem_Icc]; omega))
+  have hW_low_mem : MemK W_lowR
+      (sumK ((List.range (Nhalf - 1)).map fun r => KI.mul (absMaxK (getM B (1 + r))) (P.wLowFac.getD r ⟨0, 0⟩))) := by
+    unfold W_lowR
+    rw [sum_Icc_eq_list_sum, show Nhalf - 1 + 1 - 1 = Nhalf - 1 by omega]
+    exact memK_sumK (List.range (Nhalf - 1))
+      (fun r => |a (1 + r)| * (((N + 1 : ℕ) : ℝ) / ((N + 1 - (1 + r) : ℕ) : ℝ)) ^ s)
+      (fun r => KI.mul (absMaxK (getM B (1 + r))) (P.wLowFac.getD r ⟨0, 0⟩)) fun r hr => by
+        rw [List.mem_range] at hr
+        exact memK_mul (memK_absMaxK (hB (1 + r) (by simp only [Finset.mem_Icc]; omega)))
+          (hP.2.2.2.2.2.2.2.2.1 r hr)
+  have hlhs_lt : lhsR < ν * C := by
+    unfold burgersTailIsoCheckF at hcheck
+    have hlhs_mem : MemK lhsR
+        (KI.mul P.invN1 (KI.add
+          (KI.mul P.invTwo (KI.mul CK (KI.add (sumK ((List.range N).map fun r => absMaxK (getM B (1 + r)))) P.tailL1)))
+          (KI.mul P.invTwo (KI.mul (maxListK CK ((List.range (N + 1 - Nhalf)).map fun r =>
+              KI.mul (P.powHalf.getD r ⟨0, 0⟩) (absMaxK (getM B (Nhalf + r)))))
+            (KI.add (sumK ((List.range (Nhalf - 1)).map fun r => KI.mul (absMaxK (getM B (1 + r))) (P.wLowFac.getD r ⟨0, 0⟩)))
+              (KI.mul P.twoPowS (KI.add (sumK ((List.range (N + 1 - Nhalf)).map fun r => absMaxK (getM B (Nhalf + r)))) P.tailL1))))))) :=
+      memK_mul hP.2.2.2.2.2.2.2.2.2.2.1 (memK_add
+        (memK_mul hP.2.2.2.2.2.2.2.2.2.1 (memK_mul hCK hL1_mem))
+        (memK_mul hP.2.2.2.2.2.2.2.2.2.1 (memK_mul hD_mem
+          (memK_add hW_low_mem (memK_mul hP.2.2.2.2.2.2.2.2.2.2.2.1 hL1_tail_mem)))))
+    exact ltK_sound hcheck hlhs_mem hP.2.2.2.2.2.2.2.2.2.2.2.2
+  -- Reuse the exact algebraic bound from burgersTailIsoCheck_sound
+  intro k hkN
+  have hk_pos : (0 : ℝ) < (k : ℝ) := by exact_mod_cast (by omega : 0 < k)
+  have hN1_le_k : ((N + 1 : ℕ) : ℝ) ≤ (k : ℝ) := by exact_mod_cast (by omega : N + 1 ≤ k)
+  have hL1 := tsum_abs_le_L1 hN hs hC htail
+  have hts := tsum_tail_inv_pow hN hs
+  have hterm1 : ((k : ℝ) / 2) * |∑' j : ℕ, if 1 ≤ j then a j * a (j + k) else 0| ≤
+      (C * L1R) / (2 * (k : ℝ) ^ (s - 1)) := by
+    set g : ℕ → ℝ := fun j => if 1 ≤ j then a j * a (j + k) else 0
+    set u : ℕ → ℝ := fun j => (C / (k : ℝ) ^ s) * (if 1 ≤ j then |a j| else 0)
+    have hdom : ∀ j, ‖g j‖ ≤ u j := fun j => by
+      simp only [g, u, Real.norm_eq_abs]
+      by_cases h1 : 1 ≤ j
+      · simp only [h1, ↓reduceIte, abs_mul]
+        have h1' := htail (j + k) (by omega)
+        have h2' : C / ((j + k : ℕ) : ℝ) ^ s ≤ C / (k : ℝ) ^ s := by gcongr; exact_mod_cast (by omega : k ≤ j + k)
+        calc |a j| * |a (j + k)| ≤ |a j| * (C / (k : ℝ) ^ s) := by gcongr; exact le_trans h1' h2'
+          _ = (C / (k : ℝ) ^ s) * |a j| := mul_comm _ _
+      · simp only [h1, ↓reduceIte, abs_zero, mul_zero, le_refl]
+    have hu_sum : Summable u := hL1.1.mul_left (C / (k : ℝ) ^ s)
+    have hg_sum : Summable (fun j => ‖g j‖) := Summable.of_nonneg_of_le (fun j => norm_nonneg _) hdom hu_sum
+    have habs : |∑' j, g j| ≤ (C / (k : ℝ) ^ s) * L1R := by
+      calc |∑' j, g j| = ‖∑' j, g j‖ := (Real.norm_eq_abs _).symm
+        _ ≤ ∑' j, ‖g j‖ := norm_tsum_le_tsum_norm hg_sum
+        _ ≤ ∑' j, u j := hg_sum.tsum_le_tsum hdom hu_sum
+        _ = (C / (k : ℝ) ^ s) * ∑' j, (if 1 ≤ j then |a j| else 0) := tsum_mul_left
+        _ ≤ (C / (k : ℝ) ^ s) * L1R := by gcongr; exact hL1.2
+    have hpow : (k : ℝ) ^ s = (k : ℝ) * (k : ℝ) ^ (s - 1) := by
+      conv_lhs => rw [show s = (s - 1) + 1 by omega, pow_succ']
+    calc ((k : ℝ) / 2) * |∑' j, g j| ≤ ((k : ℝ) / 2) * ((C / (k : ℝ) ^ s) * L1R) := by gcongr
+      _ = (C * L1R) / (2 * (k : ℝ) ^ (s - 1)) := by rw [hpow]; field_simp
+  have hterm2 : ((k : ℝ) / 4) * |∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)| ≤
+      (D_halfR * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_tailR)) / (2 * (k : ℝ) ^ (s - 1)) := by
+    have htri : |∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)| ≤
+        ∑ j ∈ Finset.Icc 1 (k - 1), |a j| * |a (k - j)| := by
+      calc |∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)|
+          ≤ ∑ j ∈ Finset.Icc 1 (k - 1), |a j * a (k - j)| := Finset.abs_sum_le_sum_abs _ _
+        _ = ∑ j ∈ Finset.Icc 1 (k - 1), |a j| * |a (k - j)| := by
+            apply Finset.sum_congr rfl; intro j _; exact abs_mul _ _
+    have hsplit : Finset.Icc 1 (k - 1) = Finset.Icc 1 (k / 2) ∪ Finset.Icc (k / 2 + 1) (k - 1) := by
+      ext j; simp only [Finset.mem_Icc, Finset.mem_union]; omega
+    have hdisj : Disjoint (Finset.Icc 1 (k / 2)) (Finset.Icc (k / 2 + 1) (k - 1)) := by
+      rw [Finset.disjoint_left]; intro j hj1 hj2; simp only [Finset.mem_Icc] at hj1 hj2; omega
+    have hsym : ∑ j ∈ Finset.Icc (k / 2 + 1) (k - 1), |a j| * |a (k - j)| ≤
+        ∑ j ∈ Finset.Icc 1 (k / 2), |a j| * |a (k - j)| := by
+      have hreidx : ∑ j ∈ Finset.Icc (k / 2 + 1) (k - 1), |a j| * |a (k - j)| =
+          ∑ m ∈ (Finset.Icc (k / 2 + 1) (k - 1)).image (fun j => k - j), |a m| * |a (k - m)| := by
+        rw [Finset.sum_image]
+        · apply Finset.sum_congr rfl; intro j hj; simp only [Finset.mem_Icc] at hj
+          rw [Nat.sub_sub_self (by omega : j ≤ k), mul_comm]
+        · intro j1 hj1 j2 hj2 heq; simp only [Finset.mem_coe, Finset.mem_Icc] at hj1 hj2; dsimp only at heq; omega
+      rw [hreidx]
+      apply Finset.sum_le_sum_of_subset_of_nonneg
+      · intro m hm; rcases Finset.mem_image.1 hm with ⟨j, hj, rfl⟩; simp only [Finset.mem_Icc] at hj ⊢; omega
+      · intro m _ _; positivity
+    have hhalf_sum : ∑ j ∈ Finset.Icc 1 (k - 1), |a j| * |a (k - j)| ≤
+        2 * ∑ j ∈ Finset.Icc 1 (k / 2), |a j| * |a (k - j)| := by
+      rw [hsplit, Finset.sum_union hdisj]; linarith
+    have hsplit2 : Finset.Icc 1 (k / 2) ⊆ Finset.Icc 1 (Nhalf - 1) ∪ Finset.Icc Nhalf (k / 2) := by
+      intro j hj; simp only [Finset.mem_Icc, Finset.mem_union] at hj ⊢; omega
+    have hsub2 : ∑ j ∈ Finset.Icc 1 (k / 2), |a j| * |a (k - j)| ≤
+        (∑ j ∈ Finset.Icc 1 (Nhalf - 1), |a j| * |a (k - j)|) +
+        (∑ j ∈ Finset.Icc Nhalf (k / 2), |a j| * |a (k - j)|) := by
+      have h1 := Finset.sum_le_sum_of_subset_of_nonneg (f := fun j => |a j| * |a (k - j)|) hsplit2 (fun j _ _ => by positivity)
+      have hdisj2 : Disjoint (Finset.Icc 1 (Nhalf - 1)) (Finset.Icc Nhalf (k / 2)) := by
+        rw [Finset.disjoint_left]; intro j hj1 hj2; simp only [Finset.mem_Icc] at hj1 hj2; omega
+      rw [Finset.sum_union hdisj2] at h1; exact h1
+    have hD_nonneg : 0 ≤ D_halfR := le_trans hC.le hC_le_D
+    have hpartA : ∑ j ∈ Finset.Icc 1 (Nhalf - 1), |a j| * |a (k - j)| ≤ (D_halfR / (k : ℝ) ^ s) * W_lowR := by
+      rw [Finset.mul_sum]
+      apply Finset.sum_le_sum; intro j hj; simp only [Finset.mem_Icc] at hj
+      have hkj_pos : (0 : ℝ) < ((k - j : ℕ) : ℝ) := by exact_mod_cast (by omega : 0 < k - j)
+      have hN1j_pos : (0 : ℝ) < ((N + 1 - j : ℕ) : ℝ) := by exact_mod_cast (by omega : 0 < N + 1 - j)
+      have hrat : (k : ℝ) / ((k - j : ℕ) : ℝ) ≤ ((N + 1 : ℕ) : ℝ) / ((N + 1 - j : ℕ) : ℝ) := by
+        rw [div_le_div_iff₀ hkj_pos hN1j_pos, Nat.cast_sub (by omega : j ≤ k), Nat.cast_sub (by omega : j ≤ N + 1)]
+        have : (0 : ℝ) ≤ (j : ℝ) := Nat.cast_nonneg j; nlinarith
+      have hpow_le : (1 : ℝ) / ((k - j : ℕ) : ℝ) ^ s ≤
+          (((N + 1 : ℕ) : ℝ) / ((N + 1 - j : ℕ) : ℝ)) ^ s / (k : ℝ) ^ s := by
+        rw [le_div_iff₀ (pow_pos hk_pos s), div_mul_eq_mul_div, one_mul, ← div_pow]
+        exact pow_le_pow_left₀ (by positivity) hrat s
+      have hakj := hD_bound (k - j) (by omega)
+      calc |a j| * |a (k - j)| ≤ |a j| * (D_halfR / ((k - j : ℕ) : ℝ) ^ s) := by gcongr
+        _ = |a j| * D_halfR * (1 / ((k - j : ℕ) : ℝ) ^ s) := by ring
+        _ ≤ |a j| * D_halfR * ((((N + 1 : ℕ) : ℝ) / ((N + 1 - j : ℕ) : ℝ)) ^ s / (k : ℝ) ^ s) := by gcongr
+        _ = (D_halfR / (k : ℝ) ^ s) * (|a j| * (((N + 1 : ℕ) : ℝ) / ((N + 1 - j : ℕ) : ℝ)) ^ s) := by ring
+    have hpartB : ∑ j ∈ Finset.Icc Nhalf (k / 2), |a j| * |a (k - j)| ≤
+        (D_halfR / (k : ℝ) ^ s) * (((2 ^ s : ℕ) : ℝ) * L1_tailR) := by
+      have hstep1 : ∑ j ∈ Finset.Icc Nhalf (k / 2), |a j| * |a (k - j)| ≤
+          ((D_halfR * ((2 ^ s : ℕ) : ℝ)) / (k : ℝ) ^ s) * ∑ j ∈ Finset.Icc Nhalf (k / 2), |a j| := by
+        rw [Finset.mul_sum]; apply Finset.sum_le_sum; intro j hj; simp only [Finset.mem_Icc] at hj
+        have hkj_pos : (0 : ℝ) < ((k - j : ℕ) : ℝ) := by exact_mod_cast (by omega : 0 < k - j)
+        have h2kj : (k : ℝ) ≤ 2 * ((k - j : ℕ) : ℝ) := by exact_mod_cast (by omega : k ≤ 2 * (k - j))
+        have hpow2 : (k : ℝ) ^ s ≤ ((2 ^ s : ℕ) : ℝ) * ((k - j : ℕ) : ℝ) ^ s := by
+          calc (k : ℝ) ^ s ≤ (2 * ((k - j : ℕ) : ℝ)) ^ s := pow_le_pow_left₀ hk_pos.le h2kj s
+            _ = (2 : ℝ) ^ s * ((k - j : ℕ) : ℝ) ^ s := mul_pow _ _ _
+            _ = ((2 ^ s : ℕ) : ℝ) * ((k - j : ℕ) : ℝ) ^ s := by push_cast; rfl
+        have hinv : 1 / ((k - j : ℕ) : ℝ) ^ s ≤ ((2 ^ s : ℕ) : ℝ) / (k : ℝ) ^ s := by
+          rw [div_le_div_iff₀ (pow_pos hkj_pos s) (pow_pos hk_pos s), one_mul]; linarith
+        have hakj := hD_bound (k - j) (by omega)
+        calc |a j| * |a (k - j)| ≤ |a j| * (D_halfR / ((k - j : ℕ) : ℝ) ^ s) := by gcongr
+          _ = |a j| * D_halfR * (1 / ((k - j : ℕ) : ℝ) ^ s) := by ring
+          _ ≤ |a j| * D_halfR * (((2 ^ s : ℕ) : ℝ) / (k : ℝ) ^ s) := by gcongr
+          _ = ((D_halfR * ((2 ^ s : ℕ) : ℝ)) / (k : ℝ) ^ s) * |a j| := by ring
+      have htail_sum_le : ∑ j ∈ Finset.Icc Nhalf (k / 2), |a j| ≤ L1_tailR := by
+        have hsub3 : Finset.Icc Nhalf (k / 2) ⊆ Finset.Icc Nhalf N ∪ Finset.Icc (N + 1) (k / 2) := by
+          intro j hj; simp only [Finset.mem_Icc, Finset.mem_union] at hj ⊢; omega
+        have hdisj3 : Disjoint (Finset.Icc Nhalf N) (Finset.Icc (N + 1) (k / 2)) := by
+          rw [Finset.disjoint_left]; intro j hj1 hj2; simp only [Finset.mem_Icc] at hj1 hj2; omega
+        have h1 := Finset.sum_le_sum_of_subset_of_nonneg (f := fun j => |a j|) hsub3 (fun j _ _ => abs_nonneg _)
+        rw [Finset.sum_union hdisj3] at h1
+        have h2 : ∑ j ∈ Finset.Icc (N + 1) (k / 2), |a j| ≤ tailL1R := by
+          have h3 : ∑ j ∈ Finset.Icc (N + 1) (k / 2), |a j| ≤
+              ∑ j ∈ Finset.Icc (N + 1) (k / 2), C * (if N + 1 ≤ j then (1 : ℝ) / (j : ℝ) ^ s else 0) := by
+            apply Finset.sum_le_sum; intro j hj; simp only [Finset.mem_Icc] at hj
+            simp only [hj.1, ↓reduceIte]; have := htail j (by omega)
+            linarith [show C * (1 / (j : ℝ) ^ s) = C / (j : ℝ) ^ s by ring]
+          have h4 : ∑ j ∈ Finset.Icc (N + 1) (k / 2), C * (if N + 1 ≤ j then (1 : ℝ) / (j : ℝ) ^ s else 0) ≤
+              C * ∑' j, (if N + 1 ≤ j then (1 : ℝ) / (j : ℝ) ^ s else 0) := by
+            rw [← Finset.mul_sum]; gcongr
+            exact hts.1.sum_le_tsum (Finset.Icc (N + 1) (k / 2)) (fun j _ => by split_ifs <;> positivity)
+          have h5 : C * ∑' j, (if N + 1 ≤ j then (1 : ℝ) / (j : ℝ) ^ s else 0) ≤ tailL1R := by
+            calc C * ∑' j, (if N + 1 ≤ j then (1 : ℝ) / (j : ℝ) ^ s else 0)
+                ≤ C * (1 / (((s - 1 : ℕ) : ℝ) * (N : ℝ) ^ (s - 1))) := by gcongr; exact hts.2
+              _ = tailL1R := by unfold tailL1R; ring
+          linarith
+        unfold L1_tailR; linarith
+      calc ∑ j ∈ Finset.Icc Nhalf (k / 2), |a j| * |a (k - j)|
+          ≤ ((D_halfR * ((2 ^ s : ℕ) : ℝ)) / (k : ℝ) ^ s) * ∑ j ∈ Finset.Icc Nhalf (k / 2), |a j| := hstep1
+        _ ≤ ((D_halfR * ((2 ^ s : ℕ) : ℝ)) / (k : ℝ) ^ s) * L1_tailR := by gcongr
+        _ = (D_halfR / (k : ℝ) ^ s) * (((2 ^ s : ℕ) : ℝ) * L1_tailR) := by ring
+    have hpow : (k : ℝ) ^ s = (k : ℝ) * (k : ℝ) ^ (s - 1) := by
+      conv_lhs => rw [show s = (s - 1) + 1 by omega, pow_succ']
+    calc ((k : ℝ) / 4) * |∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)|
+        ≤ ((k : ℝ) / 4) * (2 * ((D_halfR / (k : ℝ) ^ s) * W_lowR +
+            (D_halfR / (k : ℝ) ^ s) * (((2 ^ s : ℕ) : ℝ) * L1_tailR))) := by gcongr; linarith
+      _ = (D_halfR * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_tailR)) / (2 * (k : ℝ) ^ (s - 1)) := by
+          rw [hpow]; field_simp; ring
+  have hnonlin_abs : |burgersNonlin a k| ≤
+      ((k : ℝ) / 2) * |∑' j : ℕ, if 1 ≤ j then a j * a (j + k) else 0| +
+      ((k : ℝ) / 4) * |∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)| := by
+    unfold burgersNonlin
+    calc |((k : ℝ) / 2) * (∑' j : ℕ, if 1 ≤ j then a j * a (j + k) else 0) -
+          ((k : ℝ) / 4) * ∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)|
+        ≤ |((k : ℝ) / 2) * (∑' j : ℕ, if 1 ≤ j then a j * a (j + k) else 0)| +
+          |((k : ℝ) / 4) * ∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)| := abs_sub _ _
+      _ = ((k : ℝ) / 2) * |∑' j : ℕ, if 1 ≤ j then a j * a (j + k) else 0| +
+          ((k : ℝ) / 4) * |∑ j ∈ Finset.Icc 1 (k - 1), a j * a (k - j)| := by
+          rw [abs_mul, abs_mul, abs_of_nonneg (by positivity : (0 : ℝ) ≤ (k : ℝ) / 2),
+              abs_of_nonneg (by positivity : (0 : ℝ) ≤ (k : ℝ) / 4)]
+  have hpow_s1 : (k : ℝ) ^ (s - 1) = (k : ℝ) * (k : ℝ) ^ (s - 2) := by
+    conv_lhs => rw [show s - 1 = (s - 2) + 1 by omega, pow_succ']
+  have hnum_nonneg : 0 ≤ C * L1R / 2 + D_halfR * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_tailR) / 2 := by
+    have hD_nonneg : 0 ≤ D_halfR := le_trans hC.le hC_le_D
+    have hL1_nn : 0 ≤ L1R := by unfold L1R tailL1R; exact add_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _) (by positivity)
+    have hL1t_nn : 0 ≤ L1_tailR := by unfold L1_tailR tailL1R; exact add_nonneg (Finset.sum_nonneg fun _ _ => abs_nonneg _) (by positivity)
+    have hW_nn : 0 ≤ W_lowR := Finset.sum_nonneg fun _ _ => by positivity
+    positivity
+  have hle_lhs : (k : ℝ) ^ (s - 2) * |burgersNonlin a k| ≤ lhsR := by
+    calc (k : ℝ) ^ (s - 2) * |burgersNonlin a k|
+        ≤ (k : ℝ) ^ (s - 2) * ((C * L1R) / (2 * (k : ℝ) ^ (s - 1)) +
+            (D_halfR * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_tailR)) / (2 * (k : ℝ) ^ (s - 1))) := by gcongr; linarith
+      _ = (C * L1R / 2 + D_halfR * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_tailR) / 2) / (k : ℝ) := by
+          rw [hpow_s1]; field_simp
+      _ ≤ (C * L1R / 2 + D_halfR * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_tailR) / 2) / ((N + 1 : ℕ) : ℝ) := by gcongr
+      _ = lhsR := by unfold lhsR; ring
+  exact lt_of_le_of_lt hle_lhs hlhs_lt
+
+set_option maxHeartbeats 400000 in
+theorem burgersVerifyStepF_sound {ν h C t0 : ℝ} {P : BurgersPrecomp} {CK : KI} {N s : ℕ}
+    {X B Xnext : List KI} {a : ℝ → ℕ → ℝ}
+    (hν : 0 < ν) (hh : 0 < h) (hN : 1 ≤ N) (hs : 2 ≤ s) (hC : 0 < C)
+    (hCK : MemK C CK)
+    (hP : BurgersPrecompValid ν h C N s P)
+    (hsol : IsBurgersSol ν a t0 (t0 + h))
+    (hreg : TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ s) a t0 (t0 + h))
+    (hX : ∀ k ∈ Finset.Icc 1 N, MemK (a t0 k) (getM X k))
+    (htail0 : ∀ k, N < k → (k : ℝ) ^ s * |a t0 k| < C)
+    (hstep : burgersVerifyStepF P N CK X B = some Xnext) :
+    (∀ k ∈ Finset.Icc 1 N, MemK (a (t0 + h) k) (getM Xnext k)) ∧
+    (∀ k, N < k → (k : ℝ) ^ s * |a (t0 + h) k| < C) := by
+  unfold burgersVerifyStepF at hstep
+  dsimp only at hstep
+  set ks := (List.range N).map (· + 1)
+  set R := ks.map fun k => symK (burgersTailRadKF P N B CK k)
+  set G := ks.map fun k => KI.add (burgersFinNKF P N B k) (getM R k)
+  set Tbox := ks.map fun k =>
+    let xk := getM X k
+    KI.hull xk (KI.add (KI.mul (getM P.dc.Etube k) xk) (KI.mul (getM P.dc.P1tube k) (getM G k)))
+  split_ifs at hstep with h1 h2
+  · injection hstep with hXnext
+    have hallInX : allInK N X B = true := by simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at h1; exact Bool.eq_true_of_not_eq_false h1.1
+    have hallIn : allInK N Tbox B = true := by simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at h1; exact Bool.eq_true_of_not_eq_false h1.2
+    have hiso : burgersTailIsoCheckF P N B CK = true := by simpa using h2
+    have hinK_k : ∀ k ∈ Finset.Icc 1 N, inK (getM Tbox k) (getM B k) = true := by
+      intro k hk; simp only [Finset.mem_Icc] at hk
+      have h := List.all_eq_true.1 hallIn (k - 1) (by rw [List.mem_range]; omega)
+      rwa [show 1 + (k - 1) = k by omega] at h
+    have hR_k : ∀ k ∈ Finset.Icc 1 N, getM R k = symK (burgersTailRadKF P N B CK k) := fun k hk => by
+      simp only [Finset.mem_Icc] at hk; exact getM_map_range N _ (⟨0, 0⟩ : KI) hk.1 hk.2
+    have hG_k : ∀ k ∈ Finset.Icc 1 N, getM G k = KI.add (burgersFinNKF P N B k) (getM R k) := fun k hk => by
+      simp only [Finset.mem_Icc] at hk; exact getM_map_range N _ (⟨0, 0⟩ : KI) hk.1 hk.2
+    have hTbox_k : ∀ k ∈ Finset.Icc 1 N,
+        getM Tbox k = KI.hull (getM X k)
+          (KI.add (KI.mul (getM P.dc.Etube k) (getM X k)) (KI.mul (getM P.dc.P1tube k) (getM G k))) := fun k hk => by
+      simp only [Finset.mem_Icc] at hk; exact getM_map_range N _ (⟨0, 0⟩ : KI) hk.1 hk.2
+    set w : ℕ → ℝ := fun k => ((max k 1 : ℕ) : ℝ) ^ s
+    set x : ℝ → ℕ → ℝ := fun t k => if 1 ≤ k then a t k else 0
+    have hw_pos : ∀ k : ℕ, 0 < w k := fun k => by
+      have : (0 : ℝ) < ((max k 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : 0 < max k 1)
+      positivity
+    have hB_mem_of_int : ∀ k ∈ Finset.Icc 1 N, ∀ y : ℝ, IntB (getM B k) y → MemK y (getM B k) := fun k hk y hy =>
+      ⟨(inK_sound (hinK_k k hk)).2.1, (inK_sound (hinK_k k hk)).2.2.2 y hy⟩
+    have hT_int_B : ∀ k ∈ Finset.Icc 1 N, ∀ y : ℝ, MemK y (getM Tbox k) → IntB (getM B k) y := fun k hk y hy =>
+      (inK_sound (hinK_k k hk)).2.2.1 y hy.2
+    have hcont_k : ∀ k ≥ 1, ContinuousOn (fun t => a t k) (Icc t0 (t0 + h)) := fun k hk1 =>
+      fun t ht => (hsol.deriv t ht k hk1).continuousAt.continuousWithinAt
+    have hclosed_step : ∀ σ ∈ Ioc t0 (t0 + h),
+        (∀ t ∈ Ico t0 σ, (∀ k ∈ Finset.Icc 1 N, IntB (getM B k) (x t k)) ∧
+          (∀ k ∉ Finset.Icc 1 N, w k * |x t k| < C)) →
+        ∀ t ∈ Icc t0 σ, (∀ k ∈ Finset.Icc 1 N, MemK (a t k) (getM B k)) ∧
+          (∀ k, N < k → |a t k| ≤ C / (k : ℝ) ^ s) := by
+      intro σ hσ hprev t ht
+      constructor
+      · intro k hk; simp only [Finset.mem_Icc] at hk
+        rcases eq_or_lt_of_le ht.2 with ht_eq | ht_lt
+        · subst ht_eq
+          have hBwf := (inK_sound (hinK_k k (Finset.mem_Icc.2 hk))).2.1
+          have hne : (nhdsWithin t (Ico t0 t)).NeBot :=
+            mem_closure_iff_nhdsWithin_neBot.1 (by rw [closure_Ico hσ.1.ne]; exact ⟨hσ.1.le, le_rfl⟩)
+          have hlim : Filter.Tendsto (fun u => ((a u k : ℝ) : EReal))
+              (nhdsWithin t (Ico t0 t)) (nhds ((a t k : ℝ) : EReal)) := by
+            exact (continuous_coe_real_ereal.continuousAt.comp
+              (hsol.deriv t ⟨hσ.1.le, hσ.2⟩ k hk.1).continuousAt).tendsto.mono_left nhdsWithin_le_nhds
+          have hev : ∀ᶠ u in nhdsWithin t (Ico t0 t),
+              ((a u k : ℝ) : EReal) ∈ Icc (toF (getM B k).lo).toE (toF (getM B k).hi).toE := by
+            filter_upwards [self_mem_nhdsWithin] with u hu
+            have h1 := (hprev u hu).1 k (Finset.mem_Icc.2 hk); simp only [x, hk.1, ↓reduceIte] at h1
+            exact ⟨h1.1.le, h1.2.le⟩
+          have hmemE := isClosed_Icc.mem_of_tendsto hlim hev
+          have h0 : a t0 k ∈ (toI (getM B k)).toSet := by
+            have h1 := (hprev t0 ⟨le_rfl, hσ.1⟩).1 k (Finset.mem_Icc.2 hk); simp only [x, hk.1, ↓reduceIte] at h1
+            exact (hB_mem_of_int k (Finset.mem_Icc.2 hk) (a t0 k) h1).2
+          obtain ⟨⟨hn1, _⟩, ⟨hn2, _⟩⟩ := mem_toSet_iff_toE.1 h0
+          exact ⟨hBwf, mem_toSet_of_toE hn1 hn2 hmemE.1 hmemE.2⟩
+        · have h1 := (hprev t ⟨ht.1, ht_lt⟩).1 k (Finset.mem_Icc.2 hk); simp only [x, hk.1, ↓reduceIte] at h1
+          exact hB_mem_of_int k (Finset.mem_Icc.2 hk) (a t k) h1
+      · intro k hkN
+        have hk1 : 1 ≤ k := by omega
+        have hk_not : k ∉ Finset.Icc 1 N := by simp only [Finset.mem_Icc]; omega
+        have hk_pos : (0 : ℝ) < (k : ℝ) ^ s := by
+          have : (0 : ℝ) < (k : ℝ) := by exact_mod_cast (by omega : 0 < k)
+          positivity
+        have hw_eq : w k = (k : ℝ) ^ s := by simp [w, hk1]
+        rw [le_div_iff₀ hk_pos, mul_comm]
+        rcases eq_or_lt_of_le ht.2 with ht_eq | ht_lt
+        · subst ht_eq
+          have hne : (nhdsWithin t (Ico t0 t)).NeBot :=
+            mem_closure_iff_nhdsWithin_neBot.1 (by rw [closure_Ico hσ.1.ne]; exact ⟨hσ.1.le, le_rfl⟩)
+          have hlim : Filter.Tendsto (fun u => (k : ℝ) ^ s * |a u k|)
+              (nhdsWithin t (Ico t0 t)) (nhds ((k : ℝ) ^ s * |a t k|)) := by
+            exact ((hsol.deriv t ⟨hσ.1.le, hσ.2⟩ k hk1).continuousAt.abs.const_mul ((k : ℝ) ^ s)).tendsto.mono_left nhdsWithin_le_nhds
+          have hev : ∀ᶠ u in nhdsWithin t (Ico t0 t), (k : ℝ) ^ s * |a u k| ≤ C := by
+            filter_upwards [self_mem_nhdsWithin] with u hu
+            have h1 := (hprev u hu).2 k hk_not; simp only [x, hk1, ↓reduceIte, hw_eq] at h1; exact h1.le
+          exact le_of_tendsto hlim hev
+        · have h1 := (hprev t ⟨ht.1, ht_lt⟩).2 k hk_not; simp only [x, hk1, ↓reduceIte, hw_eq] at h1; exact h1.le
+    have htube : ∀ t ∈ Icc t0 (t0 + h),
+        (∀ k ∈ Finset.Icc 1 N, IntB (getM B k) (x t k)) ∧
+        (∀ k ∉ Finset.Icc 1 N, w k * |x t k| < C) := by
+      refine first_exit_infinite (S := Finset.Icc 1 N) (w := w) (C := C) (a := t0) (b := t0 + h)
+        (B := fun k => getM B k) (x := x) hC hw_pos (tailRegular_zero_pad hreg) ?_ ?_ ?_ ?_ ?_
+      · intro k hk; simp only [Finset.mem_Icc] at hk
+        have : (fun t => x t k) = (fun t => a t k) := funext fun t => by simp [x, hk.1]
+        rw [this]; exact hcont_k k hk.1
+      · intro k hk; have hk' := Finset.mem_Icc.1 hk; simp only [x, hk'.1, ↓reduceIte]
+        have h := List.all_eq_true.1 hallInX (k - 1) (by rw [List.mem_range]; omega)
+        rw [show 1 + (k - 1) = k by omega] at h
+        exact (inK_sound h).2.2.1 (a t0 k) (hX k hk).2
+      · intro k hk
+        by_cases hk1 : 1 ≤ k
+        · have hkN : N < k := by simp only [Finset.mem_Icc] at hk; omega
+          simp only [x, hk1, ↓reduceIte, w, Nat.max_eq_left hk1]; exact htail0 k hkN
+        · simp only [x, hk1, ↓reduceIte, abs_zero, mul_zero]; exact hC
+      · intro σ hσ hprev k hk; have hk' := Finset.mem_Icc.1 hk; simp only [x, hk'.1, ↓reduceIte]
+        have hcl := hclosed_step σ hσ hprev
+        have hlam_pos : 0 < ν * (k : ℝ) ^ 2 := by
+          have : (0 : ℝ) < (k : ℝ) := by exact_mod_cast (by omega : 0 < k)
+          positivity
+        have hderiv : ∀ t ∈ Icc t0 σ,
+            HasDerivAt (fun u => a u k) (-(ν * (k : ℝ) ^ 2) * a t k + burgersNonlin (a t) k) t := fun t ht => by
+          have hd := hsol.deriv t ⟨ht.1, le_trans ht.2 hσ.2⟩ k hk'.1; unfold burgersRHS at hd; convert hd using 1; ring
+        have hg_mem : ∀ t ∈ Icc t0 σ, MemK (burgersNonlin (a t) k) (getM G k) := fun t ht => by
+          have hcl_t := hcl t ht
+          rw [burgersNonlin_eq_fin_add_tail hk'.1 hk'.2 (hsol.summable t ⟨ht.1, le_trans ht.2 hσ.2⟩ k hk'.1),
+              hG_k k hk, hR_k k hk]
+          exact memK_add (memK_burgersFinNKF hP hk'.1 hk'.2 hcl_t.1)
+            (memK_burgersTailRF hP hN hs hk'.1 hk'.2 hC hCK hcl_t.1 hcl_t.2)
+        have hσ_sub : σ - t0 ∈ Icc 0 h := ⟨by linarith [hσ.1], by linarith [hσ.2]⟩
+        have hdt := duhamel_tube_mem hlam_pos hσ.1.le hderiv (hX k hk) hg_mem
+          ((hP.1 k hk).2.2.2.1 (σ - t0) hσ_sub) ((hP.1 k hk).2.2.2.2 (σ - t0) hσ_sub) σ ⟨hσ.1.le, le_rfl⟩
+        rw [← hTbox_k k hk] at hdt; exact hT_int_B k hk (a σ k) hdt
+      · intro σ hσ hprev k hk heq
+        by_cases hk1 : 1 ≤ k
+        · have hkN : N < k := by simp only [Finset.mem_Icc] at hk; omega
+          have hw_eq : w k = (k : ℝ) ^ s := by simp [w, hk1]
+          simp only [x, hk1, ↓reduceIte, hw_eq] at heq
+          have hcl := hclosed_step σ hσ hprev σ ⟨hσ.1.le, le_rfl⟩
+          have hiso_k := burgersTailIsoCheckF_sound hP hN hs hC hCK hcl.1 hcl.2 hiso k hkN
+          have hd := hsol.deriv σ ⟨hσ.1.le, hσ.2⟩ k hk1
+          have hk_pos : (0 : ℝ) < (k : ℝ) := by exact_mod_cast (by omega : 0 < k)
+          have hks_pos : (0 : ℝ) < (k : ℝ) ^ s := pow_pos hk_pos s
+          have habs_eq : |a σ k| = C / (k : ℝ) ^ s := by rw [eq_div_iff hks_pos.ne', mul_comm]; exact heq
+          have hpow2 : (k : ℝ) ^ s = (k : ℝ) ^ 2 * (k : ℝ) ^ (s - 2) := by
+            rw [← pow_add, show 2 + (s - 2) = s by omega]
+          rcases abs_cases (a σ k) with ⟨hpos, _⟩ | ⟨hneg, _⟩
+          · have ha_eq : a σ k = C / (k : ℝ) ^ s := by linarith
+            have hlt : ∀ t ∈ Ico t0 σ, a t k < a σ k := fun t ht => by
+              have h1 := (hprev t ht).2 k hk; simp only [x, hk1, ↓reduceIte, hw_eq] at h1
+              have h2 : |a t k| < C / (k : ℝ) ^ s := by rw [lt_div_iff₀ hks_pos, mul_comm]; exact h1
+              linarith [le_abs_self (a t k)]
+            have hd_nn := deriv_nonneg_of_lt_left hσ.1 hd hlt; unfold burgersRHS at hd_nn; rw [ha_eq] at hd_nn
+            have hmul : ν * C ≤ (k : ℝ) ^ (s - 2) * burgersNonlin (a σ) k := by
+              have h1 : ν * (k : ℝ) ^ 2 * (C / (k : ℝ) ^ s) ≤ burgersNonlin (a σ) k := by linarith
+              have h2 : (k : ℝ) ^ (s - 2) * (ν * (k : ℝ) ^ 2 * (C / (k : ℝ) ^ s)) = ν * C := by rw [hpow2]; field_simp
+              calc ν * C = (k : ℝ) ^ (s - 2) * (ν * (k : ℝ) ^ 2 * (C / (k : ℝ) ^ s)) := h2.symm
+                _ ≤ (k : ℝ) ^ (s - 2) * burgersNonlin (a σ) k := by gcongr
+            have h3 : (k : ℝ) ^ (s - 2) * burgersNonlin (a σ) k ≤ (k : ℝ) ^ (s - 2) * |burgersNonlin (a σ) k| := by
+              gcongr; exact le_abs_self _
+            linarith
+          · have ha_eq : a σ k = -(C / (k : ℝ) ^ s) := by linarith
+            have hgt : ∀ t ∈ Ico t0 σ, a σ k < a t k := fun t ht => by
+              have h1 := (hprev t ht).2 k hk; simp only [x, hk1, ↓reduceIte, hw_eq] at h1
+              have h2 : |a t k| < C / (k : ℝ) ^ s := by rw [lt_div_iff₀ hks_pos, mul_comm]; exact h1
+              linarith [neg_abs_le (a t k)]
+            have hd_np := deriv_nonpos_of_gt_left hσ.1 hd hgt; unfold burgersRHS at hd_np; rw [ha_eq] at hd_np
+            have hmul : ν * C ≤ (k : ℝ) ^ (s - 2) * (-burgersNonlin (a σ) k) := by
+              have h1 : ν * (k : ℝ) ^ 2 * (C / (k : ℝ) ^ s) ≤ -burgersNonlin (a σ) k := by linarith
+              have h2 : (k : ℝ) ^ (s - 2) * (ν * (k : ℝ) ^ 2 * (C / (k : ℝ) ^ s)) = ν * C := by rw [hpow2]; field_simp
+              calc ν * C = (k : ℝ) ^ (s - 2) * (ν * (k : ℝ) ^ 2 * (C / (k : ℝ) ^ s)) := h2.symm
+                _ ≤ (k : ℝ) ^ (s - 2) * (-burgersNonlin (a σ) k) := by gcongr
+            have h3 : (k : ℝ) ^ (s - 2) * (-burgersNonlin (a σ) k) ≤ (k : ℝ) ^ (s - 2) * |burgersNonlin (a σ) k| := by
+              gcongr; exact neg_le_abs _
+            linarith
+        · simp only [x, hk1, ↓reduceIte, abs_zero, mul_zero] at heq; linarith
+    constructor
+    · intro k hk; have hk' := Finset.mem_Icc.1 hk
+      have htube_all : ∀ t ∈ Icc t0 (t0 + h),
+          (∀ j ∈ Finset.Icc 1 N, MemK (a t j) (getM B j)) ∧
+          (∀ j, N < j → |a t j| ≤ C / (j : ℝ) ^ s) := fun t ht =>
+        ⟨fun j hj => by
+            have hj' := Finset.mem_Icc.1 hj; have h1 := (htube t ht).1 j hj
+            simp only [x, hj'.1, ↓reduceIte] at h1; exact hB_mem_of_int j hj (a t j) h1,
+         fun j hjN => by
+            have hj1 : 1 ≤ j := by omega
+            have h1 := (htube t ht).2 j (by simp only [Finset.mem_Icc]; omega)
+            simp only [x, hj1, ↓reduceIte, w, Nat.max_eq_left hj1] at h1
+            have hjs : (0 : ℝ) < (j : ℝ) ^ s := by
+              have : (0 : ℝ) < (j : ℝ) := by exact_mod_cast (by omega : 0 < j)
+              positivity
+            rw [le_div_iff₀ hjs, mul_comm]; exact h1.le⟩
+      have hlam_pos : 0 < ν * (k : ℝ) ^ 2 := by
+        have : (0 : ℝ) < (k : ℝ) := by exact_mod_cast (by omega : 0 < k)
+        positivity
+      have hderiv_k : ∀ t ∈ Icc t0 (t0 + h),
+          HasDerivAt (fun u => a u k)
+            (-(ν * (k : ℝ) ^ 2) * a t k + (burgersFinN N (a t) k + burgersTailR N (a t) k)) t := fun t ht => by
+        have hd := hsol.deriv t ht k hk'.1; unfold burgersRHS at hd
+        rw [burgersNonlin_eq_fin_add_tail hk'.1 hk'.2 (hsol.summable t ht k hk'.1)] at hd
+        convert hd using 1; ring
+      have hg0_deriv : ∀ t ∈ Icc t0 (t0 + h),
+          HasDerivAt (fun u => burgersFinN N (a u) k)
+            (burgersFinNDeriv N (a t) (fun j => burgersRHS ν (a t) j) k) t := fun t ht =>
+        hasDerivAt_burgersFinN (da := fun u j => burgersRHS ν (a u) j)
+          (fun j hj => hsol.deriv t ht j (Finset.mem_Icc.1 hj).1) hk'.2
+      have hG0_k : MemK (burgersFinN N (a t0) k) (burgersFinNKF P N X k) :=
+        memK_burgersFinNKF hP hk'.1 hk'.2 hX
+      have hR_t : ∀ t ∈ Icc t0 (t0 + h), MemK (burgersTailR N (a t) k) (getM R k) := fun t ht => by
+        rw [hR_k k hk]; exact memK_burgersTailRF hP hN hs hk'.1 hk'.2 hC hCK (htube_all t ht).1 (htube_all t ht).2
+      set dB := ks.map fun j => KI.add (KI.neg (KI.mul (getM P.lamK j) (getM B j))) (getM G j)
+      have hdB_t : ∀ t ∈ Icc t0 (t0 + h), ∀ j ∈ Finset.Icc 1 N,
+          MemK (burgersRHS ν (a t) j) (getM dB j) := fun t ht j hj => by
+        have hj' := Finset.mem_Icc.1 hj
+        have hdB_eq : getM dB j = KI.add (KI.neg (KI.mul (getM P.lamK j) (getM B j))) (getM G j) :=
+          getM_map_range N _ (⟨0, 0⟩ : KI) hj'.1 hj'.2
+        rw [hdB_eq]
+        unfold burgersRHS
+        have hlin : MemK (-ν * (j : ℝ) ^ 2 * a t j) (KI.neg (KI.mul (getM P.lamK j) (getM B j))) := by
+          rw [show -ν * (j : ℝ) ^ 2 * a t j = -(ν * (j : ℝ) ^ 2 * a t j) by ring]
+          exact memK_neg (memK_mul (hP.2.1 j hj) ((htube_all t ht).1 j hj))
+        have hnonlin : MemK (burgersNonlin (a t) j) (getM G j) := by
+          rw [burgersNonlin_eq_fin_add_tail hj'.1 hj'.2 (hsol.summable t ht j hj'.1), hG_k j hj, hR_k j hj]
+          exact memK_add (memK_burgersFinNKF hP hj'.1 hj'.2 (htube_all t ht).1)
+            (memK_burgersTailRF hP hN hs hj'.1 hj'.2 hC hCK (htube_all t ht).1 (htube_all t ht).2)
+        exact memK_add hlin hnonlin
+      have hDG_t : ∀ t ∈ Icc t0 (t0 + h),
+          MemK (burgersFinNDeriv N (a t) (fun j => burgersRHS ν (a t) j) k)
+            (burgersFinNDerivKF P N B dB k) := fun t ht =>
+        memK_burgersFinNDerivKF hP hk'.1 hk'.2 (htube_all t ht).1 (hdB_t t ht)
+      have hE_eq : t0 + h - t0 = h := by ring
+      have hord2 := duhamel_order2_mem hlam_pos (by linarith : t0 ≤ t0 + h) hderiv_k hg0_deriv
+        (hX k hk) hG0_k hR_t hDG_t
+        (by rw [hE_eq]; exact (hP.1 k hk).1)
+        (by rw [hE_eq]; exact (hP.1 k hk).2.1)
+        (by rw [hE_eq]; exact (hP.1 k hk).2.2.1)
+      have hXnext_k : getM Xnext k =
+          KI.add (KI.add (KI.mul (getM P.dc.E k) (getM X k))
+                         (KI.mul (getM P.dc.P1 k) (KI.add (burgersFinNKF P N X k) (getM R k))))
+                 (KI.mul (getM P.dc.P2 k) (burgersFinNDerivKF P N B dB k)) := by
+        rw [← hXnext]
+        change (ks.map _).getD (k - 1) (⟨0, 0⟩ : KI) = _
+        rw [getM_map_range N _ (⟨0, 0⟩ : KI) hk'.1 hk'.2]
+        have h2 : getM (ks.map fun m => burgersFinNKF P N X m) k = burgersFinNKF P N X k :=
+          getM_map_range N (fun m => burgersFinNKF P N X m) (⟨0, 0⟩ : KI) hk'.1 hk'.2
+        have h3 : getM (ks.map fun m => burgersFinNDerivKF P N B dB m) k = burgersFinNDerivKF P N B dB k :=
+          getM_map_range N (fun m => burgersFinNDerivKF P N B dB m) (⟨0, 0⟩ : KI) hk'.1 hk'.2
+        rw [h2, h3]
+      rw [hXnext_k]; exact hord2
+    · intro k hkN; have hk1 : 1 ≤ k := by omega
+      have h1 := (htube (t0 + h) ⟨by linarith, le_rfl⟩).2 k (by simp only [Finset.mem_Icc]; omega)
+      simpa [x, hk1, w, Nat.max_eq_left hk1] using h1
+
+theorem burgersRunCert_sound {ν h C : ℝ} {P : BurgersPrecomp} {CK : KI} {N s : ℕ}
+    {a : ℝ → ℕ → ℝ}
+    (hν : 0 < ν) (hh : 0 < h) (hN : 1 ≤ N) (hs : 2 ≤ s) (hC : 0 < C)
+    (hCK : MemK C CK) (hP : BurgersPrecompValid ν h C N s P) :
+    ∀ (Bs : List (List KI)) (t0 : ℝ) (X Xend : List KI),
+      IsBurgersSol ν a t0 (t0 + Bs.length * h) →
+      TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ s) a t0 (t0 + Bs.length * h) →
+      (∀ k ∈ Finset.Icc 1 N, MemK (a t0 k) (getM X k)) →
+      (∀ k, N < k → (k : ℝ) ^ s * |a t0 k| < C) →
+      burgersRunCert P N CK Bs X = some Xend →
+      (∀ k ∈ Finset.Icc 1 N, MemK (a (t0 + Bs.length * h) k) (getM Xend k)) ∧
+      (∀ k, N < k → (k : ℝ) ^ s * |a (t0 + Bs.length * h) k| < C)
+  | [], t0, X, Xend, _, _, hX, htail, hrun => by
+      simp only [burgersRunCert, Option.some.injEq] at hrun
+      subst hrun; exact ⟨by simpa using hX, by simpa using htail⟩
+  | B :: Bs, t0, X, Xend, hsol, hreg, hX, htail, hrun => by
+      simp only [burgersRunCert] at hrun
+      cases hst : burgersVerifyStepF P N CK X B with
+      | none => simp [hst] at hrun
+      | some X' =>
+        simp only [hst] at hrun
+        have hlen : ((B :: Bs).length : ℝ) = (Bs.length : ℝ) + 1 := by simp
+        have ht1 : t0 + h ≤ t0 + ((B :: Bs).length : ℝ) * h := by rw [hlen]; nlinarith
+        have hstep := burgersVerifyStepF_sound hν hh hN hs hC hCK hP
+          (isBurgersSol_mono hsol le_rfl ht1) (tailRegular_mono hreg le_rfl ht1)
+          hX htail hst
+        have hsum_eq : t0 + ((B :: Bs).length : ℝ) * h = (t0 + h) + (Bs.length : ℝ) * h := by rw [hlen]; ring
+        rw [hsum_eq] at hsol hreg ⊢
+        exact burgersRunCert_sound hν hh hN hs hC hCK hP Bs (t0 + h) X' Xend
+          (isBurgersSol_mono hsol (by linarith) le_rfl)
+          (tailRegular_mono hreg (by linarith) le_rfl)
+          hstep.1 hstep.2 hrun
+
+end RealFP.PDE
+
+namespace RealFP
+
+open RealFP.PDE Interval64 Interval64.Spec Interval64.KF
+
+/-- **Certificate-driven soundness theorem for the 1D viscous Burgers infinite Fourier system.**
+Identical mathematical conclusion to `burgers_sound`, using the zero-division precomputed
+checker `burgersCheckC` with precomputed step tubes `Bs`. -/
+theorem burgersC_sound {ν h C : ℚ} {N s nSteps : ℕ} {X0 Y : List (ℚ × ℚ)}
+    {Bs : List (List KI)} {a : ℝ → ℕ → ℝ}
+    (hsol : IsBurgersSol (ν : ℝ) a 0 ((nSteps : ℝ) * (h : ℝ)))
+    (hreg : TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ s) a 0 ((nSteps : ℝ) * (h : ℝ)))
+    (hinit_fin : ∀ k ∈ Finset.Icc 1 N,
+      let p := X0.getD (k - 1) (0, 0)
+      (p.1 : ℝ) ≤ a 0 k ∧ a 0 k ≤ (p.2 : ℝ))
+    (hinit_tail : ∀ k, N < k → (k : ℝ) ^ s * |a 0 k| < (C : ℝ))
+    (hcheck : burgersCheckC ν h N s C nSteps X0 Y Bs = true) :
+    (∀ k ∈ Finset.Icc 1 N,
+      let p := Y.getD (k - 1) (0, 0)
+      (p.1 : ℝ) ≤ a ((nSteps : ℝ) * (h : ℝ)) k ∧ a ((nSteps : ℝ) * (h : ℝ)) k ≤ (p.2 : ℝ)) ∧
+    (∀ k, N < k → (k : ℝ) ^ s * |a ((nSteps : ℝ) * (h : ℝ)) k| < (C : ℝ)) := by
+  unfold burgersCheckC at hcheck
+  split_ifs at hcheck with hcond
+  · simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, not_or, not_not] at hcond
+    obtain ⟨⟨⟨⟨⟨hνq, hhq⟩, hN⟩, hs⟩, hCq⟩, hlen⟩ := hcond
+    have hν : (0 : ℝ) < (ν : ℝ) := by exact_mod_cast hνq
+    have hh : (0 : ℝ) < (h : ℝ) := by exact_mod_cast hhq
+    have hC : (0 : ℝ) < (C : ℝ) := by exact_mod_cast hCq
+    dsimp only at hcheck
+    cases hrun : burgersRunCert (mkBurgersPrecomp (KI.ofRat ν) (KI.ofRat h) (KI.ofRat C) N s)
+        N (KI.ofRat C) Bs (X0.map fun p => KI.ofRatInterval p.1 p.2) with
+    | none => simp [hrun] at hcheck
+    | some Xend =>
+      simp only [hrun] at hcheck
+      have hXinit : ∀ k ∈ Finset.Icc 1 N,
+          MemK (a 0 k) (getM (X0.map fun p => KI.ofRatInterval p.1 p.2) k) := by
+        intro k hk
+        have hbounds := hinit_fin k hk
+        by_cases hlt : k - 1 < X0.length
+        · have hget : getM (X0.map fun p => KI.ofRatInterval p.1 p.2) k =
+              KI.ofRatInterval (X0.getD (k - 1) (0, 0)).1 (X0.getD (k - 1) (0, 0)).2 := by
+            unfold getM; simp [List.getD_eq_getElem?_getD, hlt]
+          rw [hget]; exact memK_ofRatInterval hbounds.1 hbounds.2
+        · have hget1 : X0.getD (k - 1) (0, 0) = (0, 0) := by
+            simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : X0.length ≤ k - 1)]
+          have hget2 : getM (X0.map fun p => KI.ofRatInterval p.1 p.2) k = ⟨0, 0⟩ := by
+            unfold getM; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : X0.length ≤ k - 1)]
+          rw [hget1] at hbounds; rw [hget2]
+          have ha0 : a 0 k = 0 := by norm_num at hbounds; linarith
+          rw [ha0]; exact memK_zero
+      have hlen' : Bs.length = nSteps := by simpa using hlen
+      subst hlen'
+      have hsol' : IsBurgersSol (ν : ℝ) a 0 (0 + (Bs.length : ℝ) * (h : ℝ)) := by simpa using hsol
+      have hreg' : TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ s) a 0 (0 + (Bs.length : ℝ) * (h : ℝ)) := by
+        simpa using hreg
+      have hP := mkBurgersPrecomp_valid (N := N) (s := s) hν hh hN hs
+        (memK_ofRat ν) (memK_ofRat h) (memK_ofRat C)
+      have hres := burgersRunCert_sound hν hh hN hs hC (memK_ofRat C) hP
+        Bs 0 _ Xend hsol' hreg' hXinit hinit_tail hrun
+      simp only [zero_add] at hres
+      refine ⟨fun k hk => ?_, hres.2⟩
+      have hk' := Finset.mem_Icc.1 hk
+      have hsub := List.all_eq_true.1 hcheck (k - 1) (by rw [List.mem_range]; omega)
+      rw [show 1 + (k - 1) = k by omega] at hsub
+      simp only [Bool.and_eq_true] at hsub
+      exact ⟨leK_sound hsub.1 (memK_ofRat _) (hres.1 k hk),
+             leK_sound hsub.2 (hres.1 k hk) (memK_ofRat _)⟩
+
+end RealFP
