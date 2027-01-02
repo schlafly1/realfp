@@ -629,4 +629,1087 @@ def ns2dCertSearch (ν h : ℚ) (M s : ℕ) (C : ℚ) (nSteps scale : ℕ)
         | some Xnext => go rem' Xnext ((B, Xnext) :: acc)
     (P, go nSteps (X0.map fun p => iiOfRatInterval scale p.1 p.2) [])
 
+
+/-! ### Soundness of the scaled-integer 2D Navier-Stokes checker -/
+
+/-- The list `nsModesList M` has no duplicates and its elements are exactly `nsFinModes M`. -/
+lemma mem_nsModesList_iff {M : ℕ} {k : ℕ × ℕ} :
+    k ∈ nsModesList M ↔ k ∈ nsFinModes M := by
+  simp only [nsModesList, nsFinModes, List.mem_flatMap, List.mem_map, List.mem_range,
+    Finset.mem_product, Finset.mem_Icc]
+  constructor
+  · rintro ⟨im, him, in_, hin, rfl⟩; omega
+  · rintro ⟨⟨hm1, hmM⟩, ⟨hn1, hnM⟩⟩
+    exact ⟨k.1 - 1, by omega, k.2 - 1, by omega, by ext <;> dsimp <;> omega⟩
+
+lemma nodup_nsModesList (M : ℕ) : (nsModesList M).Nodup := by
+  unfold nsModesList
+  rw [List.nodup_flatMap]
+  refine ⟨fun im _ => (List.nodup_range).map (fun _ _ h => by simpa using h), ?_⟩
+  refine (List.nodup_range).pairwise_of_forall_ne fun i _ j _ hij => ?_
+  intro k hk1 hk2
+  simp only [List.mem_map, List.mem_range] at hk1 hk2
+  obtain ⟨_, _, rfl⟩ := hk1; obtain ⟨_, _, heq⟩ := hk2
+  exact hij (by injection heq; omega)
+
+lemma sum_nsModesList_eq (M : ℕ) (f : ℕ × ℕ → ℝ) :
+    ((nsModesList M).map f).sum = ∑ k ∈ nsFinModes M, f k := by
+  have h1 : (nsModesList M).toFinset = nsFinModes M := by
+    ext k; simp [mem_nsModesList_iff]
+  rw [← h1, List.sum_toFinset _ (nodup_nsModesList M)]
+
+/-- `nsSignedNZ M` has no duplicates and its elements are `[-M, M] \ {0}`. -/
+lemma mem_nsSignedNZ_iff {M : ℕ} {p : ℤ} :
+    p ∈ nsSignedNZ M ↔ p ∈ (Finset.Icc (-(M : ℤ)) (M : ℤ)).filter (· ≠ 0) := by
+  simp only [nsSignedNZ, List.mem_append, List.mem_map, List.mem_range,
+    Finset.mem_filter, Finset.mem_Icc]
+  constructor
+  · rintro (⟨i, hi, rfl⟩ | ⟨i, hi, rfl⟩) <;> omega
+  · rintro ⟨⟨hlo, hhi⟩, hne⟩
+    by_cases hpos : 0 < p
+    · right; exact ⟨p.natAbs - 1, by omega, by omega⟩
+    · left; exact ⟨p.natAbs - 1, by omega, by omega⟩
+
+lemma nodup_nsSignedNZ (M : ℕ) : (nsSignedNZ M).Nodup := by
+  unfold nsSignedNZ
+  rw [List.nodup_append]
+  refine ⟨(List.nodup_range).map (fun _ _ h => by omega),
+    (List.nodup_range).map (fun _ _ h => by omega), ?_⟩
+  intro x hx y hy
+  simp only [List.mem_map, List.mem_range] at hx hy
+  obtain ⟨_, _, rfl⟩ := hx; obtain ⟨_, _, rfl⟩ := hy; omega
+
+lemma sum_nsSignedNZ_eq (M : ℕ) (f : ℤ → ℝ) :
+    ((nsSignedNZ M).map f).sum = ∑ p ∈ (Finset.Icc (-(M : ℤ)) (M : ℤ)).filter (· ≠ 0), f p := by
+  have h1 : (nsSignedNZ M).toFinset = (Finset.Icc (-(M : ℤ)) (M : ℤ)).filter (· ≠ 0) := by
+    ext p; simp [mem_nsSignedNZ_iff]
+  rw [← h1, List.sum_toFinset _ (nodup_nsSignedNZ M)]
+
+/-- Zero-padding `w` outside `1 ≤ k.1 ∧ 1 ≤ k.2` leaves `oddExt`, `nsTerm`, `nsNonlin`,
+and `nsFinNonlin` unchanged. -/
+private def nsZeroPad (w : ℕ × ℕ → ℝ) (k : ℕ × ℕ) : ℝ :=
+  if 1 ≤ k.1 ∧ 1 ≤ k.2 then w k else 0
+
+private lemma oddExt_nsZeroPad (w : ℕ × ℕ → ℝ) (p : ℤ × ℤ) :
+    oddExt (nsZeroPad w) p = oddExt w p := by
+  unfold oddExt nsZeroPad
+  by_cases h1 : p.1 = 0
+  · simp [h1, sgnZ]
+  · by_cases h2 : p.2 = 0
+    · simp [h2, sgnZ]
+    · have ha : 1 ≤ p.1.natAbs := Int.natAbs_pos.2 h1
+      have hb : 1 ≤ p.2.natAbs := Int.natAbs_pos.2 h2
+      simp [ha, hb]
+
+private lemma nsTerm_nsZeroPad (w : ℕ × ℕ → ℝ) (k : ℕ × ℕ) (p : ℤ × ℤ) :
+    nsTerm (nsZeroPad w) k p = nsTerm w k p := by
+  simp only [nsTerm, oddExt_nsZeroPad]
+
+private lemma nsNonlin_nsZeroPad (w : ℕ × ℕ → ℝ) (k : ℕ × ℕ) :
+    nsNonlin (nsZeroPad w) k = nsNonlin w k := by
+  simp only [nsNonlin, nsTerm_nsZeroPad]
+
+private lemma nsFinNonlin_nsZeroPad (M : ℕ) (w : ℕ × ℕ → ℝ) (k : ℕ × ℕ) :
+    nsFinNonlin M (nsZeroPad w) k = nsFinNonlin M w k := by
+  simp only [nsFinNonlin, nsTerm_nsZeroPad]
+
+/-- Rewrite `nsFinNonlin M w k` as the exact nested double sum over `nsSignedNZ M`. -/
+lemma nsFinNonlin_eq_double_sum (M : ℕ) (w : ℕ × ℕ → ℝ) (k : ℕ × ℕ) :
+    nsFinNonlin M w k =
+      ((nsSignedNZ M).map fun p1 =>
+        let q1 : ℤ := (k.1 : ℤ) - p1
+        if q1 == 0 || M < q1.natAbs then (0 : ℝ)
+        else
+          ((nsSignedNZ M).map fun p2 =>
+            let q2 : ℤ := (k.2 : ℤ) - p2
+            if q2 == 0 || M < q2.natAbs then (0 : ℝ)
+            else
+              let num : ℤ := p1 * (k.2 : ℤ) - p2 * (k.1 : ℤ)
+              if num == 0 then (0 : ℝ)
+              else
+                ((num : ℝ) * ((1 : ℝ) / ((4 * (p1.natAbs * p1.natAbs + p2.natAbs * p2.natAbs) : ℕ) : ℝ))) *
+                  (oddExt w (p1, p2) * oddExt w (q1, q2))).sum).sum := by
+  unfold nsFinNonlin
+  rw [Finset.mul_sum, nsFinBox, Finset.sum_product]
+  rw [sum_nsSignedNZ_eq]
+  -- Drop p1 = 0 from the outer sum
+  rw [← Finset.sum_filter_of_ne (p := (· ≠ 0))]
+  · apply Finset.sum_congr rfl; intro p1 hp1
+    simp only [Finset.mem_filter, Finset.mem_Icc] at hp1
+    by_cases hq1 : (k.1 : ℤ) - p1 = 0 ∨ M < ((k.1 : ℤ) - p1).natAbs
+    · have hb : ((k.1 : ℤ) - p1 == 0 || M < ((k.1 : ℤ) - p1).natAbs) = true := by
+        rcases hq1 with h | h <;> simp [h]
+      simp only [hb, ↓reduceIte]
+      apply Finset.sum_eq_zero; intro p2 _
+      rcases hq1 with h | h
+      · split_ifs
+        · simp [nsTerm, oddExt, sgnZ, h]
+        · ring
+      · have hnot : ¬(infNormZ ((k.1 : ℤ) - p1, (k.2 : ℤ) - p2) ≤ M) := by unfold infNormZ; omega
+        simp [hnot]
+    · push_neg at hq1
+      have hb : ((k.1 : ℤ) - p1 == 0 || M < ((k.1 : ℤ) - p1).natAbs) = false := by
+        simp [hq1.1, not_lt.2 hq1.2]
+      simp only [hb, ↓reduceIte]
+      rw [sum_nsSignedNZ_eq]
+      rw [← Finset.sum_filter_of_ne (p := (· ≠ 0))]
+      · apply Finset.sum_congr rfl; intro p2 hp2
+        simp only [Finset.mem_filter, Finset.mem_Icc] at hp2
+        by_cases hq2 : (k.2 : ℤ) - p2 = 0 ∨ M < ((k.2 : ℤ) - p2).natAbs
+        · have hb2 : ((k.2 : ℤ) - p2 == 0 || M < ((k.2 : ℤ) - p2).natAbs) = true := by
+            rcases hq2 with h | h <;> simp [h]
+          simp only [hb2, ↓reduceIte]
+          rcases hq2 with h | h
+          · split_ifs
+            · simp [nsTerm, oddExt, sgnZ, h]
+            · ring
+          · have hnot : ¬(infNormZ ((k.1 : ℤ) - p1, (k.2 : ℤ) - p2) ≤ M) := by unfold infNormZ; omega
+            simp [hnot]
+        · push_neg at hq2
+          have hb2 : ((k.2 : ℤ) - p2 == 0 || M < ((k.2 : ℤ) - p2).natAbs) = false := by
+            simp [hq2.1, not_lt.2 hq2.2]
+          have hinf : infNormZ ((k.1 : ℤ) - p1, (k.2 : ℤ) - p2) ≤ M := by unfold infNormZ; omega
+          simp only [hb2, hinf, ↓reduceIte]
+          by_cases hnum : p1 * (k.2 : ℤ) - p2 * (k.1 : ℤ) = 0
+          · simp only [hnum, beq_self_eq_true, ↓reduceIte, nsTerm, nsCoeff, Int.cast_zero, zero_div,
+              zero_mul, mul_zero, ite_self]
+          · have hbn : (p1 * (k.2 : ℤ) - p2 * (k.1 : ℤ) == 0) = false := by simp [hnum]
+            have hnz : ¬(p1 = 0 ∧ p2 = 0) := by intro h; exact hp1.2 h.1
+            simp only [hbn, ↓reduceIte, nsTerm, nsCoeff, hnz]
+            have hsq : ((p1 ^ 2 + p2 ^ 2 : ℤ) : ℝ) = ((p1.natAbs * p1.natAbs + p2.natAbs * p2.natAbs : ℕ) : ℝ) := by
+              have h1 : (p1 ^ 2 + p2 ^ 2 : ℤ) = ((p1.natAbs * p1.natAbs + p2.natAbs * p2.natAbs : ℕ) : ℤ) := by
+                push_cast; simp [← sq, sq_abs]
+              rw [h1]; norm_cast
+            rw [hsq]
+            have hDpos : (0 : ℝ) < ((p1.natAbs * p1.natAbs + p2.natAbs * p2.natAbs : ℕ) : ℝ) := by
+              have : 0 < p1.natAbs * p1.natAbs + p2.natAbs * p2.natAbs := by
+                have := Int.natAbs_pos.2 hp1.2; positivity
+              exact_mod_cast this
+            rw [Nat.cast_mul, Nat.cast_ofNat]
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            field_simp
+      · intro p2 _ hne; by_contra h0; simp [h0, nsTerm, oddExt, sgnZ] at hne
+  · intro p1 _ hne; by_contra h0; simp [h0, nsTerm, oddExt, sgnZ] at hne
+
+/-- Soundness of `ns2dFinNI`. -/
+theorem memI_ns2dFinNI {S M s : ℕ} {ν h C : ℝ} {P : NS2DPrecomp} {X : List II}
+    {w : ℕ × ℕ → ℝ} {k : ℕ × ℕ}
+    (hS : 0 < S) (hP : NS2DPrecompValid S ν h C M s P)
+    (hX : ∀ j ∈ nsFinModes M, MemI S (w j) (getNS M X j.1 j.2)) :
+    MemI S (nsFinNonlin M w k) (ns2dFinNI S P M X k.1 k.2) := by
+  rw [nsFinNonlin_eq_double_sum]
+  unfold ns2dFinNI
+  apply memI_sumI; intro p1 hp1
+  rw [mem_nsSignedNZ_iff, Finset.mem_filter, Finset.mem_Icc] at hp1
+  dsimp only
+  split_ifs with hq1
+  · exact memI_zero
+  · apply memI_sumI; intro p2 hp2
+    rw [mem_nsSignedNZ_iff, Finset.mem_filter, Finset.mem_Icc] at hp2
+    split_ifs with hq2 hnum
+    · exact memI_zero
+    · exact memI_zero
+    · have hp_mem : (p1.natAbs, p2.natAbs) ∈ nsFinModes M := by
+        simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc]; omega
+      have hq1_le : ((k.1 : ℤ) - p1).natAbs ≤ M := by
+        simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hq1; omega
+      have hq2_le : ((k.2 : ℤ) - p2).natAbs ≤ M := by
+        simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hq2; omega
+      have hc := memI_scaleInt (c := p1 * (k.2 : ℤ) - p2 * (k.1 : ℤ)) (hP.2.2.1 _ hp_mem)
+      have hp_tilde := memI_getNSTilde (p := (p1, p2)) hX (by unfold infNormZ; omega)
+      have hq_tilde := memI_getNSTilde (p := ((k.1 : ℤ) - p1, (k.2 : ℤ) - p2)) hX (by unfold infNormZ; omega)
+      exact memI_mul hS hc (memI_mul hS hp_tilde hq_tilde)
+
+/-- Derivative of `oddExt (w ·) p` at `t`. -/
+private lemma hasDerivAt_oddExt {w : ℝ → ℕ × ℕ → ℝ} {dw : ℕ × ℕ → ℝ} {t : ℝ} {p : ℤ × ℤ} {M : ℕ}
+    (hp1 : p.1.natAbs ≤ M) (hp2 : p.2.natAbs ≤ M)
+    (hd : ∀ j ∈ nsFinModes M, HasDerivAt (fun τ => w τ j) (dw j) t) :
+    HasDerivAt (fun τ => oddExt (w τ) p) (oddExt dw p) t := by
+  unfold oddExt
+  by_cases h1 : p.1 = 0
+  · simp [h1, sgnZ]; exact hasDerivAt_const t (0 : ℝ)
+  · by_cases h2 : p.2 = 0
+    · simp [h2, sgnZ]; exact hasDerivAt_const t (0 : ℝ)
+    · have hm : (p.1.natAbs, p.2.natAbs) ∈ nsFinModes M := by
+        simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc]; omega
+      simpa [mul_assoc] using (hd _ hm).const_mul ((sgnZ p.1 : ℝ) * (sgnZ p.2 : ℝ))
+
+/-- Soundness of `ns2dFinNDerivI`: encloses the time derivative of `nsFinNonlin M (w ·) k`. -/
+theorem memI_ns2dFinNDerivI {S M s : ℕ} {ν h C t : ℝ} {P : NS2DPrecomp} {B DB : List II}
+    {w : ℝ → ℕ × ℕ → ℝ} {dw : ℕ × ℕ → ℝ} {k : ℕ × ℕ}
+    (hS : 0 < S) (hP : NS2DPrecompValid S ν h C M s P)
+    (hB : ∀ j ∈ nsFinModes M, MemI S (w t j) (getNS M B j.1 j.2))
+    (hDB : ∀ j ∈ nsFinModes M, MemI S (dw j) (getNS M DB j.1 j.2))
+    (hd : ∀ j ∈ nsFinModes M, HasDerivAt (fun τ => w τ j) (dw j) t) :
+    ∃ d : ℝ, HasDerivAt (fun τ => nsFinNonlin M (w τ) k) d t ∧
+      MemI S d (ns2dFinNDerivI S P M B DB k.1 k.2) := by
+  let f1 : ℤ → ℝ → ℝ := fun p1 τ =>
+    let q1 : ℤ := (k.1 : ℤ) - p1
+    if q1 == 0 || M < q1.natAbs then (0 : ℝ)
+    else
+      ((nsSignedNZ M).map fun p2 =>
+        let q2 : ℤ := (k.2 : ℤ) - p2
+        if q2 == 0 || M < q2.natAbs then (0 : ℝ)
+        else
+          let num : ℤ := p1 * (k.2 : ℤ) - p2 * (k.1 : ℤ)
+          if num == 0 then (0 : ℝ)
+          else
+            ((num : ℝ) * ((1 : ℝ) / ((4 * (p1.natAbs * p1.natAbs + p2.natAbs * p2.natAbs) : ℕ) : ℝ))) *
+              (oddExt (w τ) (p1, p2) * oddExt (w τ) (q1, q2))).sum
+  let df1 : ℤ → ℝ := fun p1 =>
+    let q1 : ℤ := (k.1 : ℤ) - p1
+    if q1 == 0 || M < q1.natAbs then (0 : ℝ)
+    else
+      ((nsSignedNZ M).map fun p2 =>
+        let q2 : ℤ := (k.2 : ℤ) - p2
+        if q2 == 0 || M < q2.natAbs then (0 : ℝ)
+        else
+          let num : ℤ := p1 * (k.2 : ℤ) - p2 * (k.1 : ℤ)
+          if num == 0 then (0 : ℝ)
+          else
+            ((num : ℝ) * ((1 : ℝ) / ((4 * (p1.natAbs * p1.natAbs + p2.natAbs * p2.natAbs) : ℕ) : ℝ))) *
+              (oddExt dw (p1, p2) * oddExt (w t) (q1, q2) + oddExt (w t) (p1, p2) * oddExt dw (q1, q2))).sum
+  refine ⟨((nsSignedNZ M).map df1).sum, ?_, ?_⟩
+  · have hfun : (fun τ => nsFinNonlin M (w τ) k) = fun τ => ((nsSignedNZ M).map fun p1 => f1 p1 τ).sum := by
+      ext τ; exact nsFinNonlin_eq_double_sum M (w τ) k
+    rw [hfun]
+    have hsum_deriv : ∀ (l : List ℤ) (g : ℤ → ℝ → ℝ) (dg : ℤ → ℝ),
+        (∀ x ∈ l, HasDerivAt (g x) (dg x) t) →
+        HasDerivAt (fun τ => (l.map fun x => g x τ).sum) (l.map dg).sum t := by
+      intro l g dg h
+      induction l with
+      | nil => simpa using hasDerivAt_const t (0 : ℝ)
+      | cons a rest ih =>
+        simp only [List.map_cons, List.sum_cons]
+        exact (h a (by simp)).add (ih fun x hx => h x (by simp [hx]))
+    apply hsum_deriv; intro p1 hp1
+    rw [mem_nsSignedNZ_iff, Finset.mem_filter, Finset.mem_Icc] at hp1
+    dsimp only [f1, df1]
+    split_ifs with hq1
+    · exact hasDerivAt_const t 0
+    · apply hsum_deriv; intro p2 hp2
+      rw [mem_nsSignedNZ_iff, Finset.mem_filter, Finset.mem_Icc] at hp2
+      split_ifs with hq2 hnum
+      · exact hasDerivAt_const t 0
+      · exact hasDerivAt_const t 0
+      · have hq1_le : ((k.1 : ℤ) - p1).natAbs ≤ M := by
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hq1; omega
+        have hq2_le : ((k.2 : ℤ) - p2).natAbs ≤ M := by
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hq2; omega
+        have hdp := hasDerivAt_oddExt (p := (p1, p2)) (by omega) (by omega) hd
+        have hdq := hasDerivAt_oddExt (p := ((k.1 : ℤ) - p1, (k.2 : ℤ) - p2)) hq1_le hq2_le hd
+        exact (hdp.mul hdq).const_mul _
+  · unfold ns2dFinNDerivI
+    apply memI_sumI; intro p1 hp1
+    rw [mem_nsSignedNZ_iff, Finset.mem_filter, Finset.mem_Icc] at hp1
+    dsimp only [df1]
+    split_ifs with hq1
+    · exact memI_zero
+    · apply memI_sumI; intro p2 hp2
+      rw [mem_nsSignedNZ_iff, Finset.mem_filter, Finset.mem_Icc] at hp2
+      split_ifs with hq2 hnum
+      · exact memI_zero
+      · exact memI_zero
+      · have hp_mem : (p1.natAbs, p2.natAbs) ∈ nsFinModes M := by
+          simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc]; omega
+        have hq1_le : ((k.1 : ℤ) - p1).natAbs ≤ M := by
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hq1; omega
+        have hq2_le : ((k.2 : ℤ) - p2).natAbs ≤ M := by
+          simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hq2; omega
+        have hc := memI_scaleInt (c := p1 * (k.2 : ℤ) - p2 * (k.1 : ℤ)) (hP.2.2.1 _ hp_mem)
+        have hdp := memI_getNSTilde (p := (p1, p2)) hDB (by unfold infNormZ; omega)
+        have hwp := memI_getNSTilde (p := (p1, p2)) hB (by unfold infNormZ; omega)
+        have hdq := memI_getNSTilde (p := ((k.1 : ℤ) - p1, (k.2 : ℤ) - p2)) hDB (by unfold infNormZ; omega)
+        have hwq := memI_getNSTilde (p := ((k.1 : ℤ) - p1, (k.2 : ℤ) - p2)) hB (by unfold infNormZ; omega)
+        exact memI_mul hS hc (memI_add (memI_mul hS hdp hwq) (memI_mul hS hwp hdq))
+
+/-- Soundness of `ns2dTailRadI`: encloses an upper bound on `|nsNonlin w k - nsFinNonlin M w k|`. -/
+theorem memI_ns2dTailRadI {S M s : ℕ} {ν h C : ℝ} {P : NS2DPrecomp} {B : List II}
+    {w : ℕ × ℕ → ℝ} {k : ℕ × ℕ}
+    (hS : 0 < S) (hM : 1 ≤ M) (hs : 3 ≤ s) (hC : 0 ≤ C)
+    (hP : NS2DPrecompValid S ν h C M s P)
+    (hk : k ∈ nsFinModes M)
+    (hB : ∀ j ∈ nsFinModes M, MemI S (w j) (getNS M B j.1 j.2))
+    (htail : ∀ j : ℕ × ℕ, 1 ≤ j.1 → 1 ≤ j.2 → M < infNormN j → |w j| ≤ C / (infNormN j : ℝ) ^ s)
+    (hsum : Summable (nsTerm w k)) :
+    ∃ r : ℝ, |nsNonlin w k - nsFinNonlin M w k| ≤ r ∧ MemI S r (ns2dTailRadI S P M B k.1 k.2) := by
+  have htail_pad : ∀ j : ℕ × ℕ, M < infNormN j → |nsZeroPad w j| ≤ C / (infNormN j : ℝ) ^ s := by
+    intro j hj; unfold nsZeroPad; split_ifs with h12
+    · exact htail j h12.1 h12.2 hj
+    · rw [abs_zero]; positivity
+  have hsum_pad : Summable (nsTerm (nsZeroPad w) k) :=
+    hsum.congr fun p => (nsTerm_nsZeroPad w k p).symm
+  have htb := nsNonlin_tail_bound hM hs hC htail_pad hsum_pad
+  rw [nsNonlin_nsZeroPad, nsFinNonlin_nsZeroPad] at htb
+  have hsum_eq1 : ∑ j ∈ nsFinModes M, |nsZeroPad w j| = ∑ j ∈ nsFinModes M, |w j| := by
+    apply Finset.sum_congr rfl; intro j hj
+    simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj
+    simp [nsZeroPad, hj.1.1, hj.2.1]
+  have hsum_eq2 : ∑ j ∈ nsFinModes M, |nsZeroPad w j| / (infNormN j : ℝ) =
+      ∑ j ∈ nsFinModes M, |w j| / (infNormN j : ℝ) := by
+    apply Finset.sum_congr rfl; intro j hj
+    simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj
+    simp [nsZeroPad, hj.1.1, hj.2.1]
+  rw [hsum_eq1, hsum_eq2] at htb
+  refine ⟨_, htb, ?_⟩
+  unfold ns2dTailRadI
+  have hS1 : MemI S (∑ j ∈ nsFinModes M, |w j|)
+      (sumI ((nsModesList M).map fun j => iiAbs (getNS M B j.1 j.2))) := by
+    rw [← sum_nsModesList_eq]
+    exact memI_sumI _ _ _ fun j hj => memI_abs hS (hB j (mem_nsModesList_iff.1 hj))
+  have hS2 : MemI S (∑ j ∈ nsFinModes M, |w j| * ((1 : ℝ) / (infNormN j : ℝ)))
+      (sumI ((nsModesList M).map fun j => iiMul S (iiAbs (getNS M B j.1 j.2)) (getNS M P.invInf j.1 j.2))) := by
+    rw [← sum_nsModesList_eq]
+    exact memI_sumI _ _ _ fun j hj =>
+      memI_mul hS (memI_abs hS (hB j (mem_nsModesList_iff.1 hj))) (hP.2.2.2.1 j (mem_nsModesList_iff.1 hj))
+  have hS2' : (∑ j ∈ nsFinModes M, |w j| / (infNormN j : ℝ)) =
+      ∑ j ∈ nsFinModes M, |w j| * ((1 : ℝ) / (infNormN j : ℝ)) := by
+    apply Finset.sum_congr rfl; intro j _; ring
+  rw [hS2']
+  have hL1 := memI_add (memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hS1) hP.2.2.2.2.2.2.2.2.1
+  have hL1_div : MemI S ((4 * ∑ j ∈ nsFinModes M, |w j| + 8 * C / (((s - 2 : ℕ) : ℝ) * (M : ℝ) ^ (s - 2))) /
+      ((M + 1 : ℕ) : ℝ))
+      (iiMul S (iiAdd (iiMul S P.fourI (sumI ((nsModesList M).map fun j => iiAbs (getNS M B j.1 j.2)))) P.tailL1) P.invM1) := by
+    simpa [div_eq_mul_inv, one_div] using memI_mul hS hL1 hP.2.2.2.2.2.2.2.2.2.1
+  have hL1m1 := memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hS2
+  exact memI_mul hS (hP.2.2.2.2.2.2.2.1 k hk) (memI_add hL1_div hL1m1)
+
+/-- Soundness of `ns2dTailIsoCheckI`: if it returns `true`, then for every high mode `k`
+with `1 ≤ k.1`, `1 ≤ k.2`, `M < infNormN k`, we have
+`(infNormN k)^(s - 2) * |nsNonlin w k| < ν * C`. -/
+theorem ns2dTailIsoCheckI_sound {S M s : ℕ} {ν h C : ℝ} {P : NS2DPrecomp} {B : List II}
+    {w : ℕ × ℕ → ℝ}
+    (hS : 0 < S) (hM : 1 ≤ M) (hs : 3 ≤ s) (hC : 0 ≤ C)
+    (hP : NS2DPrecompValid S ν h C M s P)
+    (hB : ∀ j ∈ nsFinModes M, MemI S (w j) (getNS M B j.1 j.2))
+    (htail : ∀ j : ℕ × ℕ, 1 ≤ j.1 → 1 ≤ j.2 → M < infNormN j → |w j| ≤ C / (infNormN j : ℝ) ^ s)
+    (hcheck : ns2dTailIsoCheckI S P M B = true) :
+    ∀ k : ℕ × ℕ, M < infNormN k → Summable (nsTerm w k) →
+      (infNormN k : ℝ) ^ (s - 2) * |nsNonlin w k| < ν * C := by
+  set Mhalf := (M + 2) / 2
+  -- Extract D_half via memI_maxListI
+  have hD_ex := memI_maxListI (nsModesList M)
+    (fun j => if Mhalf ≤ infNormN j then (infNormN j : ℝ) ^ s * |w j| else 0)
+    (fun j => if Mhalf ≤ infNormN j then iiMul S (getNS M P.powInf j.1 j.2) (iiAbs (getNS M B j.1 j.2)) else iiZero)
+    C P.CI hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 fun j hj => by
+      by_cases hge : Mhalf ≤ infNormN j
+      · simp only [hge, ↓reduceIte]
+        exact memI_mul hS (hP.2.2.2.2.1 j (mem_nsModesList_iff.1 hj))
+          (memI_abs hS (hB j (mem_nsModesList_iff.1 hj)))
+      · simp only [hge, ↓reduceIte]; exact memI_zero
+  obtain ⟨D_half, hD_mem, hC_le_D, hD_all⟩ := hD_ex
+  have hD_half : ∀ j ∈ nsFinModes M, Mhalf ≤ infNormN j → (infNormN j : ℝ) ^ s * |nsZeroPad w j| ≤ D_half := by
+    intro j hj hge
+    have h1 := hD_all j (mem_nsModesList_iff.2 hj)
+    simp only [hge, ↓reduceIte] at h1
+    simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj
+    simpa [nsZeroPad, hj.1.1, hj.2.1] using h1
+  -- Build MemI for L1, W_low, L1_m1_hi, and lhs
+  set L1_tailR := 8 * C / (((s - 2 : ℕ) : ℝ) * (M : ℝ) ^ (s - 2))
+  set L1R := 4 * (∑ j ∈ nsFinModes M, |w j|) + L1_tailR
+  set W_lowR := 4 * ∑ j ∈ (nsFinModes M).filter (fun j => infNormN j < Mhalf),
+    (((j.1 + j.2 : ℕ) : ℝ) / ((j.1 ^ 2 + j.2 ^ 2 : ℕ) : ℝ)) *
+      ((((M + 1 : ℕ) : ℝ) / ((M + 1 - infNormN j : ℕ) : ℝ)) ^ s) * |w j|
+  set L1_m1_hiR := 4 * ∑ j ∈ (nsFinModes M).filter (fun j => Mhalf ≤ infNormN j),
+    (((j.1 + j.2 : ℕ) : ℝ) / ((j.1 ^ 2 + j.2 ^ 2 : ℕ) : ℝ)) * |w j| +
+    2 * L1_tailR / ((M + 1 : ℕ) : ℝ)
+  have hL1_mem : MemI S L1R
+      (iiAdd (iiMul S P.fourI (sumI ((nsModesList M).map fun j => iiAbs (getNS M B j.1 j.2)))) P.tailL1) := by
+    refine memI_add (memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ?_) hP.2.2.2.2.2.2.2.2.1
+    rw [← sum_nsModesList_eq]
+    exact memI_sumI _ _ _ fun j hj => memI_abs hS (hB j (mem_nsModesList_iff.1 hj))
+  have hW_low_mem : MemI S W_lowR
+      (iiMul S P.fourI (sumI ((nsModesList M).map fun j =>
+        if max j.1 j.2 < Mhalf then iiMul S (getNS M P.wLowFac j.1 j.2) (iiAbs (getNS M B j.1 j.2)) else iiZero))) := by
+    refine memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ?_
+    rw [Finset.sum_filter, ← sum_nsModesList_eq]
+    exact memI_sumI _ _ _ fun j hj => by
+      by_cases hlt : max j.1 j.2 < Mhalf
+      · have hlt' : infNormN j < Mhalf := hlt
+        simp only [hlt, hlt', ↓reduceIte]
+        have hw := hP.2.2.2.2.2.2.1 j (mem_nsModesList_iff.1 hj)
+        have hlt'' : infNormN j < (M + 2) / 2 := hlt'
+        simp only [hlt'', ↓reduceIte] at hw
+        exact memI_mul hS hw (memI_abs hS (hB j (mem_nsModesList_iff.1 hj)))
+      · have hlt' : ¬(infNormN j < Mhalf) := hlt
+        simp only [hlt, hlt', ↓reduceIte]; exact memI_zero
+  have hL1_m1_hi_mem : MemI S L1_m1_hiR
+      (iiAdd (iiMul S P.fourI (sumI ((nsModesList M).map fun j =>
+          if Mhalf ≤ infNormN j then iiMul S (getNS M P.l1DivL2 j.1 j.2) (iiAbs (getNS M B j.1 j.2)) else iiZero)))
+        (iiMul S P.twoDivM1 P.tailL1)) := by
+    refine memI_add (memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ?_) ?_
+    · rw [Finset.sum_filter, ← sum_nsModesList_eq]
+      exact memI_sumI _ _ _ fun j hj => by
+        by_cases hge : Mhalf ≤ infNormN j
+        · simp only [hge, ↓reduceIte]
+          exact memI_mul hS (hP.2.2.2.2.2.1 j (mem_nsModesList_iff.1 hj))
+            (memI_abs hS (hB j (mem_nsModesList_iff.1 hj)))
+        · simp only [hge, ↓reduceIte]; exact memI_zero
+    · have heq : 2 * L1_tailR / ((M + 1 : ℕ) : ℝ) = ((2 : ℝ) / ((M + 1 : ℕ) : ℝ)) * L1_tailR := by ring
+      rw [heq]
+      exact memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.1 hP.2.2.2.2.2.2.2.2.1
+  set lhsR := (1 / 4 : ℝ) * D_half * (W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_m1_hiR) / ((M + 1 : ℕ) : ℝ) +
+    ((2 ^ s : ℕ) : ℝ) * D_half * L1R / (((M + 1 : ℕ) : ℝ) ^ 2)
+  have hlhs_lt : lhsR < ν * C := by
+    unfold ns2dTailIsoCheckI at hcheck
+    dsimp only at hcheck
+    have hlhs_eq : lhsR =
+        (1 / 4 : ℝ) * (D_half * ((W_lowR + ((2 ^ s : ℕ) : ℝ) * L1_m1_hiR) * ((1 : ℝ) / ((M + 1 : ℕ) : ℝ)))) +
+        ((2 ^ s : ℕ) : ℝ) * (D_half * (L1R * ((1 : ℝ) / (((M + 1 : ℕ) : ℝ) ^ 2)))) := by
+      unfold lhsR; ring
+    have hlhs_mem : MemI S lhsR
+        (iiAdd
+          (iiMul S P.invFour (iiMul S
+              (maxListI P.CI ((nsModesList M).map fun j =>
+                if Mhalf ≤ max j.1 j.2 then iiMul S (getNS M P.powInf j.1 j.2) (iiAbs (getNS M B j.1 j.2)) else iiZero))
+              (iiMul S
+                (iiAdd
+                  (iiMul S P.fourI (sumI ((nsModesList M).map fun j =>
+                    if max j.1 j.2 < Mhalf then iiMul S (getNS M P.wLowFac j.1 j.2) (iiAbs (getNS M B j.1 j.2)) else iiZero)))
+                  (iiMul S P.twoPowS
+                    (iiAdd (iiMul S P.fourI (sumI ((nsModesList M).map fun j =>
+                      if Mhalf ≤ max j.1 j.2 then iiMul S (getNS M P.l1DivL2 j.1 j.2) (iiAbs (getNS M B j.1 j.2)) else iiZero)))
+                    (iiMul S P.twoDivM1 P.tailL1))))
+                P.invM1)))
+          (iiMul S P.twoPowS (iiMul S
+              (maxListI P.CI ((nsModesList M).map fun j =>
+                if Mhalf ≤ max j.1 j.2 then iiMul S (getNS M P.powInf j.1 j.2) (iiAbs (getNS M B j.1 j.2)) else iiZero))
+              (iiMul S (iiAdd (iiMul S P.fourI (sumI ((nsModesList M).map fun j => iiAbs (getNS M B j.1 j.2)))) P.tailL1)
+                P.invM1Sq)))) := by
+      rw [hlhs_eq]
+      exact memI_add
+        (memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+          (memI_mul hS hD_mem (memI_mul hS
+            (memI_add hW_low_mem (memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.1 hL1_m1_hi_mem))
+            hP.2.2.2.2.2.2.2.2.2.1)))
+        (memI_mul hS hP.2.2.2.2.2.2.2.2.2.2.2.2.1
+          (memI_mul hS hD_mem (memI_mul hS hL1_mem hP.2.2.2.2.2.2.2.2.2.2.1)))
+    exact ltI_sound hS hcheck hlhs_mem hP.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  intro k hk_hi hsum_k
+  have htail_pad : ∀ j : ℕ × ℕ, M < infNormN j → |nsZeroPad w j| ≤ C / (infNormN j : ℝ) ^ s := by
+    intro j hj; unfold nsZeroPad; split_ifs with h12
+    · exact htail j h12.1 h12.2 hj
+    · rw [abs_zero]; positivity
+  have hsum_pad : Summable (nsTerm (nsZeroPad w) k) :=
+    hsum_k.congr fun p => (nsTerm_nsZeroPad w k p).symm
+  have hhm := nsNonlin_high_mode_bound hM hs hC hC_le_D hD_half htail_pad hk_hi hsum_pad
+  dsimp only at hhm
+  rw [nsNonlin_nsZeroPad] at hhm
+  have h1 : ∑ j ∈ nsFinModes M, |nsZeroPad w j| = ∑ j ∈ nsFinModes M, |w j| := by
+    apply Finset.sum_congr rfl; intro j hj
+    simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj; simp [nsZeroPad, hj.1.1, hj.2.1]
+  have h2 : ∑ j ∈ (nsFinModes M).filter (fun j => infNormN j < Mhalf),
+      (((j.1 + j.2 : ℕ) : ℝ) / ((j.1 ^ 2 + j.2 ^ 2 : ℕ) : ℝ)) *
+        ((((M + 1 : ℕ) : ℝ) / ((M + 1 - infNormN j : ℕ) : ℝ)) ^ s) * |nsZeroPad w j| =
+      ∑ j ∈ (nsFinModes M).filter (fun j => infNormN j < Mhalf),
+      (((j.1 + j.2 : ℕ) : ℝ) / ((j.1 ^ 2 + j.2 ^ 2 : ℕ) : ℝ)) *
+        ((((M + 1 : ℕ) : ℝ) / ((M + 1 - infNormN j : ℕ) : ℝ)) ^ s) * |w j| := by
+    apply Finset.sum_congr rfl; intro j hj
+    have hj' := (Finset.mem_filter.1 hj).1
+    simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj'; simp [nsZeroPad, hj'.1.1, hj'.2.1]
+  have h3 : ∑ j ∈ (nsFinModes M).filter (fun j => Mhalf ≤ infNormN j),
+      (((j.1 + j.2 : ℕ) : ℝ) / ((j.1 ^ 2 + j.2 ^ 2 : ℕ) : ℝ)) * |nsZeroPad w j| =
+      ∑ j ∈ (nsFinModes M).filter (fun j => Mhalf ≤ infNormN j),
+      (((j.1 + j.2 : ℕ) : ℝ) / ((j.1 ^ 2 + j.2 ^ 2 : ℕ) : ℝ)) * |w j| := by
+    apply Finset.sum_congr rfl; intro j hj
+    have hj' := (Finset.mem_filter.1 hj).1
+    simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj'; simp [nsZeroPad, hj'.1.1, hj'.2.1]
+  rw [h1, h2, h3] at hhm
+  exact lt_of_le_of_lt hhm hlhs_lt
+
+private theorem tailRegular_nsZeroPad {s : ℕ} {w : ℝ → ℕ × ℕ → ℝ} {t0 t1 : ℝ}
+    (hreg : TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w t0 t1) :
+    TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s)
+      (fun t k => nsZeroPad (w t) k) t0 t1 := by
+  constructor
+  · intro t ht ε hε
+    apply (hreg.decay t ht ε hε).subset
+    intro k hk; simp only [Set.mem_ofPred_eq] at hk ⊢
+    unfold nsZeroPad at hk
+    by_cases h12 : 1 ≤ k.1 ∧ 1 ≤ k.2
+    · simpa [h12] using hk
+    · simp only [h12, ↓reduceIte, abs_zero, mul_zero] at hk; linarith
+  · intro t ht ε hε
+    obtain ⟨δ, hδ, hcont⟩ := hreg.unif_cont t ht ε hε
+    refine ⟨δ, hδ, fun t' ht' hdist k => ?_⟩
+    unfold nsZeroPad
+    by_cases h12 : 1 ≤ k.1 ∧ 1 ≤ k.2
+    · simpa [h12] using hcont t' ht' hdist k
+    · simp only [h12, ↓reduceIte, sub_self, abs_zero, mul_zero]; exact hε
+
+set_option maxHeartbeats 400000 in
+/-- One-step soundness of `ns2dVerifyStepI`, reusing `first_exit_infinite_II`,
+`duhamel_tube_memI`, and `duhamel_order2_memI`. -/
+theorem ns2dVerifyStepI_sound {S M s : ℕ} {ν h C t0 : ℝ} {P : NS2DPrecomp}
+    {X B Xnext : List II} {w : ℝ → ℕ × ℕ → ℝ}
+    (hS : 0 < S) (hν : 0 < ν) (hh : 0 < h) (hM : 1 ≤ M) (hs : 3 ≤ s) (hC : 0 < C)
+    (hP : NS2DPrecompValid S ν h C M s P)
+    (hsol : IsNS2DVortSol ν w t0 (t0 + h))
+    (hreg : TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w t0 (t0 + h))
+    (hX : ∀ k ∈ nsFinModes M, MemI S (w t0 k) (getNS M X k.1 k.2))
+    (htail0 : ∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k → (infNormN k : ℝ) ^ s * |w t0 k| < C)
+    (hstep : ns2dVerifyStepI S P M X B = some Xnext) :
+    (∀ k ∈ nsFinModes M, MemI S (w (t0 + h) k) (getNS M Xnext k.1 k.2)) ∧
+    (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k → (infNormN k : ℝ) ^ s * |w (t0 + h) k| < C) := by
+  unfold ns2dVerifyStepI at hstep
+  set modes := nsModesList M
+  set R := modes.map fun k => iiSym (ns2dTailRadI S P M B k.1 k.2)
+  set G := modes.map fun k => iiAdd (ns2dFinNI S P M B k.1 k.2) (getNS M R k.1 k.2)
+  set Tbox := modes.map fun k =>
+    let xk := getNS M X k.1 k.2
+    iiHull xk (iiAdd (iiMul S (getNS M P.Etube k.1 k.2) xk) (iiMul S (getNS M P.P1tube k.1 k.2) (getNS M G k.1 k.2)))
+  set G0 := modes.map fun j => ns2dFinNI S P M X j.1 j.2
+  set DB := modes.map fun j => iiAdd (iiNeg (iiMul S (getNS M P.lamI j.1 j.2) (getNS M B j.1 j.2))) (getNS M G j.1 j.2)
+  set DG := modes.map fun j => ns2dFinNDerivI S P M B DB j.1 j.2
+  dsimp only at hstep
+  split_ifs at hstep with h1 h2
+  · injection hstep with hXnext
+    have hallInX : allInNS M X B = true := by
+      simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at h1; exact Bool.eq_true_of_not_eq_false h1.1
+    have hallIn : allInNS M Tbox B = true := by
+      simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at h1; exact Bool.eq_true_of_not_eq_false h1.2
+    have hiso : ns2dTailIsoCheckI S P M B = true := by simpa using h2
+    have hinI_k : ∀ k ∈ nsFinModes M, inI (getNS M Tbox k.1 k.2) (getNS M B k.1 k.2) = true := fun k hk => by
+      simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk
+      have hidx := nsIdx_lt hk.1.1 hk.1.2 hk.2.1 hk.2.2
+      exact List.all_eq_true.1 hallIn (nsIdx M k.1 k.2) (by rw [List.mem_range]; exact hidx)
+    have hR_k : ∀ k ∈ nsFinModes M, getNS M R k.1 k.2 = iiSym (ns2dTailRadI S P M B k.1 k.2) := fun k hk => by
+      simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk
+      exact getNS_map_modes M _ hk.1.1 hk.1.2 hk.2.1 hk.2.2
+    have hG_k : ∀ k ∈ nsFinModes M, getNS M G k.1 k.2 = iiAdd (ns2dFinNI S P M B k.1 k.2) (getNS M R k.1 k.2) := fun k hk => by
+      simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk
+      exact getNS_map_modes M _ hk.1.1 hk.1.2 hk.2.1 hk.2.2
+    have hTbox_k : ∀ k ∈ nsFinModes M,
+        getNS M Tbox k.1 k.2 = iiHull (getNS M X k.1 k.2)
+          (iiAdd (iiMul S (getNS M P.Etube k.1 k.2) (getNS M X k.1 k.2))
+                 (iiMul S (getNS M P.P1tube k.1 k.2) (getNS M G k.1 k.2))) := fun k hk => by
+      simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk
+      exact getNS_map_modes M _ hk.1.1 hk.1.2 hk.2.1 hk.2.2
+    set wt : ℕ × ℕ → ℝ := fun k => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s
+    set x : ℝ → ℕ × ℕ → ℝ := fun t k => nsZeroPad (w t) k
+    have hwt_pos : ∀ k : ℕ × ℕ, 0 < wt k := fun k => by
+      have : (0 : ℝ) < ((max (infNormN k) 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : 0 < max (infNormN k) 1)
+      positivity
+    have hT_int_B : ∀ k ∈ nsFinModes M, ∀ y : ℝ, MemI S y (getNS M Tbox k.1 k.2) → IntI S (getNS M B k.1 k.2) y :=
+      fun k hk y hy => (inI_sound hS (hinI_k k hk)).1 y hy
+    have hcont_k : ∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → ContinuousOn (fun t => w t k) (Icc t0 (t0 + h)) :=
+      fun k hk1 hk2 t ht => (hsol.deriv t ht k hk1 hk2).continuousAt.continuousWithinAt
+    have hclosed_step : ∀ σ ∈ Ioc t0 (t0 + h),
+        (∀ t ∈ Ico t0 σ, (∀ k ∈ nsFinModes M, IntI S (getNS M B k.1 k.2) (x t k)) ∧
+          (∀ k ∉ nsFinModes M, wt k * |x t k| < C)) →
+        ∀ t ∈ Icc t0 σ, (∀ k ∈ nsFinModes M, MemI S (w t k) (getNS M B k.1 k.2)) ∧
+          (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k → |w t k| ≤ C / (infNormN k : ℝ) ^ s) := by
+      intro σ hσ hprev t ht
+      constructor
+      · intro k hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk
+        rcases eq_or_lt_of_le ht.2 with ht_eq | ht_lt
+        · subst ht_eq
+          have hne : (nhdsWithin t (Ico t0 t)).NeBot :=
+            mem_closure_iff_nhdsWithin_neBot.1 (by rw [closure_Ico hσ.1.ne]; exact ⟨hσ.1.le, le_rfl⟩)
+          have hlim : Filter.Tendsto (fun u => w u k) (nhdsWithin t (Ico t0 t)) (nhds (w t k)) :=
+            (hsol.deriv t ⟨hσ.1.le, hσ.2⟩ k hk.1.1 hk.2.1).continuousAt.tendsto.mono_left nhdsWithin_le_nhds
+          have hev : ∀ᶠ u in nhdsWithin t (Ico t0 t),
+              w u k ∈ Icc (((getNS M B k.1 k.2).lo : ℝ) / (S : ℝ)) (((getNS M B k.1 k.2).hi : ℝ) / (S : ℝ)) := by
+            filter_upwards [self_mem_nhdsWithin] with u hu
+            have h1 := (hprev u hu).1 k (by simp [nsFinModes, hk])
+            simp only [x, nsZeroPad, hk.1.1, hk.2.1, and_self, ↓reduceIte] at h1
+            exact ⟨h1.1.le, h1.2.le⟩
+          exact isClosed_Icc.mem_of_tendsto hlim hev
+        · have h1 := (hprev t ⟨ht.1, ht_lt⟩).1 k (by simp [nsFinModes, hk])
+          simp only [x, nsZeroPad, hk.1.1, hk.2.1, and_self, ↓reduceIte] at h1
+          exact ⟨h1.1.le, h1.2.le⟩
+      · intro k hk1 hk2 hkM
+        have hk_not : k ∉ nsFinModes M := by
+          simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc]
+          unfold infNormN at hkM; omega
+        have hk_pos : (0 : ℝ) < (infNormN k : ℝ) ^ s := by
+          have : (0 : ℝ) < (infNormN k : ℝ) := by exact_mod_cast (by omega : 0 < infNormN k)
+          positivity
+        rw [le_div_iff₀ hk_pos, mul_comm]
+        have hwt_eq : wt k = (infNormN k : ℝ) ^ s := by
+          have hmax : max (infNormN k) 1 = infNormN k := max_eq_left (le_trans hM (le_of_lt hkM))
+          dsimp only [wt]; rw [hmax]
+        rcases eq_or_lt_of_le ht.2 with ht_eq | ht_lt
+        · subst ht_eq
+          have hne : (nhdsWithin t (Ico t0 t)).NeBot :=
+            mem_closure_iff_nhdsWithin_neBot.1 (by rw [closure_Ico hσ.1.ne]; exact ⟨hσ.1.le, le_rfl⟩)
+          have hlim : Filter.Tendsto (fun u => (infNormN k : ℝ) ^ s * |w u k|) (nhdsWithin t (Ico t0 t))
+              (nhds ((infNormN k : ℝ) ^ s * |w t k|)) :=
+            ((hsol.deriv t ⟨hσ.1.le, hσ.2⟩ k hk1 hk2).continuousAt.abs.const_mul _).tendsto.mono_left nhdsWithin_le_nhds
+          have hev : ∀ᶠ u in nhdsWithin t (Ico t0 t), (infNormN k : ℝ) ^ s * |w u k| ∈ Iic C := by
+            filter_upwards [self_mem_nhdsWithin] with u hu
+            have h1 := (hprev u hu).2 k hk_not
+            simp only [x, nsZeroPad, hk1, hk2, and_self, ↓reduceIte, hwt_eq] at h1
+            exact h1.le
+          exact isClosed_Iic.mem_of_tendsto hlim hev
+        · have h1 := (hprev t ⟨ht.1, ht_lt⟩).2 k hk_not
+          simp only [x, nsZeroPad, hk1, hk2, and_self, ↓reduceIte, hwt_eq] at h1
+          exact h1.le
+    -- Apply first_exit_infinite_II on [t0, t0 + h]
+    have hexit := first_exit_infinite_II (ι := ℕ × ℕ) (S_fin := nsFinModes M) (scale := S)
+      (w := wt) (C := C) (a := t0) (b := t0 + h) (B := fun k => getNS M B k.1 k.2) (x := x)
+      hC hwt_pos (tailRegular_nsZeroPad hreg)
+      (fun k hk => by
+        simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk
+        simpa [x, nsZeroPad, hk.1.1, hk.2.1] using hcont_k k hk.1.1 hk.2.1)
+      (fun k hk => by
+        have hk' := hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk'
+        simp only [x, nsZeroPad, hk'.1.1, hk'.2.1, and_self, ↓reduceIte]
+        have hmemT : MemI S (w t0 k) (getNS M Tbox k.1 k.2) := by
+          rw [hTbox_k k hk]; exact memI_hull_left (hX k hk)
+        exact hT_int_B k hk _ hmemT)
+      (fun k hk => by
+        by_cases h12 : 1 ≤ k.1 ∧ 1 ≤ k.2
+        · have hkM : M < infNormN k := by
+            simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc, not_and_or, not_le] at hk
+            unfold infNormN; rcases hk with (h | h) | (h | h) <;> omega
+          have hwt_eq : wt k = (infNormN k : ℝ) ^ s := by
+            have hmax : max (infNormN k) 1 = infNormN k := max_eq_left (le_trans hM (le_of_lt hkM))
+            dsimp only [wt]; rw [hmax]
+          simpa [x, nsZeroPad, h12.1, h12.2, hwt_eq] using htail0 k h12.1 h12.2 hkM
+        · simpa [x, nsZeroPad, h12] using hC)
+      -- Picard interior condition
+      (fun σ hσ hprev k hk => by
+        have hk' := hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk'
+        simp only [x, nsZeroPad, hk'.1.1, hk'.2.1, and_self, ↓reduceIte]
+        have hcl := hclosed_step σ hσ hprev
+        have hlam_pos : 0 < ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) := by
+          have : (0 : ℝ) < (k.1 : ℝ) := by exact_mod_cast (by omega : 0 < k.1)
+          positivity
+        have hG_mem : ∀ t ∈ Icc t0 σ, MemI S (nsNonlin (w t) k) (getNS M G k.1 k.2) := fun t ht => by
+          rw [hG_k k hk, hR_k k hk]
+          have hfin := memI_ns2dFinNI hS hP (hcl t ht).1 (k := k)
+          obtain ⟨r, hr_le, hr_mem⟩ := memI_ns2dTailRadI hS hM hs hC.le hP hk (hcl t ht).1 (hcl t ht).2
+            (hsol.summable t ⟨ht.1, le_trans ht.2 hσ.2⟩ k hk'.1.1 hk'.2.1)
+          have hrem : MemI S (nsNonlin (w t) k - nsFinNonlin M (w t) k) (iiSym (ns2dTailRadI S P M B k.1 k.2)) :=
+            memI_sym hr_mem hr_le
+          simpa using memI_add hfin hrem
+        have hd_mem := duhamel_tube_memI hS hlam_pos hσ.1.le
+          (fun t ht => by
+            have hd := hsol.deriv t ⟨ht.1, le_trans ht.2 hσ.2⟩ k hk'.1.1 hk'.2.1
+            simpa [nsRHS] using hd)
+          (hX k hk) hG_mem
+          ((hP.1 k hk).2.2.2.1 (σ - t0) ⟨by linarith [hσ.1], by linarith [hσ.2]⟩)
+          ((hP.1 k hk).2.2.2.2 (σ - t0) ⟨by linarith [hσ.1], by linarith [hσ.2]⟩)
+        have hmemT : MemI S (w σ k) (getNS M Tbox k.1 k.2) := by
+          rw [hTbox_k k hk]; exact hd_mem σ ⟨hσ.1.le, le_rfl⟩
+        exact hT_int_B k hk _ hmemT)
+      -- Tail isolation condition
+      (fun σ hσ hprev k hk heq => by
+        by_cases h12 : 1 ≤ k.1 ∧ 1 ≤ k.2
+        · have hkM : M < infNormN k := by
+            simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc, not_and_or, not_le] at hk
+            unfold infNormN; rcases hk with (h | h) | (h | h) <;> omega
+          have hcl := hclosed_step σ hσ hprev σ ⟨hσ.1.le, le_rfl⟩
+          have hiso_k := ns2dTailIsoCheckI_sound hS hM hs hC.le hP hcl.1 hcl.2 hiso k hkM
+            (hsol.summable σ ⟨hσ.1.le, hσ.2⟩ k h12.1 h12.2)
+          have hr_pos : (0 : ℝ) < (infNormN k : ℝ) := by exact_mod_cast (by omega : 0 < infNormN k)
+          have hwt_eq : wt k = (infNormN k : ℝ) ^ s := by
+            have hmax : max (infNormN k) 1 = infNormN k := max_eq_left (le_trans hM (le_of_lt hkM))
+            dsimp only [wt]; rw [hmax]
+          simp only [x, nsZeroPad, h12.1, h12.2, and_self, ↓reduceIte, hwt_eq] at heq
+          have hsq_ge : (infNormN k : ℝ) ^ 2 ≤ (k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2 := by
+            unfold infNormN
+            rcases le_total k.1 k.2 with hle | hle
+            · rw [max_eq_right hle]; nlinarith
+            · rw [max_eq_left hle]; nlinarith
+          have hpow_s : (infNormN k : ℝ) ^ s = (infNormN k : ℝ) ^ 2 * (infNormN k : ℝ) ^ (s - 2) := by
+            rw [← pow_add, show 2 + (s - 2) = s by omega]
+          have hnonlin_lt : |nsNonlin (w σ) k| < ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) * |w σ k| := by
+            have h1 : (infNormN k : ℝ) ^ (s - 2) * |nsNonlin (w σ) k| <
+                ν * ((infNormN k : ℝ) ^ s * |w σ k|) := by
+              rw [heq]; exact hiso_k
+            have h2 : ν * ((infNormN k : ℝ) ^ s * |w σ k|) ≤
+                ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) * (infNormN k : ℝ) ^ (s - 2) * |w σ k| := by
+              rw [hpow_s]
+              have hfac : 0 ≤ ν * (infNormN k : ℝ) ^ (s - 2) * |w σ k| := by positivity
+              calc ν * ((infNormN k : ℝ) ^ 2 * (infNormN k : ℝ) ^ (s - 2) * |w σ k|)
+                  = (infNormN k : ℝ) ^ 2 * (ν * (infNormN k : ℝ) ^ (s - 2) * |w σ k|) := by ring
+                _ ≤ ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) * (ν * (infNormN k : ℝ) ^ (s - 2) * |w σ k|) := by gcongr
+                _ = ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) * (infNormN k : ℝ) ^ (s - 2) * |w σ k| := by ring
+            have h3 : (infNormN k : ℝ) ^ (s - 2) * |nsNonlin (w σ) k| <
+                (infNormN k : ℝ) ^ (s - 2) * (ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) * |w σ k|) := by
+              calc (infNormN k : ℝ) ^ (s - 2) * |nsNonlin (w σ) k|
+                  < ν * ((infNormN k : ℝ) ^ s * |w σ k|) := h1
+                _ ≤ ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) * (infNormN k : ℝ) ^ (s - 2) * |w σ k| := h2
+                _ = (infNormN k : ℝ) ^ (s - 2) * (ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) * |w σ k|) := by ring
+            exact lt_of_mul_lt_mul_left h3 (pow_nonneg hr_pos.le (s - 2))
+          have hd := hsol.deriv σ ⟨hσ.1.le, hσ.2⟩ k h12.1 h12.2
+          have hprev_lt : ∀ t ∈ Ico t0 σ, |w t k| < |w σ k| := fun t ht => by
+            have h1 := (hprev t ht).2 k hk
+            simp only [x, nsZeroPad, h12.1, h12.2, and_self, ↓reduceIte, hwt_eq] at h1
+            rw [← heq] at h1
+            exact lt_of_mul_lt_mul_left h1 (pow_nonneg hr_pos.le s)
+          have hne0 : w σ k ≠ 0 := by
+            intro h0; rw [h0, abs_zero, mul_zero] at heq; linarith
+          rcases lt_or_gt_of_ne hne0 with hneg | hpos
+          · -- w σ k < 0: derivative is strictly positive, contradicting w t k > w σ k for t < σ
+            have hd_pos : 0 < nsRHS ν (w σ) k := by
+              unfold nsRHS
+              have habs : |w σ k| = -w σ k := abs_of_neg hneg
+              rw [habs] at hnonlin_lt
+              linarith [(abs_le.1 hnonlin_lt.le).1, neg_abs_le (nsNonlin (w σ) k),
+                lt_of_abs_lt hnonlin_lt]
+            have hlt_ev : ∀ᶠ t in nhdsWithin σ (Iio σ), w t k < w σ k := by
+              have hslope := hd.tendsto_slope_zero_left
+              have hpos_ev : ∀ᶠ d in nhdsWithin (0 : ℝ) (Iio 0), (0 : ℝ) < d⁻¹ * (w (σ + d) k - w σ k) :=
+                hslope.eventually (lt_mem_nhds hd_pos)
+              have hmap : Filter.Tendsto (fun t => t - σ) (nhdsWithin σ (Iio σ)) (nhdsWithin (0 : ℝ) (Iio 0)) := by
+                refine tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ ?_ ?_
+                · have hsub : Filter.Tendsto (fun t => t - σ) (nhdsWithin σ (Iio σ)) (nhds (σ - σ)) :=
+                    ((continuous_id.sub continuous_const).tendsto σ).mono_left nhdsWithin_le_nhds
+                  simpa using hsub
+                · filter_upwards [self_mem_nhdsWithin] with t ht; exact sub_neg.2 (Set.mem_Iio.1 ht)
+              filter_upwards [hmap.eventually hpos_ev, self_mem_nhdsWithin] with t ht_slope ht_lt
+              have hsub_neg : t - σ < 0 := sub_neg.2 ht_lt
+              have hinv_neg : (t - σ)⁻¹ < 0 := inv_lt_zero.2 hsub_neg
+              have hadd : σ + (t - σ) = t := by ring
+              rw [hadd] at ht_slope
+              nlinarith
+            have hne : (nhdsWithin σ (Ioo t0 σ)).NeBot :=
+              mem_closure_iff_nhdsWithin_neBot.1 (by rw [closure_Ioo hσ.1.ne]; exact ⟨hσ.1.le, le_rfl⟩)
+            have hIoo_sub : nhdsWithin σ (Ioo t0 σ) ≤ nhdsWithin σ (Iio σ) :=
+              nhdsWithin_mono σ fun t ht => ht.2
+            have hev2 : ∀ᶠ t in nhdsWithin σ (Ioo t0 σ), w t k < w σ k ∧ t ∈ Ico t0 σ := by
+              filter_upwards [hIoo_sub hlt_ev, self_mem_nhdsWithin] with t h1 h2
+              exact ⟨h1, h2.1.le, h2.2⟩
+            obtain ⟨t, ht1, ht2⟩ := hev2.exists
+            have habs_lt := hprev_lt t ht2
+            rw [abs_of_neg hneg] at habs_lt
+            linarith [neg_le_abs (w t k)]
+          · -- w σ k > 0: derivative is strictly negative, contradicting w t k < w σ k for t < σ
+            have hd_neg : nsRHS ν (w σ) k < 0 := by
+              unfold nsRHS
+              have habs : |w σ k| = w σ k := abs_of_pos hpos
+              rw [habs] at hnonlin_lt
+              linarith [(abs_lt.1 hnonlin_lt).2]
+            have hgt_ev : ∀ᶠ t in nhdsWithin σ (Iio σ), w σ k < w t k := by
+              have hslope := hd.tendsto_slope_zero_left
+              have hneg_ev : ∀ᶠ d in nhdsWithin (0 : ℝ) (Iio 0), d⁻¹ * (w (σ + d) k - w σ k) < (0 : ℝ) :=
+                hslope.eventually (gt_mem_nhds hd_neg)
+              have hmap : Filter.Tendsto (fun t => t - σ) (nhdsWithin σ (Iio σ)) (nhdsWithin (0 : ℝ) (Iio 0)) := by
+                refine tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ ?_ ?_
+                · have hsub : Filter.Tendsto (fun t => t - σ) (nhdsWithin σ (Iio σ)) (nhds (σ - σ)) :=
+                    ((continuous_id.sub continuous_const).tendsto σ).mono_left nhdsWithin_le_nhds
+                  simpa using hsub
+                · filter_upwards [self_mem_nhdsWithin] with t ht; exact sub_neg.2 (Set.mem_Iio.1 ht)
+              filter_upwards [hmap.eventually hneg_ev, self_mem_nhdsWithin] with t ht_slope ht_lt
+              have hsub_neg : t - σ < 0 := sub_neg.2 ht_lt
+              have hinv_neg : (t - σ)⁻¹ < 0 := inv_lt_zero.2 hsub_neg
+              have hadd : σ + (t - σ) = t := by ring
+              rw [hadd] at ht_slope
+              nlinarith
+            have hne : (nhdsWithin σ (Ioo t0 σ)).NeBot :=
+              mem_closure_iff_nhdsWithin_neBot.1 (by rw [closure_Ioo hσ.1.ne]; exact ⟨hσ.1.le, le_rfl⟩)
+            have hIoo_sub : nhdsWithin σ (Ioo t0 σ) ≤ nhdsWithin σ (Iio σ) :=
+              nhdsWithin_mono σ fun t ht => ht.2
+            have hev2 : ∀ᶠ t in nhdsWithin σ (Ioo t0 σ), w σ k < w t k ∧ t ∈ Ico t0 σ := by
+              filter_upwards [hIoo_sub hgt_ev, self_mem_nhdsWithin] with t h1 h2
+              exact ⟨h1, h2.1.le, h2.2⟩
+            obtain ⟨t, ht1, ht2⟩ := hev2.exists
+            have habs_lt := hprev_lt t ht2
+            rw [abs_of_pos hpos] at habs_lt
+            linarith [le_abs_self (w t k)]
+        · simp only [x, nsZeroPad, h12, ↓reduceIte, abs_zero, mul_zero] at heq; linarith)
+    -- Now we have tube containment on all of [t0, t0 + h]; refine at t0 + h via duhamel_order2_memI
+    have hB_all : ∀ t ∈ Icc t0 (t0 + h), ∀ k ∈ nsFinModes M, MemI S (w t k) (getNS M B k.1 k.2) := by
+      intro t ht k hk
+      have hk' := hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk'
+      have h1 := (hexit t ht).1 k hk
+      simp only [x, nsZeroPad, hk'.1.1, hk'.2.1, and_self, ↓reduceIte] at h1
+      exact ⟨h1.1.le, h1.2.le⟩
+    have htail_all : ∀ t ∈ Icc t0 (t0 + h), ∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k →
+        |w t k| ≤ C / (infNormN k : ℝ) ^ s := by
+      intro t ht k hk1 hk2 hkM
+      have hk_not : k ∉ nsFinModes M := by
+        simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc]
+        unfold infNormN at hkM; omega
+      have h1 := (hexit t ht).2 k hk_not
+      have hwt_eq : wt k = (infNormN k : ℝ) ^ s := by
+        have hmax : max (infNormN k) 1 = infNormN k := max_eq_left (le_trans hM (le_of_lt hkM))
+        dsimp only [wt]; rw [hmax]
+      simp only [x, nsZeroPad, hk1, hk2, and_self, ↓reduceIte, hwt_eq] at h1
+      have hk_pos : (0 : ℝ) < (infNormN k : ℝ) ^ s := by
+        have : (0 : ℝ) < (infNormN k : ℝ) := by exact_mod_cast (by omega : 0 < infNormN k)
+        positivity
+      rw [le_div_iff₀ hk_pos, mul_comm]; exact h1.le
+    constructor
+    · intro k hk
+      have hk' := hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk'
+      rw [← hXnext, getNS_map_modes M _ hk'.1.1 hk'.1.2 hk'.2.1 hk'.2.2]
+      have hlam_pos : 0 < ν * ((k.1 : ℝ) ^ 2 + (k.2 : ℝ) ^ 2) := by
+        have : (0 : ℝ) < (k.1 : ℝ) := by exact_mod_cast (by omega : 0 < k.1)
+        positivity
+      have hG0_k : MemI S (nsFinNonlin M (w t0) k) (getNS M G0 k.1 k.2) := by
+        rw [getNS_map_modes M _ hk'.1.1 hk'.1.2 hk'.2.1 hk'.2.2]
+        exact memI_ns2dFinNI hS hP hX
+      have hR_mem : ∀ t ∈ Icc t0 (t0 + h), MemI S (nsNonlin (w t) k - nsFinNonlin M (w t) k) (getNS M R k.1 k.2) := by
+        intro t ht; rw [hR_k k hk]
+        obtain ⟨r, hr_le, hr_mem⟩ := memI_ns2dTailRadI hS hM hs hC.le hP hk (hB_all t ht) (htail_all t ht)
+          (hsol.summable t ht k hk'.1.1 hk'.2.1)
+        exact memI_sym hr_mem hr_le
+      have hDB_mem : ∀ t ∈ Icc t0 (t0 + h), ∀ j ∈ nsFinModes M, MemI S (nsRHS ν (w t) j) (getNS M DB j.1 j.2) := by
+        intro t ht j hj
+        have hj' := hj; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj'
+        rw [getNS_map_modes M _ hj'.1.1 hj'.1.2 hj'.2.1 hj'.2.2]
+        have hGj : MemI S (nsNonlin (w t) j) (getNS M G j.1 j.2) := by
+          rw [hG_k j hj, hR_k j hj]
+          have hfin := memI_ns2dFinNI hS hP (hB_all t ht) (k := j)
+          obtain ⟨r, hr_le, hr_mem⟩ := memI_ns2dTailRadI hS hM hs hC.le hP hj (hB_all t ht) (htail_all t ht)
+            (hsol.summable t ht j hj'.1.1 hj'.2.1)
+          simpa using memI_add hfin (memI_sym hr_mem hr_le)
+        have hlin := memI_mul hS (hP.2.1 j hj) (hB_all t ht j hj)
+        have heq : nsRHS ν (w t) j = -(ν * ((j.1 : ℝ) ^ 2 + (j.2 : ℝ) ^ 2) * w t j) + nsNonlin (w t) j := by
+          unfold nsRHS; ring
+        rw [heq]; exact memI_add (memI_neg hlin) hGj
+      have hDG_ex : ∀ t ∈ Icc t0 (t0 + h),
+          ∃ d : ℝ, HasDerivAt (fun τ => nsFinNonlin M (w τ) k) d t ∧ MemI S d (getNS M DG k.1 k.2) := by
+        intro t ht
+        rw [getNS_map_modes M _ hk'.1.1 hk'.1.2 hk'.2.1 hk'.2.2]
+        exact memI_ns2dFinNDerivI hS hP (hB_all t ht) (hDB_mem t ht)
+          (fun j hj => by
+            simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hj
+            exact hsol.deriv t ht j hj.1.1 hj.2.1)
+      choose dg hdg_deriv hdg_mem using hDG_ex
+      exact duhamel_order2_memI (a := t0) (b := t0 + h) (g0 := fun t => nsFinNonlin M (w t) k)
+        (r := fun t => nsNonlin (w t) k - nsFinNonlin M (w t) k)
+        (dg := fun t => if ht : t ∈ Icc t0 (t0 + h) then dg t ht else 0)
+        hS hlam_pos (by linarith)
+        (fun t ht => by
+          have hd := hsol.deriv t ht k hk'.1.1 hk'.2.1
+          unfold nsRHS at hd
+          convert hd using 1; ring)
+        (fun t ht => by simpa [ht] using hdg_deriv t ht)
+        (hX k hk) hG0_k hR_mem
+        (fun t ht => by simpa [ht] using hdg_mem t ht)
+        (by rw [add_sub_cancel_left]; exact (hP.1 k hk).1)
+        (by rw [add_sub_cancel_left]; exact (hP.1 k hk).2.1)
+        (by rw [add_sub_cancel_left]; exact (hP.1 k hk).2.2.1)
+    · intro k hk1 hk2 hkM
+      have hk_not : k ∉ nsFinModes M := by
+        simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc]
+        unfold infNormN at hkM; omega
+      have hwt_eq : wt k = (infNormN k : ℝ) ^ s := by
+        have hmax : max (infNormN k) 1 = infNormN k := max_eq_left (le_trans hM (le_of_lt hkM))
+        dsimp only [wt]; rw [hmax]
+      have h1 := (hexit (t0 + h) ⟨by linarith, le_rfl⟩).2 k hk_not
+      simpa [x, nsZeroPad, hk1, hk2, hwt_eq] using h1
+
+private lemma tailRegular_mono' {ι : Type*} {wt : ι → ℝ} {w : ℝ → ι → ℝ} {a b c d : ℝ}
+    (h : TailRegular wt w a b) (hac : a ≤ c) (hdb : d ≤ b) : TailRegular wt w c d :=
+  ⟨fun t ht => h.decay t ⟨le_trans hac ht.1, le_trans ht.2 hdb⟩,
+   fun t ht ε hε => by
+     obtain ⟨δ, hδ, hc⟩ := h.unif_cont t ⟨le_trans hac ht.1, le_trans ht.2 hdb⟩ ε hε
+     exact ⟨δ, hδ, fun t' ht' => hc t' ⟨le_trans hac ht'.1, le_trans ht'.2 hdb⟩⟩⟩
+
+/-- Multi-step soundness of `ns2dRunLoopI`. -/
+theorem ns2dRunLoopI_sound {S M s : ℕ} {ν h C : ℝ} {P : NS2DPrecomp} {w : ℝ → ℕ × ℕ → ℝ}
+    (hS : 0 < S) (hν : 0 < ν) (hh : 0 < h) (hM : 1 ≤ M) (hs : 3 ≤ s) (hC : 0 < C)
+    (hP : NS2DPrecompValid S ν h C M s P) :
+    ∀ (n : ℕ) (t0 : ℝ) (X Xend : List II),
+      IsNS2DVortSol ν w t0 (t0 + (n : ℝ) * h) →
+      TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w t0 (t0 + (n : ℝ) * h) →
+      (∀ k ∈ nsFinModes M, MemI S (w t0 k) (getNS M X k.1 k.2)) →
+      (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k → (infNormN k : ℝ) ^ s * |w t0 k| < C) →
+      ns2dRunLoopI S P M n X = some Xend →
+      (∀ k ∈ nsFinModes M, MemI S (w (t0 + (n : ℝ) * h) k) (getNS M Xend k.1 k.2)) ∧
+      (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k →
+        (infNormN k : ℝ) ^ s * |w (t0 + (n : ℝ) * h) k| < C)
+  | 0, t0, X, Xend, _, _, hX, htail, hloop => by
+    simp only [ns2dRunLoopI, Option.some.injEq] at hloop
+    subst hloop; rw [Nat.cast_zero, zero_mul, add_zero]; exact ⟨hX, htail⟩
+  | n + 1, t0, X, Xend, hsol, hreg, hX, htail, hloop => by
+    simp only [ns2dRunLoopI] at hloop
+    cases hstep : ns2dVerifyStepI S P M X (ns2dFindTubeI S P M X) with
+    | none => simp [hstep] at hloop
+    | some X' =>
+      simp only [hstep] at hloop
+      have ht_le : t0 + h ≤ t0 + ((n + 1 : ℕ) : ℝ) * h := by push_cast; nlinarith
+      have h1 := ns2dVerifyStepI_sound hS hν hh hM hs hC hP
+        (isNS2DVortSol_mono hsol le_rfl ht_le)
+        (tailRegular_mono' hreg le_rfl ht_le)
+        hX htail hstep
+      have heq : (t0 + h) + (n : ℝ) * h = t0 + ((n + 1 : ℕ) : ℝ) * h := by push_cast; ring
+      have h2 := ns2dRunLoopI_sound hS hν hh hM hs hC hP n (t0 + h) X' Xend
+        (isNS2DVortSol_mono hsol (by linarith) (by linarith))
+        (tailRegular_mono' hreg (by linarith) (by linarith))
+        h1.1 h1.2 hloop
+      simpa [heq] using h2
+
+/-- Multi-step soundness of `ns2dCertLoop`. -/
+theorem ns2dCertLoop_sound {S M s : ℕ} {ν h C : ℝ} {P : NS2DPrecomp} {w : ℝ → ℕ × ℕ → ℝ}
+    (hS : 0 < S) (hν : 0 < ν) (hh : 0 < h) (hM : 1 ≤ M) (hs : 3 ≤ s) (hC : 0 < C)
+    (hP : NS2DPrecompValid S ν h C M s P) :
+    ∀ (steps : List (List II × List II)) (t0 : ℝ) (X Xend : List II),
+      IsNS2DVortSol ν w t0 (t0 + (steps.length : ℝ) * h) →
+      TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w t0 (t0 + (steps.length : ℝ) * h) →
+      (∀ k ∈ nsFinModes M, MemI S (w t0 k) (getNS M X k.1 k.2)) →
+      (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k → (infNormN k : ℝ) ^ s * |w t0 k| < C) →
+      ns2dCertLoop S P M X steps = some Xend →
+      (∀ k ∈ nsFinModes M, MemI S (w (t0 + (steps.length : ℝ) * h) k) (getNS M Xend k.1 k.2)) ∧
+      (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k →
+        (infNormN k : ℝ) ^ s * |w (t0 + (steps.length : ℝ) * h) k| < C)
+  | [], t0, X, Xend, _, _, hX, htail, hloop => by
+    simp only [ns2dCertLoop, Option.some.injEq] at hloop
+    subst hloop; simp only [List.length_nil, Nat.cast_zero, zero_mul, add_zero]; exact ⟨hX, htail⟩
+  | (B, X') :: rest, t0, X, Xend, hsol, hreg, hX, htail, hloop => by
+    simp only [ns2dCertLoop] at hloop
+    cases hstep : ns2dVerifyStepI S P M X B with
+    | none => simp [hstep] at hloop
+    | some Xnext =>
+      simp only [hstep] at hloop
+      split_ifs at hloop with hsub
+      have ht_le : t0 + h ≤ t0 + (((B, X') :: rest).length : ℝ) * h := by
+        simp only [List.length_cons]; push_cast; nlinarith
+      have h1 := ns2dVerifyStepI_sound hS hν hh hM hs hC hP
+        (isNS2DVortSol_mono hsol le_rfl ht_le)
+        (tailRegular_mono' hreg le_rfl ht_le)
+        hX htail hstep
+      have hX' : ∀ k ∈ nsFinModes M, MemI S (w (t0 + h) k) (getNS M X' k.1 k.2) := fun k hk => by
+        have hk' := hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk'
+        have hidx := nsIdx_lt hk'.1.1 hk'.1.2 hk'.2.1 hk'.2.2
+        have hs_k := List.all_eq_true.1 hsub (nsIdx M k.1 k.2) (by rw [List.mem_range]; exact hidx)
+        exact subsetI_sound hS hs_k (h1.1 k hk)
+      have heq : (t0 + h) + (rest.length : ℝ) * h = t0 + (((B, X') :: rest).length : ℝ) * h := by
+        simp only [List.length_cons]; push_cast; ring
+      have h2 := ns2dCertLoop_sound hS hν hh hM hs hC hP rest (t0 + h) X' Xend
+        (isNS2DVortSol_mono hsol (by linarith) (by linarith))
+        (tailRegular_mono' hreg (by linarith) (by linarith))
+        hX' h1.2 hloop
+      simpa [heq] using h2
+
 end RealFP.PDE
+
+namespace RealFP
+
+open RealFP.PDE Set
+
+/-- **Soundness of the scaled-integer 2D Navier-Stokes vorticity PDE verifier.**
+
+If `ns2dIntCheck ν h M s C nSteps scale X0 Y = true`, then ANY solution `w` of the full
+infinite-dimensional 2D Navier-Stokes vorticity system on `[0, nSteps * h]` (in the odd-odd
+sine-sine invariant subspace on `T²`) that satisfies `TailRegular` with weight `max(|k|_∞, 1)^s`,
+starts in `X0` on modes `{1..M} × {1..M}`, and satisfies `|k|_∞^s |w(0, k)| < C` on all
+high modes `|k|_∞ > M` stays within the target bounds `Y` on `{1..M} × {1..M}` and preserves
+`|k|_∞^s |w(T, k)| < C` on all high modes at `T = nSteps * h`. -/
+theorem ns2dInt_sound (ν h : ℚ) (M s : ℕ) (C : ℚ) (nSteps scale : ℕ)
+    (X0 Y : List (ℚ × ℚ))
+    (hcheck : ns2dIntCheck ν h M s C nSteps scale X0 Y = true)
+    (w : ℝ → ℕ × ℕ → ℝ)
+    (hsol : IsNS2DVortSol (ν : ℝ) w 0 ((nSteps : ℝ) * (h : ℝ)))
+    (hreg : TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w 0 ((nSteps : ℝ) * (h : ℝ)))
+    (hX0 : ∀ k ∈ nsFinModes M,
+      let p := X0.getD (nsIdx M k.1 k.2) (0, 0)
+      (p.1 : ℝ) ≤ w 0 k ∧ w 0 k ≤ (p.2 : ℝ))
+    (htail0 : ∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k → (infNormN k : ℝ) ^ s * |w 0 k| < (C : ℝ)) :
+    (∀ k ∈ nsFinModes M,
+      let q := Y.getD (nsIdx M k.1 k.2) (0, 0)
+      (q.1 : ℝ) ≤ w ((nSteps : ℝ) * (h : ℝ)) k ∧ w ((nSteps : ℝ) * (h : ℝ)) k ≤ (q.2 : ℝ)) ∧
+    (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k →
+      (infNormN k : ℝ) ^ s * |w ((nSteps : ℝ) * (h : ℝ)) k| < (C : ℝ)) := by
+  unfold ns2dIntCheck at hcheck
+  split_ifs at hcheck with hparams
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, decide_eq_false_iff_not, not_not] at hparams
+  obtain ⟨⟨⟨⟨⟨hνq, hhq⟩, hM⟩, hs⟩, hCq⟩, hS⟩ := hparams
+  cases hmk : mkNS2DPrecomp scale ν h C M s with
+  | none => simp [hmk] at hcheck
+  | some P =>
+    simp only [hmk] at hcheck
+    set Xinit := X0.map fun p => iiOfRatInterval scale p.1 p.2
+    cases hloop : ns2dRunLoopI scale P M nSteps Xinit with
+    | none => simp [hloop] at hcheck
+    | some Xend =>
+      simp only [hloop] at hcheck
+      have hP := mkNS2DPrecomp_valid hS hνq hhq hM hs hmk
+      have hν : (0 : ℝ) < (ν : ℝ) := by exact_mod_cast hνq
+      have hh : (0 : ℝ) < (h : ℝ) := by exact_mod_cast hhq
+      have hC : (0 : ℝ) < (C : ℝ) := by exact_mod_cast hCq
+      have hXinit : ∀ k ∈ nsFinModes M, MemI scale (w 0 k) (getNS M Xinit k.1 k.2) := by
+        intro k hk
+        have h := hX0 k hk
+        unfold getNS
+        by_cases hlt : nsIdx M k.1 k.2 < X0.length
+        · dsimp only [Xinit]; rw [List.getD_eq_getElem _ _ (by simp [hlt]), List.getElem_map]
+          rw [List.getD_eq_getElem _ _ hlt] at h
+          exact memI_ofRatInterval hS h.1 h.2
+        · dsimp only [Xinit]; rw [List.getD_eq_default _ _ (by simp; omega)]
+          rw [List.getD_eq_default _ _ (by omega)] at h
+          dsimp only at h
+          have hw0 : w 0 k = 0 := by norm_num at h; linarith
+          rw [hw0]; exact memI_zero
+      have hsol' : IsNS2DVortSol (ν : ℝ) w 0 (0 + (nSteps : ℝ) * (h : ℝ)) := by rwa [zero_add]
+      have hreg' : TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w 0 (0 + (nSteps : ℝ) * (h : ℝ)) := by
+        rwa [zero_add]
+      have hrun := ns2dRunLoopI_sound (w := w) hS hν hh hM hs hC hP nSteps 0 Xinit Xend hsol' hreg' hXinit htail0 hloop
+      refine ⟨fun k hk => ?_, by simpa only [zero_add] using hrun.2⟩
+      have hk' := hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk'
+      have hidx := nsIdx_lt hk'.1.1 hk'.1.2 hk'.2.1 hk'.2.2
+      have hok := List.all_eq_true.1 hcheck (nsIdx M k.1 k.2) (by rw [List.mem_range]; exact hidx)
+      simp only [Bool.and_eq_true] at hok
+      have hmem : MemI scale (w ((nSteps : ℝ) * (h : ℝ)) k) (Xend.getD (nsIdx M k.1 k.2) iiZero) := by
+        have h1 := hrun.1 k hk; rw [zero_add] at h1; exact h1
+      exact ⟨leI_sound hS hok.1 (memI_ofRat hS (Y.getD (nsIdx M k.1 k.2) (0, 0)).1) hmem,
+        leI_sound hS hok.2 hmem (memI_ofRat hS (Y.getD (nsIdx M k.1 k.2) (0, 0)).2)⟩
+
+/-- **Soundness of the certificate-checking 2D Navier-Stokes vorticity PDE verifier.** -/
+theorem ns2dCert_sound (ν h : ℚ) (M s : ℕ) (C : ℚ) (scale : ℕ)
+    (X0 Y : List (ℚ × ℚ)) (cert : NS2DPrecomp × List (List II × List II))
+    (hcheck : ns2dCertCheck ν h M s C scale X0 Y cert = true)
+    (w : ℝ → ℕ × ℕ → ℝ)
+    (hsol : IsNS2DVortSol (ν : ℝ) w 0 ((cert.2.length : ℝ) * (h : ℝ)))
+    (hreg : TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w 0
+      ((cert.2.length : ℝ) * (h : ℝ)))
+    (hX0 : ∀ k ∈ nsFinModes M,
+      let p := X0.getD (nsIdx M k.1 k.2) (0, 0)
+      (p.1 : ℝ) ≤ w 0 k ∧ w 0 k ≤ (p.2 : ℝ))
+    (htail0 : ∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k → (infNormN k : ℝ) ^ s * |w 0 k| < (C : ℝ)) :
+    (∀ k ∈ nsFinModes M,
+      let q := Y.getD (nsIdx M k.1 k.2) (0, 0)
+      (q.1 : ℝ) ≤ w ((cert.2.length : ℝ) * (h : ℝ)) k ∧ w ((cert.2.length : ℝ) * (h : ℝ)) k ≤ (q.2 : ℝ)) ∧
+    (∀ k : ℕ × ℕ, 1 ≤ k.1 → 1 ≤ k.2 → M < infNormN k →
+      (infNormN k : ℝ) ^ s * |w ((cert.2.length : ℝ) * (h : ℝ)) k| < (C : ℝ)) := by
+  unfold ns2dCertCheck at hcheck
+  split_ifs at hcheck with hparams
+  dsimp only at hcheck
+  split_ifs at hcheck with hpre
+  simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, decide_eq_false_iff_not, not_not] at hparams
+  obtain ⟨⟨⟨⟨⟨hνq, hhq⟩, hM⟩, hs⟩, hCq⟩, hS⟩ := hparams
+  have hmk : mkNS2DPrecomp scale ν h C M s = some cert.1 := by
+    simp only [Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq, not_not] at hpre; exact hpre
+  set Xinit := X0.map fun p => iiOfRatInterval scale p.1 p.2
+  cases hloop : ns2dCertLoop scale cert.1 M Xinit cert.2 with
+  | none => simp [hloop] at hcheck
+  | some Xend =>
+    simp only [hloop] at hcheck
+    have hP := mkNS2DPrecomp_valid hS hνq hhq hM hs hmk
+    have hν : (0 : ℝ) < (ν : ℝ) := by exact_mod_cast hνq
+    have hh : (0 : ℝ) < (h : ℝ) := by exact_mod_cast hhq
+    have hC : (0 : ℝ) < (C : ℝ) := by exact_mod_cast hCq
+    have hXinit : ∀ k ∈ nsFinModes M, MemI scale (w 0 k) (getNS M Xinit k.1 k.2) := by
+      intro k hk
+      have h := hX0 k hk
+      unfold getNS
+      by_cases hlt : nsIdx M k.1 k.2 < X0.length
+      · dsimp only [Xinit]; rw [List.getD_eq_getElem _ _ (by simp [hlt]), List.getElem_map]
+        rw [List.getD_eq_getElem _ _ hlt] at h
+        exact memI_ofRatInterval hS h.1 h.2
+      · dsimp only [Xinit]; rw [List.getD_eq_default _ _ (by simp; omega)]
+        rw [List.getD_eq_default _ _ (by omega)] at h
+        dsimp only at h
+        have hw0 : w 0 k = 0 := by norm_num at h; linarith
+        rw [hw0]; exact memI_zero
+    have hsol' : IsNS2DVortSol (ν : ℝ) w 0 (0 + (cert.2.length : ℝ) * (h : ℝ)) := by rwa [zero_add]
+    have hreg' : TailRegular (fun k : ℕ × ℕ => ((max (infNormN k) 1 : ℕ) : ℝ) ^ s) w 0 (0 + (cert.2.length : ℝ) * (h : ℝ)) := by
+      rwa [zero_add]
+    have hrun := ns2dCertLoop_sound (w := w) hS hν hh hM hs hC hP cert.2 0 Xinit Xend hsol' hreg' hXinit htail0 hloop
+    refine ⟨fun k hk => ?_, by simpa only [zero_add] using hrun.2⟩
+    have hk' := hk; simp only [nsFinModes, Finset.mem_product, Finset.mem_Icc] at hk'
+    have hidx := nsIdx_lt hk'.1.1 hk'.1.2 hk'.2.1 hk'.2.2
+    have hok := List.all_eq_true.1 hcheck (nsIdx M k.1 k.2) (by rw [List.mem_range]; exact hidx)
+    simp only [Bool.and_eq_true] at hok
+    have hmem : MemI scale (w ((cert.2.length : ℝ) * (h : ℝ)) k) (Xend.getD (nsIdx M k.1 k.2) iiZero) := by
+      have h1 := hrun.1 k hk; rw [zero_add] at h1; exact h1
+    exact ⟨leI_sound hS hok.1 (memI_ofRat hS (Y.getD (nsIdx M k.1 k.2) (0, 0)).1) hmem,
+        leI_sound hS hok.2 hmem (memI_ofRat hS (Y.getD (nsIdx M k.1 k.2) (0, 0)).2)⟩
+
+end RealFP
