@@ -1025,20 +1025,194 @@ def closeWith (strict : Bool) (pf : Expr) : TacticM Unit := do
       throwError "interval: could not match the goal with its reified form"
   setGoals saved.tail
 
+/-! ### Multivariate 128-bit centred-form certificates (`ECertQ`, `MCertQ`, `checkMQ`) -/
+
+def midDyQ (X : Interval128.Dy.DI) : Option Interval128.Dy.Dy :=
+  match X.lo, X.hi with
+  | some a, some b =>
+    let s := Interval128.Dy.addX a b
+    let m := Interval128.Dy.rdn s.m (s.e - 1)
+    let (qa, qb, qm) := (Interval128.Dy.toRat a, Interval128.Dy.toRat b, Interval128.Dy.toRat m)
+    if qa ≤ qm && qm ≤ qb then some m else none
+  | _, _ => none
+
+/-- Nested 128-bit centred form at the box midpoint (widest variables centred first). -/
+def cenCertQ (env : List Interval128.Dy.DI) : Interval128.Dy.ECertQ := Id.run do
+  let ws := (Interval128.Dy.wideVarsQ env).map fun i =>
+    let X := env.getD i Interval128.Dy.DI.zero
+    let w : ℚ := match X.lo, X.hi with
+      | some a, some b => Interval128.Dy.toRat b - Interval128.Dy.toRat a
+      | _, _ => 0
+    (i, w)
+  let ws := (ws.toArray.qsort (fun a b => a.2 > b.2)).toList
+  let mut k : Interval128.Dy.ECertQ := .nat
+  for (i, _) in ws.reverse do
+    if let some m := midDyQ (env.getD i Interval128.Dy.DI.zero) then
+      k := .cen i m k
+  return k
+
+/-- `encQ` with precomputed derivatives `ds[i] = e.deriv i` (same value; for the search). -/
+def encQd (e : IExpr) (ds : Array IExpr) :
+    Interval128.Dy.ECertQ → List Interval128.Dy.DI → Interval128.Dy.DI
+  | .nat, env => Interval128.Dy.evalQ env e
+  | .cen i d k, env =>
+    if Interval128.Dy.cenOKQ env e i d then
+      Interval128.Dy.DI.add (encQd e ds k (env.set i (Interval128.Dy.DI.pt d)))
+        (Interval128.Dy.DI.mul (Interval128.Dy.evalQ env (ds.getD i (e.deriv i)))
+          (Interval128.Dy.DI.sub (env.getD i Interval128.Dy.DI.zero) (Interval128.Dy.DI.pt d)))
+    else Interval128.Dy.evalQ env e
+
+def absMaxQ (X : Interval128.Dy.DI) : Option ℚ :=
+  match X.lo, X.hi with
+  | some a, some b =>
+    let qa := Interval128.Dy.toRat a
+    let qb := Interval128.Dy.toRat b
+    some (max (if qa < 0 then -qa else qa) (if qb < 0 then -qb else qb))
+  | _, _ => none
+
+/-- Split variable at 128 bits: largest `width × |∂ᵢf|` (widest if derivatives are unavailable). -/
+def pickSplitMQ (e : IExpr) (ds : Array IExpr) (env : List Interval128.Dy.DI) :
+    Option (Nat × Interval128.Dy.Dy) := Id.run do
+  let dom := Interval128.Dy.domOKQ env e
+  let mut best : Option (Nat × ℚ × Interval128.Dy.Dy) := none
+  for i in Interval128.Dy.wideVarsQ env do
+    let X := env.getD i Interval128.Dy.DI.zero
+    match X.lo, X.hi with
+    | some a, some b =>
+      let (qa, qb) := (Interval128.Dy.toRat a, Interval128.Dy.toRat b)
+      let s := Interval128.Dy.addX a b
+      let m := Interval128.Dy.rdn s.m (s.e - 1)
+      let qm := Interval128.Dy.toRat m
+      if qa < qm && qm < qb then
+        let w := qb - qa
+        let score := if dom then
+            match absMaxQ (Interval128.Dy.evalQ env (ds.getD i (e.deriv i))) with
+            | some d => w * d + w / (10 ^ 30)
+            | none => w * (10 ^ 30)
+          else w
+        match best with
+        | some (_, s0, _) => if s0 < score then best := some (i, score, m)
+        | none => best := some (i, score, m)
+    | _, _ => pure ()
+  if best.isNone then return Interval128.Dy.pickSplit env
+  return best.map fun (i, _, m) => (i, m)
+
+/-- Depth-first search for a 128-bit `MCertQ`: natural enclosure, nested multivariate centred
+form, monotonicity on a face (up to `order`), else bisection. -/
+partial def searchMQ (deriv : Bool) (maxEvals : Nat) (e : IExpr) (ds : Array IExpr)
+    (g : Interval128.Dy.DI → Bool) (upper : Bool) (order : Nat) :
+    Nat → List Interval128.Dy.DI → StateM Nat (Option Interval128.Dy.MCertQ)
+  | depth, env => do
+    modify (· + 1)
+    if g (Interval128.Dy.evalQ env e) then return some (.enc .nat)
+    if (← get) ≥ maxEvals then return none
+    if deriv && Interval128.Dy.domOKQ env e then
+      let k := cenCertQ env
+      match k with
+      | .nat => pure ()
+      | _ =>
+        modify (· + 1)
+        if g (encQd e ds k env) then return some (.enc k)
+      let tryEnd (i : Nat) (inc : Bool) (dc : Interval128.Dy.DCert) :
+          StateM Nat (Option Interval128.Dy.MCertQ) := do
+        let X := env.getD i Interval128.Dy.DI.zero
+        let some p := (if inc == upper then X.hi else X.lo) | return none
+        let some c ← searchMQ deriv maxEvals e ds g upper order depth
+            (env.set i (Interval128.Dy.DI.pt p))
+          | return none
+        return some (.mono i inc dc c)
+      for i in Interval128.Dy.wideVarsQ env do
+        modify (· + 1)
+        let D := Interval128.Dy.evalQ env (ds.getD i (e.deriv i))
+        if Interval128.Dy.gGe 0 D then
+          if let some c ← tryEnd i true .leaf then return some c
+        if Interval128.Dy.gLe 0 D then
+          if let some c ← tryEnd i false .leaf then return some c
+      if order > 0 then
+        for i in Interval128.Dy.wideVarsQ env do
+          for inc in [true, false] do
+            let gs := if inc then Interval128.Dy.gGe 0 else Interval128.Dy.gLe 0
+            if let some dc ← Interval128.Dy.searchDQ deriv maxEvals (ds.getD i (e.deriv i))
+                gs (!inc) (order - 1) false depth env then
+              if let some c ← tryEnd i inc dc then return some c
+    if depth == 0 || (← get) ≥ maxEvals then return none
+    match (if deriv then pickSplitMQ e ds env else Interval128.Dy.pickSplit env) with
+    | none => return none
+    | some (i, m) =>
+      let X := env.getD i Interval128.Dy.DI.zero
+      let some l ← searchMQ deriv maxEvals e ds g upper order (depth - 1)
+        (env.set i (Interval128.Dy.leftAt X m)) | return none
+      let some r ← searchMQ deriv maxEvals e ds g upper order (depth - 1)
+        (env.set i (Interval128.Dy.rightAt X m)) | return none
+      return some (.split i m l r)
+
+partial def ecertQToExpr : Interval128.Dy.ECertQ → Expr
+  | .nat => mkConst ``Interval128.Dy.ECertQ.nat
+  | .cen i d k => mkApp3 (mkConst ``Interval128.Dy.ECertQ.cen) (toExpr i) (dyToExpr d) (ecertQToExpr k)
+
+partial def mcertQToExpr : Interval128.Dy.MCertQ → Expr
+  | .enc k => mkApp (mkConst ``Interval128.Dy.MCertQ.enc) (ecertQToExpr k)
+  | .d c => mkApp (mkConst ``Interval128.Dy.MCertQ.d) (dcertQToExpr c)
+  | .split i d l r => mkApp4 (mkConst ``Interval128.Dy.MCertQ.split) (toExpr i) (dyToExpr d)
+      (mcertQToExpr l) (mcertQToExpr r)
+  | .mono i inc dc c => mkApp4 (mkConst ``Interval128.Dy.MCertQ.mono) (toExpr i) (toExpr inc)
+      (dcertQToExpr dc) (mcertQToExpr c)
+
+/-- (splits, monotonicity steps, centred-form leaves) of a 128-bit `MCertQ`. -/
+def mqStats : Interval128.Dy.MCertQ → Nat × Nat × Nat
+  | .enc .nat => (0, 0, 0)
+  | .enc _ => (0, 0, 1)
+  | .d c => dqStats c
+  | .split _ _ l r => let a := mqStats l; let b := mqStats r; (a.1 + b.1 + 1, a.2.1 + b.2.1, a.2.2 + b.2.2)
+  | .mono _ _ dc c => let a := dqStats dc; let b := mqStats c; (a.1 + b.1, a.2.1 + b.2.1 + 1, a.2.2 + b.2.2)
+
+/-- Proof of `Interval128.Dy.checkMQ e g upper cert env = true`, `chunk` boxes per kernel check. -/
+partial def proveCheckM128 (chunk : Nat) (eE gE upperE : Expr) (cert : Interval128.Dy.MCertQ)
+    (envE : Expr) : TacticM Expr := do
+  match cert with
+  | .split i q l r =>
+    if cert.leaves > chunk then
+      let lem := mkAppN (← mkC ``RealFP.I128Q.checkMQ_split_of)
+        #[eE, gE, upperE, toExpr i, dyToExpr q, mcertQToExpr l, mcertQToExpr r, envE]
+      let ty ← inferType lem
+      let .forallE _ hlT b1 _ := ty | throwError "interval: internal (split lemma)"
+      let .forallE _ hrT _ _ := b1 | throwError "interval: internal (split lemma)"
+      let getEnv (t : Expr) : MetaM Expr := do
+        let some (_, lhs, _) := t.eq? | throwError "interval: internal (env)"
+        return lhs.appArg!
+      let hl ← proveCheckM128 chunk eE gE upperE l (← getEnv hlT)
+      let hr ← proveCheckM128 chunk eE gE upperE r (← getEnv hrT)
+      return mkAppN lem #[hl, hr]
+    else leafChunk
+  | _ => leafChunk
+where
+  leafChunk : TacticM Expr := do
+    let chk := mkApp5 (← mkC ``Interval128.Dy.checkMQ) eE gE upperE (mcertQToExpr cert) envE
+    let hM ← mkFreshExprMVar (← mkEq chk (mkConst ``Bool.true))
+    let saved ← getGoals
+    setGoals [hM.mvarId!]
+    let t0 ← IO.monoMsNow
+    RealFP.closeCheck
+    let t1 ← IO.monoMsNow
+    trace[interval] "precision 128 check: {cert.leaves} leaves {mqStats cert}, {t1 - t0} ms"
+    setGoals saved
+    instantiateMVars hM
+
 /-- `f ≤ c` etc. with 128-bit dyadic endpoints (`Interval128/Dyadic.lean`): bisection at short
-dyadic midpoints plus (unless `deriv := false`) monotonicity and centred-form steps, checked by
-`RealFP.I128Q.proveD_le` / `_lt` / `_ge` / `_gt`. -/
+dyadic midpoints plus (unless `deriv := false`) monotonicity and nested multivariate centred-form
+steps, checked by `RealFP.I128Q.proveM_le` / `_lt` / `_ge` / `_gt`. -/
 def proveCmp128 (cfg : Cfg) (strict upper : Bool) (c : ℚ) (vars : Array Expr) (e : IExpr)
     (bs : Array (ℚ × ℚ)) : TacticM Unit := do
   let env := Interval128.Dy.boxes bs.toList
   let (g, gName, pName) :=
     match strict, upper with
-    | false, true => (Interval128.Dy.gLe c, ``Interval128.Dy.gLe, ``RealFP.I128Q.proveD_le)
-    | true, true => (Interval128.Dy.gLt c, ``Interval128.Dy.gLt, ``RealFP.I128Q.proveD_lt)
-    | false, false => (Interval128.Dy.gGe c, ``Interval128.Dy.gGe, ``RealFP.I128Q.proveD_ge)
-    | true, false => (Interval128.Dy.gGt c, ``Interval128.Dy.gGt, ``RealFP.I128Q.proveD_gt)
+    | false, true => (Interval128.Dy.gLe c, ``Interval128.Dy.gLe, ``RealFP.I128Q.proveM_le)
+    | true, true => (Interval128.Dy.gLt c, ``Interval128.Dy.gLt, ``RealFP.I128Q.proveM_lt)
+    | false, false => (Interval128.Dy.gGe c, ``Interval128.Dy.gGe, ``RealFP.I128Q.proveM_ge)
+    | true, false => (Interval128.Dy.gGt c, ``Interval128.Dy.gGt, ``RealFP.I128Q.proveM_gt)
+  let ds := if cfg.deriv then partials e vars.size else #[]
   let (cert?, evals) :=
-    (Interval128.Dy.searchDQ cfg.deriv cfg.maxBoxes e g upper cfg.order true cfg.depth env).run 0
+    (searchMQ cfg.deriv cfg.maxBoxes e ds g upper cfg.order cfg.depth env).run 0
   let lifted := (Interval128.Dy.lifted e).eraseDups
   let note : MessageData := if lifted.isEmpty then m!"" else
     m!"; note: {", ".intercalate lifted} {if lifted.length == 1 then "is" else "are"} evaluated \
@@ -1049,7 +1223,7 @@ def proveCmp128 (cfg : Cfg) (strict upper : Bool) (c : ℚ) (vars : Array Expr) 
       {cfg.maxBoxes} boxes ({evals} evaluations); enclosure on the whole box: \
       {F.toString}, bound {fmtRat c}{note}"
   withCurrHeartbeats do
-    let (ns, nm, nc) := dqStats cert
+    let (ns, nm, nc) := mqStats cert
     trace[interval] "precision 128: {vars.size} variable(s), {cert.leaves} leaves ({ns} splits, \
       {nm} monotonicity steps, {nc} centred forms), {evals} native evaluations{note}"
     let eE := iexprToExpr e
@@ -1061,9 +1235,9 @@ def proveCmp128 (cfg : Cfg) (strict upper : Bool) (c : ℚ) (vars : Array Expr) 
     let envE := mkApp (mkConst ``Interval128.Dy.boxes) bsE
     let saved ← getGoals
     let hxsM ← mkFreshExprMVar (mkApp2 (mkConst ``InBoxes) xsE bsE)
-    let hM ← proveCheckD128 cfg.chunk eE gE upperE cert envE
+    let hM ← proveCheckM128 cfg.chunk eE gE upperE cert envE
     setGoals [hxsM.mvarId!]; inBoxesTac; setGoals saved
-    let pf := mkAppN (← mkC pName) #[eE, bsE, cE, dcertQToExpr cert, hM, xsE, hxsM]
+    let pf := mkAppN (← mkC pName) #[eE, bsE, cE, mcertQToExpr cert, hM, xsE, hxsM]
     closeWith strict pf
 
 /-! ### Touching points: `(touch := [p₁, p₂, …])` (`RealFPMathlib/Touch.lean`) -/

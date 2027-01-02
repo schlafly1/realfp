@@ -352,16 +352,100 @@ theorem pi_integral_native :
 theorem gauss_native : (0.7468241328124270253994674361318 : ℝ) ≤ ∫ x in (0 : ℝ)..1, Real.exp (-x ^ 2) := by
   integral_bound (precision := 128) (trust := native)
 
-/-! ### Functions without a 128-bit implementation
+/-! ### `arctan`, `tan`, `arcsin`, `arccos` to 30+ digits -/
 
-`arctan`, `atan2`, `tan`, `arcsin`, `arccos` and extension functions (and `log` on arguments
-not known to be positive) are still accepted at precision 128, but evaluated with Interval64
-precision; the failure message says so. -/
+theorem arctan_one_sub_pi_div_four_upper : Real.arctan 1 - Real.pi / 4 ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
 
-/--
-error: realfp (trust := kernel): via `interval`: interval (precision := 128): no certificate within depth 24 / 50000 boxes (1 evaluations); enclosure on the whole box: [-3.061616997868382943065411628248267e-17, 8.040613248383182461171198926247642e-17], bound 0.0000000000000000000000001; note: arctan is evaluated with Interval64 precision (about 1e-16 relative) even at precision 128
--/
-#guard_msgs in
-example : Real.arctan 1 - Real.pi / 4 ≤ 1e-25 := by realfp (precision := 128)
+theorem arctan_one_sub_pi_div_four_lower : -(1e-34 : ℝ) ≤ Real.arctan 1 - Real.pi / 4 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem tan_one_lower : 1.5574077246549022305069748074583 < Real.tan 1 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem tan_one_upper : Real.tan 1 < 1.5574077246549022305069748074584 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+/-- `tan` on an interval away from poles `π/2 + kπ`. -/
+theorem tan_interval (x : ℝ) (h0 : 0 ≤ x) (h1 : x ≤ 1) :
+    Real.tan x < 1.5574077246549022305069748074584 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+/-- `arcsin (1/2) = π/6` to 32 digits (exercises the `|x| ≤ 1/2` branch). -/
+theorem arcsin_half_sub_pi_div_six : |Real.arcsin (1 / 2) - Real.pi / 6| ≤ 1e-32 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+/-- `arcsin (3/4)` to 31 digits (exercises the `1/2 < x ≤ 1` branch). -/
+theorem arcsin_three_quarters_lower : 0.8480620789814810080529443389984 < Real.arcsin (3 / 4) := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem arcsin_three_quarters_upper : Real.arcsin (3 / 4) < 0.8480620789814810080529443389985 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+/-- `arccos (3/4)` to 31 digits (exercises the cancellation-free `[1/2, 1)` branch). -/
+theorem arccos_three_quarters_lower : 0.7227342478134156111783773526413 < Real.arccos (3 / 4) := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem arccos_three_quarters_upper : Real.arccos (3 / 4) < 0.7227342478134156111783773526414 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+/-! ### Multivariate 128-bit centred form (`MCertQ`)
+
+On `[1, 1 + 10⁻¹⁵] × [1, 1 + 10⁻¹⁵]`, `exp (x + y) - exp x * exp y = 0`,
+but natural interval evaluation loses `10⁻¹⁴` to dependency and precision 64 cannot resolve
+`10⁻²⁸`. The nested 128-bit multivariate centred form closes the box in a single leaf. -/
+
+theorem centered_form_2d_128 (x y : ℝ)
+    (hx0 : 1 ≤ x) (hx1 : x ≤ 1 + 1e-15) (hy0 : 1 ≤ y) (hy1 : y ≤ 1 + 1e-15) :
+    Real.exp (x + y) - Real.exp x * Real.exp y ≤ 1e-28 := by
+  fail_if_success interval
+  fail_if_success interval (precision := 128) (deriv := false) (depth := 8)
+  interval (precision := 128)
+
+/-! ### `atan2` (`Complex.arg`) in all four quadrants and negative `log` to 30+ digits -/
+
+theorem atan2_q1 : |Complex.arg (((1 : ℝ) : ℂ) + ((1 : ℝ) : ℂ) * Complex.I) - Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem atan2_q2 : |Complex.arg (((-1 : ℝ) : ℂ) + ((1 : ℝ) : ℂ) * Complex.I) - 3 * Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem atan2_q3 : |Complex.arg (((-1 : ℝ) : ℂ) + ((-1 : ℝ) : ℂ) * Complex.I) + 3 * Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem atan2_q4 : |Complex.arg (((1 : ℝ) : ℂ) + ((-1 : ℝ) : ℂ) * Complex.I) + Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem log_neg_two_lower : 0.6931471805599453094172321214581 < Real.log (-2) := by
+  fail_if_success interval
+  interval (precision := 128)
+
+/-! ### 128-bit Taylor-model integrals with `arcsin` and `arccos` (`I128TMF`) -/
+
+/-- `∫₀^{1/2} arcsin x dx = π/12 + √3/2 - 1 ≈ 0.127824791583588083302276786026…` to 25 digits,
+kernel-checked. -/
+theorem arcsin_integral_25 :
+    (0.1278247915835880833022767 : ℝ) ≤ ∫ x in (0 : ℝ)..(1 / 2), Real.arcsin x := by
+  integral_bound (precision := 128) (order := 20)
+
+/-- `∫₀^{1/2} arccos x dx = π/4 - (π/12 + √3/2 - 1) ≈ 0.65757337181386022631338405979…` to 25 digits
+(native). -/
+theorem arccos_integral_25_native :
+    (∫ x in (0 : ℝ)..(1 / 2), Real.arccos x) ≤ 0.6575733718138602263133841 := by
+  integral_bound (precision := 128) (order := 20) (trust := native)
 
 end RealFP.Examples.Precision128

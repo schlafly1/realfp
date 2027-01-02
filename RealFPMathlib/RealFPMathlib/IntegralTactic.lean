@@ -289,7 +289,7 @@ def addBound128 (I : Expr) (lower upper : Option (ℚ × Bool)) (cfg : ICfg := {
   let some (N, K, ds, l, h) := found |
     throwError "integral_bound (precision := 128): no Taylor-model certificate with order in \
       {orders} and ≤ {maxCells} cells (supported: + - * / ^, sqrt, exp, log, logb 2/10, \
-      sin, cos, tan, arctan, sinh, cosh, tanh, π; log, sqrt and 1/· need the argument bounded \
+      sin, cos, tan, arctan, arcsin, arccos, sinh, cosh, tanh, π; log, sqrt, arcsin/arccos and 1/· need the argument bounded \
       away from 0 on each cell); loosen the bound"
   let ql := match lower with
     | some (c, false) => c | some (c, true) => between c l | none => ((l.floor : ℤ) : ℚ) - 1
