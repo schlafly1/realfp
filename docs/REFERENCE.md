@@ -1231,12 +1231,14 @@ These are computed at 128 bits (`Interval128/Dyadic.lean`; soundness in
 | `arctan` | 5 half-angle reductions `x / (1 + √(1 + x²))`, 32-term Maclaurin series on `|w| ≤ 1/32` | `1e-36` |
 | `tan` | `sin d / cos d` at endpoints when `cos` excludes `0` on the interval, else `[-∞, ∞]` | `5e-31` worst (at large `|x|`), `~1e-35` near 0 |
 | `arcsin`, `arccos` | reduced to `arctan` + `√((1 - x)(1 + x))` (cancellation-free near `±1`), monotone/antitone on `ℝ` | `2e-34` (`arcsin`), `2e-29` worst near `1` (`arccos`) |
+| `atan2` (`Complex.arg`) | quadrant reduction to `arctan` (`x > 0`, `y > 0`, `y < 0`, negative real axis), `[-π, π]` across the branch cut | `1e-37` |
 
-These figures come from 177 points and 154 intervals against 50-digit `mpmath` values
-(`interval128_tests`, `scripts/dytransc_ref.py`). `atan2`, registered functions,
-and `log` / `logb` on intervals not known to be positive are still accepted, but they go
-through Interval64 (`lift1` / `lift2`, about `1e-16` relative). The failure message names
-them (`Interval128.Dy.lifted`).
+These figures come from 194 points (177 unary + 17 `atan2`) and 161 intervals against 50-digit
+`mpmath` values (`interval128_tests`, `scripts/dytransc_ref.py`). `log` / `logb` also run
+natively at 128 bits on negative intervals (`Real.log (-x) = Real.log x`) and intervals containing
+`0` (`[-∞, max 0 (log max |X|)]`). Only `matan` and registered extension functions still fall back
+to Interval64 (`lift1` / `lift2`, about `1e-16` relative); the failure message names them
+(`Interval128.Dy.lifted`).
 
 ### Kernel and native
 

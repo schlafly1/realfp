@@ -6,17 +6,21 @@ between minor versions.
 
 ## Unreleased
 
-- **Precision-128 `arctan`, `tan`, `arcsin`, `arccos` and multivariate centred forms (`MCertQ`).**
+- **Precision-128 `arctan`, `atan2`, `tan`, `arcsin`, `arccos`, full-domain `log`, `I128TMF` `arcsin`/`arccos` integrals, and multivariate centred forms (`MCertQ`).**
   Wired 128-bit `DI.atan` into `Interval128.Dy.evalQ` and added 128-bit `DI.tan` (endpoint
   evaluation when `cos` excludes `0` on the interval, `[-∞, ∞]` near/across poles), `DI.asin`,
-  and `DI.acos` (cancellation-free near `±1` via `arctan` and `√((1 - x)(1 + x))`) with
-  soundness proofs (`mem_atan`, `mem_tan`, `mem_asin`, `mem_acos`) in
-  `RealFPMathlib/I128DyTransc.lean`. Added 128-bit nested multivariate centred-form certificates
+  `DI.acos` (cancellation-free near `±1` via `arctan` and `√((1 - x)(1 + x))`), `DI.atan2`
+  (quadrant reduction + `[-π, π]` on the branch cut), and full-domain `DI.log` (negative
+  intervals and intervals containing `0`), with soundness proofs (`mem_atan`, `mem_atan2`,
+  `mem_tan`, `mem_asin`, `mem_acos`, `mem_log`) in `RealFPMathlib/I128DyTransc.lean`. Added
+  `asinF`/`acosF` (`ok_asin`/`ok_acos`) to `RealFPMathlib/I128TMF.lean` for 128-bit Taylor-model
+  `integral_bound`. Added 128-bit nested multivariate centred-form certificates
   (`ECertQ`, `encQ`, `MCertQ`, `checkMQ` in `Interval128/Dyadic.lean`; `encQ_mem`,
   `checkMQ_sound`, `proveM_le/lt/ge/gt` in `RealFPMathlib/I128Deriv.lean`) wired into
-  `interval (precision := 128)` (`IntervalTactic.lean`). Extended `interval128_tests` to 177
-  points and 154 intervals against 50-digit `mpmath` references (0 failures), and added 30+ digit
-  examples and a 2D centred-form tightness example in `Examples/Precision128.lean`. Only the
+  `interval (precision := 128)` (`IntervalTactic.lean`). Extended `interval128_tests` to 194
+  points (177 unary + 17 `atan2`) and 161 intervals against 50-digit `mpmath` references (0
+  failures), and added 30+ digit trig/`atan2`/negative-`log` examples, 25-digit `arcsin`/`arccos`
+  integrals, and a 2D centred-form tightness example in `Examples/Precision128.lean`. Only the
   standard three axioms; no `sorry`.
 
 - **Augmented-system kernel least squares.** Added `lsqAugIntCheck`

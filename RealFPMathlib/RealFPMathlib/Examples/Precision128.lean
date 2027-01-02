@@ -412,15 +412,40 @@ theorem centered_form_2d_128 (x y : ℝ)
   fail_if_success interval (precision := 128) (deriv := false) (depth := 8)
   interval (precision := 128)
 
-/-! ### Functions without a 128-bit implementation
+/-! ### `atan2` (`Complex.arg`) in all four quadrants and negative `log` to 30+ digits -/
 
-`atan2`, extension functions, and `log` / `logb` on arguments not known to be positive are still
-accepted at precision 128, but evaluated with Interval64 precision; the failure message says so. -/
+theorem atan2_q1 : |Complex.arg (((1 : ℝ) : ℂ) + ((1 : ℝ) : ℂ) * Complex.I) - Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
 
-/--
-error: realfp (trust := kernel): via `interval`: interval (precision := 128): no certificate within depth 24 / 50000 boxes (1 evaluations); enclosure on the whole box: [-inf, inf], bound 0.0000000000000000000000001; note: log (on arguments not known to be positive) is evaluated with Interval64 precision (about 1e-16 relative) even at precision 128
--/
-#guard_msgs in
-example : Real.log (-1) ≤ 1e-25 := by realfp (precision := 128)
+theorem atan2_q2 : |Complex.arg (((-1 : ℝ) : ℂ) + ((1 : ℝ) : ℂ) * Complex.I) - 3 * Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem atan2_q3 : |Complex.arg (((-1 : ℝ) : ℂ) + ((-1 : ℝ) : ℂ) * Complex.I) + 3 * Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem atan2_q4 : |Complex.arg (((1 : ℝ) : ℂ) + ((-1 : ℝ) : ℂ) * Complex.I) + Real.pi / 4| ≤ 1e-34 := by
+  fail_if_success interval
+  interval (precision := 128)
+
+theorem log_neg_two_lower : 0.6931471805599453094172321214581 < Real.log (-2) := by
+  fail_if_success interval
+  interval (precision := 128)
+
+/-! ### 128-bit Taylor-model integrals with `arcsin` and `arccos` (`I128TMF`) -/
+
+/-- `∫₀^{1/2} arcsin x dx = π/12 + √3/2 - 1 ≈ 0.127824791583588083302276786026…` to 25 digits,
+kernel-checked. -/
+theorem arcsin_integral_25 :
+    (0.1278247915835880833022767 : ℝ) ≤ ∫ x in (0 : ℝ)..(1 / 2), Real.arcsin x := by
+  integral_bound (precision := 128) (order := 20)
+
+/-- `∫₀^{1/2} arccos x dx = π/4 - (π/12 + √3/2 - 1) ≈ 0.65757337181386022631338405979…` to 25 digits
+(native). -/
+theorem arccos_integral_25_native :
+    (∫ x in (0 : ℝ)..(1 / 2), Real.arccos x) ≤ 0.6575733718138602263133841 := by
+  integral_bound (precision := 128) (order := 20) (trust := native)
 
 end RealFP.Examples.Precision128

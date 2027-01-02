@@ -118,11 +118,13 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   four points needs about 70 s and a raised `maxHeartbeats`.
 
 ## Precision 128 (`(precision := 128)`)
-- **Functions.** `atan2`, registered functions, and
-  `log` / `logb` on intervals not known to be positive are evaluated with Interval64 precision
-  (about `1e-16` relative), and the failure message lists them. (`arctan`, `tan`, `arcsin`,
-  and `arccos` are evaluated at 128 bits; `tan` returns `[-∞, ∞]` when the interval `cos`
-  enclosure contains `0`, including near or across poles `π/2 + kπ`.)
+- **Functions.** All built-in elementary functions (`exp`, `log`, `logb 2`, `logb 10`, `sin`,
+  `cos`, `tan`, `sinh`, `cosh`, `tanh`, `arctan`, `atan2`, `arcsin`, `arccos`) are
+  evaluated natively at 128 bits. Only `matan` and registered extension functions fall back to
+  Interval64 precision (about `1e-16` relative), and the failure message lists them. `tan`
+  returns `[-∞, ∞]` when the interval `cos` enclosure contains `0` (near or across poles
+  `π/2 + kπ`, or on wide intervals); `atan2` returns `[-π, π]` on boxes straddling the
+  negative real axis branch cut.
 - **`sin`/`cos` accuracy.** It degrades for large arguments: about `3e-31` relative near
   `x ≈ 10³`, because the double-angle steps amplify the error. An interval `sin`/`cos` is
   centre `±` radius, so wide intervals are coarse.
@@ -154,9 +156,11 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   - Supported by the fixed-point Taylor-model backend (`I128TMF`, used at `precision := 128` and
     automatically at default precision when symbolic-derivative quadrature fails or needs many
     transcendental cells): `+ - * / ^n`, rationals, `π`, `sqrt`, `exp`, `log`, `logb 2`,
-    `logb 10`, `sin`, `cos`, `tan`, `arctan`, `sinh`, `cosh`, `tanh`. Other functions
-    (`arcsin`, `arccos`, registered functions) use the precision-64 symbolic-derivative backend
-    (`KQuadShare`) and fail at `precision := 128`.
+    `logb 10`, `sin`, `cos`, `tan`, `arctan`, `arcsin`, `arccos`, `sinh`, `cosh`, `tanh`.
+    Other functions (registered functions) use the precision-64 symbolic-derivative backend
+    (`KQuadShare`) and fail at `precision := 128`. (`arcsin`/`arccos` need `|x| < 1` on each
+    cell and compose `sqrt`, `inv`, and `atan`, so passing an explicit `(order := 16)` or
+    `(order := 20)` avoids slow default order search.)
   - `1/·`, `log`, and `sqrt` need the argument away from 0 on each cell.
   - At most 64 cells by default, and orders 8–30.
   - Kernel time is about 0.15 s per Taylor-model product, so it grows with cells × order.

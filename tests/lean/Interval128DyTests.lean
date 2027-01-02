@@ -197,6 +197,25 @@ def node : String → IExpr → IExpr
   | "sinh", a => .sinh a | "cosh", a => .cosh a | "tanh", a => .tanh a
   | "log2", a => .log2 a | "atan", a => .atan a | "tan", a => .tan a | "asin", a => .asin a | "acos", a => .acos a | _, a => .log10 a
 
+def atan2Refs : List (Rat × Rat × Rat) := [
+  ((1 : Rat) / 1, (1 : Rat) / 1, (39269908169872415480783042290993786052464617492189 : Rat) / 50000000000000000000000000000000000000000000000000),
+  ((1 : Rat) / 1, (-1 : Rat) / 1, (23561944901923449288469825374596271631478770495313 : Rat) / 10000000000000000000000000000000000000000000000000),
+  ((-1 : Rat) / 1, (-1 : Rat) / 1, (-23561944901923449288469825374596271631478770495313 : Rat) / 10000000000000000000000000000000000000000000000000),
+  ((-1 : Rat) / 1, (1 : Rat) / 1, (-39269908169872415480783042290993786052464617492189 : Rat) / 50000000000000000000000000000000000000000000000000),
+  ((1 : Rat) / 3, (7 : Rat) / 5, (11687159043445071251134103560159396386255550964127 : Rat) / 50000000000000000000000000000000000000000000000000),
+  ((7 : Rat) / 5, (-1 : Rat) / 3, (18045395076637980442540037628429393698236957189701 : Rat) / 10000000000000000000000000000000000000000000000000),
+  ((-7 : Rat) / 5, (-1 : Rat) / 3, (-18045395076637980442540037628429393698236957189701 : Rat) / 10000000000000000000000000000000000000000000000000),
+  ((-1 : Rat) / 3, (7 : Rat) / 5, (-11687159043445071251134103560159396386255550964127 : Rat) / 50000000000000000000000000000000000000000000000000),
+  ((1 : Rat) / 100000000, (-1 : Rat) / 1, (7853981608974483096156609291532090543826206831771 : Rat) / 2500000000000000000000000000000000000000000000000),
+  ((-1 : Rat) / 100000000, (-1 : Rat) / 1, (-7853981608974483096156609291532090543826206831771 : Rat) / 2500000000000000000000000000000000000000000000000),
+  ((1 : Rat) / 1, (0 : Rat) / 1, (3926990816987241548078304229099378605246461749219 : Rat) / 2500000000000000000000000000000000000000000000000),
+  ((-1 : Rat) / 1, (0 : Rat) / 1, (-3926990816987241548078304229099378605246461749219 : Rat) / 2500000000000000000000000000000000000000000000000),
+  ((0 : Rat) / 1, (1 : Rat) / 1, (0 : Rat) / 1),
+  ((0 : Rat) / 1, (-1 : Rat) / 1, (31415926535897932384626433832795028841971693993751 : Rat) / 10000000000000000000000000000000000000000000000000),
+  ((0 : Rat) / 1, (0 : Rat) / 1, (0 : Rat) / 1),
+  ((100 : Rat) / 1, (-1 : Rat) / 100, (785448163397281642949994179146066197295324095421 : Rat) / 500000000000000000000000000000000000000000000000),
+  ((-1 : Rat) / 100, (100 : Rat) / 1, (-49999999833333334333333326190476246031745577200581 : Rat) / 500000000000000000000000000000000000000000000000000000)]
+
 def encl (F : DI) (r : Rat) : Bool :=
   let tol := (if r < 0 then -r else r) / 10 ^ 49 + 1 / 10 ^ 60
   match F.lo, F.hi with
@@ -251,7 +270,50 @@ def run : IO Nat := do
   if Fpole.lo.isSome || Fpole.hi.isSome then
     bad := bad + 1
     IO.println s!"  FAIL pole tan [1, 2]: expected whole, got {Fpole.toString}"
-  IO.println s!"  dyadic elementary functions: {refs.length} points, {nI} intervals"
+  -- atan2 point and quadrant/branch-cut interval tests
+  let mut worstAtan2 : Float := 0
+  for (y, x, r) in atan2Refs do
+    let F := evalQ [] (.atan2 (.rat y) (.rat x))
+    let w := relW F r
+    if !encl F r then
+      bad := bad + 1
+      IO.println s!"  FAIL atan2 ({y}, {x}): {F.toString} vs {r}"
+    if w > worstAtan2 then worstAtan2 := w
+  worst := ("atan2", worstAtan2) :: worst
+  -- atan2 quadrant boxes (no branch cut) + branch-cut box ([-1, 1] x [-2, -1] must enclose [-pi, pi])
+  let atan2Boxes : List ((Rat × Rat) × (Rat × Rat)) := [
+    ((1/3, 1), (1/2, 2)),         -- Q1
+    ((1/3, 1), (-2, -1/2)),       -- Q2
+    ((-1, -1/3), (-2, -1/2)),     -- Q3
+    ((-1, -1/3), (1/2, 2)),       -- Q4
+    ((1/2, 1), (-1, 1)),          -- upper half-plane across y-axis
+    ((-1, -1/2), (-1, 1)),        -- lower half-plane across y-axis
+    ((-1, 1), (1/2, 2))           -- right half-plane across +x-axis
+  ]
+  for ((y0, y1), (x0, x1)) in atan2Boxes do
+    let Y := DI.ofRatI y0 y1
+    let X := DI.ofRatI x0 x1
+    let F := evalQ [Y, X] (.atan2 (.var 0) (.var 1))
+    -- verify all 4 corners lie inside F
+    for cy in [y0, y1] do
+      for cx in [x0, x1] do
+        let Fc := evalQ [] (.atan2 (.rat cy) (.rat cx))
+        match F.lo, F.hi, Fc.lo, Fc.hi with
+        | some fl, some fh, some cl, some ch =>
+          if !(toRat fl ≤ toRat cl && toRat ch ≤ toRat fh) then
+            bad := bad + 1
+            IO.println s!"  FAIL atan2 box [{y0},{y1}]x[{x0},{x1}] corner ({cy},{cx})"
+        | _, _, _, _ =>
+          bad := bad + 1
+          IO.println s!"  FAIL atan2 box unbounded [{y0},{y1}]x[{x0},{x1}]"
+    nI := nI + 1
+  -- negative log tests (Real.log (-x) = Real.log x)
+  let FnegLog := evalQ [] (.log (.rat (-2)))
+  let FposLog := evalQ [] (.log (.rat 2))
+  if FnegLog.lo != FposLog.lo || FnegLog.hi != FposLog.hi then
+    bad := bad + 1
+    IO.println s!"  FAIL log(-2) != log(2): {FnegLog.toString} vs {FposLog.toString}"
+  IO.println s!"  dyadic elementary functions: {refs.length + atan2Refs.length} points ({refs.length} unary + {atan2Refs.length} atan2), {nI} intervals"
   IO.println s!"  max width/|f x| (units of 2^-128): {worst.reverse.map fun (f, w) => s!"{f} {w}"}"
   IO.println s!"Interval128 dyadic function failures: {bad}"
   return bad
