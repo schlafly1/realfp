@@ -118,16 +118,20 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   four points needs about 70 s and a raised `maxHeartbeats`.
 
 ## Precision 128 (`(precision := 128)`)
-- **Functions.** `arctan`, `atan2`, `tan`, `arcsin`, `arccos`, registered functions, and
-  `log` / `logb` on intervals not known to be positive are evaluated with Interval64 precision
-  (about `1e-16` relative), and the failure message lists them.
+- **Functions.** All built-in elementary functions (`exp`, `log`, `logb 2`, `logb 10`, `sin`,
+  `cos`, `tan`, `sinh`, `cosh`, `tanh`, `arctan`, `atan2`, `arcsin`, `arccos`) are
+  evaluated natively at 128 bits. Only `matan` and registered extension functions fall back to
+  Interval64 precision (about `1e-16` relative), and the failure message lists them. `tan`
+  returns `[-∞, ∞]` when the interval `cos` enclosure contains `0` (near or across poles
+  `π/2 + kπ`, or on wide intervals); `atan2` returns `[-π, π]` on boxes straddling the
+  negative real axis branch cut.
 - **`sin`/`cos` accuracy.** It degrades for large arguments: about `3e-31` relative near
   `x ≈ 10³`, because the double-angle steps amplify the error. An interval `sin`/`cos` is
   centre `±` radius, so wide intervals are coarse.
-- **Certificates.** Derivative certificates are the one-variable-at-a-time `DCert`
-  (bisection, monotonicity, centred form). The multivariate centred forms (`MCert`) and the
-  Taylor and Bernstein certificates of precision 64 do not exist at 128. Registered functions
-  are never differentiated at 128, and `≠` is plain bisection.
+- **Certificates.** Bounds use multivariate centred-form certificates `MCertQ`
+  (bisection, monotonicity up to `order`, nested multivariate centred forms `ECertQ`, and
+  `DCert` leaves). The Taylor and Bernstein certificates of precision 64 do not exist at 128.
+  Registered functions are never differentiated at 128, and `≠` is plain bisection.
 - **Kernel cost.**
   - Arithmetic: about 10–30 ms per box.
   - Elementary functions: about 0.1–0.7 s per point evaluation, with two per interval for
@@ -152,9 +156,11 @@ every proof that succeeds is checked by Lean, and the axiom audit runs in the de
   - Supported by the fixed-point Taylor-model backend (`I128TMF`, used at `precision := 128` and
     automatically at default precision when symbolic-derivative quadrature fails or needs many
     transcendental cells): `+ - * / ^n`, rationals, `π`, `sqrt`, `exp`, `log`, `logb 2`,
-    `logb 10`, `sin`, `cos`, `tan`, `arctan`, `sinh`, `cosh`, `tanh`. Other functions
-    (`arcsin`, `arccos`, registered functions) use the precision-64 symbolic-derivative backend
-    (`KQuadShare`) and fail at `precision := 128`.
+    `logb 10`, `sin`, `cos`, `tan`, `arctan`, `arcsin`, `arccos`, `sinh`, `cosh`, `tanh`.
+    Other functions (registered functions) use the precision-64 symbolic-derivative backend
+    (`KQuadShare`) and fail at `precision := 128`. (`arcsin`/`arccos` need `|x| < 1` on each
+    cell and compose `sqrt`, `inv`, and `atan`, so passing an explicit `(order := 16)` or
+    `(order := 20)` avoids slow default order search.)
   - `1/·`, `log`, and `sqrt` need the argument away from 0 on each cell.
   - At most 64 cells by default, and orders 8–30.
   - Kernel time is about 0.15 s per Taylor-model product, so it grows with cells × order.

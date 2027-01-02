@@ -357,6 +357,24 @@ def DI.log? (X : DI) : Option DI :=
   | some a => if 0 < a.m then some ⟨logLo a, X.hi.bind logHi⟩ else none
   | none => none
 
+/-- `log` on any interval (using `Real.log (-x) = Real.log x` and `Real.log 0 = 0`):
+* `X > 0` or `X < 0`: full 128-bit enclosure via `DI.log?`
+* `X = [0, 0]`: `[0, 0]`
+* `0 ∈ X` (non-degenerate): `[-∞, max 0 (log max |X|)]`. -/
+def DI.log (X : DI) : DI :=
+  match DI.log? X with
+  | some Y => Y
+  | none =>
+    match DI.log? (DI.neg X) with
+    | some Y => Y
+    | none =>
+      let hiLog : Option Dy := (DI.abs X).hi.bind fun u =>
+        if 0 < u.m then (logHi u).map (fun r => Dy.max Interval128.Dy.zero r)
+        else some Interval128.Dy.zero
+      match X.lo, X.hi with
+      | some a, some b => if a.m == 0 && b.m == 0 then DI.zero else ⟨none, hiLog⟩
+      | _, _ => ⟨none, hiLog⟩
+
 /-- `log 2`, `log 10` enclosures. -/
 def DI.logConst (q : Rat) : DI := ⟨logLo (ofRatDn q), logHi (ofRatUp q)⟩
 
@@ -432,9 +450,102 @@ def atanPt (d : Dy) : DI :=
   else if 0 < d.m then atanPos d
   else DI.neg (atanPos (Dy.neg d))
 
-/-- `arctan` is increasing: endpoint values. -/
+/-- The lower endpoint is finite and `> 0`. -/
+def posQ (X : DI) : Bool := match X.lo with | some a => decide (0 < a.m) | none => false
+/-- The upper endpoint is finite and `< 0`. -/
+def negQ (X : DI) : Bool := match X.hi with | some b => decide (b.m < 0) | none => false
+/-- The interval excludes `0` (finite endpoint of strict sign). -/
+def nzQ (X : DI) : Bool := posQ X || negQ X
+
+/-- `arctan` is increasing: endpoint values (with a single evaluation for point intervals). -/
 def DI.atan (X : DI) : DI :=
-  ⟨X.lo.bind (fun a => (atanPt a).lo), X.hi.bind (fun b => (atanPt b).hi)⟩
+  match X.lo, X.hi with
+  | some a, some b => if a == b then atanPt a else ⟨(atanPt a).lo, (atanPt b).hi⟩
+  | _, _ => ⟨X.lo.bind (fun a => (atanPt a).lo), X.hi.bind (fun b => (atanPt b).hi)⟩
+
+/-- `tan d = sin d / cos d`. Returns `whole` if the `cos` enclosure contains `0`. -/
+def tanPt (d : Dy) : DI :=
+  let (S, C) := sinCosPt d
+  DI.div S C
+
+/-- `tan` on an interval: strictly increasing when `cos` excludes `0` on the whole interval;
+otherwise `whole` (near or straddling a pole `π/2 + kπ`, or unbounded). -/
+def DI.tan (X : DI) : DI :=
+  match X.lo, X.hi with
+  | some a, some b =>
+    if a == b then tanPt a
+    else if nzQ (DI.sinCos true X) then ⟨(tanPt a).lo, (tanPt b).hi⟩
+    else DI.whole
+  | _, _ => DI.whole
+
+def half : Dy := ⟨1, -1⟩
+
+/-- `arcsin d` for `0 < d`:
+* `d ≤ 1/2`: `arctan (d / √((1 - d)(1 + d)))`
+* `1/2 < d ≤ 1`: `π/2 - arctan (√((1 - d)(1 + d)) / d)` (avoids cancellation near `1`)
+* `d > 1`: `π/2` (Mathlib's `Real.arcsin` clamps outside `[-1, 1]`). -/
+def asinPos (d : Dy) : DI :=
+  let D := DI.pt d
+  if le d half then
+    let u := DI.mul (DI.sub (DI.pt one) D) (DI.add (DI.pt one) D)
+    DI.atan (DI.div D (DI.sqrt u))
+  else if le d one then
+    let u := DI.mul (DI.sub (DI.pt one) D) (DI.add (DI.pt one) D)
+    DI.sub (DI.scale (-1) DI.pi) (DI.atan (DI.div (DI.sqrt u) D))
+  else DI.scale (-1) DI.pi
+
+def asinPt (d : Dy) : DI :=
+  if d.m = 0 then DI.zero
+  else if 0 < d.m then asinPos d
+  else DI.neg (asinPos (Dy.neg d))
+
+/-- `arcsin` is increasing on `ℝ` with range `[-π/2, π/2]`. -/
+def DI.asin (X : DI) : DI :=
+  match X.lo, X.hi with
+  | some a, some b => if a == b then asinPt a else ⟨(asinPt a).lo, (asinPt b).hi⟩
+  | _, _ =>
+    ⟨match X.lo with | some a => (asinPt a).lo | none => (DI.neg (DI.scale (-1) DI.pi)).lo,
+     match X.hi with | some b => (asinPt b).hi | none => (DI.scale (-1) DI.pi).hi⟩
+
+/-- `arccos d`: uses `arctan (√((1 - d)(1 + d)) / d)` on `[1/2, 1)` to avoid cancellation near `1`. -/
+def acosPt (d : Dy) : DI :=
+  if le one d then DI.zero
+  else if le d negOne then DI.pi
+  else if le half d then
+    let D := DI.pt d
+    let u := DI.mul (DI.sub (DI.pt one) D) (DI.add (DI.pt one) D)
+    DI.atan (DI.div (DI.sqrt u) D)
+  else DI.sub (DI.scale (-1) DI.pi) (asinPt d)
+
+/-- `arccos` is decreasing on `ℝ` with range `[0, π]`. -/
+def DI.acos (X : DI) : DI :=
+  match X.lo, X.hi with
+  | some a, some b => if a == b then acosPt a else ⟨(acosPt b).lo, (acosPt a).hi⟩
+  | _, _ =>
+    ⟨match X.hi with | some b => (acosPt b).lo | none => some Interval128.Dy.zero,
+     match X.lo with | some a => (acosPt a).hi | none => DI.pi.hi⟩
+
+/-- `atan2 Y X = Complex.arg (X + Y·i)` (C argument order):
+* `X > 0`: `atan (Y / X)`
+* `Y > 0`: `π/2 - atan (X / Y)`
+* `Y < 0`: `-π/2 - atan (X / Y)`
+* `Y = [0, 0]` and `X < 0`: `π`; `Y = [0, 0]` and `X = [0, 0]`: `0`
+* otherwise (straddling the branch cut `(-∞, 0]`): `[-π, π]`. -/
+def DI.atan2 (Y X : DI) : DI :=
+  if posQ X then DI.atan (DI.div Y X)
+  else if posQ Y then DI.sub (DI.scale (-1) DI.pi) (DI.atan (DI.div X Y))
+  else if negQ Y then DI.sub (DI.neg (DI.scale (-1) DI.pi)) (DI.atan (DI.div X Y))
+  else
+    let hull : DI := ⟨(DI.neg DI.pi).lo, DI.pi.hi⟩
+    match Y.lo, Y.hi with
+    | some ya, some yb =>
+      if ya.m == 0 && yb.m == 0 then
+        if negQ X then DI.pi
+        else match X.lo, X.hi with
+          | some xa, some xb => if xa.m == 0 && xb.m == 0 then DI.zero else hull
+          | _, _ => hull
+      else hull
+    | _, _ => hull
 
 /-! ### Functions through the Interval64 kernel evaluator -/
 
@@ -474,28 +585,20 @@ def evalQ (env : List DI) : IExpr → DI
   | .abs a => DI.abs (evalQ env a)
   | .pow a n => DI.pow (evalQ env a) n
   | .exp a => DI.exp (evalQ env a)
-  | .log a =>
-    let X := evalQ env a
-    match DI.log? X with | some Y => Y | none => lift1 (.log (.var 0)) X
+  | .log a => DI.log (evalQ env a)
   | .sin a => DI.sinCos false (evalQ env a)
   | .cos a => DI.sinCos true (evalQ env a)
   | .pi => DI.pi
-  | .atan a => lift1 (.atan (.var 0)) (evalQ env a)
-  | .atan2 a b => lift2 (.atan2 (.var 0) (.var 1)) (evalQ env a) (evalQ env b)
+  | .atan a => DI.atan (evalQ env a)
+  | .atan2 a b => DI.atan2 (evalQ env a) (evalQ env b)
   | .sinh a => DI.sinh (evalQ env a)
   | .cosh a => DI.cosh (evalQ env a)
   | .tanh a => DI.tanh (evalQ env a)
-  | .log2 a =>
-    let X := evalQ env a
-    match DI.log? X with
-    | some Y => DI.div Y (DI.logConst 2) | none => lift1 (.log2 (.var 0)) X
-  | .log10 a =>
-    let X := evalQ env a
-    match DI.log? X with
-    | some Y => DI.div Y (DI.logConst 10) | none => lift1 (.log10 (.var 0)) X
-  | .tan a => lift1 (.tan (.var 0)) (evalQ env a)
-  | .asin a => lift1 (.asin (.var 0)) (evalQ env a)
-  | .acos a => lift1 (.acos (.var 0)) (evalQ env a)
+  | .log2 a => DI.div (DI.log (evalQ env a)) (DI.logConst 2)
+  | .log10 a => DI.div (DI.log (evalQ env a)) (DI.logConst 10)
+  | .tan a => DI.tan (evalQ env a)
+  | .asin a => DI.asin (evalQ env a)
+  | .acos a => DI.acos (evalQ env a)
   | .matan a => lift1 (.matan (.var 0)) (evalQ env a)
   | .ext k d a => lift1 (.ext k d (.var 0)) (evalQ env a)
   | .extN k _ args =>
@@ -515,16 +618,9 @@ end
 def lifted : IExpr → List String
   | .var _ | .rat _ | .pi => []
   | .add a b | .sub a b | .mul a b | .div a b => lifted a ++ lifted b
-  | .neg a | .inv a | .sqrt a | .abs a | .pow a _ | .exp a | .sin a | .cos a | .sinh a
-  | .cosh a | .tanh a => lifted a
-  | .log a => "log (on arguments not known to be positive)" :: lifted a
-  | .log2 a => "logb 2 (on arguments not known to be positive)" :: lifted a
-  | .log10 a => "logb 10 (on arguments not known to be positive)" :: lifted a
-  | .atan a => "arctan" :: lifted a
-  | .atan2 a b => "atan2" :: (lifted a ++ lifted b)
-  | .tan a => "tan" :: lifted a
-  | .asin a => "arcsin" :: lifted a
-  | .acos a => "arccos" :: lifted a
+  | .neg a | .inv a | .sqrt a | .abs a | .pow a _ | .exp a | .log a | .log2 a | .log10 a
+  | .sin a | .cos a | .sinh a | .cosh a | .tanh a | .atan a | .tan a | .asin a | .acos a => lifted a
+  | .atan2 a b => lifted a ++ lifted b
   | .matan a => "matan" :: lifted a
   | .ext _ _ a => "extension function" :: lifted a
   | .extN _ _ args => "extension function" :: (args.flatMap lifted)
@@ -610,12 +706,6 @@ partial def search (e : IExpr) (g : DI → Bool) (depth maxEvals : Nat) :
 
 Mirror of `Interval64.KF.DCert` / `checkD` (`Interval64/Kernel/Deriv.lean`) with dyadic
 endpoints. Soundness: `RealFP.I128Q.checkDQ_sound` (`RealFPMathlib/I128Deriv.lean`). -/
-
-/-- The lower endpoint is finite and `> 0`. -/
-def posQ (X : DI) : Bool := match X.lo with | some a => decide (0 < a.m) | none => false
-/-- The interval excludes `0` (finite endpoint of strict sign). -/
-def nzQ (X : DI) : Bool :=
-  posQ X || (match X.hi with | some b => decide (b.m < 0) | none => false)
 
 /-- `e` is differentiable on the box (as `Interval64.KF.domOK`). -/
 def domOKQ (env : List DI) : IExpr → Bool
@@ -750,6 +840,61 @@ partial def searchDQ (deriv : Bool) (maxEvals : Nat) (e : IExpr) (g : DI → Boo
       let some r ← searchDQ deriv maxEvals e g upper order allowSplit (depth - 1)
         (env.set i (rightAt X m)) | return none
       return some (.split i m l r)
+
+/-! ### Multivariate centred-form certificates (`ECertQ`, `MCertQ`, `checkMQ`)
+
+128-bit mirror of `Interval64.KF.ECert` / `MCert` / `checkM` (`RealFPMathlib/Opt.lean`).
+Soundness: `RealFP.I128Q.encQ_mem`, `RealFP.I128Q.checkMQ_sound` (`RealFPMathlib/I128Deriv.lean`). -/
+
+/-- Nested centred form at 128 bits: `nat` is the natural enclosure; `cen i d k` centres
+variable `i` at the dyadic `d` and encloses `e` at `xᵢ = d` by `k`. -/
+inductive ECertQ where
+  | nat
+  | cen (i : Nat) (d : Dy) (k : ECertQ)
+  deriving Repr, Inhabited
+
+/-- Conditions for a 128-bit centring step in variable `i` at dyadic `d`. -/
+def cenOKQ (env : List DI) (e : IExpr) (i : Nat) (d : Dy) : Bool :=
+  Nat.blt i env.length && domOKQ env e && inside (env.getD i DI.zero) d
+
+/-- Enclosure of `e` on `env` by the nested centred form `k`. Invalid steps fall back to the
+natural enclosure, so `encQ` is always sound. -/
+def encQ (e : IExpr) : ECertQ → List DI → DI
+  | .nat, env => evalQ env e
+  | .cen i d k, env =>
+    bif cenOKQ env e i d then
+      DI.add (encQ e k (env.set i (DI.pt d)))
+        (DI.mul (evalQ env (e.deriv i)) (DI.sub (env.getD i DI.zero) (DI.pt d)))
+    else evalQ env e
+
+/-- Multivariate bisection tree with nested centred-form, derivative-certificate, and
+monotonicity leaves. -/
+inductive MCertQ where
+  | enc (k : ECertQ)
+  | d (c : DCert)
+  | split (i : Nat) (d : Dy) (l r : MCertQ)
+  | mono (i : Nat) (inc : Bool) (dc : DCert) (c : MCertQ)
+  deriving Repr, Inhabited
+
+def MCertQ.leaves : MCertQ → Nat
+  | .enc _ => 1
+  | .d c => c.leaves
+  | .split _ _ l r => l.leaves + r.leaves
+  | .mono _ _ dc c => dc.leaves + c.leaves
+
+def checkMQ (e : IExpr) (g : DI → Bool) (upper : Bool) : MCertQ → List DI → Bool
+  | .enc k, env => g (encQ e k env)
+  | .d c, env => checkDQ e g upper c env
+  | .split i d l r, env =>
+    checkMQ e g upper l (env.set i (leftAt (env.getD i DI.zero) d)) &&
+      checkMQ e g upper r (env.set i (rightAt (env.getD i DI.zero) d))
+  | .mono i inc dc c, env =>
+    Nat.blt i env.length && domOKQ env e &&
+      (bif inc then checkDQ (e.deriv i) (gGe 0) false dc env
+       else checkDQ (e.deriv i) (gLe 0) true dc env) &&
+      (match (bif inc == upper then (env.getD i DI.zero).hi else (env.getD i DI.zero).lo) with
+       | some p => checkMQ e g upper c (env.set i (DI.pt p))
+       | none => false)
 
 /-- Display. -/
 def fmtEnd (d : Option Dy) (inf : String) : String :=
