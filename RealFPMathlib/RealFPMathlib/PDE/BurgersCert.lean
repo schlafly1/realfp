@@ -38,6 +38,7 @@ elab "burgers_cert% " ν:term:max h:term:max N:term:max s:term:max C:term:max
   let scaleE ← elabTermEnsuringType scale natT
   let X0E ← elabTermEnsuringType X0
     (mkApp (Lean.mkConst ``List [Level.zero]) (mkApp2 (Lean.mkConst ``Prod [Level.zero, Level.zero]) ratT ratT))
+  Term.synthesizeSyntheticMVarsNoPostponing
   let e ← instantiateMVars (← mkAppM ``burgersCertSearch
     #[νE, hE, NE, sE, CE, nStepsE, scaleE, X0E])
   let listII := mkApp (Lean.mkConst ``List [Level.zero]) (Lean.mkConst ``II)
