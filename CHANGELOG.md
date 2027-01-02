@@ -1,4 +1,441 @@
-[... earlier output omitted: 438 lines, 38734 characters dropped from the start ...]
+# Changelog
+
+All notable changes to realfp are listed here. Versions follow
+[Semantic Versioning](https://semver.org/); before 1.0 the API may still change
+between minor versions.
+
+## Unreleased
+
+- **Precision-128 `arctan`, `atan2`, `tan`, `arcsin`, `arccos`, full-domain `log`, `I128TMF` `arcsin`/`arccos` integrals, and multivariate centred forms (`MCertQ`).**
+  Wired 128-bit `DI.atan` into `Interval128.Dy.evalQ` and added 128-bit `DI.tan` (endpoint
+  evaluation when `cos` excludes `0` on the interval, `[-∞, ∞]` near/across poles), `DI.asin`,
+  `DI.acos` (cancellation-free near `±1` via `arctan` and `√((1 - x)(1 + x))`), `DI.atan2`
+  (quadrant reduction + `[-π, π]` on the branch cut), and full-domain `DI.log` (negative
+  intervals and intervals containing `0`), with soundness proofs (`mem_atan`, `mem_atan2`,
+  `mem_tan`, `mem_asin`, `mem_acos`, `mem_log`) in `RealFPMathlib/I128DyTransc.lean`. Added
+  `asinF`/`acosF` (`ok_asin`/`ok_acos`) to `RealFPMathlib/I128TMF.lean` for 128-bit Taylor-model
+  `integral_bound`. Added 128-bit nested multivariate centred-form certificates
+  (`ECertQ`, `encQ`, `MCertQ`, `checkMQ` in `Interval128/Dyadic.lean`; `encQ_mem`,
+  `checkMQ_sound`, `proveM_le/lt/ge/gt` in `RealFPMathlib/I128Deriv.lean`) wired into
+  `interval (precision := 128)` (`IntervalTactic.lean`). Extended `interval128_tests` to 194
+  points (177 unary + 17 `atan2`) and 161 intervals against 50-digit `mpmath` references (0
+  failures), and added 30+ digit trig/`atan2`/negative-`log` examples, 25-digit `arcsin`/`arccos`
+  integrals, and a 2D centred-form tightness example in `Examples/Precision128.lean`. Only the
+  standard three axioms; no `sorry`.
+
+- **Augmented-system kernel least squares.** Added `lsqAugIntCheck`
+  (`Interval64/Kernel/LinAlgInt.lean`), which certifies `min ‖A x - b‖₂` by solving the dense
+  augmented system `[[I, A], [Aᵀ, 0]] [r; x] = [b; 0]` with `linSolveVecIntCheck`, and
+  `lsqAugIntCheck_sound` (`RealFPMathlib/KLinAlgInt.lean`), with the same conclusions as
+  `lsqIntCheck_sound`: full column rank, the normal equations, global `L²` optimality, and
+  entrywise bounds on the least-squares solution. `lsqIntCheck` stays the fast path.
+  `lsqAug_32x16` takes 12.1 s (normal equations `lsq_32x16`: 1.1 s). On a `5 × 4` matrix with
+  `κ₂(A) ≈ 4.7·10⁹`, `lsqNormal_ill_fails` shows the normal-equations check rejects the `Float`
+  certificate, while `lsqAug_ill` certifies the solution in 0.11 s. Tests `lsq_aug_3x2` and
+  `reject_rank_deficient_aug`. Only the standard three axioms; no `sorry`.
+
+- **Larger kernel-checked linear algebra (`RealFP.KLinInt`).** Added scaled-integer `List (List Int)`
+  kernel checkers (`Interval64/Kernel/LinAlgInt.lean`), `Float` certificate generators and
+  elaboration macros (`Interval64/Kernel/LinAlgIntCert.lean`), and full soundness proofs against
+  Mathlib `Matrix` and `NormedSpace.exp` (`RealFPMathlib/KLinAlgInt.lean`, `KLinAlgIntExpm.lean`)
+  with only the standard three axioms (`decide +kernel`, zero `sorry`, no `native_decide`).
+  Scales dense linear solve to `n = 32` (2.44 s; `n = 8` is 0.08 s vs 2.28 s for `RealFP.KLin`,
+  29× faster), inverse/determinant/`LDLᵀ` `PosDef`/symmetric eigenvalues to `n = 16`, least squares
+  to `32 × 16` (1.18 s), nonsymmetric complex eigenvalues to `n = 16` (1.85 s), `NormedSpace.exp`
+  to `n = 16` (5.50 s), and sparse tridiagonal `PosDef`/solve to `n = 128` (1.10 s).
+  Examples in `RealFPMathlib/Examples/KLinAlgInt.lean`; documentation in `docs/KERNEL_LINALG.md`.
+
+- **Riemann zeta and Bessel functions.** Added kernel-checked enclosures for `RealFP.zeta`
+  (Mathlib's `riemannZeta`, for real arguments greater than 1) using Euler–Maclaurin bounds,
+  and for `RealFP.besselJ0` and `RealFP.besselJ1` (from Mathlib's `Complex.besselJ`) using
+  alternating power series. Added directed-rounding C hooks, C-versus-Lean randomized tests,
+  Python expression-translator support, examples, tests, and
+  [documentation](docs/ZETA_BESSEL.md). Kernel proofs use only standard axioms.
+
+- **Certified complex analysis (`complex_zero_count`, contour integrals, branch cuts).** Added
+  kernel-checked polynomial zero counting with multiplicity in open disks and open rectangles
+  (`RealFPMathlib/ComplexZeroCount.lean`, `ComplexZeroCountTactic.lean`) using an adaptive
+  4-half-plane winding-number certificate (`WindTree`), rational stereographic circle and
+  piecewise-linear rectangle contours, and Rouché's theorem (`HasWind.rouche`). Added
+  `circleIntegral` and `rectIntegral` real/imaginary reductions to 1D `intervalIntegral`s for
+  `integral_bound` (`RealFPMathlib/ContourIntegral.lean`). Upgraded `CBox.carg`/`KCBox.carg`
+  (tight upper-half-plane boundary on `(-∞, 0)`) and `CBox.csqrt`/`KCBox.csqrt` (exact
+  algebraic half-angle formula `csqrt_mem_all`, sound everywhere including `0` and across
+  `(-∞, 0)`), with examples, tests, axiom-audit wiring, and
+  [documentation](docs/COMPLEX_ANALYSIS.md). All theorems use only standard Lean axioms.
+
+- **Gamma and log-Gamma.** Added kernel-checked enclosures for Mathlib's `Real.Gamma`, including
+  negative non-integer arguments, and for `RealFP.lgamma = Real.log ∘ Real.Gamma` on positive
+  arguments, based on proved Stirling bounds. Added directed-rounding C hooks, C-versus-Lean
+  randomized tests, Python expression-translator support, examples, tests, and
+  [documentation](docs/GAMMA.md). Kernel proofs use only standard axioms.
+
+- **2D and improper kernel integrals (`integral2_bound`, `improper_integral_bound`).** Added
+  kernel-checked 2D rectangle integration (`RealFPMathlib/Integral2D.lean`,
+  `RealFPMathlib/Integral2DTactic.lean`) using multivariate Taylor models (`mtmEval`) and
+  adaptive binary split trees (`RectCert`), supporting both iterated
+  `∫ x in a..b, ∫ y in c..d, f x y` and product-rectangle Bochner integrals
+  `∫ p in Set.Icc a b ×ˢ Set.Icc c d, f p` (via Fubini). Added improper-integral splitting,
+  dominating-tail (exponential, Gaussian, power-law), endpoint-singularity (`log`, `x^(-α)`,
+  `1/√x`), and square-root desingularization (`x = u²`) lemmas
+  (`RealFPMathlib/ImproperIntegral.lean`) plus the `improper_integral_bound` tactic
+  (`RealFPMathlib/ImproperIntegralTactic.lean`), examples, unit tests, and documentation
+  ([docs/INTEGRALS_2D_IMPROPER.md](docs/INTEGRALS_2D_IMPROPER.md)). All theorems are
+  kernel-checked with standard axioms only.
+
+- **Taylor-model + SOS hybrid (`realfp_taylor_sos`).** Added multivariate Taylor models
+  (`RealFPMathlib/TaylorSOS.lean`) paired with exact Putinar sum-of-squares certificates
+  (`RealFPMathlib/TaylorSOSTactic.lean`, `docs/TAYLOR_SOS.md`) for proving non-polynomial
+  inequalities on boxes (`exp`, `log`, `sin`, `cos`, `sinh`, `cosh`, `sqrt`, `atan`, and
+  rational/polynomial operations). Proved kernel-checked soundness (`ok_mtmEval`,
+  `tsosOK_sound`, `checkTSOS_sound`, `proveTSOS_le`/`ge`/`lt`/`gt`) using only standard Lean
+  axioms, with 2D and 3D tight-margin examples in `RealFPMathlib/Examples/TaylorSOS.lean`.
+
+- **Stronger kernel integrals (`integral_bound`).** Added 128-bit dyadic `arctan` (`DI.atan`)
+  and extended fixed-point Taylor models (`I128TMF`) to support `arctan`, `sqrt`, `sinh`,
+  `cosh`, `tanh`, `tan`, `logb 2`, and `logb 10` (all kernel-checked with standard axioms
+  only). `integral_bound` now proves paired `Set.Icc` / `And` bounds with a single certificate
+  (2× faster), adds `K = 64` fixed-point precision, and automatically uses fixed-point Taylor
+  models at default precision when symbolic-derivative quadrature (`KQuadShare`) fails or needs
+  many transcendental cell evaluations (e.g. 12-digit `∫₀¹ arctan x` drops from ~170 s to ~7 s,
+  and 16-digit enclosures of `∫₀¹ arctan x`, `∫₀¹ exp(-x²)`, and `∫₁² log x` prove in kernel
+  mode). Documented that the LeanCert benchmark goal `p17` (`∫₀¹ arctan x ≤ 0.43882`) is
+  mathematically false since `∫₀¹ arctan x dx = π/4 − (ln 2)/2 ≈ 0.4388245731 > 0.43882`.
+
+- **Documentation.** Expanded `README.md` and organized it for three kinds of users: mathematicians
+  proving numerical lemmas in Lean, programmers using the Python and JavaScript packages, and
+  mathematicians working on large computer-assisted proofs.
+
+- **CI maintenance.** Added an optional Lean 4.38 RC compatibility workflow and a Windows job for
+  the RealFPMathlib library modules (pure-Lean backend); examples, tests and the full axiom audit run
+  there only as a non-blocking step, because under the pure-Lean backend several examples exceed their
+  heartbeat limits and the ODE examples take about an hour each. Python tests now also run when the Lean sources, C
+  sources, build configuration or search tools they depend on change. GitHub Actions were updated
+  to current major versions that run on Node 24.
+
+- **Windows Mathlib build.** On native Windows the Mathlib layer now skips the optional grid C
+  libraries (which use POSIX APIs) even when a C compiler is installed, consistent with the default
+  pure-Lean backend. Setting `CC` explicitly still enables them.
+
+- **Windows: disable precompiled Mathlib libraries by default.** Native Windows now interprets
+  the LP, SOS and grid libraries in RealFPMathlib instead of building and loading DLLs, matching
+  the core pure-Lean backend.
+
+- **Python 3.14 wheels.** Added CPython 3.14 wheels on all six release platforms and updated
+  cibuildwheel from v2.22 to v4.4. Python 3.9 through 3.13 wheels are retained.
+
+- **Documentation.** Shortened `README.md` to an overview, installation, three checked examples,
+  a trust summary and links; moved the detailed material to [docs/FEATURES.md](docs/FEATURES.md).
+  The README, [Getting started](docs/GETTING_STARTED.md) and [Soundness](docs/SOUNDNESS.md#two-trust-tiers)
+  now present two trust tiers, **kernel** and **native**, with a reference table of the grid trust
+  models and certificate formats in Soundness. `scripts/check_tutorial_snippets.py` also checks the
+  README examples.
+
+## [0.3.2] — 2026-12-30
+
+- **Soundness fix: packed tapes of `iv-tape` / `iv-gpu`.** The batch evaluators `evalLeafBatchCpu` and
+  `evalLeafBatchGpu`, and the theorems on top of them (`proveVPureTape`, `proveWPureTape_valid`, … and their GPU
+  versions), took packed tapes that nothing tied to the atoms being proved, while the C code runs on those tapes. With
+  the tapes of `x ≤ 5` one could prove `x ≤ 0` on `[1, 2]`, and so `False`. The tapes now carry the proof that they
+  belong to the problem (`PackedFor`, `PackedW`, as `TapesFor` and `WData` already did). `interval_grid` and `xgrid`
+  always built matching tapes, so theorems proved with them are not affected. Also, a `false` of the CPU evaluator is
+  now rechecked with the Lean definition, since the C code also returns `false` when it runs out of memory or does
+  not accept the tapes. API change: build the tapes with `PackedFor.build as A` (was `packATs as A`);
+  `checkGridWPureBatchF` and `leavesOKBatch` take the data `D` first. Regression tests are in
+  `Tests/NativeSoundnessTest.lean`. Fixed in [#3](https://github.com/schlafly1/realfp/pull/3) (`2c21ed6`).
+
+- **Grid C OOM hardening & GPU cache verification.** Allocation failures in `RealFPMathlib/c/grid_tape.c`
+  and `grid_w.c` now abort (`rfg_oom`) instead of returning `false`, and all seven grid `@[implemented_by]`
+  wrappers (`checkGrid`, `checkGridT`, `checkGridQ`, `checkGridV`, `checkGridVT`, `checkGridWT`,
+  `checkGridXT`) recheck any C `false` with the Lean specification so C can never contradict Lean on
+  unsupported inputs. In `RealFPMathlib/c/iv_tape_batch.c`, the `RFG_GPU_KEEP_CTX` GPU job cache now
+  stores and `memcmp`-compares the full serialized tape bytes on an FNV-1a hash hit, rebuilding on
+  mismatch.
+
+- **Native-hook CI manifest and randomized grid differential tests.** Added `scripts/check_native_hooks.py`
+  and `scripts/native_hooks.json` (run in CI) to audit every `@[iv64_by]` and `@[implemented_by]` hook,
+  its differential test(s), and any underscore-prefixed arguments. Added reproducible randomized C-vs-Lean
+  differential tests for grid formats 1–4 and `iv-tape` (including malformed tapes) in
+  `RealFPMathlib/tests/GridDiffTest.lean` (`lake exe grid_diff_test`, run in CI).
+
+- **Expanded axiom audit coverage.** `RealFPMathlib/AxiomAudit.lean` and `AxiomAuditCore.lean` now import
+  `Examples.Complex`, `Examples.HybridSOS`, `Examples.KLinAlg`, `Examples.MultiArgExt`, and Tests
+  `NativeSoundnessTest`, `SOSSolveTest`, `ComplexTacticTest`, `ComplexTest`, `ODETest`, and
+  `PredicatesTest`.
+
+- **Documentation fixes.** Updated stale statements in `README.md`, `docs/LIMITATIONS.md`,
+  `docs/SOUNDNESS.md`, `docs/COMPARISONS.md`, `docs/SOS.md`, and `docs/REFERENCE.md` (kernel-checked
+  small-matrix linear algebra `RealFP.KLin`, `iv-gpu` CPU fallback, in-Lean SOS solver with symmetry
+  reduction, hybrid SOS + interval grid, complex intervals, and Lean 4.37.1 toolchain notes).
+
+- **Build fix.** All grid C code is compiled as GNU C11, avoiding a link error with the glibc C23
+  `__isoc23_strtol` symbol on newer compilers (`ccb067f`). The root lakefile passes
+  `-DtrustEvalAsAxioms=true` on Lean 4.38 and later (`1ec1e42`).
+
+- **npm.** The WebAssembly package `@realfp/interval` is published to npm by a GitHub Actions workflow on
+  each GitHub Release (`a0e02b7`, `572c902`).
+
+- **Paper.** `paper/realfp.tex` is the working draft for `main`; `paper/realfp-v0.3.2.tex` / `.pdf` is the
+  frozen paper for this release.
+
+## [0.3.1] — 2026-12-24
+
+- **Soundness fix: `nextUp` / `nextDown` at signed zero.** The C kernels `iv64_next_up` / `iv64_next_down`
+  returned `+0` for `nextUp (-0)` and `-0` for `nextDown (+0)`, while the Lean definitions (and IEEE 754) give
+  the smallest subnormal of the matching sign, so `native_decide` could contradict the kernel and prove `False`.
+  The C code now agrees. No other Lean definition in the library uses these two functions, so existing theorems are
+  not affected. The differential tests now compare both functions with their Lean definitions.
+
+- **Soundness fix: native status queries.** Native (compiled) status queries that `native_decide` could use
+  were moved to `IO`, so they can no longer be evaluated inside a proof, and `iv-gpu` falls back to the CPU
+  when no GPU is available (`51a2e29`). Regression checks are in `Tests/NativeSoundnessTest.lean`.
+
+- **Sum-of-squares upgrades (pure Lean).** The SOS search no longer needs CSDP/FFI/BLAS: a pure-Lean SDP
+  solver with symmetry reduction finds the certificates, `realfp_sos?` prints witnesses, and goals over
+  `ℕ`, `ℤ` and `ℚ` are lifted to `ℝ` (`791784b`). Further certificate forms and escalation steps:
+  triple constraint products, degree raising, the constraint-sum multiplier `qlin`, and facial reduction at
+  rational zeros (`cb2412a`). See `docs/SOS.md`.
+
+- **Hybrid SOS + interval grid for polynomial bounds on a box.** `TCert` gained a kernel-checked `.sos`
+  leaf. Bisection closes subboxes away from the zeros with fast interval leaves and closes subboxes near a
+  zero with local Putinar SOS certificates. Use `interval (touch := sos)`, `realfp (touch := sos)` or
+  `realfp_hybrid`; `interval (touch := auto)` / `realfp (touch := auto)` fall back to it on polynomial goals,
+  which also closes irrational-zero cases such as `x^4 - 4x^2 + 4 ≥ 0` on `[0, 3]`. Examples:
+  `RealFPMathlib/Examples/HybridSOS.lean` (`9f4f428`).
+
+- **Complex intervals.** Proved-sound `CBox` and kernel-reducible `KCBox` over `ℂ` (`602126a`), and the
+  `realfp_complex` tactic, which checks bisection certificates with `decide +kernel` (`cae3c0b`).
+  `interval` and `realfp` forward goals involving `ℂ` to `realfp_complex`; disk hypotheses
+  (`‖z‖ ≤ r`, `‖z - z₀‖ ≤ r`, `Complex.normSq … ≤ r`) give the circumscribing square with kernel-checked
+  subbox pruning; `Complex.arctan` and the principal-branch `RealFP.carcsin`, `carccos`, `carsinh`,
+  `carcosh`, `cartanh` have sound enclosures (`92b037d`). Examples: `RealFPMathlib/Examples/Complex.lean`.
+
+- **Registered functions.** Smooth `Real.sinc` on all of `ℝ`, with alternating Taylor enclosures near `0`,
+  centred forms, touching bounds at `0`, and optimisation and `integral_bound` across `0`. Multi-argument
+  `@[realfp_fn]` (`IExpr.extN`, `ExtFnN`, `ExtSoundN`), with the built-in two-argument `Real.logb`
+  (`6c6acb1`). `RealFPGrid` handles the new `extN` case (`25fe3ee`).
+
+- **Kernel-checked linear algebra for small matrices:** solve, determinant and symmetric eigenvalue bounds
+  checked by the kernel (`6fe9461`).
+
+- **Lean and Mathlib v4.37.1** (`4bd0fce`). Dyadic fixed-point arithmetic replaces hot `Rat`/`Nat.gcd` loops
+  in the transcendental, trigonometric and inverse-trigonometric kernels, and the proofs build on both
+  v4.37.1 and v4.38.0-rc2 (`f862da5`).
+
+- **N=6 generators and four-squares pilot moved to sphere-packing.** `grid/n6/` (the N=6 certificate generators
+  `gen_tabcert.py`, `gen_finecert.py`, `gen_ndfull.py`, their helpers, and the Lean helper scripts) is now
+  `n6/realfp/` in [schlafly1/sphere-packing](https://github.com/schlafly1/sphere-packing), and
+  `grid/pilot/foursq/` (the four-squares pilot campaign) is now `lean-realfp/foursq/` there. The two test-vector
+  files that `RealFPGridN6Tests/ArgMod2Vec.lean` and `Split.lean` read with `include_str` moved to
+  `RealFPMathlib/RealFPGridN6Tests/`. `grid/tests/test_gen_pure.py` uses the sphere-packing copy
+  (`SPHERE_PACKING_DIR`, default a sibling `../sphere-packing`) and is skipped when it is not found. References in
+  docs and comments now point to the new locations. No library code or certificate-format change.
+
+- **Tutorial snippet check repaired.** `scripts/check_tutorial_snippets.py` no longer crashes on an extension
+  without an example file of the same name (`Logb`), and the tutorial examples it then reported as missing
+  were added to `Tutorial.lean`, `Sinc.lean` and `MultiArgExt.lean` (`43d748a`).
+
+- **Paper.** `paper/realfp.tex` is the working draft for `main`; `paper/realfp-v0.3.1.tex` / `.pdf` is the
+  frozen paper for this release. The working draft covers the post-0.3.0 features above.
+
+## [0.3.0] — 2026-12-21
+
+- **GPU slot cap and out-of-memory retry for parallel GPU checks:** both Lean GPU tiers (`rfg_gpu_check_v` for `(check := gpu)` and `rfg_iv_tape_batch_gpu` for `iv-gpu`) go through `c/grid_gpu.c`. A process takes one of `RFG_GPU_SLOTS` `flock` lock-file slots before it creates its CUDA context (default 4; `0` or negative disables the cap) and releases the context and the slot at the end of each GPU check or leaf batch, so at most that many processes hold a live CUDA context at once (`RFG_GPU_KEEP_CTX=1` keeps the context until exit). This avoids `CUDA context creation failed` when a parallel `lake build` runs many GPU checks, including on machines with unified CPU/GPU memory. A CUDA context creation or device allocation that fails with out of memory is retried `RFG_GPU_OOM_RETRIES` times (default 6) with backoff. See `docs/GPU.md`.
+
+- **Wheels for different platforms:** the manual `Wheels` workflow (`.github/workflows/wheels.yml`) builds CPython 3.9–3.13 wheels with `cibuildwheel` on six runners (Linux x86_64 / aarch64, macOS x86_64 / arm64, Windows AMD64 / ARM64), each building only its native architecture, plus the sdist; the wheels are workflow artifacts. The release workflow `.github/workflows/pypi-release.yml` builds the same sdist and wheels from the tag and publishes them when a GitHub Release is published. See `docs/PYPI.md`.
+
+- **Tight division and inverse (IEEE 1788 style):** `Interval64.div` / `inv` and the kernel `KI.div` / `KI.inv` now enclose `x / y` for every `y ≠ 0` even when the divisor contains 0, so a divisor with 0 as one endpoint gives a tight half-line (for example `[1, 2] / [0, 4] = [0.25, +∞]`). `invTotal` keeps the old rule (the whole line when the divisor contains 0) for the evaluators and checkers. C, WASM, Python and `certify.enclosure` follow the same rule. See `docs/PYTHON_INTERVAL64.md` and `docs/WASM.md`.
+
+- **Geometric predicates in Lean, WASM predicates, real-number lifting and trace certificates:** `Interval64/Predicates.lean` defines `orient2dIv`, `orient3dIv`, `incircleIv`, `insphereIv`, `planeSideIv` and kernel versions, and `RealFPMathlib/Predicates.lean` proves that a positive or negative interval result gives the sign of the exact real determinant. The WASM API exports the same predicates (point, interval and batch). Python gained scalar `min` / `max` and `Interval64.of_rational`. `certify.enclosure(..., lift_real=True)` and `certify.trace` (alias `certify.tape`) prove the enclosure for the expression over ℝ, chaining the steps of a recorded computation. See `docs/PYTHON_INTERVAL64.md` and `docs/WASM.md`.
+
+- **Python `Interval64` triangle-triangle and segment-segment geometry, and small interval linear solves:** `triangle_triangle_intersect` / `batch_triangle_triangle_intersect` (3D, 3-state `DISJOINT (-1)`, `INDETERMINATE (0)`, `INTERSECTS (+1)`), `segment_segment_intersect_2d` / `batch_segment_segment_intersect_2d` (2D, 3-state, optional parameter enclosures `t`, `u`), `segment_segment_dist2` / `batch_segment_segment_dist2` (3D, sound non-negative enclosure, parallel- and degenerate-safe), and `solve2x2` / `solve3x3` / `batch_solve2x2` / `batch_solve3x3` (Cramer's rule intersected with a residual-centered refinement; scalar returns `None` for singular or invalid systems, batch writes invalid and counts toward `errstate`). C and pure-Python backends are bit-identical. See `docs/PYTHON_INTERVAL64.md`.
+
+- **Python centered (mean-value) form:** `centered_form(f_mid, grad, x, *, mid=None, direct=None)` (alias `mean_value_form`) and the fused buffer kernel `batch_centered_form(f_mid, g_lo, g_hi, x_lo, x_hi, mid=None, direct=None)` (alias `batch_mean_value_form`) compute `f(m) + sum_k G_k * (X_k - m_k)`, optionally intersected with a direct evaluation, in one C / pure-Python loop. Useful for dependency reduction on widened inputs. See `docs/PYTHON_INTERVAL64.md`.
+
+- **Python `Interval64` trig/arc primitives, exact export helpers, and 3D geometry kernels:**
+  * Added outward-rounded `sin`, `cos`, `acos`, `atan2`, and `hypot` (scalar functions, `Interval64.sin/cos/acos`, `IntervalArray` methods, and `batch_sin` / `batch_cos` / `batch_acos` / `batch_atan2` / `batch_hypot` in both C and pure-Python backends). `acos` matches `sqrt` / IEEE-1788 bare decoration (intersects overlapping intervals with `[-1, 1]`; signals invalid only when completely outside `[-1, 1]`), `atan2` is sound across the `(-pi, pi]` branch cut, and `hypot` is overflow/underflow-safe.
+  * Added exact export methods `Interval64.to_scaled_int(scale)` and `Interval64.to_rat_bounds()` using exact binary-float rational arithmetic.
+  * Added 3D geometry kernels `batch_norm2`, `batch_hypot3`, `batch_det3x3` (alias `batch_triple_product`), `batch_sum` / `IntervalArray.sum()`, `point_segment_dist2` / `batch_point_segment_dist2`, `point_triangle_dist2` / `batch_point_triangle_dist2`, `segment_triangle_intersect` / `batch_segment_triangle_intersect`, and `ray_triangle_intersect` / `batch_ray_triangle_intersect` with 3-state constants `DISJOINT (-1)`, `INDETERMINATE (0)`, `INTERSECTS (+1)`. See `docs/PYTHON_INTERVAL64.md`.
+
+- **Multivariate argmin/argmax localisation:** `realfp` now proves
+  `∃ p ∈ B', ∀ r ∈ B, f p ≤ f r` (and `f r ≤ f p` for argmax) when `B'` and `B` are product boxes
+  `Set.Icc a₁ b₁ ×ˢ … ×ˢ Set.Icc aₙ bₙ` (any nesting; `fun p : ℝ × ℝ => …` or `fun (x, y) => …`).
+  It takes a minimiser of `f` on `B'` (compactness), a rational witness `q ∈ B'` found by branch
+  and bound and a level `M ≥ f q`, and proves `M ≤ f` on up to `2n` slabs covering `B \ B'` with
+  `interval` (options such as `(precision := 128)` are passed on). Boundary minima (inner box
+  touching the outer box, empty slabs) are handled. New lemmas `RealFP.Opt.exists_isMin_in_of` /
+  `exists_isMax_in_of`. The one-variable path is unchanged. Examples:
+  `RealFPMathlib/Examples/Optimization.lean`.
+
+- **In-process float LP solve and in-process `LP.certificate()`:** `realfp.lp_solve(c, A_ub, b_ub,
+  A_eq, b_eq, bounds, sense="min"|"max", solver="auto"|"highs"|"simplex")` (also `realfp.lp.lp_solve`)
+  solves one LP in floating point in the current process and returns an `LPSolution` (`status`,
+  `value`, `x`, `y_ub`, `y_eq`, `solver`), for search loops that solve many LPs. No `Fraction`
+  conversion, text format or subprocess; duals use the Neumaier–Shcherbina sign convention of
+  `LP.certificate`. `LP.solve_float()` does the same for an existing `LP`. `LP.certificate()` now
+  calls the LP tool in process (same certificates, messages and errors) instead of starting a
+  subprocess per call, unless `$REALFP_LP` names an executable or `$REALFP_LP_PYTHON` another
+  interpreter. See `docs/LP.md`.
+
+- **Kernel-mode division in `certify` real-number lifting:** `certify.enclosure(..., lift_real=True)` and
+  `certify.trace(..., lift_real=True)` now support division in `mode="kernel"` as well as `mode="native"`.
+  New bridge lemmas `Interval64.KF.div_toI` (`toI (KI.div a b) = toI a / toI b`) and `div_wf` in
+  `Interval64Proofs/KernelInterval.lean` (standard axioms only) rewrite the kernel division to
+  `Interval64.div` before `RealFP.mem_toSet_div`, with the same `denominator ≠ 0` side hypothesis.
+
+- **`iv-gpu` handles up to 32 variables (was 16):** the GPU leaf kernel `rfg_leaves`
+  (`c/grid_gpu_kernel.cu`, shared by the legacy `gpu` tier and `iv-gpu`) now sizes its per-atom
+  centred-form lists and per-thread variable arrays for `RFG_MAXD` = 32 variables, the limit of
+  the checkers (`gridMaxD`). `iv-gpu` (`rfg_iv_tape_batch_gpu`, `c/iv_tape_batch.c`) sends leaves
+  of problems with up to 32 variables to the GPU (`RFG_IVGPU_MAXD` in `c/grid_gpu.h`); only atoms
+  with opcodes the kernel lacks still run on the CPU flat-tape evaluator. The legacy `gpu` tier
+  (`rfg_gpu_check_v`) still falls back to the CPU above 16 variables (`RFG_GPU_MAXD` stays 16).
+  `RealFPGridN6Tests/WPureBatch.lean` adds 18-, 20- and 32-variable `iv-tape` tests (natural and
+  centred leaves) that agree with the pure checker.
+
+- **`iv-tape` and `iv-gpu` for Extended Grid (`xgrid`, format 5W / 5X):** batched walkers
+  `RealFPGridX/WPureBatch.lean` (`walkWFBatch`, `checkGridWPureBatchF`, `checkGridWPureTape`,
+  `checkGridWPureGpu`) and `RealFPGridX/XPureBatch.lean` (`XPDataB`, `checkGridXPureTape`,
+  `checkGridXPureGpu`, cross-tree `leavesOKTape` / `leavesOKGpu`), and campaign range drivers
+  `RealFPGridND/CheckBatch.lean` (`XP.ND.Tape.ndRange` / `ndLeafRange`, `XP.ND.Gpu.ndRange` /
+  `ndLeafRange`), with soundness in `RealFPGridXSound/WPureBatch.lean` and
+  `RealFPGridXSound/XPureBatch.lean`. Leaves are batched across trees and roots (up to 65 536 per
+  batch). `c/iv_tape_batch.c` and `c/grid_gpu_kernel.cu` support `sin` / `cos`; GPU leaves from the
+  first rejected leaf on are re-checked by the CPU flat-tape evaluator. `iv-gpu` reuses the single axiom
+  `RealFP.Grid.VPure.gpu_tape_batch_trusted`; `iv-tape`
+  adds none beyond `native_decide`. `sphere-packing/n6/realfp/gen_ndfull.py --iv-tape` / `--iv-gpu` generates the
+  campaign modules. See `docs/TRUST_MODELS.md`.
+
+- **Batched leaf evaluation tiers `iv-tape` and `iv-gpu` (opt-in):** `interval_grid (check := iv-tape)`
+  and `(check := iv-gpu)`, also via `set_option realfp.grid.check` and `REALFP_GRID_CHECK`.
+  Lean's proved batched walker `RealFP.Grid.VPure.walkVFBatch` (`RealFPGridX/VPureBatch.lean`)
+  keeps certificate decoding, splitting, monotonicity nodes, second-order leaves and tape
+  validation `validV` in Lean, and sends the natural and centred leaves in bounded batches
+  (65 536) to a flat-tape evaluator (`RealFPMathlib/c/iv_tape_batch.c`, no tree walker): a
+  multithreaded CPU evaluator for `iv-tape`, the CUDA/NVRTC kernel for `iv-gpu`. Soundness
+  `proveVPureTapeAuto` (standard axioms; `native_decide` when run) and `proveVPureGpuAuto`
+  (adds the axiom `RealFP.Grid.VPure.gpu_tape_batch_trusted`, listed by `#grid_trust_report`).
+  `iv-gpu` fails with an error when no CUDA GPU is usable. `grid` (format 4 / 4c) only.
+  See `docs/TRUST_MODELS.md`.
+
+- **Python geometry batch kernels, robust predicates, `certify.enclosure`, `IntervalArray`, optional NumPy:**
+  * Added C + Python geometry batch kernels (`batch_dot3`, `batch_cross3`, `batch_plane`, `batch_plane_classify`, `batch_triangle_volume`, `batch_triangle_area`, plus `realfp.interval.batch` namespace) with fixed evaluation orders matching `wasm/`.
+  * Added `c/iv64_predicates.h` (vendored in `python/src/realfp/_csrc/`) and `realfp.predicates` (`orient2d`, `orient3d`, `incircle`, `insphere`, `plane_side`, interval `*_iv`, and `*_batch` / `*_iv_batch`) using an outward-rounded Interval64 filter and exact fallback for all finite binary64 inputs.
+  * Added `realfp.certify.enclosure` for Lean 4 result certificates (`mode="kernel"` via `Interval64.KF.KI` + `decide +kernel`, or `mode="native"` via `Interval64` + `native_decide`).
+  * Added `Interval64.sign()`, `Interval64.rad()`, and `IntervalArray`; made `numpy` an optional extra (`realfp[numpy]`) so core interval, batch, predicate, and certify APIs work without NumPy. See `docs/PYTHON_INTERVAL64.md`.
+
+- **LP: `IntLP.ofRows`, row lemmas, sparse certificates:** `IntLP.ofRows n lo hi rs`
+  (`RealFPLPITree`) builds an `IntLP` from rows in linear time; `IntLP.sat_ofRows`,
+  `IntLP.not_sat_of_checkInf`, `IntLP.false_of_checkInf_ofRows`, `IRow.holds_of_list` and
+  `IRow.holds_of_list_eq` (`RealFPMathlib/LP/IntTree.lean`, standard axioms only) prove
+  infeasibility for LPs built from rows that hold at a point. `certsOf` reads sparse certificate
+  lines `ys idx:hex ...`, and `lp/realfp_lp.py --batch --sparse` writes them. Example:
+  `examples/downstream-lp-precompiled/`. See `docs/LP.md`.
+
+- **JavaScript / WebAssembly API (`@realfp/interval`, `wasm/`):** the binary64 interval kernels
+  compiled to WebAssembly (`sh wasm/build.sh`, clang `--target=wasm32-wasi`), with an ES module
+  and TypeScript declarations: scalar `Interval64` (Lean's semantics, `fromRational`),
+  `Float64Array` batch kernels (`add sub mul div sqrt sqr neg`) and fixed-order geometry kernels
+  (`dot3`, `cross3`, `plane`, `classify`). WebAssembly has no directed rounding modes, so the
+  tiny mul/div slow path of the `rn+err` kernels uses exact software directed rounding
+  (`c/iv64_softdir.h`) under `__wasm__`; native builds are unchanged. `node wasm/test.mjs`
+  checks the API and bit-for-bit parity with the native build. See `docs/WASM.md`.
+
+- **Subtree-range sharding for monolithic `grid` certificates:** `realfp-grid verify` now accepts
+  `--depth K --count-subtrees` and `--depth K --begin B --end E` to verify disjoint half-open
+  slices of a single certificate across machines without changing the binary format. New
+  `grid/shard_lean.py` slices a monolithic `grid` certificate at frontier depth `K` into
+  independent Lean shard modules (`S000.lean`, …) and a `Main.lean` combiner (`--shards S`
+  size-balanced or explicit `--ranges`, `--check c|iv|lean` with `Guard.lean` for `lean`,
+  exporting `holds` compatible with `interval_grid (use := MODULE.holds)`; `docs/grid-shards.md`).
+
+- Extended Grid (`xgrid`) folded onto the extended format-5 checker (W): format 5 (X) is its
+  compatible subset through `WProb.ofX`. New format-5 entry points on that route:
+  `xgridDataOfX`, `checkXGridOfX`, `checkXGridOfXT` (C checker `rfg_check_w`), `leafOKXGrid`
+  (`RealFPGridX/XGrid.lean`), with soundness `proveXGridOfXSpec`, `proveXGridOfX` and
+  `leafOKXGrid_sound` (`RealFPGridXSound/XGrid.lean`). The older format-5 checker (`checkGridX`,
+  `checkGridXT` / `rfg_check_x`, `leafOKX`, `proveX`) and all existing format-5 certificates,
+  generated modules and drivers are unchanged. No certificate format or bit layout changes.
+
+- Trust-tier names `kernel`, `lean`, `iv`, `c`, `gpu` (docs/PURE_LEAN.md) and grid format names
+  **Core Grid** (`grid`: formats 4 / 4c, with the legacy formats 1–3) and **Extended Grid**
+  (`xgrid`: format 5 and extended format 5) (docs/CertificateFormats.md §1.0). No certificate
+  format, bit layout or version number changes.
+- `interval_grid` aliases: `(check := c)` = `(check := cpu)`, `(check := iv)` = `(check := vpure)`,
+  also for `set_option realfp.grid.check` and `REALFP_GRID_CHECK`. `(check := iv)` / `(check := vpure)`
+  is tier `iv` on the default C interval build and tier `lean` in an `IV64_BACKEND=pure` build.
+  `(check := lean)` is the pure-Lean checker plus a check that the compiled interval backend is
+  pure Lean (`Interval64.Directed.backendId () = 2`); otherwise it fails instead of running the C
+  interval kernels. `cpu`, `gpu`, `auto`, `vpure` unchanged.
+- `grid/campaign_lean.py --check c|iv|lean`: `c` = default C checker, `iv` = `--pure`, `lean` =
+  `--pure` plus a generated `Guard.lean` (imported by `Problem.lean`) that fails the build unless
+  the interval backend is pure Lean. `--pure` stays as an alias of `--check iv`; output without
+  these options is unchanged.
+
+- `interval_grid (check := vpure)` / `realfp.grid.check = "vpure"` / `REALFP_GRID_CHECK=vpure`:
+  opt-in pure-Lean format-4 / 4c checking directly in `interval_grid` via
+  `RealFP.Grid.VPure.checkGridVPure` / `proveVPureAuto` (no C grid checker `rfg_check_v` and no
+  `libm` in the trust base; reuses the same cached certificates as `cpu` / `gpu` / `auto`; works
+  with `(split := widest)` and `(param := …)`).
+- Format-4 / 4c sharding & campaign improvements: `interval_grid (use := MODULE.holds)` now closes
+  format-4 / 4c disjunction and single-inequality goals from campaign theorems (`RealFP.Grid.useV`);
+  `grid/campaign_lean.py --pure` generates parallel pure-Lean (`VPure.leafOKRP` / `proveCampaignRP`)
+  shard modules; `realfp-grid campaign` and `campaign_lean.py` now support problems with parameters
+  (`split <ds>`).
+
+- **Docs cleanup: generic format-5 documentation.** New generic format-5 reference,
+  docs/CertificateFormats.md §2.9 (problem text, tree grammar, split rules, leaves, table and tabjobs files,
+  refinements, roots and chunks v5, extensions). docs/generic-grid.md, stages.md and wleaf.md no longer carry
+  draft/branch labels; docs/N6-shards.md → docs/grid-shards.md and docs/N6-fine.md → docs/grid-refinement.md;
+  docs/N6Prep.md reframed as high-dimensional grid searches (name kept for existing links). The N=6-specific
+  notes docs/N6-draft.md, N6-ndfull.md, N6-ndpilot.md, N6-tabcert.md, N6-tab-certificate.md, notes/tabcheck/
+  and grid/pilot/sphtri/ moved to the sphere-packing application (still in git history at 5caf049);
+  docs/n6-rebuild.md is now a pointer. docs/PHASE3_XPURE.md retired (its status is in docs/PURE_LEAN.md).
+  The two unproved prototype theorems `checkGridWPure_eq` / `checkGridWPure_sound` moved to
+  experimental/wpure-prototype/WPureUnproved.lean, so the library has no `sorry`. Stale draft labels removed
+  from comments; docs/pypi-release.yml.example removed. No code, API or certificate-format change; version
+  stays 0.2.0.
+
+- Python `realfp.Interval64` (on `main`, unreleased; docs/PYTHON_INTERVAL64.md): optional CPython
+  extension `realfp._iv64` (portable C11, RN + exact-error kernels from c/iv64_rnerr.h, or AVX-512 with
+  `REALFP_AVX512=1`), bit-identical to Lean's Interval64 on a Lean-generated golden file; tight division when
+  the divisor touches 0 (`div_whole` keeps Lean's rule); value equality with `same_bits` for bit equality;
+  `errstate(invalid=...)` / `get_invalid_policy` / `set_invalid_policy`; buffer-protocol batch functions
+  `batch_add` ... `batch_intersect` (numpy optional); `backend()`, `check_rounding()`; ctypes and exact
+  pure-Python fallbacks; setup.py + `[tool.cibuildwheel]` config. Existing Python APIs unchanged.
+  Verified: `python/tests/test_interval64.py` 149/149 on Linux x86_64 (Python 3.9/3.12/3.13, rn+err and
+  AVX-512), Windows x86_64 (cyber1, Python 3.13.5, MSVC) with the ctypes cases skipped, and Linux ARM64
+  (gx10, proart WSL); includes 22,934 Lean-generated golden cases. Windows ARM64 and macOS not yet verified.
+- Self-test oracle fix: `iv64_soft_add_*` / `iv64_soft_sub_*` (c/interval64.c) treated the sticky bit as extra
+  magnitude when subtracting, so the upward result could be below the exact sum (35952 self-test mismatches).
+  Now 0; `tests/test_soft_oracle.c` (2M structured random pairs, also run by scripts/run_native_tests.sh) and an
+  exact-Fraction check agree. `iv64_dir_interval_*` / `iv64_rn_interval_*` are declared in c/interval64.h.
+  `tests/selftest_main.c` now also fails on soft-oracle mismatches.
+  Verified after the fix on Linux x86_64 (rn+err and AVX-512): 0 mismatches in 2M structured random pairs,
+  and 0 errors in an exact-Fraction check of 1,428,575 dumped results per backend.
+
+- Opt-in pure-Lean format-4 / 4c checker `checkGridVPureF` (RealFPGridX/VPure.lean) with the proved tape
+  validator (`validV`, through `WV.tapeValid`) and soundness theorems `proveVPure`, `campaign_soundRP`, `rowsOK_of_checkP`,
+  `refRecsOK_of_checkP` (RealFPGridXSound/VPure.lean); pure variants `checkTabRowsP` / `checkRefRecsP`. Smoke tests
+  RealFPGridN6Tests/VPure.lean (both interval backends) and VPureVsC.lean. Existing C checkers and certificate
+  formats unchanged. See docs/PURE_LEAN.md.
+- Opt-in pure-Lean format-5 checker `checkGridXPureF` / `leafOKXP` (RealFPGridX/XPure.lean) with `proveXPure` and pure
+  campaign, stage, shard and ND drivers (`RealFP.Grid.XP`, `RealFP.Grid.XP.ND`; RealFPGridXSound/XPure.lean,
+  RealFPGridND/CheckPure.lean, RealFPGridNDSound/NDPure.lean); smoke tests RealFPGridN6Tests/XPure.lean, XPureND.lean
+  (both interval backends), XPureVsC.lean. Generators: `--pure` / `--backend-guard` in sphere-packing/n6/realfp/gen_tabcert.py,
+  gen_finecert.py, gen_ndfull.py (grid/gen_nd.py, n6_nd_config.py); default output unchanged.
+
+- **Breaking: core package renamed** from `interval64` to `realfp_core` (branch `wip-realfp-core`;
+  not released). The Lean module and type names (`Interval64`, `Interval128`, `Interval64Proofs`),
+  the imports (`import Interval64`), the C files (`c/interval64.c`, `c/interval64.h`), the C kernel
+  library `libleaninterval64.so` / `.a` and the executable names (`interval64_tests`,
+  `interval64_puretest`, ...) are unchanged. What changes:
+  - `lakefile.lean`: `package «interval64»` is now `package «realfp_core»`. A project that requires
+    the core directly replaces `require interval64 ...` by `require realfp_core ...` (same path, git
+    URL or revision). Projects that only `require realfp_mathlib` (the usual case) need no lakefile
+    change.
+  - Lake manifest: in `lake-manifest.json`, the entry of the core package changes from
+    `"name": "interval64"` to `"name": "realfp_core"`. Run `lake update realfp_mathlib` (or
     `lake update realfp_core` if the core is required directly) to regenerate it, or edit that one
     line. If the core is fetched from git as its own package, its checkout directory
     `.lake/packages/interval64` becomes `.lake/packages/realfp_core`.
