@@ -62,7 +62,11 @@ import RealFPMathlib.PDE.IntInterval
 import RealFPMathlib.PDE.BurgersInt
 import RealFPMathlib.PDE.BurgersCert
 import RealFPMathlib.Tests.PDETest
+import RealFPMathlib.PDE.NavierStokes2D
+import RealFPMathlib.PDE.NavierStokes2DInt
+import RealFPMathlib.PDE.NavierStokes2DCert
 import RealFPMathlib.Examples.PDEBurgers
+import RealFPMathlib.Examples.PDENavierStokes2D
 import RealFPMathlib.Examples.ODELohner
 import RealFPMathlib.Examples.ODEExist
 import RealFPMathlib.Examples.ODEPoly

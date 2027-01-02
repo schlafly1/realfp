@@ -140,6 +140,9 @@ import RealFPMathlib.PDE.Burgers
 import RealFPMathlib.PDE.IntInterval
 import RealFPMathlib.PDE.BurgersInt
 import RealFPMathlib.PDE.BurgersCert
+import RealFPMathlib.PDE.NavierStokes2D
+import RealFPMathlib.PDE.NavierStokes2DInt
+import RealFPMathlib.PDE.NavierStokes2DCert
 import RealFPMathlib.Tests.PDETest
 import RealFPMathlib.Tests.PredicatesTest
 import RealFPMathlib.Tests.Integral2DImproperTest
