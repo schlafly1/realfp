@@ -43,6 +43,7 @@ structure BurgersIntPrecomp where
   twoPowS : II          -- 2^s
   nuC : II              -- ν * C
   CI : II               -- C
+  deriving DecidableEq
 
 /-- Build `BurgersIntPrecomp` and check that the `KI` Duhamel factors embed into `II`. -/
 def mkBurgersIntPrecomp (S : ℕ) (ν h C : ℚ) (N s : ℕ) : Option BurgersIntPrecomp :=
@@ -1110,5 +1111,177 @@ theorem burgersInt_sound {ν h C : ℚ} {N s nSteps scale : ℕ} {X0 Y : List (�
         simp only [Bool.and_eq_true] at hsub
         exact ⟨leI_sound hS hsub.1 (memI_ofRat hS _) (hres.1 k hk),
                leI_sound hS hsub.2 (hres.1 k hk) (memI_ofRat hS _)⟩
+
+end RealFP
+
+
+namespace RealFP.PDE
+
+/-- Check that every mode `1 .. N` of `A` is a subset of the corresponding mode of `B`. -/
+@[inline] def allSubsetI (N : ℕ) (A B : List II) : Bool :=
+  (List.range N).all fun r => subsetI (getMI A (1 + r)) (getMI B (1 + r))
+
+/-- Verify a precomputed step certificate `[(B_0, X_1), (B_1, X_2), ...]` with zero thunk chaining:
+each step checks `burgersVerifyStepI` on the literal box `X` and tube `B`, verifies `Xnext ⊆ X'`,
+and advances to the literal `X'`. -/
+def burgersCertLoop (S : ℕ) (P : BurgersIntPrecomp) (N : ℕ) :
+    List II → List (List II × List II) → Option (List II)
+  | X, [] => some X
+  | X, (B, X') :: rest =>
+    match burgersVerifyStepI S P N X B with
+    | none => none
+    | some Xnext =>
+      if allSubsetI N Xnext X' then burgersCertLoop S P N X' rest else none
+
+/-- Certificate-driven scaled-integer Burgers checker for `decide +kernel`.
+Verifies `P` once via `mkBurgersIntPrecomp` and checks each literal step box independently. -/
+def burgersCertCheck (ν h : ℚ) (N s : ℕ) (C : ℚ) (scale : ℕ)
+    (X0 Y : List (ℚ × ℚ)) (cert : BurgersIntPrecomp × List (List II × List II)) : Bool :=
+  if !(0 < ν) || !(0 < h) || !(1 ≤ N) || !(2 ≤ s) || !(0 < C) || !(0 < scale) then false
+  else
+    let P := cert.1
+    if !(mkBurgersIntPrecomp scale ν h C N s == some P) then false
+    else
+      let Xinit := X0.map fun p => iiOfRatInterval scale p.1 p.2
+      match burgersCertLoop scale P N Xinit cert.2 with
+      | none => false
+      | some Xend =>
+        (List.range N).all fun r =>
+          let xk := getMI Xend (1 + r)
+          let yk := Y.getD r (0, 0)
+          leI (iiOfRat scale yk.1) xk && leI xk (iiOfRat scale yk.2)
+
+/-- Untrusted certificate generator: runs `mkBurgersIntPrecomp` and `burgersFindTubeI` /
+`burgersVerifyStepI` to build `(P, steps)` for `burgersCertCheck`. -/
+def burgersCertSearch (ν h : ℚ) (N s : ℕ) (C : ℚ) (nSteps scale : ℕ)
+    (X0 : List (ℚ × ℚ)) : BurgersIntPrecomp × List (List II × List II) :=
+  let emptyP : BurgersIntPrecomp :=
+    { E := [], P1 := [], P2 := [], Etube := [], P1tube := [],
+      lamI := [], halfI := [], quarterI := [], invPow := [], tailRad2 := [],
+      tailL1 := iiZero, powHalf := [], wLowFac := [],
+      invTwo := iiZero, invN1 := iiZero, twoPowS := iiZero, nuC := iiZero, CI := iiZero }
+  match mkBurgersIntPrecomp scale ν h C N s with
+  | none => (emptyP, [])
+  | some P =>
+    let Xinit := X0.map fun p => iiOfRatInterval scale p.1 p.2
+    let rec go : ℕ → List II → List (List II × List II)
+      | 0, _ => []
+      | n + 1, X =>
+        let B := burgersFindTubeI scale P N X
+        match burgersVerifyStepI scale P N X B with
+        | none => []
+        | some X' => (B, X') :: go n X'
+    (P, go nSteps Xinit)
+
+theorem burgersCertLoop_sound {S N s : ℕ} {ν h C : ℝ} {P : BurgersIntPrecomp} {a : ℝ → ℕ → ℝ}
+    (hS : 0 < S) (hν : 0 < ν) (hh : 0 < h) (hN : 1 ≤ N) (hs : 2 ≤ s) (hC : 0 < C)
+    (hP : BurgersIntPrecompValid S ν h C N s P) :
+    ∀ (steps : List (List II × List II)) (t0 : ℝ) (X Xend : List II),
+      IsBurgersSol ν a t0 (t0 + (steps.length : ℝ) * h) →
+      TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ s) a t0 (t0 + (steps.length : ℝ) * h) →
+      (∀ k ∈ Finset.Icc 1 N, MemI S (a t0 k) (getMI X k)) →
+      (∀ k, N < k → (k : ℝ) ^ s * |a t0 k| < C) →
+      burgersCertLoop S P N X steps = some Xend →
+      (∀ k ∈ Finset.Icc 1 N, MemI S (a (t0 + (steps.length : ℝ) * h) k) (getMI Xend k)) ∧
+      (∀ k, N < k → (k : ℝ) ^ s * |a (t0 + (steps.length : ℝ) * h) k| < C)
+  | [], t0, X, Xend, _, _, hX, htail, hrun => by
+      simp only [burgersCertLoop, Option.some.injEq] at hrun
+      subst hrun; exact ⟨by simpa using hX, by simpa using htail⟩
+  | (B, X') :: rest, t0, X, Xend, hsol, hreg, hX, htail, hrun => by
+      simp only [burgersCertLoop] at hrun
+      cases hst : burgersVerifyStepI S P N X B with
+      | none => simp [hst] at hrun
+      | some Xnext =>
+        simp only [hst] at hrun
+        split_ifs at hrun with hsub
+        have hlen : (((B, X') :: rest).length : ℝ) = (rest.length : ℝ) + 1 := by simp
+        have ht1 : t0 + h ≤ t0 + (((B, X') :: rest).length : ℝ) * h := by rw [hlen]; nlinarith
+        have hstep := burgersVerifyStepI_sound hS hν hh hN hs hC hP
+          (isBurgersSol_mono' hsol le_rfl ht1) (tailRegular_mono' hreg le_rfl ht1)
+          hX htail hst
+        have hX' : ∀ k ∈ Finset.Icc 1 N, MemI S (a (t0 + h) k) (getMI X' k) := by
+          intro k hk
+          have hk' := Finset.mem_Icc.1 hk
+          have hs_k := List.all_eq_true.1 hsub (k - 1) (by rw [List.mem_range]; omega)
+          rw [show 1 + (k - 1) = k by omega] at hs_k
+          exact subsetI_sound hS hs_k (hstep.1 k hk)
+        have hsum_eq : t0 + (((B, X') :: rest).length : ℝ) * h = (t0 + h) + (rest.length : ℝ) * h := by
+          rw [hlen]; ring
+        rw [hsum_eq] at hsol hreg ⊢
+        exact burgersCertLoop_sound hS hν hh hN hs hC hP rest (t0 + h) X' Xend
+          (isBurgersSol_mono' hsol (by linarith) le_rfl)
+          (tailRegular_mono' hreg (by linarith) le_rfl)
+          hX' hstep.2 hrun
+
+end RealFP.PDE
+
+namespace RealFP
+
+open RealFP.PDE
+
+/-- **Certificate-driven fast soundness theorem for the 1D viscous Burgers infinite Fourier system.**
+Proves the exact same full infinite-dimensional conclusion as `burgers_sound` and `burgersInt_sound`,
+checking a precomputed step certificate `cert` with zero thunk chaining inside `decide +kernel`. -/
+theorem burgersCert_sound {ν h C : ℚ} {N s scale : ℕ} {X0 Y : List (ℚ × ℚ)}
+    {cert : BurgersIntPrecomp × List (List II × List II)}
+    {a : ℝ → ℕ → ℝ}
+    (hsol : IsBurgersSol (ν : ℝ) a 0 ((cert.2.length : ℝ) * (h : ℝ)))
+    (hreg : TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ s) a 0 ((cert.2.length : ℝ) * (h : ℝ)))
+    (hinit_fin : ∀ k ∈ Finset.Icc 1 N,
+      let p := X0.getD (k - 1) (0, 0)
+      (p.1 : ℝ) ≤ a 0 k ∧ a 0 k ≤ (p.2 : ℝ))
+    (hinit_tail : ∀ k, N < k → (k : ℝ) ^ s * |a 0 k| < (C : ℝ))
+    (hcheck : burgersCertCheck ν h N s C scale X0 Y cert = true) :
+    (∀ k ∈ Finset.Icc 1 N,
+      let p := Y.getD (k - 1) (0, 0)
+      (p.1 : ℝ) ≤ a ((cert.2.length : ℝ) * (h : ℝ)) k ∧ a ((cert.2.length : ℝ) * (h : ℝ)) k ≤ (p.2 : ℝ)) ∧
+    (∀ k, N < k → (k : ℝ) ^ s * |a ((cert.2.length : ℝ) * (h : ℝ)) k| < (C : ℝ)) := by
+  unfold burgersCertCheck at hcheck
+  dsimp only at hcheck
+  split_ifs at hcheck with hcond hmk_ne
+  have hcond' : 0 < ν ∧ 0 < h ∧ 1 ≤ N ∧ 2 ≤ s ∧ 0 < C ∧ 0 < scale := by
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, not_or, not_not] at hcond
+    exact ⟨hcond.1.1.1.1.1, hcond.1.1.1.1.2, hcond.1.1.1.2, hcond.1.1.2, hcond.1.2, hcond.2⟩
+  obtain ⟨hνq, hhq, hN, hs, hCq, hS⟩ := hcond'
+  have hmk : mkBurgersIntPrecomp scale ν h C N s = some cert.1 := by
+    have h1 : (mkBurgersIntPrecomp scale ν h C N s == some cert.1) = true := by
+      simpa using hmk_ne
+    exact eq_of_beq h1
+  have hν : (0 : ℝ) < (ν : ℝ) := by exact_mod_cast hνq
+  have hh : (0 : ℝ) < (h : ℝ) := by exact_mod_cast hhq
+  have hC : (0 : ℝ) < (C : ℝ) := by exact_mod_cast hCq
+  cases hrun : burgersCertLoop scale cert.1 N (X0.map fun p => iiOfRatInterval scale p.1 p.2) cert.2 with
+  | none => simp [hrun] at hcheck
+  | some Xend =>
+    simp only [hrun] at hcheck
+    have hXinit : ∀ k ∈ Finset.Icc 1 N,
+        MemI scale (a 0 k) (getMI (X0.map fun p => iiOfRatInterval scale p.1 p.2) k) := by
+      intro k hk
+      have hbounds := hinit_fin k hk
+      by_cases hlt : k - 1 < X0.length
+      · have hget : getMI (X0.map fun p => iiOfRatInterval scale p.1 p.2) k =
+            iiOfRatInterval scale (X0.getD (k - 1) (0, 0)).1 (X0.getD (k - 1) (0, 0)).2 := by
+          unfold getMI; simp [List.getD_eq_getElem?_getD, hlt]
+        rw [hget]; exact memI_ofRatInterval hS hbounds.1 hbounds.2
+      · have hget1 : X0.getD (k - 1) (0, 0) = (0, 0) := by
+          simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : X0.length ≤ k - 1)]
+        have hget2 : getMI (X0.map fun p => iiOfRatInterval scale p.1 p.2) k = iiZero := by
+          unfold getMI; simp [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega : X0.length ≤ k - 1)]
+        rw [hget1] at hbounds; rw [hget2]
+        have ha0 : a 0 k = 0 := by norm_num at hbounds; linarith
+        rw [ha0]; exact memI_zero
+    have hP := mkBurgersIntPrecomp_valid hS hνq hhq hN hs hmk
+    have hsol' : IsBurgersSol (ν : ℝ) a 0 (0 + (cert.2.length : ℝ) * (h : ℝ)) := by simpa using hsol
+    have hreg' : TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ s) a 0 (0 + (cert.2.length : ℝ) * (h : ℝ)) := by
+      simpa using hreg
+    have hres := burgersCertLoop_sound hS hν hh hN hs hC hP cert.2 0 _ Xend hsol' hreg' hXinit hinit_tail hrun
+    simp only [zero_add] at hres
+    refine ⟨fun k hk => ?_, hres.2⟩
+    have hk' := Finset.mem_Icc.1 hk
+    have hsub := List.all_eq_true.1 hcheck (k - 1) (by rw [List.mem_range]; omega)
+    rw [show 1 + (k - 1) = k by omega] at hsub
+    simp only [Bool.and_eq_true] at hsub
+    exact ⟨leI_sound hS hsub.1 (memI_ofRat hS _) (hres.1 k hk),
+           leI_sound hS hsub.2 (hres.1 k hk) (memI_ofRat hS _)⟩
 
 end RealFP
