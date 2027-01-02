@@ -6,6 +6,24 @@ between minor versions.
 
 ## Unreleased
 
+- **Verified PDE time-evolution enclosures (2D Navier–Stokes vorticity on `T²`, Phase 2).**
+  Extended the Duhamel + infinite-dimensional first-exit PDE framework to the **full
+  infinite-dimensional** 2D incompressible Navier–Stokes vorticity equation
+  `ω_t + (u · ∇)ω = ν Δω` on `T²` in the odd-odd sine-sine invariant subspace with
+  Biot–Savart (`RealFPMathlib/PDE/NavierStokes2D.lean`, `PDE/NavierStokes2DInt.lean`,
+  `PDE/NavierStokes2DCert.lean`): `IsNS2DVortSol`, 2D shell-counting and `ℓ¹` tail bounds
+  (`summable_abs_oddExt_and_tail_le`), low-mode convolution split (`nsNonlin_tail_bound`),
+  sharp 3-part Zgliczyński high-mode tail-isolation bound (`nsNonlin_high_mode_bound`),
+  scaled-integer checkers `ns2dIntCheck` / `ns2dCertCheck` + `ns2d_cert%`, and soundness
+  theorems `RealFP.ns2dInt_sound` and `RealFP.ns2dCert_sound` (reusing
+  `first_exit_infinite_II`). Added kernel-checked (`decide +kernel`) example `ns2d_nu025_T05`
+  (`ν = 1/4`, `ω₀ = 0.1 sin(x)sin(y) + 0.1 sin(2x)sin(y)`, `T = 1/2`, `M = 5`, 25 modes,
+  10 steps, widths `(1.6..2.8) × 10⁻⁵`, 103 s, proving strictly nonzero nonlinear cascade
+  modes `w(1, 2) > 0` and `w(3, 2) < 0`, cross-checked against a 2D spectral RK4 solver) in
+  `RealFPMathlib/Examples/PDENavierStokes2D.lean`, plus 5 fast kernel unit tests in
+  `RealFPMathlib/Tests/PDETest.lean`. All theorems and examples use only the three standard
+  axioms; zero `sorry`. Updated `docs/PDE.md`.
+
 - **Verified PDE time-evolution enclosures (1D viscous Burgers, Phase 1).** Added a general
   Duhamel + infinite-dimensional first-exit framework (`RealFPMathlib/PDE/Basic.lean`,
   `PDE/IntInterval.lean`) and rigorous Fourier–Galerkin checkers and soundness theorems for the
