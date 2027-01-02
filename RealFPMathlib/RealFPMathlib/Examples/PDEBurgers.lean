@@ -119,4 +119,55 @@ theorem burgers_nu02_T1
   exact ht
 
 
+-- Y_nu01 is defined above.
+
+/-- Native-checked certificate for Example 2 (`ν = 0.1, u_0 = sin x, T = 1`, `N = 24`, 100 steps).
+Uses `native_decide` (compiler trust, ~0.9 s) following the convention of `Examples/ODE.lean`
+for larger step counts; the soundness theorem `RealFP.burgersInt_sound` itself is kernel-proved
+with only the three standard axioms. -/
+theorem burgers_nu01_T1_check :
+    burgersIntCheck (mkRat 1 10) (mkRat 1 100) 24 3 6 100 (10 ^ 12) (sinInit 24) Y_nu01 = true := by
+  native_decide
+
+/-- **Example 2 (`ν = 0.1, u_0 = sin x, T = 1`):**
+Any solution of the full infinite Fourier-sine Burgers system with `ν = 1/10` and
+`u(x, 0) = sin x` (with `k³`-weighted tail regularity) satisfies at `t = 1`:
+- `a_1(1) ∈ [0.81745, 0.81771]` (width `2.6 × 10⁻⁴`; Cole-Hopf `0.81757805`),
+- `a_2(1) ∈ [-0.28632, -0.28568]` (width `6.4 × 10⁻⁴`; Cole-Hopf `-0.28599668`),
+- `a_3(1) ∈ [0.13930, 0.14045]` (width `1.15 × 10⁻³`; Cole-Hopf `0.13987758`),
+- `a_4(1) ∈ [-0.07817, -0.07649]` (width `1.68 × 10⁻³`; Cole-Hopf `-0.07733882`),
+- and tail decay `|a_k(1)| < 6 / k³` for all `k > 24`. -/
+theorem burgers_nu01_T1
+    (a : ℝ → ℕ → ℝ)
+    (hsol : IsBurgersSol (1 / 10 : ℝ) a 0 1)
+    (hreg : TailRegular (fun k : ℕ => ((max k 1 : ℕ) : ℝ) ^ 3) a 0 1)
+    (ha1 : a 0 1 = 1) (hak : ∀ k, 2 ≤ k → a 0 k = 0) :
+    (81745 / 100000 : ℝ) ≤ a 1 1 ∧ a 1 1 ≤ (81771 / 100000 : ℝ) ∧
+    (-28632 / 100000 : ℝ) ≤ a 1 2 ∧ a 1 2 ≤ (-28568 / 100000 : ℝ) ∧
+    (13930 / 100000 : ℝ) ≤ a 1 3 ∧ a 1 3 ≤ (14045 / 100000 : ℝ) ∧
+    (-7817 / 100000 : ℝ) ≤ a 1 4 ∧ a 1 4 ≤ (-7649 / 100000 : ℝ) ∧
+    (∀ k : ℕ, 24 < k → (k : ℝ) ^ 3 * |a 1 k| < 6) := by
+  have hν : ((mkRat 1 10 : ℚ) : ℝ) = (1 / 10 : ℝ) := by norm_num [mkRat]
+  have hT : ((100 : ℕ) : ℝ) * ((mkRat 1 100 : ℚ) : ℝ) = (1 : ℝ) := by norm_num [mkRat]
+  have hmain := RealFP.burgersInt_sound
+    (ν := mkRat 1 10) (h := mkRat 1 100) (N := 24) (s := 3) (C := 6)
+    (nSteps := 100) (scale := 10 ^ 12) (X0 := sinInit 24) (Y := Y_nu01) (a := a)
+    (by rw [hν, hT]; exact hsol)
+    (by rw [hT]; exact hreg)
+    (sinInit_mem (by omega) ha1 hak)
+    (fun k hk => by rw [hak k (by omega), abs_zero, mul_zero]; norm_num)
+    burgers_nu01_T1_check
+  rw [hT] at hmain
+  have hm1 := hmain.1 1 (by decide)
+  have hm2 := hmain.1 2 (by decide)
+  have hm3 := hmain.1 3 (by decide)
+  have hm4 := hmain.1 4 (by decide)
+  simp only [Y_nu01, List.getD] at hm1 hm2 hm3 hm4
+  norm_num [mkRat] at hm1 hm2 hm3 hm4
+  refine ⟨by linarith, by linarith, by linarith, by linarith, by linarith, by linarith, by linarith, by linarith, ?_⟩
+  intro k hk
+  have ht := hmain.2 k hk
+  norm_num at ht
+  exact ht
+
 end RealFP.Examples.PDEBurgers
