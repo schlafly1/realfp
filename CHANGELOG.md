@@ -6,6 +6,21 @@ between minor versions.
 
 ## Unreleased
 
+- **Verified PDE time-evolution enclosures (1D viscous Burgers, Phase 1).** Added a general
+  Duhamel + infinite-dimensional first-exit framework (`RealFPMathlib/PDE/Basic.lean`,
+  `PDE/IntInterval.lean`) and rigorous Fourier–Galerkin checkers and soundness theorems for the
+  **full infinite-dimensional** Fourier-sine system of 1D viscous Burgers' equation
+  `u_t + u u_x = ν u_xx` on the circle (`PDE/Burgers.lean`, `PDE/BurgersInt.lean`,
+  `PDE/BurgersCert.lean`): `RealFP.burgers_sound`, `RealFP.burgersC_sound`,
+  `RealFP.burgersInt_sound`, and certificate-driven `RealFP.burgersCert_sound` with
+  `burgers_cert%`. All library theorems and `burgers_nu02_T1` (`ν = 0.2, u_0 = sin x, T = 1`,
+  `N = 16`, 40 steps, widths `(1.0..3.5) × 10⁻³`, 77 s) are kernel-checked (`decide +kernel`)
+  using only the three standard axioms; `burgers_nu01_T1` (`ν = 0.1, u_0 = sin x, T = 1`,
+  `N = 24`, 100 steps, widths `(2.6..16.8) × 10⁻⁴`, ~0.9 s via `native_decide`) is included in
+  `RealFPMathlib/Examples/PDEBurgers.lean` alongside fast kernel unit tests in
+  `RealFPMathlib/Tests/PDETest.lean`. All enclosures are cross-checked against 40-digit exact
+  Cole–Hopf solutions. Documentation in `docs/PDE.md`.
+
 - **Precision-128 `arctan`, `atan2`, `tan`, `arcsin`, `arccos`, full-domain `log`, `I128TMF` `arcsin`/`arccos` integrals, and multivariate centred forms (`MCertQ`).**
   Wired 128-bit `DI.atan` into `Interval128.Dy.evalQ` and added 128-bit `DI.tan` (endpoint
   evaluation when `cos` excludes `0` on the interval, `[-∞, ∞]` near/across poles), `DI.asin`,

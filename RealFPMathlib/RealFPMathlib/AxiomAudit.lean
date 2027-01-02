@@ -56,6 +56,13 @@ import RealFPMathlib.Examples.LinCount
 import RealFPMathlib.Examples.LinExpm
 import RealFPMathlib.Examples.Sparse
 import RealFPMathlib.Examples.ODE
+import RealFPMathlib.PDE.Basic
+import RealFPMathlib.PDE.Burgers
+import RealFPMathlib.PDE.IntInterval
+import RealFPMathlib.PDE.BurgersInt
+import RealFPMathlib.PDE.BurgersCert
+import RealFPMathlib.Tests.PDETest
+import RealFPMathlib.Examples.PDEBurgers
 import RealFPMathlib.Examples.ODELohner
 import RealFPMathlib.Examples.ODEExist
 import RealFPMathlib.Examples.ODEPoly
