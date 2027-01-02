@@ -28,7 +28,7 @@ theorem pos_of_posQ {X : DI} (h : Interval128.Dy.posQ X = true) {x : ℝ} (hx : 
 
 omit [ExtTbl] [ExtSem] in
 theorem ne_of_nzQ {X : DI} (h : Interval128.Dy.nzQ X = true) {x : ℝ} (hx : mem x X) : x ≠ 0 := by
-  unfold Interval128.Dy.nzQ at h
+  unfold Interval128.Dy.nzQ Interval128.Dy.negQ at h
   rcases Bool.or_eq_true_iff.1 h with h | h
   · exact (pos_of_posQ h hx).ne'
   · split at h

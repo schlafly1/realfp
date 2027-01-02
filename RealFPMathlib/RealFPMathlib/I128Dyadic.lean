@@ -49,33 +49,21 @@ theorem evalQ_sound {xs : List ℝ} {env : List DI} (h : List.Forall₂ mem xs e
   | abs a iha => exact mem_abs iha
   | pow a n iha => exact mem_pow iha n
   | exp a iha => exact mem_exp iha
-  | log a iha =>
-    simp only [Interval128.Dy.evalQ]
-    split
-    · rename_i Y hY; exact mem_log? iha hY
-    · exact mem_lift1 (.log (.var 0)) iha
+  | log a iha => exact mem_log iha
   | sin a iha => exact mem_sin iha
   | cos a iha => exact mem_cos iha
   | pi => exact mem_pi
   | atan a iha => exact mem_atan iha
-  | atan2 a b iha ihb => exact mem_lift2 (.atan2 (.var 0) (.var 1)) iha ihb
+  | atan2 a b iha ihb => exact mem_atan2 iha ihb
   | sinh a iha => exact mem_sinh iha
   | cosh a iha => exact mem_cosh iha
   | tanh a iha => exact mem_tanh iha
   | log2 a iha =>
-    simp only [Interval128.Dy.evalQ]
-    split
-    · rename_i Y hY
-      have := mem_div (mem_log? iha hY) (mem_logConst (q := 2) (by norm_num))
-      simpa [IExpr.denote, Real.logb] using this
-    · exact mem_lift1 (.log2 (.var 0)) iha
+    have := mem_div (mem_log iha) (mem_logConst (q := 2) (by norm_num))
+    simpa [IExpr.denote, Interval128.Dy.evalQ, Real.logb] using this
   | log10 a iha =>
-    simp only [Interval128.Dy.evalQ]
-    split
-    · rename_i Y hY
-      have := mem_div (mem_log? iha hY) (mem_logConst (q := 10) (by norm_num))
-      simpa [IExpr.denote, Real.logb] using this
-    · exact mem_lift1 (.log10 (.var 0)) iha
+    have := mem_div (mem_log iha) (mem_logConst (q := 10) (by norm_num))
+    simpa [IExpr.denote, Interval128.Dy.evalQ, Real.logb] using this
   | tan a iha => exact mem_tan iha
   | asin a iha => exact mem_asin iha
   | acos a iha => exact mem_acos iha

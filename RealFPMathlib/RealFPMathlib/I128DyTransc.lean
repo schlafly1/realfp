@@ -8,6 +8,7 @@ Soundness of the 128-bit elementary functions of `Interval128/Dyadic.lean` (`exp
   (`mem_dblIter`), `log x = 2^j log (√…√x)` (`log_sqrt_iter`).
 -/
 import RealFPMathlib.I128DyBase
+import RealFPMathlib.InvTrig
 
 open Interval64 Interval64.KF
 open Interval128.Dy (Dy DI)
@@ -912,7 +913,7 @@ theorem mem_atan {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.arctan x) (DI.ata
 
 theorem ne_zero_of_nzQ {X : DI} (h : Interval128.Dy.nzQ X = true) {x : ℝ} (hx : mem x X) :
     x ≠ 0 := by
-  unfold Interval128.Dy.nzQ Interval128.Dy.posQ at h
+  unfold Interval128.Dy.nzQ Interval128.Dy.posQ Interval128.Dy.negQ at h
   rcases Bool.or_eq_true_iff.1 h with h | h
   · split at h
     · rename_i a ha
@@ -1140,5 +1141,156 @@ theorem mem_acos {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.arccos x) (DI.aco
       · constructor
         · intro l hl; exact le_trans ((mem_acosPt b).1 l hl) (Real.arccos_le_arccos (hx.2 b hhi))
         · intro u hu; exact le_trans (Real.arccos_le_arccos (hx.1 a hlo)) ((mem_acosPt a).2 u hu)
+
+/-! ### `log` on arbitrary intervals -/
+
+theorem mem_log {X : DI} {x : ℝ} (hx : mem x X) : mem (Real.log x) (DI.log X) := by
+  unfold DI.log
+  cases hpos : DI.log? X with
+  | some Y => exact mem_log? hx hpos
+  | none =>
+    cases hneg : DI.log? (DI.neg X) with
+    | some Y =>
+      have h1 := mem_log? (mem_neg hx) hneg
+      rwa [Real.log_neg_eq_log] at h1
+    | none =>
+      have hiBound : ∀ u : Dy,
+          ((DI.abs X).hi.bind fun w =>
+            if 0 < w.m then (Interval128.Dy.logHi w).map (fun r => Interval128.Dy.max Interval128.Dy.zero r)
+            else some Interval128.Dy.zero) = some u →
+          Real.log x ≤ val u := by
+        intro u hu
+        simp only [Option.bind_eq_some_iff] at hu
+        obtain ⟨w, hw, hu⟩ := hu
+        have habs : |x| ≤ val w := (mem_abs hx).2 w hw
+        split_ifs at hu with hwm
+        · simp only [Option.map_eq_some_iff] at hu
+          obtain ⟨r, hr, rfl⟩ := hu
+          have hwpos : 0 < val w := (val_pos_iff w).2 hwm
+          have hlogw : Real.log (val w) ≤ val r := logHi_spec hwpos hr
+          have hmax : max (0 : ℝ) (val r) ≤ val (Interval128.Dy.max Interval128.Dy.zero r) := by
+            unfold Interval128.Dy.max
+            split_ifs with hle
+            · have h0r : (0 : ℝ) ≤ val r := by
+                have := (le_iff Interval128.Dy.zero r).1 hle; rwa [val_zero] at this
+              exact max_le h0r le_rfl
+            · have hr0 : val r ≤ 0 := by
+                have : ¬ val Interval128.Dy.zero ≤ val r := fun h => hle ((le_iff Interval128.Dy.zero r).2 h)
+                rw [val_zero] at this; linarith
+              rw [val_zero]; exact max_le le_rfl hr0
+          by_cases hx0 : x = 0
+          · rw [hx0, Real.log_zero]; exact le_trans (le_max_left _ _) hmax
+          · have hxp : 0 < |x| := abs_pos.2 hx0
+            rw [← Real.log_abs]
+            exact le_trans (le_trans (Real.log_le_log hxp habs) hlogw) (le_trans (le_max_right _ _) hmax)
+        · cases hu
+          have hwle : val w ≤ 0 := by
+            have hm : w.m ≤ 0 := by omega
+            simp only [val]
+            exact mul_nonpos_of_nonpos_of_nonneg (by exact_mod_cast hm) (two_zpow_pos _).le
+          have hx0 : x = 0 := abs_eq_zero.1 (le_antisymm (le_trans habs hwle) (abs_nonneg x))
+          rw [hx0, Real.log_zero, val_zero]
+      cases hlo : X.lo with
+      | none =>
+        constructor
+        · intro l hl; simp at hl
+        · intro u hu; exact hiBound u hu
+      | some a =>
+        cases hhi : X.hi with
+        | none =>
+          constructor
+          · intro l hl; simp at hl
+          · intro u hu; exact hiBound u hu
+        | some b =>
+          dsimp only
+          split_ifs with hab
+          · simp only [Bool.and_eq_true, beq_iff_eq] at hab
+            have ha0 : val a = 0 := by simp [val, hab.1]
+            have hb0 : val b = 0 := by simp [val, hab.2]
+            have hx0 : x = 0 := le_antisymm (hb0 ▸ hx.2 b hhi) (ha0 ▸ hx.1 a hlo)
+            rw [hx0, Real.log_zero]; exact mem_zeroD
+          · constructor
+            · intro l hl; simp at hl
+            · intro u hu; exact hiBound u hu
+
+/-! ### `atan2` -/
+
+theorem pos_of_posQ' {X : DI} (h : Interval128.Dy.posQ X = true) {x : ℝ} (hx : mem x X) : 0 < x := by
+  unfold Interval128.Dy.posQ at h
+  split at h
+  · rename_i a ha
+    exact lt_of_lt_of_le ((val_pos_iff a).2 (of_decide_eq_true h)) (hx.1 a ha)
+  · simp at h
+
+theorem neg_of_negQ' {X : DI} (h : Interval128.Dy.negQ X = true) {x : ℝ} (hx : mem x X) : x < 0 := by
+  unfold Interval128.Dy.negQ at h
+  split at h
+  · rename_i b hb
+    exact lt_of_le_of_lt (hx.2 b hb) ((val_neg_iff b).2 (of_decide_eq_true h))
+  · simp at h
+
+theorem mem_arg_hull (z : ℂ) : mem (Complex.arg z) ⟨(DI.neg DI.pi).lo, DI.pi.hi⟩ := by
+  have hneg : mem (-Real.pi) (DI.neg DI.pi) := mem_neg mem_pi
+  constructor
+  · intro l hl; exact le_trans (hneg.1 l hl) (Complex.neg_pi_lt_arg z).le
+  · intro u hu; exact le_trans (Complex.arg_le_pi z) (mem_pi.2 u hu)
+
+theorem mem_atan2 {Y X : DI} {y x : ℝ} (hy : mem y Y) (hx : mem x X) :
+    mem (Complex.arg ((x : ℂ) + (y : ℂ) * Complex.I)) (DI.atan2 Y X) := by
+  unfold DI.atan2
+  by_cases hxpos : Interval128.Dy.posQ X = true
+  · simp only [hxpos, ↓reduceIte]
+    have hxp : 0 < x := pos_of_posQ' hxpos hx
+    rw [RealFP.InvTrig.arg_right hxp]
+    exact mem_atan (mem_div hy hx)
+  simp only [hxpos]
+  by_cases hypos : Interval128.Dy.posQ Y = true
+  · simp only [hypos, ↓reduceIte]
+    have hyp : 0 < y := pos_of_posQ' hypos hy
+    rw [RealFP.InvTrig.arg_upper hyp]
+    exact mem_sub mem_pi_div_two (mem_atan (mem_div hx hy))
+  simp only [hypos]
+  by_cases hyneg : Interval128.Dy.negQ Y = true
+  · simp only [hyneg, ↓reduceIte]
+    have hyn : y < 0 := neg_of_negQ' hyneg hy
+    rw [RealFP.InvTrig.arg_lower hyn]
+    exact mem_sub (mem_neg mem_pi_div_two) (mem_atan (mem_div hx hy))
+  simp only [hyneg]
+  cases hylo : Y.lo with
+  | none => exact mem_arg_hull _
+  | some ya =>
+    cases hyhi : Y.hi with
+    | none => exact mem_arg_hull _
+    | some yb =>
+      dsimp only
+      by_cases hy0 : (ya.m == 0 && yb.m == 0) = true
+      · simp only [hy0, ↓reduceIte]
+        simp only [Bool.and_eq_true, beq_iff_eq] at hy0
+        have hya : val ya = 0 := by simp [val, hy0.1]
+        have hyb : val yb = 0 := by simp [val, hy0.2]
+        have hyz : y = 0 := le_antisymm (hyb ▸ hy.2 yb hyhi) (hya ▸ hy.1 ya hylo)
+        by_cases hxneg : Interval128.Dy.negQ X = true
+        · simp only [hxneg]
+          have hxn : x < 0 := neg_of_negQ' hxneg hx
+          have harg : Complex.arg ((x : ℂ) + (y : ℂ) * Complex.I) = Real.pi := by
+            rw [hyz]; simp [Complex.arg_ofReal_of_neg hxn]
+          rw [harg]; exact mem_pi
+        · simp only [hxneg]
+          cases hxlo : X.lo with
+          | none => exact mem_arg_hull _
+          | some xa =>
+            cases hxhi : X.hi with
+            | none => exact mem_arg_hull _
+            | some xb =>
+              dsimp only
+              by_cases hx0 : (xa.m == 0 && xb.m == 0) = true
+              · simp only [hx0, ↓reduceIte]
+                simp only [Bool.and_eq_true, beq_iff_eq] at hx0
+                have hxa : val xa = 0 := by simp [val, hx0.1]
+                have hxb : val xb = 0 := by simp [val, hx0.2]
+                have hxz : x = 0 := le_antisymm (hxb ▸ hx.2 xb hxhi) (hxa ▸ hx.1 xa hxlo)
+                rw [hxz, hyz]; simp [Complex.arg_zero]; exact mem_zeroD
+              · simp only [hx0]; exact mem_arg_hull _
+      · simp only [hy0]; exact mem_arg_hull _
 
 end RealFP.I128Q

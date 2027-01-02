@@ -285,6 +285,26 @@ def logBaseF (b : Rat) (A : FM) (ws : List FM) : Option (FM × List FM) :=
   | some (L, ws1), some IB => mo C L IB ws1
   | _, _ => none
 
+def asinF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  match mo C A A ws with
+  | some (A2, ws1) =>
+    let U := FM.sub (constQ C 1) A2
+    match sqrtF mo C U ws1 with
+    | some (S, ws2) =>
+      match invF mo C S ws2 with
+      | some (IS, ws3) =>
+        match mo C A IS ws3 with
+        | some (Q, ws4) => atanF mo C Q ws4
+        | none => none
+      | none => none
+    | none => none
+  | none => none
+
+def acosF (A : FM) (ws : List FM) : Option (FM × List FM) :=
+  match constDI C (DI.scale (-1) DI.pi), asinF mo C A ws with
+  | some H, some (R, ws1) => some (FM.sub H R, ws1)
+  | _, _ => none
+
 /-- Model of `e` (variable `0`) on the cell. -/
 def tmF : IExpr → List FM → Option (FM × List FM)
   | .var i, ws => if i = 0 then some (var C, ws) else none
@@ -356,6 +376,12 @@ def tmF : IExpr → List FM → Option (FM × List FM)
     | none => none
   | .log10 a, ws => match tmF a ws with
     | some (A, ws1) => logBaseF mo C 10 A ws1
+    | none => none
+  | .asin a, ws => match tmF a ws with
+    | some (A, ws1) => asinF mo C A ws1
+    | none => none
+  | .acos a, ws => match tmF a ws with
+    | some (A, ws1) => acosF mo C A ws1
     | none => none
   | _, _ => none
 
@@ -1292,6 +1318,63 @@ theorem ok_logBase {b : ℚ} (hb : 0 < b) {f : ℝ → ℝ} {A : FM} (hf : FMok 
   exact (ok_mo hC hmo (ok_log hC hmo hf h1) hib h).congr fun t _ _ => by
     rw [Real.logb, div_eq_mul_inv]
 
+theorem pos_of_sqrtF {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : sqrtF mo C A ws = some (R, ws')) : ∀ t, (lo : ℝ) ≤ t → t ≤ hi → 0 < f t := by
+  unfold sqrtF at h
+  split_ifs at h with hpos
+  rcases hr : relF mo C A ws with _ | ⟨⟨I0, U, r⟩, ws1⟩
+  · rw [hr] at h; simp at h
+  obtain ⟨_, hr1, -, _, hu⟩ := ok_rel hC hmo hf hr
+  intro t h1 h2
+  have hp : (0 : ℝ) < (head C A : ℝ) := by exact_mod_cast hpos
+  have hlt := lt_of_le_of_lt (hu t h1 h2) hr1
+  rw [abs_lt] at hlt
+  have h1' : -1 < (f t - head C A) / head C A := hlt.1
+  rw [lt_div_iff₀ hp] at h1'
+  linarith
+
+theorem ok_asin {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : asinF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.arcsin (f t)) R := by
+  unfold asinF at h
+  rcases h1 : mo C A A ws with _ | ⟨A2, ws1⟩
+  · rw [h1] at h; simp at h
+  rw [h1] at h; simp only at h
+  rcases h2 : sqrtF mo C (FM.sub (constQ C 1) A2) ws1 with _ | ⟨S, ws2⟩
+  · rw [h2] at h; simp at h
+  rw [h2] at h; simp only at h
+  rcases h3 : invF mo C S ws2 with _ | ⟨IS, ws3⟩
+  · rw [h3] at h; simp at h
+  rw [h3] at h; simp only at h
+  rcases h4 : mo C A IS ws3 with _ | ⟨Q, ws4⟩
+  · rw [h4] at h; simp at h
+  rw [h4] at h; simp only at h
+  have hU : FMok C (lo := lo) (hi := hi) (fun t => (1 : ℝ) - f t * f t) (FM.sub (constQ C 1) A2) := by
+    simpa using ok_sub (ok_constQ (lo := lo) (hi := hi) (C := C) 1) (ok_mo hC hmo hf hf h1)
+  have hUpos := pos_of_sqrtF hC hmo hU h2
+  have hS := ok_sqrt hC hmo hU h2
+  have hIS := ok_inv hC hmo hS h3
+  have hQ := ok_mo hC hmo hf hIS h4
+  exact (ok_atan hC hmo hQ h).congr fun t hlo hhi => by
+    have hp : 0 < 1 - f t * f t := hUpos t hlo hhi
+    have hm : -1 < f t := by nlinarith
+    have hlt : f t < 1 := by nlinarith
+    rw [arcsin_eq_arctan_of_lt_one hm hlt, div_eq_mul_inv, show (1 - f t) * (1 + f t) = 1 - f t * f t by ring]
+
+theorem ok_acos {f : ℝ → ℝ} {A : FM} (hf : FMok C (lo := lo) (hi := hi) f A) {ws R ws'}
+    (h : acosF mo C A ws = some (R, ws')) :
+    FMok C (lo := lo) (hi := hi) (fun t => Real.arccos (f t)) R := by
+  unfold acosF at h
+  rcases h1 : constDI C (DI.scale (-1) DI.pi) with _ | H
+  · rw [h1] at h; simp at h
+  rcases h2 : asinF mo C A ws with _ | ⟨As, ws1⟩
+  · rw [h1, h2] at h; simp at h
+  rw [h1, h2] at h; simp only [Option.some.injEq, Prod.mk.injEq] at h
+  obtain ⟨rfl, rfl⟩ := h
+  have hH := ok_constDI (lo := lo) (hi := hi) (C := C) mem_pi_div_two h1
+  exact (ok_sub hH (ok_asin hC hmo hf h2)).congr fun t _ _ => by
+    rw [Real.arccos_eq_pi_div_two_sub_arcsin]
+
 set_option linter.concreteInstances false
 variable [ExtTbl] [ExtSem]
 
@@ -1451,7 +1534,19 @@ theorem ok_tmF : ∀ (e : IExpr) {ws R ws'}, tmF mo C e ws = some (R, ws') →
     rw [ha] at h; simp only at h
     exact (ok_logBase hC hmo (by norm_num : (0 : ℚ) < 10) (ok_tmF a ha) h).congr fun t _ _ => by
       simp [IExpr.denote]
-  | .abs _, _, _, _, h | .atan2 _ _, _, _, _, h | .asin _, _, _, _, h | .acos _, _, _, _, h
+  | .asin a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_asin hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .acos a, ws, R, ws', h => by
+    unfold tmF at h
+    rcases ha : tmF mo C a ws with _ | ⟨A, ws1⟩
+    · rw [ha] at h; simp at h
+    rw [ha] at h; simp only at h
+    exact (ok_acos hC hmo (ok_tmF a ha) h).congr fun t _ _ => by simp [IExpr.denote]
+  | .abs _, _, _, _, h | .atan2 _ _, _, _, _, h
   | .matan _, _, _, _, h | .ext _ _ _, _, _, _, h | .extN _ _ _, _, _, _, h => by unfold tmF at h; simp at h
 
 end RealFP.TMF

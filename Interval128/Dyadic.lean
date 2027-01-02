@@ -357,6 +357,24 @@ def DI.log? (X : DI) : Option DI :=
   | some a => if 0 < a.m then some ⟨logLo a, X.hi.bind logHi⟩ else none
   | none => none
 
+/-- `log` on any interval (using `Real.log (-x) = Real.log x` and `Real.log 0 = 0`):
+* `X > 0` or `X < 0`: full 128-bit enclosure via `DI.log?`
+* `X = [0, 0]`: `[0, 0]`
+* `0 ∈ X` (non-degenerate): `[-∞, max 0 (log max |X|)]`. -/
+def DI.log (X : DI) : DI :=
+  match DI.log? X with
+  | some Y => Y
+  | none =>
+    match DI.log? (DI.neg X) with
+    | some Y => Y
+    | none =>
+      let hiLog : Option Dy := (DI.abs X).hi.bind fun u =>
+        if 0 < u.m then (logHi u).map (fun r => Dy.max Interval128.Dy.zero r)
+        else some Interval128.Dy.zero
+      match X.lo, X.hi with
+      | some a, some b => if a.m == 0 && b.m == 0 then DI.zero else ⟨none, hiLog⟩
+      | _, _ => ⟨none, hiLog⟩
+
 /-- `log 2`, `log 10` enclosures. -/
 def DI.logConst (q : Rat) : DI := ⟨logLo (ofRatDn q), logHi (ofRatUp q)⟩
 
@@ -434,9 +452,10 @@ def atanPt (d : Dy) : DI :=
 
 /-- The lower endpoint is finite and `> 0`. -/
 def posQ (X : DI) : Bool := match X.lo with | some a => decide (0 < a.m) | none => false
+/-- The upper endpoint is finite and `< 0`. -/
+def negQ (X : DI) : Bool := match X.hi with | some b => decide (b.m < 0) | none => false
 /-- The interval excludes `0` (finite endpoint of strict sign). -/
-def nzQ (X : DI) : Bool :=
-  posQ X || (match X.hi with | some b => decide (b.m < 0) | none => false)
+def nzQ (X : DI) : Bool := posQ X || negQ X
 
 /-- `arctan` is increasing: endpoint values (with a single evaluation for point intervals). -/
 def DI.atan (X : DI) : DI :=
@@ -506,6 +525,28 @@ def DI.acos (X : DI) : DI :=
     ⟨match X.hi with | some b => (acosPt b).lo | none => some Interval128.Dy.zero,
      match X.lo with | some a => (acosPt a).hi | none => DI.pi.hi⟩
 
+/-- `atan2 Y X = Complex.arg (X + Y·i)` (C argument order):
+* `X > 0`: `atan (Y / X)`
+* `Y > 0`: `π/2 - atan (X / Y)`
+* `Y < 0`: `-π/2 - atan (X / Y)`
+* `Y = [0, 0]` and `X < 0`: `π`; `Y = [0, 0]` and `X = [0, 0]`: `0`
+* otherwise (straddling the branch cut `(-∞, 0]`): `[-π, π]`. -/
+def DI.atan2 (Y X : DI) : DI :=
+  if posQ X then DI.atan (DI.div Y X)
+  else if posQ Y then DI.sub (DI.scale (-1) DI.pi) (DI.atan (DI.div X Y))
+  else if negQ Y then DI.sub (DI.neg (DI.scale (-1) DI.pi)) (DI.atan (DI.div X Y))
+  else
+    let hull : DI := ⟨(DI.neg DI.pi).lo, DI.pi.hi⟩
+    match Y.lo, Y.hi with
+    | some ya, some yb =>
+      if ya.m == 0 && yb.m == 0 then
+        if negQ X then DI.pi
+        else match X.lo, X.hi with
+          | some xa, some xb => if xa.m == 0 && xb.m == 0 then DI.zero else hull
+          | _, _ => hull
+      else hull
+    | _, _ => hull
+
 /-! ### Functions through the Interval64 kernel evaluator -/
 
 /-- Lower endpoint from a binary64 bit pattern (`none` if infinite / NaN). -/
@@ -544,25 +585,17 @@ def evalQ (env : List DI) : IExpr → DI
   | .abs a => DI.abs (evalQ env a)
   | .pow a n => DI.pow (evalQ env a) n
   | .exp a => DI.exp (evalQ env a)
-  | .log a =>
-    let X := evalQ env a
-    match DI.log? X with | some Y => Y | none => lift1 (.log (.var 0)) X
+  | .log a => DI.log (evalQ env a)
   | .sin a => DI.sinCos false (evalQ env a)
   | .cos a => DI.sinCos true (evalQ env a)
   | .pi => DI.pi
   | .atan a => DI.atan (evalQ env a)
-  | .atan2 a b => lift2 (.atan2 (.var 0) (.var 1)) (evalQ env a) (evalQ env b)
+  | .atan2 a b => DI.atan2 (evalQ env a) (evalQ env b)
   | .sinh a => DI.sinh (evalQ env a)
   | .cosh a => DI.cosh (evalQ env a)
   | .tanh a => DI.tanh (evalQ env a)
-  | .log2 a =>
-    let X := evalQ env a
-    match DI.log? X with
-    | some Y => DI.div Y (DI.logConst 2) | none => lift1 (.log2 (.var 0)) X
-  | .log10 a =>
-    let X := evalQ env a
-    match DI.log? X with
-    | some Y => DI.div Y (DI.logConst 10) | none => lift1 (.log10 (.var 0)) X
+  | .log2 a => DI.div (DI.log (evalQ env a)) (DI.logConst 2)
+  | .log10 a => DI.div (DI.log (evalQ env a)) (DI.logConst 10)
   | .tan a => DI.tan (evalQ env a)
   | .asin a => DI.asin (evalQ env a)
   | .acos a => DI.acos (evalQ env a)
@@ -585,12 +618,9 @@ end
 def lifted : IExpr → List String
   | .var _ | .rat _ | .pi => []
   | .add a b | .sub a b | .mul a b | .div a b => lifted a ++ lifted b
-  | .neg a | .inv a | .sqrt a | .abs a | .pow a _ | .exp a | .sin a | .cos a | .sinh a
-  | .cosh a | .tanh a | .atan a | .tan a | .asin a | .acos a => lifted a
-  | .log a => "log (on arguments not known to be positive)" :: lifted a
-  | .log2 a => "logb 2 (on arguments not known to be positive)" :: lifted a
-  | .log10 a => "logb 10 (on arguments not known to be positive)" :: lifted a
-  | .atan2 a b => "atan2" :: (lifted a ++ lifted b)
+  | .neg a | .inv a | .sqrt a | .abs a | .pow a _ | .exp a | .log a | .log2 a | .log10 a
+  | .sin a | .cos a | .sinh a | .cosh a | .tanh a | .atan a | .tan a | .asin a | .acos a => lifted a
+  | .atan2 a b => lifted a ++ lifted b
   | .matan a => "matan" :: lifted a
   | .ext _ _ a => "extension function" :: lifted a
   | .extN _ _ args => "extension function" :: (args.flatMap lifted)
