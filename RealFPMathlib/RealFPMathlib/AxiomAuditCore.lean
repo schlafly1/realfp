@@ -135,6 +135,12 @@ import RealFPMathlib.Tests.ComplexTacticTest
 import RealFPMathlib.Tests.ComplexTest
 import RealFPMathlib.Tests.ComplexAnalysisTest
 import RealFPMathlib.Tests.ODETest
+import RealFPMathlib.PDE.Basic
+import RealFPMathlib.PDE.Burgers
+import RealFPMathlib.PDE.IntInterval
+import RealFPMathlib.PDE.BurgersInt
+import RealFPMathlib.PDE.BurgersCert
+import RealFPMathlib.Tests.PDETest
 import RealFPMathlib.Tests.PredicatesTest
 import RealFPMathlib.Tests.Integral2DImproperTest
 import RealFPMathlib.Tests.GammaTest
